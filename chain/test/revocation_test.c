@@ -4158,6 +4158,68 @@ static void test_a_reissue_is_news_to_a_cache(void)
 	}
 }
 
+#ifdef FZN_FLOG_ON
+/* WHAT THE KEPT RECORDS DECIDE IS SAID, sec 2220: that an admin stands by a second chain, that
+ * two lines of one hand both hold, and that a hand has said as much of one device as is kept.
+ * Each leaves a person asking why a device is out, or is not. */
+static void test_what_the_records_decide_is_said(void)
+{
+	static fzn_revocation_kept_t kept[FZN_REVOCATION_KEPT_MAX + 8u];
+	struct fixture f;
+	fzn_revocation_admin_t admins[4];
+	fzn_chain_hop_t first, by_root, by_six[2];
+	fzn_cap_id_t cap, adm;
+	uint8_t hop[FZN_HOP_LEN], direct[FZN_HOP_LEN], via[2][FZN_HOP_LEN], five[FZN_PUBKEY_LEN];
+	uint8_t id[FZN_REVOCATION_ID_LEN], was[FZN_REVOCATION_ID_LEN], lost[FZN_REVOCATION_ID_LEN];
+	flog_t log;
+	unsigned i;
+
+	init_flog_t(&log);
+	log.accepted_msg_type = FLOG_ACCEPT_ALL;
+	log.output_func = rev_log_capture;
+	fixture_init(&f);
+	capability_id(&cap, 0xd5);
+	capability_id(&adm, 0xad);
+	mint_hop(&f, hop, &first, 0, 1, &cap, 1000, FZN_NO_EXPIRY, 1);
+	mint_hop(&f, direct, &by_root, 0, 5, &adm, 1000, FZN_NO_EXPIRY, 0);
+	mint_hop(&f, via[0], &by_six[0], 0, 6, &adm, 1000, FZN_NO_EXPIRY, 1);
+	mint_hop(&f, via[1], &by_six[1], 6, 5, &adm, 1000, FZN_NO_EXPIRY, 0);
+	key(five, 5);
+	CHECK(fzn_revocation_store_set_kept(&f.store, kept, sizeof(kept) / sizeof(kept[0])) == FZN_CHAIN_OK
+	              && fzn_revocation_store_set_quorum(&f.store, 1u, &adm, admins, 4u) == FZN_CHAIN_OK,
+	      "fixture: a store that keeps every record");
+	fzn_revocation_store_set_log(&f.store, &log);
+
+	memset(&rev_log_seen, 0, sizeof(rev_log_seen));
+	CHECK(fzn_revocation_admin_admit(&f.store, five, &by_root, 1, f.root, &f.sign) == FZN_CHAIN_OK && rev_log_seen.calls == 0,
+	      "an admin's one chain was worth a line");
+	CHECK(fzn_revocation_admin_admit(&f.store, five, by_six, 2, f.root, &f.sign) == FZN_CHAIN_OK && rev_log_seen.calls == 1
+	              && rev_log_seen.type == FLOG_INFO && !strcmp(rev_log_seen.subsystem, "chain/revocation")
+	              && strstr(rev_log_seen.text, "stands while one of them does"),
+	      "an admin's second chain was not said: %s", rev_log_seen.text);
+
+	memset(lost, 0x5a, sizeof(lost));
+	memset(&rev_log_seen, 0, sizeof(rev_log_seen));
+	CHECK(vote_cut(&f, 0, &cap, &first, NULL, NULL, was) == FZN_CHAIN_OK
+	              && vote_cut(&f, 0, &cap, &first, NULL, was, id) == FZN_CHAIN_OK && rev_log_seen.calls == 0,
+	      "a vote made again was worth a line: %s", rev_log_seen.text);
+	CHECK(vote_cut(&f, 0, &cap, &first, NULL, lost, was) == FZN_CHAIN_OK && rev_log_seen.calls == 1
+	              && rev_log_seen.type == FLOG_NOTE && strstr(rev_log_seen.text, "which came last"),
+	      "two lines of one hand were not said: %s", rev_log_seen.text);
+
+	/* AS MANY AS ARE KEPT, 64 of one hand of one device: one more is not taken, and is said. */
+	for (i = 3u; i < FZN_REVOCATION_KEPT_MAX; i++) {
+		memcpy(was, id, sizeof(was));
+		CHECK(vote_cut(&f, 0, &cap, &first, NULL, was, id) == FZN_CHAIN_OK, "fixture: vote %u", i);
+	}
+	CHECK(f.store.kept_used == FZN_REVOCATION_KEPT_MAX, "fixture: %zu records kept", f.store.kept_used);
+	memset(&rev_log_seen, 0, sizeof(rev_log_seen));
+	CHECK(unvote(&f, 0, &cap, 2, id, NULL) == FZN_CHAIN_ERR_UNKNOWN_TARGET && rev_log_seen.calls == 1
+	              && rev_log_seen.type == FLOG_WARN && strstr(rev_log_seen.text, "as many as are kept"),
+	      "a hand past what is kept of it was not said: %s", rev_log_seen.text);
+}
+#endif /* FZN_FLOG_ON */
+
 /* A ROOT THAT IS NOBODY'S ANCESTOR, sec 406. Genesis root 0 adds root 9,
  * which grants key 5 directly and revokes key 2 on the chain 0 -> 1 -> 2.
  * With the set on the store: root 9's grant verifies against a store pinned
@@ -5079,6 +5141,7 @@ int main(void)
 
 #ifdef FZN_FLOG_ON
 	test_a_full_revocation_store_says_it_can_never_learn_again();
+	test_what_the_records_decide_is_said();
 #endif
 
 	printf("revocation_test: %d checks, %d failure(s)\n", checks, failures);

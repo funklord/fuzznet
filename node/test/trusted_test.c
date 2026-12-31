@@ -1646,6 +1646,50 @@ static void ask_settings(struct judging *j, char out[SAID])
 /* AN ADMIN VOTED OUT HAS AN ADMIN'S SAY NO MORE: its chain is as well signed as ever, and was
  * all that was asked of it, so the one device most worth voting out went on ranking as an
  * admin where a plain member voted out beside it was nobody. */
+#ifdef FZN_FLOG_ON
+static int demoted;
+
+static int apply_heard(flog_t *p, const flog_msg_t *m)
+{
+	(void)p;
+	demoted += m->subsystem && !strcmp(m->subsystem, "node/apply") && m->type == FLOG_DEBUG && m->text
+	           && strstr(m->text, "judged as a member");
+	return 0;
+}
+
+/* WHY A HOST PASSES OVER WHAT AN ADMIN SAYS is in its log, where the admin was voted out. */
+static void test_an_admin_voted_out_is_said(void)
+{
+	struct host *h[1];
+	struct judging *j;
+	size_t order[sizeof(made) / sizeof(made[0])], i;
+	char ranks[3];
+	flog_t log;
+
+	init_flog_t(&log);
+	log.output_func = apply_heard;
+	log.accepted_msg_type = FLOG_ACCEPT_ALL;
+	for (i = 0; i < sizeof(order) / sizeof(order[0]); i++)
+		order[i] = i;
+	say_start(h, 1u);
+	say_grant(A, D, &member_cap, 1000u);
+	say_grant(A, D, &admin_cap, 1001u);
+	j = judging_new();
+	fzn_revocation_store_set_log(&j->revs, &log);
+	say_hear(j, order);
+	say_rank(j, D, ranks);
+	CHECK(!strcmp(ranks, "aa") && demoted == 0, "an admin that stands is said to be none: %s, %d", ranks, demoted);
+	say_revoke(A, D, &admin_cap);
+	say_hear(j, order);
+	demoted = 0;
+	say_rank(j, D, ranks);
+	CHECK(!strcmp(ranks, "h-") && demoted > 0, "nothing says why an admin's word is a member's: %s, %d", ranks, demoted);
+	fzn_revocation_store_set_log(&j->revs, NULL);
+	judging_free(j);
+	done(h, 1u);
+}
+#endif
+
 static void test_an_admin_voted_out(void)
 {
 	struct host *h[1];
@@ -1871,6 +1915,9 @@ int main(void)
 	test_a_contact();
 	test_far_from_the_first();
 	test_an_admin_voted_out();
+#ifdef FZN_FLOG_ON
+	test_an_admin_voted_out_is_said();
+#endif
 	test_what_was_said_before_the_line();
 	test_a_line_moved_unheard();
 	test_a_device_let_in_twice();
