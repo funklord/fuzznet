@@ -9,6 +9,8 @@ fuzznetd-faults`' daemon, whose rounds and graces are made short.
 
     a  of the three that are there one sends it, and before the twelve that are off have
        each had a turn
+    b  what one of the three writes reaches the other two in seconds, though a round asks more
+       that are off than are there: each of those was waited for in turn first, sec 2234
 
 BOUNDED FROM INSIDE as live_rejoin.py is, whose daemon handling this reuses: one deadline, each
 daemon in its own process group, and every daemon checked gone.
@@ -32,6 +34,7 @@ live_trim.DEADLINE = time.monotonic() + 480.0
 MEMBERS = 14
 STAY = 3
 OFF_S = 45
+SOON_S = 10.0
 LINE = "%032x" % 7
 TUNES = {"FZN_TUNE_PULL_EVERY": "3", "FZN_TUNE_LATER_GRACE_MS": "6000", "FZN_TUNE_BACK_HEAR_MS": "8000",
          "FZN_TUNE_LATELY_MS": "30000", "FZN_TUNE_LATELY_READ_MS": "1000"}
@@ -117,6 +120,24 @@ def main(argv):
 			if took > 40.0:
 				raise failed("a: it went %.0f s after its time, a turn of each that is off passed first" % took)
 			print("livecheck: a: of %d devices, %d off, one sent the line, %.0f s after its time" % (len(who), len(go), took))
+
+			# b: THE BEST OF THREE, so that a machine at its limit once is not the measure.
+			best = []
+			for i in range(3):
+				text = "soon%d" % i
+				said = ask(socks[stay[0]], "add message @%s out %032x %s" % (crew, 0x51 + i, text))
+				if not said.startswith("ok"):
+					raise failed("b: %s would not take a line: %r" % (stay[0], said))
+				began = time.monotonic()
+				until("b: a line of one that is there never reached the other two",
+				      lambda: all(text in ask(socks[k], "list message @%s" % crew) for k in stay[1:]), 90.0)
+				best.append(time.monotonic() - began)
+				time.sleep(3.0)
+			if min(best) > SOON_S:
+				raise failed("b: with %d of %d devices off a line took %s s to reach the others"
+				             % (len(go), len(who), ", ".join("%.0f" % b for b in best)))
+			print("livecheck: b: a line with the others in %s s, %d of %d devices off"
+			      % (", ".join("%.0f" % b for b in best), len(go), len(who)))
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			for name in sorted(os.listdir(scratch)):

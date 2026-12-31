@@ -113755,3 +113755,32 @@ at 100 MB on a slow card. The views went by parts since sec 1706, of 32 MiB, and
 
 **Tests:** `rpc_test`, `library_view_test`, `live_file_loop`, which failed at its phase c wherever
 the machine was busy. Sabotage: `export-*`.
+
+## 2234. What is new goes first to who is there, 2026-12-31 {#news-to-who-is-there}
+Status:  settled 2026-12-31
+Decides: news-to-who-is-there
+
+**Of one person's fifteen devices twelve were switched off, and a line written on one of the other three took ten to
+thirty seconds to reach the two.** So of a line written for a time, two or three of the three each sent it, having had
+5 s to hear of the other (sec 2186). Two causes:
+
+- **The key of a line just written was offered to one device after another** before the line went to anybody, 3 s for each
+  that was off, up to eight of them.
+- **A round asked eight siblings strictly in turn** (sec 964), whoever was there. With most of an estate off, whole rounds
+  asked nobody that was, each 6 to 9 s.
+
+Now:
+
+- **The keys go to the last heard first, and after one that does not answer only to those that have in this round.** What
+  one takes need be given to no other. The rest are asked after the journal's step, which asks all at once.
+- **A sibling that gave no answer is *away* until it answers or a frame of its own opens here**, and the away have a turn of
+  their own (`node/sibling_turn.h`): a quarter of a round's places, or all that the others leave. **In a round begun for
+  news they have none**, unless nobody else can be asked. A device switched on asks others itself, and is heard so.
+
+With the same twelve off the line is there in 1 to 5 s, and one of the three sends it: five runs of five, where five of
+nine had two or three send.
+
+In memory only: a host just started finds out again who is there.
+
+**Tests:** `responsible_test`, `live_later_many`, `live_estate_turns`. Sabotage: `sibling-turn-*`, `away-never-noted`,
+`keys-asked-of-each-that-is-off`.

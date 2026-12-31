@@ -180,6 +180,7 @@
 #include "decisions.h"
 #include "responsible.h"
 #include "siblings.h"
+#include "sibling_turn.h"
 #include "sync_load.h"
 #include "round_parts.h"
 #endif
@@ -5316,6 +5317,14 @@ static int answered_lately(const struct pull_target *pt)
 	size_t i = silent_find(pt);
 
 	return i < n_silent && (silent[i].heard || silent[i].heard_before);
+}
+
+/* Whether it answered this round. */
+static int answered_this_round(const struct pull_target *pt)
+{
+	size_t i = silent_find(pt);
+
+	return i < n_silent && silent[i].heard;
 }
 
 /* Whether the last ask of the peer went unanswered, this round or at the end
@@ -12673,11 +12682,29 @@ struct keys_talk {
 	uint8_t request[FZN_NODE_MESSAGES_REQUEST_MAX];
 };
 static struct keys_talk keys_talk;
+static uint64_t peer_heard_ms(const uint8_t key[FZN_PUBKEY_LEN]);
 
 _Static_assert(FZND_PULL_REPLY_MAX >= FZN_NODE_MESSAGES_REPLY_MAX,
                "a keys answer fits the round's answers");
 
 static void keys_next_peer(struct keys_talk *kt);
+
+/* ONE GAVE NO ANSWER: of those after it, only what has answered this round is
+ * asked, sec 2234. The rest are asked where a round's other questions, put to
+ * all at once, find them there. A device that is off cost 3 s here, one after
+ * another, before the line the keys are of had gone to anybody: eight of them
+ * in a round's turn were 24 s that a message waited. */
+static void keys_leave_unheard(struct keys_talk *kt)
+{
+	size_t i, kept = kt->at + 1u;
+
+	for (i = kept; i < kt->n; i++)
+		if (answered_this_round(kt->peers[i]))
+			kt->peers[kept++] = kt->peers[i];
+	if (kept < kt->n)
+		say(FZN_ENTRY_DEBUG, "messages", "keys: %zu peer(s) not heard this round are asked once they are", kt->n - kept);
+	kt->n = kept;
+}
 
 static int keys_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, uint8_t *request,
                           size_t cap, size_t *request_len)
@@ -12694,6 +12721,7 @@ static int keys_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, uin
 		memset(round_reply, 0, reply_len);
 	if (!ok) {
 		say(FZN_ENTRY_WARNING, "messages", "keys with %s: no answer", host);
+		keys_leave_unheard(kt);
 		return 0;
 	}
 	if (done) {
@@ -12739,6 +12767,7 @@ static void keys_next_peer(struct keys_talk *kt)
 		/* NOT SENT: wiped, and said as the round said no answer. */
 		memset(kt->request, 0, sizeof(kt->request));
 		say(FZN_ENTRY_WARNING, "messages", "keys with %s: no answer", kt->peers[kt->at]->host);
+		keys_leave_unheard(kt);
 	}
 }
 
@@ -12755,9 +12784,22 @@ static void messages_round(struct pull_target *pulls, size_t npulls, uint64_t no
 	messages_trim(now);
 	keys_talk.n = keys_talk.at = 0;
 	keys_talk.now = now;
-	for (p = 0; p < npulls && keys_talk.n < FZND_ROUND_TARGETS_MAX; p++)
-		if (!silent_peer(&pulls[p]) && !onward_not_to(&pulls[p]))
-			keys_talk.peers[keys_talk.n++] = &pulls[p];
+	/* THE LAST HEARD FIRST, sec 2234: what one takes need be given to no other. */
+	for (p = 0; p < npulls && keys_talk.n < FZND_ROUND_TARGETS_MAX; p++) {
+		static uint64_t heard[FZND_ROUND_TARGETS_MAX];
+		uint64_t at;
+		size_t i;
+
+		if (silent_peer(&pulls[p]) || onward_not_to(&pulls[p]))
+			continue;
+		at = peer_heard_ms(pulls[p].pairing.node);
+		for (i = keys_talk.n++; i && heard[i - 1u] < at; i--) {
+			heard[i] = heard[i - 1u];
+			keys_talk.peers[i] = keys_talk.peers[i - 1u];
+		}
+		heard[i] = at;
+		keys_talk.peers[i] = &pulls[p];
+	}
 	/* EACH PEER'S EXCHANGE COUNTED AS IT STARTS, the next begun before the
 	 * last is released, so the round waits for the whole chain. */
 	keys_next_peer(&keys_talk);
@@ -13605,12 +13647,34 @@ static void frame_unserved(void *ctx, const uint8_t sender[FZN_PUBKEY_LEN], cons
 		heard_unserved(sender, frame, flen);
 }
 
+/* THE SIBLINGS THAT GAVE NO ANSWER, sec 2234, each until it answers or a frame of its opens here:
+ * the ones a round asks last (sibling_turn.h). In memory, a row each, grown. `now` is what this
+ * round takes it for, since it builds its targets twice and must choose the same. */
+static struct away_host {
+	uint8_t key[FZN_PUBKEY_LEN];
+	int heard, now;
+} *away_hosts;
+static size_t n_away_hosts, away_hosts_cap;
+
+static struct away_host *away_host_of(const uint8_t key[FZN_PUBKEY_LEN])
+{
+	size_t i;
+
+	for (i = 0; i < n_away_hosts; i++)
+		if (memcmp(away_hosts[i].key, key, FZN_PUBKEY_LEN) == 0)
+			return &away_hosts[i];
+	return NULL;
+}
+
 static void frame_heard(void *ctx, const uint8_t sender[FZN_PUBKEY_LEN])
 {
 	const uint64_t now = wall_ms();
+	struct away_host *const away = n_away_hosts ? away_host_of(sender) : NULL;
 	size_t k;
 
 	(void)ctx;
+	if (away)
+		away->heard = 1;
 	for (k = 0; k < n_frames_heard; k++)
 		if (memcmp(frames_heard[k].key, sender, FZN_PUBKEY_LEN) == 0) {
 			if (now - frames_heard[k].at_ms >= FZND_FIRST_HEARD_MS)
@@ -17093,6 +17157,8 @@ static void last_ways_tend(void)
  * wrapping past the last to the first. Drawn at the first round, so hosts
  * started together do not all ask the same ones first. */
 static size_t sibling_from, sibling_next;
+/* AND THE TURN OF THOSE THAT GAVE NO ANSWER, sec 2234. */
+static size_t sibling_away_from, sibling_away_next;
 static int sibling_drawn;
 /* 1 WHERE THE LAST TURN LEFT SIBLINGS OUT, sec 2053: the load view says so of one not asked. */
 static int siblings_turned;
@@ -17235,11 +17301,63 @@ static size_t load_siblings(struct pull_target *pulls, size_t npulls, int family
 	return n;
 }
 
+/* A ROUND OVER: which of its siblings are away from now. Before `silent_round_start`, which
+ * forgets who gave no answer. */
+static void away_note(const struct pull_target *pulls, size_t from, size_t to)
+{
+	size_t i, kept = 0;
+
+	for (i = from; i < to; i++) {
+		struct away_host *a = away_host_of(pulls[i].node);
+
+		if (!silent_peer(&pulls[i])) {
+			if (a && answered_this_round(&pulls[i]))
+				a->heard = 1;
+			continue;
+		}
+		if (pulls[i].resting || pulls[i].gone)
+			continue;
+		if (!a) {
+			if (!heap_room((void **)&away_hosts, &away_hosts_cap, n_away_hosts + 1u, sizeof(*away_hosts)))
+				continue;
+			a = &away_hosts[n_away_hosts++];
+			memcpy(a->key, pulls[i].node, FZN_PUBKEY_LEN);
+			a->heard = 0;
+			say(FZN_ENTRY_DEBUG, "node/siblings", "%02x%02x%02x%02x gave no answer: asked after those that do, until it is "
+			    "heard", a->key[0], a->key[1], a->key[2], a->key[3]);
+		}
+	}
+	for (i = 0; i < n_away_hosts; i++)
+		if (!away_hosts[i].heard) {
+			away_hosts[kept] = away_hosts[i];
+			away_hosts[kept++].now = 1;
+		}
+	n_away_hosts = kept;
+}
+
+/* WHICH OF `hosts` ARE AWAY, a byte each: NULL where none is, or there is no memory. */
+static const uint8_t *away_among(const uint8_t (*hosts)[FZN_PUBKEY_LEN], size_t n)
+{
+	static uint8_t *flags;
+	static size_t cap;
+	size_t i;
+
+	if (!n_away_hosts || !n || !heap_room((void **)&flags, &cap, n, 1u))
+		return NULL;
+	for (i = 0; i < n; i++) {
+		const struct away_host *a = away_host_of(hosts[i]);
+
+		flags[i] = a && a->now;
+	}
+	return flags;
+}
+
 static size_t siblings_anew(struct pull_target *pulls, size_t npulls, int family,
                             const uint8_t self[FZN_PUBKEY_LEN], const uint8_t *root,
                             const fzn_hash_ops_t *hash, const fzn_aead_ops_t *aead,
                             const fzn_random_ops_t *rng, int new_turn)
 {
+	fzn_sibling_turn_t in_turn;
 	static struct key_room hosts_room;
 	uint8_t (*hosts)[FZN_PUBKEY_LEN] = NULL;
 	static struct sibling_socket kept[FZND_SIBLING_TARGETS_MAX];
@@ -17252,7 +17370,7 @@ static size_t siblings_anew(struct pull_target *pulls, size_t npulls, int family
 		fzn_udp_addr_t asked_at;
 		int failed;
 	} carried[FZND_SIBLING_TARGETS_MAX];
-	size_t n = 0, i, j, t, built = 0, n_kept = 0, n_carried = 0, walked = 0;
+	size_t n = 0, i, j, t, built = 0, n_kept = 0, n_carried = 0;
 	const size_t turn = siblings_a_round();
 	int pass;
 	uint64_t now = wall_clock();
@@ -17283,13 +17401,16 @@ static size_t siblings_anew(struct pull_target *pulls, size_t npulls, int family
 		last_ways_tend();
 		asked_each_pick(turn);
 		sibling_from = sibling_next;
+		sibling_away_from = sibling_away_next;
 		siblings_listed = n ? n - 1u : 0u;
 	}
 	/* AN INTRODUCED SIBLING FIRST, whose hole is open on its socket for
 	 * now (sec 623), and one asked in each round (sec 2213); then this
 	 * round's turn of the rest. */
+	fzn_sibling_turn_begin(&in_turn, away_among((const uint8_t (*)[FZN_PUBKEY_LEN])hosts, n), n, turn, sibling_from,
+	                       sibling_away_from, round_by_change);
 	for (pass = 0; pass < 2; pass++) {
-		for (j = 0; j < n && built < turn; j++) {
+		for (j = 0; pass ? fzn_sibling_turn_next(&in_turn, built, &i) : j < n && built < turn; j++) {
 			struct pull_target *pt = &pulls[npulls + built];
 			struct introduced *in;
 			struct asked_each *each;
@@ -17297,11 +17418,10 @@ static size_t siblings_anew(struct pull_target *pulls, size_t npulls, int family
 			uint16_t port = 0;
 			int fd, intro, by_hello = 0, via, told;
 
-			i = pass ? (sibling_from + j) % n : j;
+			if (!pass)
+				i = j;
 			in = intro_of(hosts[i], 0);
 			intro = in && in->until > now && in->port;
-			if (pass)
-				walked = j + 1u;
 			each = n_asked_each ? asked_each_of(hosts[i]) : NULL;
 			if (each && !each->now)
 				each = NULL;
@@ -17403,8 +17523,9 @@ static size_t siblings_anew(struct pull_target *pulls, size_t npulls, int family
 	n_sibling_targets = built;
 	/* THE NEXT TURN begins past the last this one walked. */
 	if (new_turn && n) {
-		sibling_next = (sibling_from % n) + (walked ? walked : n);
-		siblings_turned = built == turn && walked < n;
+		sibling_next = in_turn.from + (in_turn.walked ? in_turn.walked : n);
+		sibling_away_next = in_turn.away_from + in_turn.away_walked;
+		siblings_turned = built == turn && fzn_sibling_turn_left(&in_turn);
 		if (siblings_turned)
 			say(FZN_ENTRY_DEBUG, "node/siblings", "siblings asked in turn: from %zu of %zu",
 			    sibling_from % n, n);
@@ -77048,6 +77169,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					 * not answer last round introduced first, sec 623. */
 #ifdef FZN_RECORD_STORE_FILE_ON
 					intro_note_silent(pulls, npulls_base, npulls);
+					away_note(pulls, npulls_base, npulls);
 #endif
 					silent_round_start();
 					/* THE LOAD'S ASKS AND THE PROBES ended together: one caller may carry both. */

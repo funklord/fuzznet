@@ -3,6 +3,7 @@
  * only what it now ranks first for, an even spread, and the verb. */
 
 #include "../responsible.h"
+#include "../sibling_turn.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -245,9 +246,76 @@ static void test_the_waits(void)
 	      "the first waits, or a large estate no longer than a small one");
 }
 
+/* A ROUND OF `t`, one of which `refused` cannot be asked: who was, a digit each in `got`. */
+static size_t round_of(fzn_sibling_turn_t *t, size_t refused, char got[32])
+{
+	size_t i = 0, n = 0;
+
+	while (n < 31u && fzn_sibling_turn_next(t, n, &i))
+		if (i != refused)
+			got[n++] = (char)(i < 10u ? '0' + i : 'a' + (i - 10u));
+	got[n] = '\0';
+	return n;
+}
+
+/* WHICH HOSTS A ROUND ASKS, sec 2234. */
+static void test_a_rounds_siblings(void)
+{
+	uint8_t away[15] = { 0 };
+	char got[32];
+	fzn_sibling_turn_t t;
+	size_t i, from, away_from, asked[15] = { 0 }, least = 1000u, most = 0;
+
+	/* NONE AWAY: eight of them, on from the last, as before. */
+	fzn_sibling_turn_begin(&t, NULL, 15u, 8u, 10u, 0, 0);
+	CHECK(round_of(&t, 99u, got) == 8u && !strcmp(got, "abcde012") && t.walked == 8u && fzn_sibling_turn_left(&t), got);
+	fzn_sibling_turn_begin(&t, away, 15u, 8u, 10u, 0, 0);
+	CHECK(round_of(&t, 11u, got) == 8u && !strcmp(got, "acde0123") && t.walked == 9u, got);
+	fzn_sibling_turn_begin(&t, away, 6u, 8u, 0, 0, 0);
+	CHECK(round_of(&t, 99u, got) == 6u && !fzn_sibling_turn_left(&t), got);
+	/* TWELVE OF FIFTEEN AWAY: the three are asked in each round, the rest of its places the others'. */
+	memset(away, 1, sizeof(away));
+	away[3] = away[4] = away[9] = 0;
+	fzn_sibling_turn_begin(&t, away, 15u, 8u, 5u, 0, 0);
+	CHECK(round_of(&t, 99u, got) == 8u && !strcmp(got, "93401256") && fzn_sibling_turn_left(&t), got);
+	/* A ROUND FOR NEWS ASKS THE THREE, and the others only where none of the three can be. */
+	fzn_sibling_turn_begin(&t, away, 15u, 8u, 5u, 0, 1);
+	CHECK(round_of(&t, 99u, got) == 3u && !strcmp(got, "934"), got);
+	memset(away, 1, sizeof(away));
+	fzn_sibling_turn_begin(&t, away, 15u, 8u, 5u, 2u, 1);
+	CHECK(round_of(&t, 99u, got) >= 1u && got[0] == '2', got);
+	/* THREE AWAY: two places of eight are theirs, and everyone has a turn, one after another. */
+	memset(away, 0, sizeof(away));
+	away[0] = away[1] = away[14] = 1;
+	for (i = from = away_from = 0; i < 60u; i++) {
+		size_t k;
+
+		fzn_sibling_turn_begin(&t, away, 15u, 8u, from, away_from, 0);
+		CHECK(round_of(&t, 99u, got) == 8u, got);
+		for (k = 0; got[k]; k++)
+			asked[got[k] <= '9' ? got[k] - '0' : got[k] - 'a' + 10]++;
+		from = t.from + t.walked;
+		away_from = t.away_from + t.away_walked;
+	}
+	for (i = 0; i < 15u; i++) {
+		if (away[i])
+			continue;
+		least = asked[i] < least ? asked[i] : least;
+		most = asked[i] > most ? asked[i] : most;
+	}
+	CHECK(least == 30u && most == 30u && asked[0] == 40u && asked[1] == 40u && asked[14] == 40u,
+	      "a round's places are not shared alike");
+	/* ONE PLACE: none is kept for one that is away. */
+	fzn_sibling_turn_begin(&t, away, 15u, 1u, 0, 0, 0);
+	CHECK(round_of(&t, 99u, got) == 1u && got[0] == '2', got);
+	fzn_sibling_turn_begin(&t, away, 0, 8u, 3u, 3u, 0);
+	CHECK(round_of(&t, 99u, got) == 0 && !fzn_sibling_turn_left(&t), "an estate of none had a turn");
+}
+
 int main(void)
 {
 	test_the_order();
+	test_a_rounds_siblings();
 	test_the_waits();
 	test_the_turns();
 	test_the_verb();
