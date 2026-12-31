@@ -113430,4 +113430,10 @@ thief's settings and grants counted again. Asking again must never do that (sec 
 `revoke peer` does not. A re-key now goes by the line of the vote that stands, the succession with it, and says so in
 the log. One said with it moves the line, as before.
 
-**Tests:** `admin_test`. Sabotage: `rekey-line-word-unread`, `rekey-line-drawn-anew`.
+**Marked lost a second time, a device had its thief's acts let in.** `add lost KEY` with nothing said draws the line at
+the last act held (sec 1831). Pressed again, or sent again by a caller that had heard no answer, it was drawn anew, at
+what the thief had done since, where no vote held it. With nothing said and a mark there, its line and its time stay,
+and the answer counts the acts past it as they are now. A time, a line or `none` moves it, as before.
+
+**Tests:** `admin_test`. Sabotage: `rekey-line-word-unread`, `rekey-line-drawn-anew`, `lost-again-line-drawn-anew`,
+`lost-again-counts-nothing`.

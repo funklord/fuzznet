@@ -827,6 +827,10 @@ struct lost_walk {
 	uint8_t cut[FZN_ROOT_ACT_ID_LEN];
 	size_t seen, dropped, removals;
 	int at_line; /* the last one looked at was past it */
+	/* A LINE DRAWN ALREADY, sec 2223, and nothing else said of where it
+	 * falls: each act down to `drawn`, NULL once it is met, is past it. */
+	int held;
+	const uint8_t *drawn;
 };
 
 static int lost_walk_one(void *ctx, int spine, const uint8_t *bytes, size_t len)
@@ -854,21 +858,24 @@ static int lost_walk_one(void *ctx, int spine, const uint8_t *bytes, size_t len)
 	}
 	w->seen++;
 	/* NO LINE IS DRAWN AT ONE THAT IS LOST, sec 2178: nothing below it would stand. */
-	past = (w->since_ms && at >= w->since_ms) || (lost && w->at_line);
+	past = w->held ? w->drawn != NULL : (w->since_ms && at >= w->since_ms) || (lost && w->at_line);
+	if (w->drawn && fzn_ct_memeq(prev, w->drawn, FZN_ROOT_ACT_ID_LEN))
+		w->drawn = NULL;
 	for (i = 0; i < w->roots->set.used; i++) {
 		const fzn_root_change_t *c = &w->roots->set.changes[i];
 
 		if (c->object != (uint8_t)FZN_OBJECT_ROOT_REMOVE
 		    || !fzn_ct_memeq(c->id, subject, FZN_ROOT_ACT_ID_LEN))
 			continue;
-		if ((w->identity && fzn_ct_memeq(c->subject, w->identity, FZN_PUBKEY_LEN))
-		    || (w->roots->key_held && fzn_ct_memeq(c->subject, w->roots->key, FZN_PUBKEY_LEN)))
+		if (!w->held
+		    && ((w->identity && fzn_ct_memeq(c->subject, w->identity, FZN_PUBKEY_LEN))
+		        || (w->roots->key_held && fzn_ct_memeq(c->subject, w->roots->key, FZN_PUBKEY_LEN))))
 			past = 1;
 		else
 			w->removals++;
 	}
 	/* AND A CHANGE TO THE TRUSTED SET leaving this host out. */
-	for (i = 0; i < w->roots->trusted.count; i++) {
+	for (i = 0; !w->held && i < w->roots->trusted.count; i++) {
 		const fzn_node_trusted_t *const t = &w->roots->trusted;
 		uint8_t act[FZN_TRUSTED_SET_ID_LEN];
 
@@ -913,6 +920,26 @@ int fzn_node_roots_lost_cut(const fzn_node_roots_t *roots, const uint8_t key[FZN
 	*dropped = w.dropped;
 	*removals = w.removals;
 	return 1;
+}
+
+void fzn_node_roots_lost_past(const fzn_node_roots_t *roots, const uint8_t key[FZN_PUBKEY_LEN],
+                              const uint8_t cut[FZN_ROOT_ACT_ID_LEN], size_t *dropped, size_t *removals)
+{
+	struct lost_walk w;
+
+	if (!roots || !key || !cut || !dropped || !removals)
+		return;
+	*dropped = *removals = 0;
+	memset(&w, 0, sizeof(w));
+	if (!roots->journal || !fzn_node_journal_head(roots->journal, key, w.cut))
+		return;
+	w.roots = roots;
+	w.key = key;
+	w.held = 1;
+	w.drawn = fzn_ct_memeq(w.cut, cut, FZN_ROOT_ACT_ID_LEN) ? NULL : cut;
+	(void)fzn_node_journal_act_log(roots->journal, key, lost_walk_one, &w);
+	*dropped = w.dropped;
+	*removals = w.removals;
 }
 
 fzn_node_roots_err_t fzn_node_roots_load(fzn_node_roots_t *roots,

@@ -1814,6 +1814,56 @@ int main(void)
 				      "a line said with the re-key did not move the vote's");
 				ns.set.used = used + 1u;
 			}
+			/* MARKED LOST TWICE, sec 2223: with no line said, the first
+			 * mark's stays, and what the thief did since is not let in. */
+			{
+				static struct node gone;
+				char gone_key[(FZN_PUBKEY_LEN * 2u) + 1u], line_hex[(FZN_ROOT_ACT_ID_LEN * 2u) + 1u];
+				uint8_t act[FZN_ROOT_ADD_LEN], before[FZN_ROOT_ACT_ID_LEN], after[FZN_ROOT_ACT_ID_LEN];
+				const uint8_t *kept;
+				size_t i;
+
+				CHECK(node_up(&gone)
+				              && fzn_root_add_issue(gone.id.pubkey, node.id.pubkey, &gone.sign, act) == FZN_ROOT_LOG_OK
+				              && fzn_node_journal_append_object(&journal, gone.id.pubkey, &gone.sign, act,
+				                                                sizeof(act), 2004u, NULL)
+				                         == FZN_NODE_JOURNAL_OK
+				              && fzn_node_journal_head(&journal, gone.id.pubkey, before),
+				      "fixture: a device with an act of its own");
+				hex(gone.id.pubkey, FZN_PUBKEY_LEN, gone_key);
+				hex(before, sizeof(before), line_hex);
+				snprintf(line, sizeof(line), "add lost %s", gone_key);
+				CHECK(ask(&admin, &owner, line, reply, sizeof(reply), &reply_len)
+				              && fzn_reply_of(reply, reply_len, &detail, &detail_len) == FZN_REPLY_OK
+				              && (kept = fzn_root_view_hand_cut(&roots.view, gone.id.pubkey)) != NULL
+				              && memcmp(kept, before, sizeof(before)) == 0,
+				      "fixture: marked lost at its last act");
+				for (i = 0; i < 2u; i++) {
+					memset(after, (int)(0x31u + i), sizeof(after));
+					CHECK(fzn_root_add_issue(gone.id.pubkey, after, &gone.sign, act) == FZN_ROOT_LOG_OK
+					              && fzn_node_journal_append_object(&journal, gone.id.pubkey, &gone.sign,
+					                                                act, sizeof(act), 2005u + i, NULL)
+					                         == FZN_NODE_JOURNAL_OK,
+					      "fixture: an act of whoever has it");
+				}
+				CHECK(ask(&admin, &owner, line, reply, sizeof(reply), &reply_len)
+				              && fzn_reply_of(reply, reply_len, &detail, &detail_len) == FZN_REPLY_OK
+				              && (kept = fzn_root_view_hand_cut(&roots.view, gone.id.pubkey)) != NULL
+				              && memcmp(kept, before, sizeof(before)) == 0,
+				      "marking a device lost again moved its line to the thief's last act");
+				snprintf(want, sizeof(want), "%s %s 2 0 ", gone_key, line_hex);
+				CHECK(detail_len > strlen(want) && memcmp(detail, want, strlen(want)) == 0,
+				      "marked again, the acts past the line are not counted as let go");
+				snprintf(line, sizeof(line), "add lost %s none", gone_key);
+				CHECK(ask(&admin, &owner, line, reply, sizeof(reply), &reply_len)
+				              && (kept = fzn_root_view_hand_cut(&roots.view, gone.id.pubkey)) != NULL
+				              && memcmp(kept, before, sizeof(before)) != 0,
+				      "a line said did not move the mark's");
+				snprintf(line, sizeof(line), "remove lost %s", gone_key);
+				CHECK(ask(&admin, &owner, line, reply, sizeof(reply), &reply_len)
+				              && !fzn_root_view_hand_cut(&roots.view, gone.id.pubkey),
+				      "fixture: found again");
+			}
 			/* A SUCCESSOR JOINS AS ITS PREDECESSOR DID, sec 707: a key paired
 			 * delegable is re-keyed by a card its successor can join by, and
 			 * one paired plainly by a card it cannot. */

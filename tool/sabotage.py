@@ -33563,8 +33563,8 @@ SABOTAGES = [
 	(
 		"lost-line-past-own-removal",
 		"node/roots.c",
-		"\t\t    || (w->roots->key_held && fzn_ct_memeq(c->subject, w->roots->key, FZN_PUBKEY_LEN)))\n\t\t\tpast = 1;",
-		"\t\t    || (w->roots->key_held && fzn_ct_memeq(c->subject, w->roots->key, FZN_PUBKEY_LEN)))\n\t\t\t;",
+		"\t\t        || (w->roots->key_held && fzn_ct_memeq(c->subject, w->roots->key, FZN_PUBKEY_LEN))))\n\t\t\tpast = 1;",
+		"\t\t        || (w->roots->key_held && fzn_ct_memeq(c->subject, w->roots->key, FZN_PUBKEY_LEN))))\n\t\t\t;",
 		"marked lost with no time given, the thief's removal of this very device still counts -- sec 1831",
 	),
 	(
@@ -48830,6 +48830,20 @@ SABOTAGES = [
 		"\tif (word || !fzn_node_issued_revocation(admin->store, old, held)\n",
 		"\tif (1 || word || !fzn_node_issued_revocation(admin->store, old, held)\n",
 		"admin_test: a device voted out and re-keyed later has what the thief signed in between kept -- sec 2223",
+	),
+	(
+		"lost-again-line-drawn-anew",
+		"node/admin.c",
+		"\t\tmarked = word ? NULL : fzn_root_view_hand_cut(&roots->view, key);\n",
+		"\t\tmarked = NULL;\n",
+		"admin_test: a device marked lost twice has what the thief signed in between kept -- sec 2223",
+	),
+	(
+		"lost-again-counts-nothing",
+		"node/roots.c",
+		"\tpast = w->held ? w->drawn != NULL : ",
+		"\tpast = w->held ? 0 : ",
+		"admin_test: marked lost again, the acts past the line are not said -- sec 2223",
 	),
 ]
 

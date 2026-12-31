@@ -495,6 +495,11 @@ int fzn_node_roots_lost_cut(const fzn_node_roots_t *roots, const uint8_t key[FZN
                             const uint8_t identity[FZN_PUBKEY_LEN], uint64_t since_ms,
                             uint8_t cut[FZN_ROOT_ACT_ID_LEN], size_t *dropped, size_t *removals);
 
+/* WHAT A LINE AT `cut` LETS GO OF, sec 2223, for a key marked already: `*dropped`
+ * and `*removals` as above, of its acts as held now. */
+void fzn_node_roots_lost_past(const fzn_node_roots_t *roots, const uint8_t key[FZN_PUBKEY_LEN],
+                              const uint8_t cut[FZN_ROOT_ACT_ID_LEN], size_t *dropped, size_t *removals);
+
 /* MARK `key` LOST at `cut` (all-zero: none of its acts kept), saved before it
  * binds; marked already, the new cut and time replace the old. REFUSED for
  * this host's own root key. */

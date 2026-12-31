@@ -1287,7 +1287,8 @@ static size_t list_lost(fzn_node_admin_t *admin, const uint8_t *from_text, size_
 /* `add lost KEY [none|since=SECONDS|CUT]`: KEY's device is lost or stolen, by
  * the word of the person at this host (sec 1831). Its acts are kept to
  * `fzn_node_roots_lost_cut`'s line, to what SECONDS since 1970 says of it, to
- * CUT, or not at all. `ok KEY KEPT|none DROPPED REMOVALS ROOTS HERE`: the acts
+ * CUT, or not at all; with nothing said and KEY marked already, the line and
+ * the time it has are kept (sec 2223). `ok KEY KEPT|none DROPPED REMOVALS ROOTS HERE`: the acts
  * let go of, the removals of other roots kept, how many roots stand here now,
  * and `acting` or `-` for whether this host is one. `remove lost KEY`: found,
  * `ok KEY ROOTS HERE`. */
@@ -1305,6 +1306,7 @@ static size_t change_lost(fzn_node_admin_t *admin, int found, const uint8_t *tex
 	fzn_node_roots_err_t err;
 	uint64_t since_ms = 0;
 	int named = 0;
+	const uint8_t *marked;
 
 	if (!next_word(&rest, &rest_len, &hex, &hex_len) || !unhex(hex, hex_len, key, sizeof(key))
 	    || (rest_len && (found || !next_word(&rest, &rest_len, &word, &word_len) || rest_len)))
@@ -1339,6 +1341,18 @@ static size_t change_lost(fzn_node_admin_t *admin, int found, const uint8_t *tex
 				return answer_text(reply, cap, FZN_REPLY_MALFORMED, "not a cut");
 			named = 1;
 		}
+		/* PRESSED AGAIN, or sent again by a caller that heard no answer: a line drawn
+		 * anew would be at the last act held by now, which is the thief's. */
+		marked = word ? NULL : fzn_root_view_hand_cut(&roots->view, key);
+		if (marked) {
+			memcpy(cut, marked, sizeof(cut));
+			fzn_node_roots_lost_past(roots, key, cut, &dropped, &removals);
+			ADMIN_LOG(admin, FLOG_NOTE,
+			          "key %02x%02x%02x%02x is marked lost here already: its line stays at record "
+			          "%02x%02x%02x%02x (zeros for none), %zu act(s) past it", key[0], key[1], key[2], key[3],
+			          cut[0], cut[1], cut[2], cut[3], dropped);
+			named = 1;
+		}
 		if (!named
 		    && !fzn_node_roots_lost_cut(roots, key, admin->id->pubkey, since_ms, cut, &dropped, &removals))
 			return answer_text(reply, cap, FZN_REPLY_ERROR,
@@ -1351,7 +1365,7 @@ static size_t change_lost(fzn_node_admin_t *admin, int found, const uint8_t *tex
 			return answer_text(reply, cap, FZN_REPLY_ERROR,
 			                   "this host does not hold that root's own record of acts it counts: "
 			                   "ask again after a round, or say none");
-		err = fzn_node_roots_lost(roots, admin->store, key, cut, (admin->state->clock ? admin->state->clock() * 1000000u : 0u));
+		err = marked ? FZN_NODE_ROOTS_OK : fzn_node_roots_lost(roots, admin->store, key, cut, (admin->state->clock ? admin->state->clock() * 1000000u : 0u));
 		if (err != FZN_NODE_ROOTS_OK)
 			return answer_text(reply, cap, FZN_REPLY_ERROR, fzn_node_roots_err_str(err));
 	}
