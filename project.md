@@ -113441,5 +113441,13 @@ its chain was asked as well, which this estate had not revoked: the contact's st
 `fuzznet:000...`. Nobody is refused before any grant is looked at; so is the estate's first host where it is its
 machine's own (sec 1900). One marked lost here was refused already, by the mark on its chain.
 
+**One decider of two could say who had logged in.** With `k=2`, admits were counted whoever they named, and the first
+heard was the verdict: a stolen decider asked first answered *the boss, with the admins' network*, the honest one *a
+guest*, and that made two. K voices are now for one principal with one set of attributes; past one that says otherwise
+another is asked, while there are enough. Where no K agree it is refused, "the deciders do not agree", and this host's
+own copy is not asked instead. **So a login just changed is refused where it takes every decider**, until the change has
+reached them all, as a login just made already was. With `k=1` nothing differs: that one is trusted alone.
+
 **Tests:** `admin_test`, `auth_test`. Sabotage: `rekey-line-word-unread`, `rekey-line-drawn-anew`,
-`lost-again-line-drawn-anew`, `lost-again-counts-nothing`, `auth-nobody-let-in-by-a-grant`.
+`lost-again-line-drawn-anew`, `lost-again-counts-nothing`, `auth-nobody-let-in-by-a-grant`, `auth-k-of-any-answer`,
+`auth-apart-own-copy`.

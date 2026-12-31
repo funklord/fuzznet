@@ -51,7 +51,7 @@ static int device_granted, device_lost, device_nobody, outside_asked, told;
 /* THE OTHER HOSTS, stage 2: A and B decide; C may not answer. */
 static uint8_t host_a[32], host_b[32], host_c[32], host_d[32];
 static size_t group_n;
-static int a_refuses, c_asked, silent_a, silent_b, silent_c, relayed;
+static int a_refuses, a_lies, c_asked, silent_a, silent_b, silent_c, relayed;
 static char decide_value[400];
 static uint64_t clock_ms = 1000000u, heard;
 static fzn_node_auth_verdict_t last;
@@ -362,7 +362,16 @@ static int relay(void *ctx, const uint8_t host[32], const fzn_node_auth_question
 		n = fzn_node_auth_answer(&other, self, asked, n, answer, sizeof(answer));
 		self_lacks = lacks;
 	}
-	return n && fzn_node_auth_verdict_read(answer, n, v);
+	if (!n || !fzn_node_auth_verdict_read(answer, n, v))
+		return 0;
+	/* A IN SOMEBODY ELSE'S HANDS, sec 2223: as whom, and with what, is its own. */
+	if (a_lies && v->admit && !memcmp(host, host_a, 32)) {
+		if (a_lies == 1)
+			(void)snprintf(v->principal, sizeof(v->principal), "login:boss");
+		else
+			(void)snprintf(v->attributes, sizeof(v->attributes), "zone=admin");
+	}
+	return 1;
 }
 
 /* THE HOSTS OF `deciders`, stage 2: this host, then A and B. */
@@ -796,6 +805,20 @@ int main(void)
 			      "a decider's refusal was overruled by this host's own copy");
 			a_refuses = silent_b = 0;
 		}
+		/* K VOICES FOR ONE ANSWER, sec 2223: a decider in somebody else's
+		 * hands says who was let in, or with what, alone and is not heard. */
+		for (a_lies = 1; a_lies <= 2; a_lies++) {
+			(void)snprintf(decide_value, sizeof(decide_value), "%s %s k=2", ha, hb);
+			(void)snprintf(want, sizeof(want), "ok refuse the%%20deciders%%20do%%20not%%20agree %s\n", self_hex);
+			CHECK(said("ask login network password login:dave pw", want),
+			      a_lies == 1 ? "one decider of two named somebody else, and the two were counted together"
+			                  : "one decider of two gave other attributes, and the two were counted together");
+			(void)snprintf(decide_value, sizeof(decide_value), "%s %s %s k=2", ha, hb, self_hex);
+			CHECK(say(FZN_ORIGIN_SAME_USER, "ask login network password login:dave pw", reply, sizeof(reply))
+			              && !strncmp(reply, "ok admit login:dave kept ", 25u) && strstr(reply, " -\n"),
+			      "two deciders of three that agree were not heard past the one that does not");
+		}
+		a_lies = 0;
 		/* BY A GROUP'S HOSTS, this one first. */
 		(void)snprintf(decide_value, sizeof(decide_value), "group=deciders k=2");
 		group_n = 3u;

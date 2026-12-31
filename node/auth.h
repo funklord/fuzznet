@@ -487,8 +487,9 @@ int fzn_node_auth_decide_here(const fzn_node_auth_t *auth, const fzn_node_auth_q
  *                            and one person's guesses, lock and logins meet
  *                            on one host (each host's own where it decides
  *                            itself);
- *                            admitted once K admit, refused once K can no
- *                            longer; K 1 when unsaid, at most the hosts'
+ *                            admitted once K admit the same principal with
+ *                            the same attributes (sec 2223), refused once K
+ *                            can no longer; K 1 when unsaid, at most the hosts'
  *                            count. A setting's value holds three keys; the
  *                            same key twice is out of shape
  *   group=NAME [k=K]         the hosts of group NAME instead (sec 868), at

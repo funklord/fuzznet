@@ -2766,8 +2766,8 @@ SABOTAGES = [
 	(
 		"auth-stepped-verdict-lost",
 		"node/auth.c",
-		"\t\trelaying_took(d->q, &d->r, verdict);\n",
-		"\t\trelaying_took(d->q, &d->r, NULL);\n",
+		"\t\trelaying_took(d->auth, d->q, &d->r, verdict);\n",
+		"\t\trelaying_took(d->auth, d->q, &d->r, NULL);\n",
 		"auth_test, and live_call_waits g at its fixture: a decider's verdict, asked a step at a time, is taken as no answer -- sec 2050",
 	),
 	(
@@ -48851,6 +48851,20 @@ SABOTAGES = [
 		"\t\tif (!key_principal(auth, k, v->principal)) {\n",
 		"\t\tif (!key_principal(auth, k, v->principal) && 0) {\n",
 		"auth_test: a key that is nobody's now logs in by the grant made to it -- sec 2223",
+	),
+	(
+		"auth-k-of-any-answer",
+		"node/auth.c",
+		"\t\tsame += memcmp(r->voice[i], r->voice[voices], sizeof(r->voice[0])) == 0;\n",
+		"\t\tsame++;\n",
+		"auth_test: one decider of k says alone who was let in, or with what -- sec 2223",
+	),
+	(
+		"auth-apart-own-copy",
+		"node/auth.c",
+		"\tif (r->apart) {\n",
+		"\tif (0) {\n",
+		"auth_test: deciders that do not agree are read as too few, and this host lets in by its own copy -- sec 2223",
 	),
 ]
 
