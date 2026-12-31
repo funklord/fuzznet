@@ -1376,6 +1376,127 @@ static void test_a_withdrawal_naming_what_we_lack(void)
 	      "and it restored the pair anyway");
 }
 
+/* WHERE EVERY RECORD IS KEPT, sec 2220: one hand's word on one device, ten long at the most --
+ * revoked, the line moved, undone, revoked again -- and a host that hears any of it, in any
+ * order. TWO THINGS HOLD OF WHATEVER WAS HEARD: the order does not matter, and a host that has
+ * the last word says what it says, but for being revoked where it cannot know better. With all
+ * of it, or all but the first, a host says what the last word says. */
+static uint32_t dice(uint32_t n)
+{
+	static uint64_t seed = 2220u;
+
+	seed = seed * 6364136223846793005ull + 1442695040888963407ull;
+	return (uint32_t)(seed >> 33) % n;
+}
+
+struct word {
+	uint8_t bytes[FZN_REVOCATION_LEN], id[FZN_REVOCATION_ID_LEN];
+	int undo;
+};
+
+/* What a host makes of the `words` that `heard` has a bit for, in a random order. */
+static void hear(struct fixture *f, const struct word *words, size_t n, unsigned heard, fzn_revocation_t *out)
+{
+	fzn_revocation_kept_t kept[16];
+	fzn_revocation_record_t r;
+	size_t order[10], i;
+
+	memset(kept, 0xa5, sizeof(kept));
+	CHECK(fzn_revocation_store_init(&f->store, f->entries, 4) == FZN_CHAIN_OK
+	              && fzn_revocation_store_set_kept(&f->store, kept, 16u) == FZN_CHAIN_OK,
+	      "a store that keeps every record would not begin");
+	for (i = 0; i < n; i++)
+		order[i] = i;
+	for (i = n; i > 1u; i--) {
+		const size_t with = dice((uint32_t)i), was = order[i - 1u];
+
+		order[i - 1u] = order[with];
+		order[with] = was;
+	}
+	/* AND EACH TWICE, as a peer that is behind says a thing again. */
+	for (i = 0; i < 2u * n; i++)
+		if (heard >> order[i % n] & 1u)
+			CHECK(fzn_revocation_open(words[order[i % n]].bytes, FZN_REVOCATION_LEN, &r) == FZN_CHAIN_OK
+			              && fzn_revocation_admit(&f->store, fzn_revocation_offer_root(r), f->root, &f->sign, &HASH_OPS, NULL)
+			                         == FZN_CHAIN_OK,
+			      "word %zu of %zu was refused", order[i % n], n);
+	memset(out, 0, sizeof(*out));
+	if (f->store.used)
+		*out = f->entries[0];
+	out->kept = 0;
+}
+
+static void test_one_hands_words_in_any_order(void)
+{
+	struct fixture f;
+	struct word w[10];
+	fzn_cap_id_t cap;
+	uint8_t grantee[FZN_PUBKEY_LEN], cut[FZN_REVOCATION_ID_LEN];
+	size_t t, n, i, tries, wrong = 0, apart = 0, open = 0, shut = 0;
+
+	fixture_init(&f);
+	f.stub.identity = f.root[0];
+	key(grantee, 5);
+	capability_id(&cap, 7);
+	for (t = 0; t < 400u; t++) {
+		n = 1u + dice(10u);
+		for (i = 0; i < n; i++) {
+			fzn_chain_err_t err;
+
+			memset(cut, (int)(i + 1u), sizeof(cut));
+			w[i].undo = i && !w[i - 1u].undo && dice(2u);
+			/* THE TIME IT STATES IS ANYTHING, and decides nothing. */
+			if (!i)
+				err = fzn_revocation_issue(f.root, &cap, grantee, dice(9000u), 1u, cut, &f.sign, w[i].bytes);
+			else if (w[i].undo)
+				err = fzn_revocation_issue_withdrawal(f.root, &cap, grantee, dice(9000u), 1u, w[i - 1u].id, &f.sign, w[i].bytes);
+			else
+				err = fzn_revocation_reissue(f.root, &cap, grantee, dice(9000u), 1u, w[i - 1u].undo ? w[i - 2u].id : w[i - 1u].id,
+				                             cut, &f.sign, w[i].bytes);
+			CHECK(err == FZN_CHAIN_OK && stub_hash(NULL, w[i].id, sizeof(w[i].id), w[i].bytes, FZN_REVOCATION_LEN), "fixture: word %zu", i);
+		}
+		for (tries = 0; tries < 20u; tries++) {
+			const unsigned all = (1u << n) - 1u, last = 1u << (n - 1u);
+			const unsigned heard = tries < 5u ? all : tries < 8u && n > 1u ? all & ~1u : dice(all) + 1u;
+			fzn_revocation_t one, two;
+
+			hear(&f, w, n, heard, &one);
+			hear(&f, w, n, heard, &two);
+			apart += memcmp(&one, &two, sizeof(one)) != 0;
+			if (heard & last) {
+				wrong += !w[n - 1u].undo && one.withdrawn;
+				wrong += tries < 8u && (one.withdrawn != (uint8_t)w[n - 1u].undo || memcmp(one.held, w[n - 1u].id, sizeof(one.held)) != 0);
+				wrong += tries < 5u && one.lives != (w[n - 1u].undo ? 0u : 1u);
+			}
+			open += one.withdrawn != 0;
+			shut += one.withdrawn == 0;
+		}
+	}
+	CHECK(!apart, "%zu times two orders of the same words came to two answers", apart);
+	CHECK(!wrong, "%zu times a host that had the last word did not go by it", wrong);
+	CHECK(open > 1000u && shut > 1000u, "%zu let in and %zu out is too few to say so", open, shut);
+
+	/* A HOST THAT WAS OFF for the second of three, and heard the first, the third and its undo:
+	 * the device is in, as at a host that heard them all, and not out for good. */
+	{
+		fzn_revocation_t one;
+
+		CHECK(fzn_revocation_issue(f.root, &cap, grantee, 9u, 1u, NULL, &f.sign, w[0].bytes) == FZN_CHAIN_OK
+		              && stub_hash(NULL, w[0].id, sizeof(w[0].id), w[0].bytes, FZN_REVOCATION_LEN)
+		              && fzn_revocation_reissue(f.root, &cap, grantee, 8u, 1u, w[0].id, cut, &f.sign, w[1].bytes) == FZN_CHAIN_OK
+		              && stub_hash(NULL, w[1].id, sizeof(w[1].id), w[1].bytes, FZN_REVOCATION_LEN)
+		              && fzn_revocation_reissue(f.root, &cap, grantee, 7u, 1u, w[1].id, NULL, &f.sign, w[2].bytes) == FZN_CHAIN_OK
+		              && stub_hash(NULL, w[2].id, sizeof(w[2].id), w[2].bytes, FZN_REVOCATION_LEN)
+		              && fzn_revocation_issue_withdrawal(f.root, &cap, grantee, 6u, 1u, w[2].id, &f.sign, w[3].bytes) == FZN_CHAIN_OK,
+		      "fixture: three and an undo");
+		hear(&f, w, 4u, 0xdu, &one);
+		CHECK(one.withdrawn, "a host that missed one of three keeps the device out that was let in again");
+		hear(&f, w, 4u, 0x5u, &one);
+		CHECK(!one.withdrawn && one.lives == 1u && memcmp(one.held, w[2].id, sizeof(one.held)) == 0,
+		      "a host that missed one of three holds the device to the first line, not to the last");
+	}
+}
+
 static void test_admits_a_signed_revocation(void)
 {
 	struct fixture f;
@@ -3943,6 +4064,27 @@ static void test_a_revoked_keys_acts_stand_to_the_cut(void)
 	      "undoing the revocation did not bring every act back");
 	CHECK(fzn_revocation_store_set_acts(NULL, &acts) == FZN_CHAIN_ERR_MALFORMED,
 	      "set_acts took no store");
+
+	/* TWO LINES OF ONE HAND, and nothing here to say which came last, sec 2220: each names a
+	 * record that has not come. Both hold, whichever the entry is known by. */
+	{
+		fzn_revocation_kept_t kept[8];
+		uint8_t lost[2][FZN_REVOCATION_ID_LEN], i;
+
+		for (i = 0; i < 16u; i++) {
+			memset(lost[0], 0x40 + i, sizeof(lost[0]));
+			memset(lost[1], 0x80 + i, sizeof(lost[1]));
+			CHECK(fzn_revocation_store_init(&f.store, f.entries, 4) == FZN_CHAIN_OK
+			              && fzn_revocation_store_set_kept(&f.store, kept, 8u) == FZN_CHAIN_OK
+			              && fzn_revocation_store_set_acts(&f.store, &acts) == FZN_CHAIN_OK
+			              && vote_cut(&f, 0, &cap, &first, i & 1u ? e_a : e_c, lost[0], again) == FZN_CHAIN_OK
+			              && vote_cut(&f, 0, &cap, &first, i & 1u ? e_c : e_a, lost[1], again) == FZN_CHAIN_OK
+			              && f.store.used == 1u && f.entries[0].lives == 2u,
+			      "fixture: two lines of one hand");
+			CHECK(stands(&f, &cap, a, sizeof(a)) && !stands(&f, &cap, b, sizeof(b)),
+			      "an act past one of two lines stood by the other");
+		}
+	}
 }
 
 /* A ROOT THAT IS NOBODY'S ANCESTOR, sec 406. Genesis root 0 adds root 9,
@@ -4795,6 +4937,7 @@ int main(void)
 	test_a_missed_round_heals_on_the_next_revocation();
 	test_a_withdrawal_that_overtakes_its_revocation();
 	test_a_withdrawal_naming_what_we_lack();
+	test_one_hands_words_in_any_order();
 	test_admits_a_signed_revocation();
 	test_a_carrier_cannot_invent_one();
 	test_hearing_it_twice_is_not_an_error();

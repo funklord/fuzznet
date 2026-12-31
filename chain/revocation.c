@@ -700,6 +700,19 @@ static int comes_after(const fzn_revocation_kept_t *s, const fzn_revocation_kept
 	return s != r && is_id(s->names, r->held);
 }
 
+/* WHETHER ANYTHING AMONG THE `n` CAME AFTER SOMETHING ELSE: a withdrawal, or a revocation that
+ * names one before it. Then one that names nothing is not the last word, whatever it is that
+ * came between: its signer had said nothing of the device yet when it said that. */
+static int past_the_first(const fzn_revocation_kept_t *const *said, size_t n)
+{
+	size_t i;
+
+	for (i = 0; i < n; i++)
+		if (said[i]->withdrawal || !all_zero(said[i]->names, FZN_REVOCATION_ID_LEN))
+			return 1;
+	return 0;
+}
+
 /* WHAT THE RECORDS OF `entry` SAY, into `out`'s last-word fields, in whatever order they came:
  * REVOKED while one of its revocations has nothing after it, and otherwise undone by the
  * withdrawal nothing follows. With `counting` only those a removed root's line leaves it.
@@ -711,13 +724,15 @@ static int records_say(const fzn_revocation_store_t *store, const fzn_revocation
 	const fzn_revocation_kept_t *said[FZN_REVOCATION_KEPT_MAX], *k, *best = NULL;
 	size_t n = 0, i, j;
 	uint32_t at;
+	int more;
 
 	for (at = entry->kept; (k = kept_at(store, at)) != NULL && n < FZN_REVOCATION_KEPT_MAX; at = k->next)
 		if (!counting || store->roots->counts(store->roots->ctx, entry->issuer, k->held))
 			said[n++] = k;
+	more = past_the_first(said, n);
 	out->lives = 0;
 	for (i = 0; i < n; i++) {
-		int after = 0;
+		int after = more && all_zero(said[i]->names, FZN_REVOCATION_ID_LEN);
 
 		if (said[i]->withdrawal)
 			continue;

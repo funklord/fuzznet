@@ -208,6 +208,7 @@ typedef struct node {
 	fzn_node_apply_t ap;
 	fzn_revocation_store_t revs;
 	fzn_revocation_t rev_entries[16];
+	fzn_revocation_kept_t kept[32];
 	fzn_revocation_admin_t admins[8];
 	fzn_revocation_confirm_t confirms[16];
 	fzn_node_roots_t roots;
@@ -229,6 +230,7 @@ static int node_up(node_t *n)
 	n->store.remove = mem_remove;
 	n->store.ctx = &n->mem;
 	if (fzn_revocation_store_init(&n->revs, n->rev_entries, 16) != FZN_CHAIN_OK
+	    || fzn_revocation_store_set_kept(&n->revs, n->kept, 32u) != FZN_CHAIN_OK
 	    || fzn_revocation_store_set_quorum(&n->revs, 2u, &admin_cap, n->admins, 8u)
 	               != FZN_CHAIN_OK
 	    || fzn_revocation_store_set_confirmations(&n->revs, n->confirms, 16u, &HASH)

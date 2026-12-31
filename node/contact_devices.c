@@ -2253,6 +2253,7 @@ struct fzn_contact_estate {
 	fzn_revocation_t *entries;
 	fzn_revocation_admin_t *admins;
 	fzn_revocation_confirm_t *confirms;
+	fzn_revocation_kept_t *kept;
 	/* What the walk gathered for the owner, admitted once the tables are
 	 * sized. */
 	fzn_contact_estate_item_t *items;
@@ -2884,8 +2885,12 @@ fzn_contact_estate_t *fzn_contact_estate_open(const fzn_persist_ops_t *store,
 	e->entries = calloc(room, sizeof(*e->entries));
 	e->admins = calloc(room, sizeof(*e->admins));
 	e->confirms = calloc(n_confirms + 8u, sizeof(*e->confirms));
-	if (!e->entries || !e->admins || !e->confirms
+	/* EVERY RECORD, sec 2220: two of the contact's hosts may tell two of one device, and
+	 * which was listed first is not to matter. */
+	e->kept = calloc(room, sizeof(*e->kept));
+	if (!e->entries || !e->admins || !e->confirms || !e->kept
 	    || fzn_revocation_store_init(&e->store, e->entries, room) != FZN_CHAIN_OK
+	    || fzn_revocation_store_set_kept(&e->store, e->kept, room) != FZN_CHAIN_OK
 	    || fzn_revocation_store_set_quorum(&e->store, e->k, admin, e->admins, room)
 	               != FZN_CHAIN_OK
 	    || fzn_revocation_store_set_roots(&e->store, &e->ops, hash) != FZN_CHAIN_OK
@@ -3029,6 +3034,7 @@ void fzn_contact_estate_close(fzn_contact_estate_t *e)
 	free(e->entries);
 	free(e->admins);
 	free(e->confirms);
+	free(e->kept);
 	fzn_node_trusted_free(&e->trusted);
 	free(e->vote_at);
 	free(e);

@@ -48311,6 +48311,20 @@ SABOTAGES = [
 		"\t\tif (records[i].settled && !records[i].halt && follows(records, count, &records[i], now, least))\n",
 		"whoever finds a phone lost a year ago undoes everything the machine let in since, by one change; trusted_test, trusted_set_test -- sec 2220",
 	),
+	(
+		"the-first-word-stands-beside-the-rest",
+		"chain/revocation.c",
+		"\tmore = past_the_first(said, n);\n",
+		"\tmore = 0;\n",
+		"a host that missed one line of three keeps a tablet out that was let in again, for good; revocation_test, trusted_test -- sec 2220",
+	),
+	(
+		"one-line-of-two-holds",
+		"chain/revocation.c",
+		"\tif (entry->withdrawn || entry->lives <= 1u || !records_say(store, entry, root, &was, lives))\n",
+		"\tif (1)\n",
+		"where two revocations stand and nothing says which came last, what the stolen device did between their lines counts by the name of one; revocation_test -- sec 2220",
+	),
 ]
 
 

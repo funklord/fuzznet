@@ -113091,8 +113091,30 @@ settled goes, whatever comes later**, an answer included; the week and the month
 (`tool/auth_set.py`) did not know of settling, which is why no case had this: one record in four of those that could have
 stood for good has now, and the C judges all 3000 as the model does.
 
+**A tablet let in again stayed out where a host had missed one of three.** A person revokes a tablet, moves the line back
+to before it was stolen, then takes back all it did, and lets it in again when it is found. Each names the one before it.
+A host that had not heard the second refused the third, and then the undo of it, as naming something it did not know, and
+was left with the first: out for good, at the first line, where the others had it in. A revocation over an *undone* one
+had been let through on any name since sec 359; over a live one it had not. **It is taken now, whatever it names**, and
+where it stands among the rest is told by the names alone: what a record names came before it, and one that names nothing
+came before everything else its signer said. Where that does not say which of two came last, both hold: the device is out,
+and what it did counts only where both lines let it.
+
+*Not by the time a record states:* its signer writes that, and a clock may be wrong or lie. *What whoever has an old key can
+still do* is therefore this. **Without the key**, replaying what was once said: a record is one record however often it
+comes, and is followed by what followed it, so it moves nothing at a host that has the rest; at one that lacks what came
+after, it is what that host would have believed anyway, until the rest comes in the signer's own stream, where it stands
+behind it. One that missed a whole revocation and undo between two others is the exception, and errs to out: it
+has two live and cannot tell their order until the one between comes. **With the key, before anybody has taken it out**:
+all that the key could do, as ever. **With it, after**: nothing it signs past its line counts, whatever time it states and
+whatever it names, and nothing it signs pushes out what was said before.
+*Rejected:* the later time stated wins, which hands the choice to a thief who writes a later one. *Rejected:* a host
+fetches the record it lacks: it comes by itself, and until it does the host must say something.
+
 **Tests:** `trusted_test` `test_an_admin_voted_out`, every order of what was signed at a host each. Sabotage:
 `an-admin-voted-out-ranks-as-one`, `an-act-of-before-asks-who-stands-now`. `test_what_was_said_before_the_line`, started again
 from the disk each time: `what-a-root-said-before-its-line-is-gone`, `what-a-root-said-before-is-not-saved`,
 `the-vote-in-force-is-not-put-in-its-row`, `the-last-thing-kept-is-an-undo`. `test_a_fallbacks_word_settled`,
-`trusted_set_test` with the model's cases, `make model`: `a-late-answer-undoes-what-is-settled`.
+`trusted_set_test` with the model's cases, `make model`: `a-late-answer-undoes-what-is-settled`. `revocation_test`
+`test_one_hands_words_in_any_order`, 400 histories of up to ten heard in part, in any order, twice over, and
+`test_a_line_moved_unheard`: `the-first-word-stands-beside-the-rest`, `one-line-of-two-holds`. `votes_fuzz` keeps every record too.

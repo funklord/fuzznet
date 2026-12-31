@@ -1626,6 +1626,37 @@ static void test_an_admin_voted_out(void)
 	done(h, 1u);
 }
 
+/* A HOST THAT WAS OFF WHILE THE LINE WAS MOVED. A revokes the tablet T, moves the line back to
+ * before it was stolen, revokes it whole, and lets it in again when it is found. Each names the
+ * one before; `gap` is one that never comes to this host. It refused the third for naming one it
+ * had not heard of, and the undo with it, and kept the tablet out for good. */
+static void ask_gap(struct judging *j, char out[SAID])
+{
+	(void)snprintf(out, SAID, "out %d, row %c", out_now(j), row_now(j));
+}
+
+static void test_a_line_moved_unheard(void)
+{
+	struct host *h[1];
+	size_t gap;
+
+	for (gap = 1; gap < 3u; gap++) {
+		say_start(h, 1u);
+		say_revoke(A, T, &member_cap);
+		say_after(A, 0u, 1);
+		say_after(A, 1u, 1);
+		if (gap == 2u)
+			say_after(A, 2u, 1);
+		say_after(A, n_made - 1u, 0);
+		memmove(&made[1], &made[1u + gap], (n_made - 1u - gap) * sizeof(made[0]));
+		n_made -= gap;
+		say_in_every_order("let in again, a line or two unheard", ask_gap, "out 0, row W");
+		n_made--;
+		say_in_every_order("the last line, those before it unheard", ask_gap, "out 1, row R");
+		done(h, 1u);
+	}
+}
+
 /* WHAT A ROOT SAID BEFORE ITS LINE STANDS, whatever was signed with its key after. B revokes a
  * tablet; B is stolen, and whoever has it undoes that; A takes B out at the last thing B did
  * itself. The undo does not count, and what it was written over was the only copy of what does:
@@ -1740,6 +1771,7 @@ int main(void)
 	test_far_from_the_first();
 	test_an_admin_voted_out();
 	test_what_was_said_before_the_line();
+	test_a_line_moved_unheard();
 	cleared(dir);
 	CHECK(rmdir(empty) == 0, "the quiet journal wrote something");
 	printf("trusted_test: %d checks, %d failure(s)\n", checks, failures);
