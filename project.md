@@ -114323,3 +114323,23 @@ again. Listing what was let go apart from what is held: a host from before would
 
 **Tests:** `buckets_test` (`test_many_items_at_once`, `test_a_peer_that_withholds`, the gate's), the golden vectors,
 `live_trimmed_away`. Sabotage: `many-items-*`.
+
+## 2254. A sibling that is off is asked after ever more seldom, 2026-12-31 {#asked-after-seldom}
+Status:  settled 2026-12-31
+Decides: asked-after-seldom
+
+**The log of the ml350's node held 507,000 warnings, "an introduction for H refused: that host has not said where it is"**, two a
+second. A sibling that gives no answer is to be introduced (sec 623), and up to four of the others (sec 1902) were asked the
+way to it, every round, for as long as it was off. Each that did not know warned of it. In an estate of hundreds that is every
+host, times each it finds silent, times four, a minute.
+
+- **Where nobody knows the way, or names the one that just failed, they are asked again after half as long as it has been
+  silent**, 16 minutes at the most. The first two rounds are as before: one that has only moved says hello at once.
+- **One that comes back asks for this host itself**, and is introduced by that, as both are told.
+- **It is asked for no more once it answers.** It stood due until the next introduction before.
+- **"Has not said where it is" is said at debug**, of an introduction and of a relay. What else is refused stays a warning.
+
+In 90 s of rounds of 5 s: 17 asks before, 7 now. *Not changed:* a contact's host is asked after once for each line that went
+unanswered (sec 698).
+
+**Tests:** `live_asked_after`. Sabotage: `asked-after-every-round`.

@@ -35955,6 +35955,13 @@ SABOTAGES = [
 		"what a caller is not let have is given it among many; buckets_test -- sec 2253",
 	),
 	(
+		"asked-after-every-round",
+		"node/daemon.c",
+		"if (!in || !in->due || mono_ms() < in->again_ms)",
+		"if (!in || !in->due)",
+		"the way to a host that is off is asked of four others every round; live_asked_after -- sec 2254",
+	),
+	(
 		"machine-named-a-minute-late",
 		"node/daemon.c",
 		"\t\tnext = now + MACHINE_ALONE_MS;\n",

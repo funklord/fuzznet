@@ -10446,6 +10446,8 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@timeout 480 python3 tool/live_via.py $(FUZZNETD) $(BRIDGE)
 	@timeout 450 python3 tool/live_tcp.py $(FUZZNETD) $(BRIDGE)
 	@timeout 550 python3 tool/live_introduce_phone.py $(FUZZNETD)
+	@# ONE THAT IS OFF is not asked after every round, sec 2254.
+	@TMPDIR=/dev/shm timeout 290 python3 tool/live_asked_after.py $(BUILD_DIR)/faults/fuzznetd
 	@# A FRESH HOST'S FIRST CALL to one gone, held once, sec 1890.
 	@timeout 150 python3 tool/live_call_cold.py $(FUZZNETD)
 	@# A SOCKET TAKEN AWAY WITH ITS DIRECTORY, at a last logout, sec 1887.

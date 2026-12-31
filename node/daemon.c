@@ -13705,9 +13705,12 @@ static struct introduced {
 	uint64_t until;
 	int due;
 	uint64_t due_ms; /* since when, `mono_ms` */
+	uint64_t again_ms; /* and nobody knowing where it is, when they are asked again (sec 2254) */
 } introduced[FZND_INTRO_MAX];
 /* ONE NOBODY COULD INTRODUCE for two rounds and more gives its place up to another. */
 #define FZND_INTRO_DUE_MS 150000u
+/* AND THE LONGEST until a sibling nobody knew the way to is asked after again, sec 2254. */
+#define FZND_INTRO_AGAIN_MS 960000u
 
 static struct introduced *intro_of(const uint8_t key[FZN_PUBKEY_LEN], int make)
 {
@@ -18364,10 +18367,18 @@ static void intro_note_silent(struct pull_target *pulls, size_t from, size_t to)
 		if (silent_peer(&pulls[i]) && !pulls[i].resting) {
 			struct introduced *in = intro_of(pulls[i].node, 1);
 
-			if (in && !in->due)
+			if (in && !in->due) {
 				in->due_ms = mono_ms();
+				in->again_ms = 0;
+			}
 			if (in)
 				in->due = 1;
+		} else if (answered_this_round(&pulls[i])) {
+			/* THERE AFTER ALL: nobody is asked where it is. */
+			struct introduced *in = intro_of(pulls[i].node, 0);
+
+			if (in)
+				in->due = 0;
 		}
 }
 
@@ -18426,7 +18437,7 @@ static void introduce_siblings(struct pull_target *pulls, size_t npulls_base, si
 		size_t len = 0, tried;
 		int introduced_by = 0;
 
-		if (!in || !in->due)
+		if (!in || !in->due || mono_ms() < in->again_ms)
 			continue;
 		if (tick_near())
 			return;
@@ -18510,8 +18521,16 @@ static void introduce_siblings(struct pull_target *pulls, size_t npulls_base, si
 				    status_said(reply, len, said, sizeof(said)));
 			}
 		}
-		if (!introduced_by)
+		/* NOBODY KNOWS, sec 2254: most often it is off, and up to four were asked of it every
+		 * round for as long as it was. Asked again after half as long as it has been so. One
+		 * that is back asks the others for this host, which is told of it by that. */
+		if (!introduced_by) {
+			const uint64_t so_far = (mono_ms() - in->due_ms) / 2u;
+
+			if (tried)
+				in->again_ms = mono_ms() + (so_far < FZND_INTRO_AGAIN_MS ? so_far : FZND_INTRO_AGAIN_MS);
 			continue;
+		}
 		in->due = 0;
 		(void)snprintf(in->host, sizeof(in->host), "%s", host);
 		in->port = (uint16_t)port;
@@ -67949,6 +67968,16 @@ static int relayed_frame_charged(void *ctx, const uint8_t owner[FZN_PUBKEY_LEN],
 	return relay_charge(owner, bytes, wall_clock());
 }
 
+/* THE WAY TO A HOST THAT NEVER SAID HELLO HERE, asked for: it is off, or says hello elsewhere,
+ * and one of a few asked. Nothing is wrong, and a warning each filled a log with half a million
+ * (sec 2254); what else is refused is a warning. */
+static const char NOT_SAID_WHERE[] = "that host has not said where it is";
+
+static fzn_entry_level_t refused_level(const char *why)
+{
+	return why == NOT_SAID_WHERE ? FZN_ENTRY_DEBUG : FZN_ENTRY_WARNING;
+}
+
 /* A SESSION'S WAYS, sec 1045: the asker and the other end, each by its handle,
  * judged as a relayed frame is -- this host relaying at all, for its estate and
  * its contacts, one hop -- and the other end seen lately; charged to the asker's
@@ -67976,7 +68005,7 @@ static size_t relay_session_remote(const uint8_t *sender, const uint8_t *request
 	}
 	if (!no && (!fzn_node_relay_where(&relay_tables, request + 2, &to, &when)
 	            || when + FZND_RELAY_SEEN_S < now))
-		no = "that host has not said where it is";
+		no = NOT_SAID_WHERE;
 	if (!no && !relay_charge(sender, FZN_RELAY_SESSION_LEN, now))
 		no = "over this host's relay quota";
 	if (!no && !fzn_node_relay_session(&relay_tables, st->asking_from,
@@ -67985,7 +68014,7 @@ static size_t relay_session_remote(const uint8_t *sender, const uint8_t *request
 	                                   sender))
 		no = "the session's ways would not keep";
 	if (no) {
-		say(FZN_ENTRY_WARNING, "node/peer", "a relay for %02x%02x%02x%02x refused: %s",
+		say(refused_level(no), "node/peer", "a relay for %02x%02x%02x%02x refused: %s",
 		    sender[0], sender[1], sender[2], sender[3], no);
 		return fzn_status_write(reply, reply_cap, FZN_STATUS_DENIED, no);
 	}
@@ -68356,7 +68385,7 @@ static size_t relay_remote(void *ctx, const uint8_t *sender, const uint8_t *requ
 	 * never reads it (sec 622) -- this line is the only place the reason is
 	 * seen. */
 #define RELAY_NO(text)                                                                     \
-	(say(FZN_ENTRY_WARNING, "node/peer", "a relay for %02x%02x%02x%02x refused: %s",       \
+	(say(refused_level(text), "node/peer", "a relay for %02x%02x%02x%02x refused: %s",       \
 	     sender[0], sender[1], sender[2], sender[3], text),                                 \
 	 fzn_status_write(reply, reply_cap, FZN_STATUS_DENIED, text))
 	/* WHO MAY, judged in `node/relay.c` (sec 762), in the order it was
@@ -68385,7 +68414,7 @@ static size_t relay_remote(void *ctx, const uint8_t *sender, const uint8_t *requ
 	}
 	if (!fzn_node_relay_where(&relay_tables, request + 2, &to, &when)
 	    || when + FZND_RELAY_SEEN_S < now)
-		return RELAY_NO("that host has not said where it is");
+		return RELAY_NO(NOT_SAID_WHERE);
 	if (!relay_charge(sender, inner_len, now))
 		return RELAY_NO("over this host's relay quota");
 	memcpy(frame, request + FZND_RELAY_HEAD_LEN, inner_len);
@@ -68417,7 +68446,7 @@ static size_t introduce_remote(const uint8_t *sender, const uint8_t *request,
 	uint16_t port = 0;
 
 #define INTRO_NO(text)                                                                     \
-	(say(FZN_ENTRY_WARNING, "node/peer", "an introduction for %02x%02x%02x%02x refused: %s", \
+	(say(refused_level(text), "node/peer", "an introduction for %02x%02x%02x%02x refused: %s", \
 	     sender[0], sender[1], sender[2], sender[3], text),                                 \
 	 fzn_status_write(reply, reply_cap, FZN_STATUS_DENIED, text))
 #define INTRO_MALFORMED(text)                                                              \
@@ -68450,7 +68479,7 @@ static size_t introduce_remote(const uint8_t *sender, const uint8_t *request,
 		}
 		if (!fzn_node_relay_where(&relay_tables, request + 2, &at, &when)
 		    || when + FZND_RELAY_SEEN_S < now || fzn_udp_addr_text(&at, host, &port) != FZN_UDP_OK)
-			return INTRO_NO("that host has not said where it is");
+			return INTRO_NO(NOT_SAID_WHERE);
 		/* ONE THAT IS HERE BY TCP is nowhere else, sec 1898, nor is an asker that is: the
 		 * two go on through this host. */
 		if (fzn_stream_is(host)
