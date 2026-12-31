@@ -5488,8 +5488,8 @@ SABOTAGES = [
 	(
 		"index-shifted-before-counted",
 		"messages/messages.c",
-		"|| !entry_write(m, contact, n, &last)\n\t    || !save_number(m, \"count\", contact, n + 1u) || !shift_up(m, contact, p, n) ||",
-		"\n\t    || !shift_up(m, contact, p, n) || !save_number(m, \"count\", contact, n + 1u) ||",
+		"|| !entry_write(m, contact, n, &last)\n\t    || !save_number(m, \"count\", contact, n + 1u) || !shift_up(m, contact, p, n)\n",
+		"\n\t    || !shift_up(m, contact, p, n) || !save_number(m, \"count\", contact, n + 1u)\n",
 		"a stop as a line is put in among others loses the last of them; messages_test -- sec 2184",
 	),
 	(
@@ -22010,7 +22010,7 @@ SABOTAGES = [
 	(
 		"messages-keep-once",
 		"messages/messages.c",
-		"\tif (line_marked(m, contact, last->direction, last->id))\n\t\treturn row_settled(m, contact, device, seq, last->direction, last->id, yields);\n\t/* INDEXED AND NOT MARKED: a cut between the two, or a store from before marks. Marked\n\t * now, as a line is found by its mark (sec 2170). */\n\tif (recently_indexed(",
+		"\tif (line_marked(m, contact, last->direction, last->id))\n\t\treturn filed_sooner(m, contact, last->direction, last->id, written_at)\n\t\t       && row_settled(m, contact, device, seq, last->direction, last->id, yields);\n\t/* INDEXED AND NOT MARKED: a cut between the two, or a store from before marks. Marked\n\t * now, as a line is found by its mark (sec 2170). */\n\tif (recently_indexed(",
 		"\tif (0 && recently_indexed(",
 		"a line two devices wrote is kept twice, a row nothing indexes -- sec 536",
 	),
@@ -26520,7 +26520,7 @@ SABOTAGES = [
 	(
 		"messages-a-marked-line-is-not-kept-again",
 		"messages/messages.c",
-		"\tif (line_marked(m, contact, last->direction, last->id))\n\t\treturn row_settled(m, contact, device, seq, last->direction, last->id, yields);\n",
+		"\tif (line_marked(m, contact, last->direction, last->id))\n\t\treturn filed_sooner(m, contact, last->direction, last->id, written_at)\n\t\t       && row_settled(m, contact, device, seq, last->direction, last->id, yields);\n",
 		"",
 		"a line two devices wrote, the second long after, is kept and listed twice -- sec 575",
 	),
@@ -28109,23 +28109,23 @@ SABOTAGES = [
 	(
 		"messages-written-order",
 		"messages/messages.c",
-		"\tif (n == 0u || !after_at(m, contact, n - 1u, stime, direction, id))\n",
-		"\tif (1 || n == 0u || !after_at(m, contact, n - 1u, stime, direction, id))\n",
+		"\tif (n == 0u || !after_at(m, contact, n - 1u, at, direction, id))\n",
+		"\tif (1 || n == 0u || !after_at(m, contact, n - 1u, at, direction, id))\n",
 		"a conversation is in the order each host learned it, and a read mark means another line on each; "
 		"messages_test, live_late_lines -- secs 725, 1987",
 	),
 	(
 		"messages-alls-name-the-line",
 		"messages/messages.c",
-		"!shift_up(m, contact, p, n) || !all_append(m, device, seq))",
-		"!shift_up(m, contact, p, n) || !all_append(m, contact, p))",
+		"(fresh && !all_append(m, e->device, e->seq))",
+		"(fresh && !all_append(m, contact, p))",
 		"everyone's listing names no line, or the wrong one, for a line put in its place; messages_test -- sec 1987",
 	),
 	(
 		"messages-placed-however-far-back",
 		"messages/messages.c",
-		"\tlo = 0u;\n\thi = n - 1u;\n",
-		"\tlo = n > 64u ? n - 64u : 0u;\n\thi = n - 1u;\n",
+		"\tfor (n--; lo < n;) {\n",
+		"\tfor (lo = n > 64u ? n - 64u : 0u, n--; lo < n;) {\n",
 		"a line written before a conversation's last 64 is put among them, out of place for good, and a read "
 		"mark means another line on each device; messages_test -- sec 1987",
 	),
@@ -28186,8 +28186,8 @@ SABOTAGES = [
 	(
 		"messages-order-by-the-writers-stamp",
 		"messages/messages.c",
-		"\tif (stime != b->stime)\n\t\treturn stime < b->stime;\n",
-		"\treturn 0;\n\tif (stime != b->stime)\n\t\treturn stime < b->stime;\n",
+		"\tif (at != b_at)\n\t\treturn at < b_at;\n",
+		"\treturn 0;\n\tif (at != b_at)\n\t\treturn at < b_at;\n",
 		"two hosts that filed a contact's lines in opposite orders list them in those orders, "
 		"and a read position means a different thing on each; messages_test -- sec 744",
 	),
@@ -31191,7 +31191,7 @@ SABOTAGES = [
 	(
 		"groups-seal-to-hosts-lacking",
 		"node/groups.c",
-		"\t\t\tif (held->hosts[i].keyed_epoch != cur && !sealed_nothing(g, held, &held->hosts[i]))\n",
+		"\t\t\tif (held->hosts[i].keyed_epoch != cur && !passed_by(g, held, &held->hosts[i]))\n",
 		"\t\t\tif (0)\n",
 		"a host joining after the epoch began is never sealed it -- sec 627",
 	),
@@ -46635,7 +46635,7 @@ SABOTAGES = [
 	(
 		"fade-by-the-term-it-was-written-under",
 		"messages/messages.c",
-		"for (i = f->n; i > 0u && f->t[i - 1u].since > s->stime; i--)",
+		"for (i = f->n; i > 0u && f->t[i - 1u].since > placed(s); i--)",
 		"for (i = f->n; i > 0u && 0; i--)",
 		"lines go, or stay, by what was said after they were written; messages_test -- sec 2160",
 	),
@@ -47470,8 +47470,8 @@ SABOTAGES = [
 	(
 		'away-named-from-before',
 		'messages/messages.c',
-		'&& s.stime > from->after)\n',
-		'&& s.stime >= from->after)\n',
+		'&& placed(&s) > from->after)\n',
+		'&& placed(&s) >= from->after)\n',
 		'a group put away comes back by the line that was its last as it was put away; messages_test -- sec 2168',
 	),
 	(
