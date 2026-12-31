@@ -111,6 +111,8 @@ static QString slot_label(fzn_persist_slot_t slot)
 		return QStringLiteral("note history");
 	case FZN_PERSIST_HOST_HEARD:
 		return QStringLiteral("host heard");
+	case FZN_PERSIST_LAST_WAY:
+		return QStringLiteral("last way");
 	case FZN_PERSIST_ROUTING:
 		return QStringLiteral("routing");
 	case FZN_PERSIST_CONTACT_DEVICE:

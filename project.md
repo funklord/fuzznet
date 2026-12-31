@@ -112839,13 +112839,7 @@ What stopped her, stood still or was not said is mended below, in the order she 
 **Left:**
 
 - **An address chosen stays when the network changes**, until a code or a card is next made: `net/address` is a
-  pin. Contacts are met again all the same, as they have an address to be dialled at. The tablet, which joined by
-  a code and was never asked for one, was not, once the phone's backup was restored on another: a line written on
-  the new phone was not on it after ten minutes, and nothing said so. Giving the tablet's address on the new
-  phone, under *Your other hosts*, mends it within half a minute; giving the phone's on the tablet is refused
-  ("this setter may not set that"), as it is not in charge.
-- A host started again holds no address for a device that joined it, until that one's round or hello (sec 1607's
-  heard way is in memory): what is written there meanwhile waits, 41 and 51 s measured.
+  pin. The person's own devices are met again all the same (sec 2218).
 - **A name is asked where a device joins** (2026-12-31, was left here): one never named read "no name, 9cfdfd2a" on
   every other. `fzn_pair_view` has it beside the code, filled with what the system calls the device (Android's own
   device name or the model, a host name elsewhere), or with the name it has. It is set before the code is handed
@@ -113010,3 +113004,43 @@ while the restore is unpacked. Sabotage: `settled-by-a-command-beside-the-host`,
 `log-rules-in-one-slice`, `log-rules-forget-each-round`;
 `notes_store_test`: `import-one-of-two-of-a-name`, `import-again-what-was-changed-here`;
 `held_test`: `held-one-stream-stops-all`, `held-refused-stream-asked-again`.
+
+## 2218. A device is met again where it was last heard, 2026-12-30 {#last-way-kept}
+
+Status:  settled 2026-12-30
+Decides: last-way-kept
+
+**Why.** A tablet that joined by a code is asked for no address, and where it was heard was in memory. The phone
+started again had no way to it until the tablet's own round, 41 and 51 s on; the phone's backup restored on another
+had none at all, the tablet went on asking the old one, and ten minutes later neither had met the other
+(sec 2208).
+
+- **Where each host of the estate was last heard is a row in the store** (`node/last_way.h`,
+  `FZN_PERSIST_LAST_WAY`, `node/last_way_row.situ`), and so in a backup: its address and port, and since when.
+  Kept from its hello, or from the round it answers where it says none. Of the estate's own hosts alone, and not
+  of one reached as a person said or over TCP, where what comes is this end of a bridge.
+- **It is the last way asked**: after what a person said, a way heard, an introduction and `net/address`, for a
+  round's targets and what is pushed to them, for the one ask of `own_way`, and for a host given at the start.
+  Its first use is in the log, at note.
+- **An address that does not answer is asked in turn with it**, and whichever answers is kept to: one more
+  comparison where the way is chosen, and it mends an address set wrongly. In an estate past one round's turn the
+  address alone is asked, as what a host did last time is kept only from one round to the next.
+- **At rest it costs nothing**: the rows are read once, and a hello from where a host was is a comparison in memory.
+  Another way is written once the one kept has been quiet for a minute, so that a host heard by a cable and by its
+  wifi is not written for ever, and at most each ten minutes for a host, for a NAT that gives it a port anew.
+- **Forgotten once the estate has taken the host out**, looked at 64 a round. One marked lost here alone is kept, as
+  it is still rung (sec 2194).
+- **`list sibling` says the way a host is asked at.** It gave only an introduction or `net/address`, so "not known"
+  was said of a tablet in touch a second ago. What is left without one has none, and *Your other hosts* says so,
+  with what mends it: its address, set there. Not of one heard within two minutes, which is in touch by its own asking.
+
+*Rejected:* the rows loaded as introductions: those are asked first and out of turn, which in an estate of a
+thousand is all of them at once. `net/address` written for the host by whoever heard it: that is the host's own word.
+
+**Tests:** `last_way_test`, `hosts_view_test`, `live_last_way` (the walk's own case). Sabotage:
+`last-way-not-asked`, `last-way-never-in-turn`, `last-way-kept-of-one-out`, `last-way-not-stored`,
+`last-way-written-at-each-port`, `last-way-to-and-fro`, `gui-hosts-no-way-unsaid`,
+`gui-hosts-no-way-though-it-asks`.
+
+**Left:** where both devices have moved since either heard the other, neither has a way: they are met again on one
+network by its probe, or by a third that knows both.

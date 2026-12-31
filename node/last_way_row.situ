@@ -1,0 +1,19 @@
+// Where a host of this user's estate was last heard, as kept in persist slot
+// FZN_PERSIST_LAST_WAY, keyed by that host's key: project.md sec 2218. The last
+// way it is asked at, after a restart or a restore, where nothing newer is known.
+// node/last_way.c reads and writes it through the code situ generates from this;
+// `last_way_row`, so that the generated file's name meets no source's (sec 1313).
+//
+// What the schema cannot say and the reader checks: an address is one
+// `fzn_udp_addr_text` writes, digits, letters and `.-:`.
+
+target buffer;
+endian big;
+
+struct last_way {
+	u8   version [must_eq = 1];
+	u64  since_us;                          // when it was first heard there, microseconds since 1970, UTC
+	u16  port [min = 1];
+	u8   address_len [min = 1, max = 45];
+	u8   address[address_len];
+}

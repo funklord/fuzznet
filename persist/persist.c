@@ -560,6 +560,7 @@ int fzn_persist_slot_is_core(fzn_persist_slot_t slot)
 	case FZN_PERSIST_RULE_LOAD:
 	case FZN_PERSIST_MESSAGE_LETGO:
 	case FZN_PERSIST_RING_REFUSED:
+	case FZN_PERSIST_LAST_WAY:
 	case FZN_PERSIST_MESSAGE_SLIP:
 		return 0;
 	default:
@@ -640,6 +641,7 @@ fzn_rank_t fzn_persist_slot_rank(fzn_persist_slot_t slot)
 	case FZN_PERSIST_HOST_UNLINKED:
 	case FZN_PERSIST_LOST:
 	case FZN_PERSIST_RING_REFUSED:
+	case FZN_PERSIST_LAST_WAY:
 		return FZN_RANK_CONTROL;
 	default:
 		return FZN_RANK_IDENTITY;

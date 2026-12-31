@@ -218,6 +218,7 @@
 #include <fuzznet/node/settings.h>
 #include <fuzznet/node/siblings.h>
 #include <fuzznet/node/heard.h>
+#include <fuzznet/node/last_way.h>
 #include <fuzznet/node/events.h>
 #include <fuzznet/node/routing.h>
 #include <fuzznet/node/contact_devices.h>

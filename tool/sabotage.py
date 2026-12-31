@@ -48206,6 +48206,62 @@ SABOTAGES = [
 	 """		if (is_one_of(r, what) && !roots.isEmpty())
 """,
 	 "a file that came to the library after its question was asked is shared or removed with those it was about; library_view_test 'a file that came after the question was shared' -- sec 2209"),
+	(
+		"last-way-not-asked",
+		"node/daemon.c",
+		"\t\t\t\tif (last && (!told || ",
+		"\t\t\t\tif (0 && last && (!told || ",
+		"a phone started again, or restored on another, does not ask the tablet that joined it by a code; live_last_way a and b -- sec 2218",
+	),
+	(
+		"last-way-never-in-turn",
+		"node/daemon.c",
+		"same_way(&at, asked_at) == !failed;\n",
+		"0;\n",
+		"a device whose address was set wrongly is asked there for ever, though it is known where it was heard; live_last_way c -- sec 2218",
+	),
+	(
+		"last-way-kept-of-one-out",
+		"node/daemon.c",
+		"\t\tlast_ways_tend();\n",
+		"",
+		"where a device taken out of the estate was heard is kept for good; live_last_way d -- sec 2218",
+	),
+	(
+		"last-way-not-stored",
+		"node/last_way.c",
+		"\treturn w->store->save(w->store->ctx, FZN_PERSIST_LAST_WAY, host, blob, wrote) ? ",
+		"\treturn 1 ? ",
+		"where a host was last heard is in memory alone, and gone at a restart; last_way_test -- sec 2218",
+	),
+	(
+		"last-way-written-at-each-port",
+		"node/last_way.c",
+		"now_ms - r->written_ms < FZN_LAST_WAY_EVERY_MS ? ",
+		"0 ? ",
+		"a host whose NAT gives it a port anew is written to the disk each time; last_way_test -- sec 2218",
+	),
+	(
+		"last-way-to-and-fro",
+		"node/last_way.c",
+		"\tif (r->heard_ms && now_ms - r->heard_ms < FZN_LAST_WAY_QUIET_MS)\n\t\treturn FZN_LAST_WAY_SAME;\n",
+		"",
+		"a host heard by a cable and by its wifi is written each ten minutes for good; last_way_test -- sec 2218",
+	),
+	(
+		"gui-hosts-no-way-unsaid",
+		"gui/hosts_view.cpp",
+		"\t\t\tunreached << (name.isEmpty()",
+		"\t\t\tif (false) unreached << (name.isEmpty()",
+		"a device this one has no way to stands in the list as any other, and nothing says what mends it; hosts_view_test -- sec 2218",
+	),
+	(
+		"gui-hosts-no-way-though-it-asks",
+		"gui/hosts_view.cpp",
+		" && (h->heard_s < 0 || h->heard_s > UNREACHED_S))",
+		")",
+		"a device in touch by its own asking is said to be out of reach; hosts_view_test -- sec 2218",
+	),
 ]
 
 

@@ -74,6 +74,8 @@ static int spare_late;
 /* A SPARE MADE AND NOT ANSWERED FOR (sec 2028). */
 static int spare_silent;
 static int secret_work = 1, hand_busy;
+static const char *desk_heard;
+static int desk_at;
 static int backed_up_at, backup_refused, spare_made, spare_refused, halted_by_desk, trusted_k = 1, secret_state, spare_in_hand;
 /* THIS HOST'S MARKS OF THE SPARES IT SHOWED, sec 2055, by `spare/written/` and
  * the first 32 hex of the key, kept across the views a test makes as a node
@@ -164,6 +166,10 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok\n");
 	if (!strncmp(line, "set admin ", 10))
 		return (size_t)snprintf(reply, cap, "malformed that chain does not verify\n");
+	/* THE DESK PAIRED and no way to it, sec 2218, last heard so many seconds ago, or never. */
+	if (!strcmp(line, "list sibling 0") && desk_heard)
+		return (size_t)snprintf(reply, cap, "ok 2 0 %s,-,unlinked,-,phone %s,%s,paired,%s,desk\n", PHONE, DESK,
+		                        desk_at ? "192.0.2.9:4000" : "-", desk_heard);
 	if (!strcmp(line, "list sibling 0"))
 		return (size_t)snprintf(reply, cap, phone_out ? "ok 2 0 %s,192.0.2.4:4000,%s,9,- %s,-,unpaired,-,%s\n" : "ok 2 0 %s,192.0.2.4:4000,%s,9,phone %s,-,unpaired,-,%s\n",
 		                        PHONE, phone_out ? "out" : phone_unlinked ? "unlinked" : "paired", DESK, twins ? "phone" : "desk");
@@ -423,6 +429,23 @@ int main(int argc, char **argv)
 	              && v.rows() == QStringList({ "phone | 0a0a000000000000 | 192.0.2.4:4000 | yes",
 	                                           "desk | 0b0b000000000000 | not known | no" }),
 	      "the hosts were not listed with their keys, addresses and pairing");
+
+	/* ONE THIS DEVICE HAS NO WAY TO, sec 2218: said, with what mends it. Not one unlinked, not
+	 * one that asks here and did lately, and not one with a way. */
+	CHECK(v.unreached().isEmpty(), "a host not paired was said to be out of reach");
+	desk_heard = "-";
+	CHECK(v.refresh() && v.unreached().startsWith("This device does not know where to find desk,")
+	              && v.unreached().endsWith("press \"Set address\"."),
+	      "a device no way is known to was not said");
+	desk_heard = "700";
+	CHECK(v.refresh() && v.unreached().contains("desk"), "one long silent with no way to it was not said");
+	desk_heard = "30";
+	CHECK(v.refresh() && v.unreached().isEmpty(), "one that asked here lately was said to be out of reach");
+	desk_heard = "700";
+	desk_at = 1;
+	CHECK(v.refresh() && v.unreached().isEmpty(), "one with a way was said to have none");
+	desk_heard = nullptr;
+	CHECK(v.refresh(), "fixture: the hosts as before");
 
 	v.select(1);
 	CHECK(v.address_text().isEmpty(), "a host with no address offered one");

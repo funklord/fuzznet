@@ -173,6 +173,11 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	set_lost_page(tr("Machines"));
 	set_join_page(tr("Devices"));
 
+	/* ONE NO WAY IS KNOWN TO, sec 2218, said over the box that mends it. */
+	m_unreached = fzn_plain_label(this);
+	m_unreached->setWordWrap(true);
+	m_unreached->hide();
+
 	auto *where = new QHBoxLayout;
 	where->addWidget(m_address, 1);
 	where->addWidget(m_set);
@@ -193,6 +198,7 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_power->hide();
 	col->addWidget(m_power);
 	col->addWidget(m_table, 1);
+	col->addWidget(m_unreached);
 	col->addLayout(where);
 	col->addLayout(over);
 	col->addLayout(again);
@@ -564,6 +570,8 @@ void fzn_hosts_view::read_self()
 
 QString fzn_hosts_view::held() const { return m_held->text(); }
 
+QString fzn_hosts_view::unreached() const { return m_unreached->isHidden() ? QString() : m_unreached->text(); }
+
 void fzn_hosts_view::set_name_text(const QString &name)
 {
 	m_name->setText(name);
@@ -660,6 +668,9 @@ void fzn_hosts_view::on_log(std::function<void(const QString &line)> log) { m_lo
 
 void fzn_hosts_view::on_capabilities_changed(std::function<void()> changed) { m_capabilities_changed = std::move(changed); }
 
+/* HEARD WITHIN THESE SECONDS, one with no way to it is in touch by its own asking: two rounds. */
+#define UNREACHED_S 120
+
 bool fzn_hosts_view::refresh()
 {
 	auto *hosts = new fzn_gui_siblings;
@@ -680,6 +691,7 @@ bool fzn_hosts_view::refresh()
 	m_table->setRowCount((int)hosts->count);
 	m_row_keys.clear();
 	m_row_unlinked.clear();
+	QStringList unreached;
 	for (i = 0; i < hosts->count; i++) {
 		const fzn_rpc_sibling_entry_t *h = &hosts->entries[i];
 		/* BY THE NAME IT HAD, as the estate tree does: one marked lost is nameless here, what it
@@ -703,7 +715,17 @@ bool fzn_hosts_view::refresh()
 		                                                 : h->valid ? tr("yes") : tr("no")));
 		m_row_keys << key;
 		m_row_unlinked << (h->unlinked != 0);
+		/* NO WAY TO IT, and not one that only asks and did lately (sec 2218): restored on
+		 * another phone, a device was not met by its tablet, and nothing said so. */
+		if (!h->address_len && h->valid && !h->out && !h->unlinked && (h->heard_s < 0 || h->heard_s > UNREACHED_S))
+			unreached << (name.isEmpty() ? key.left(8) : name);
 	}
+	m_unreached->setText(unreached.isEmpty()
+	                             ? QString()
+	                             : tr("This device does not know where to find %1, so nothing goes between them until it gets in "
+	                                  "touch. To mend that now, choose it above, type its address and press \"%2\".")
+	                                       .arg(unreached.join(QStringLiteral(", ")), m_set->text()));
+	m_unreached->setVisible(!unreached.isEmpty());
 	say(hosts->count ? QString() : tr("This user has no other host yet."));
 	read_backed_up();
 	read_spares();

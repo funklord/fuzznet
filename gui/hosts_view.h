@@ -89,6 +89,8 @@ public:
 	/* WHAT THIS HOST HOLDS, sec 1505: each capability its chains grant it,
 	 * and whether it is usable, read with the host itself. */
 	QString held() const;
+	/* Which of this user's devices this one has no way to, and what mends it; empty for none. */
+	QString unreached() const;
 
 	/* WHAT A PERSON DOES, public because a headless test cannot click. */
 	void select(int row);
@@ -252,6 +254,7 @@ private:
 	QLineEdit *m_name;
 	QPushButton *m_rename;
 	QLineEdit *m_address, *m_ssh;
+	QLabel *m_unreached; /* those no way is known to, sec 2218 */
 	QPushButton *m_set, *m_ssh_set;
 	QPushButton *m_refresh;
 	QLineEdit *m_backup_pass, *m_backup_again;

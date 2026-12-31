@@ -495,13 +495,18 @@ typedef enum fzn_persist_slot {
 	 * ticked or added in a list another shares, until the sharer has it. STORE:
 	 * lost, it was never done. `node/notes.c` keeps it. sec 2195. */
 	FZN_PERSIST_NOTE_ASKED = 86u,
+	/* Per host of this user's estate, keyed by its key: where it was last heard,
+	 * the last way it is asked at once this daemon is started again or restored
+	 * elsewhere. STORE: lost, it is met when it says hello here.
+	 * `node/last_way.h` keeps it. sec 2218. */
+	FZN_PERSIST_LAST_WAY = 87u,
 } fzn_persist_slot_t;
 
 /* ONE PAST THE HIGHEST SLOT, for a caller that walks every slot: the
  * operation journal's snapshot (sec 524) lists each in turn. A slot added
  * above moves it, and persist_test holds it to the highest slot its core
  * and store lists name. */
-#define FZN_PERSIST_SLOT_END 87u
+#define FZN_PERSIST_SLOT_END 88u
 
 /* WHAT GOES FIRST WHEN THINGS GET HAIRY, sec 917: every kind of data a host
  * holds has a rank, and traffic has the same ones (`node/pressure.h`). Lowest

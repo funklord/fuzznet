@@ -131,6 +131,7 @@
 #include "messages.h"
 #include "apply.h"
 #include "heard.h"
+#include "last_way.h"
 #ifdef FZN_LOG_PACK_ON
 #include "log_buckets.h"
 #include "piece_buckets.h"
@@ -9057,6 +9058,8 @@ static int routing_take(const char *host, uint8_t *reply, size_t len,
 	return 1;
 }
 
+static void last_way_note(const uint8_t key[FZN_PUBKEY_LEN], const fzn_udp_addr_t *at, int by_round);
+
 /* EVERY PEER OF THE ESTATE THAT ANSWERED THIS ROUND, HEARD, secs 601 and
  * 616: what a keeper of a piece, and the writer of a line, are judged gone
  * by. Each round, whatever this build keeps. */
@@ -9072,6 +9075,10 @@ static void mark_heard(struct pull_target *pulls, size_t npulls)
 			continue;
 		if (!silent_peer(&pulls[t]))
 			(void)fzn_heard_mark(node_apply.store, pulls[t].pairing.node, now_us);
+		/* AND WHERE, sec 2218: not one whose answer a relay carried, nor one out of reach there. */
+		if (!pulls[t].gone && !pulls[t].resting && answered_lately(&pulls[t]) && !missed_last_ask(&pulls[t])
+		    && !pulls[t].caller.via_set && pulls[t].caller.node.len)
+			last_way_note(pulls[t].pairing.node, &pulls[t].caller.node, 1);
 		/* AND BY WHICH WAY the next round asks it, sec 1898. */
 		if (!pulls[t].gone)
 			tcp_round(pulls[t].pairing.node, !silent_peer(&pulls[t]));
@@ -16915,6 +16922,114 @@ static void targets_gone(struct pull_target *pulls, size_t npulls_base)
 static int heard_way(const uint8_t who[FZN_PUBKEY_LEN], const fzn_udp_addr_t *asked_at, int failed,
                      char seen[FZN_UDP_HOST_MAX], uint16_t *seen_port);
 
+/* ---- where each host of this user's was last heard, sec 2218 ------------------------
+ *
+ * What `heard_way` knows is of this run. A device that joined by a code has said no address, so a
+ * host started again had no way to it until that one's own round, 41 and 51 s on, and a backup
+ * restored on another phone none at all: neither met the other, and nothing said so. So where
+ * each was last heard is kept (node/last_way.h), and is the LAST way asked, after a way a person
+ * said, one heard, one introduced and `net/address`. */
+static fzn_last_ways_t last_ways;
+static int contact_family;
+
+static fzn_last_way_t *last_way_of(const uint8_t host[FZN_PUBKEY_LEN])
+{
+	const int read = last_ways.loaded;
+	fzn_last_way_t *r;
+
+	if (!node_apply.store)
+		return NULL;
+	last_ways.store = node_apply.store;
+	r = fzn_last_way_of(&last_ways, host);
+	if (!read && (last_ways.n || last_ways.unread))
+		say(last_ways.unread ? FZN_ENTRY_WARNING : FZN_ENTRY_INFO, "node/siblings",
+		    "where %zu host(s) of this user's were last heard is read; %zu would not read", last_ways.n, last_ways.unread);
+	return r;
+}
+
+/* ASKED THERE from now, said once until it is heard again. */
+static void last_way_used(fzn_last_way_t *r)
+{
+	if (r->said)
+		return;
+	r->said = 1;
+	say(FZN_ENTRY_NOTE, "node/siblings", "%02x%02x%02x%02x is asked where it was last heard, %s port %u, first heard there at %llu: "
+	    "nothing newer is known, or it does not answer there", r->host[0], r->host[1], r->host[2], r->host[3], r->at,
+	    (unsigned)r->port, (unsigned long long)(r->since_us / 1000000u));
+}
+
+/* `key` HEARD at `at`, by its hello, or as it answered this host's round there. Only one of this
+ * user's estate, and not one reached as a person said or over TCP: what comes from that is this
+ * end of a bridge, and no way to it. A hello's word goes before the round's. */
+static void last_way_note(const uint8_t key[FZN_PUBKEY_LEN], const fzn_udp_addr_t *at, int by_round)
+{
+	char host[FZN_UDP_HOST_MAX], other[FZN_NODE_SETTINGS_HOST_MAX + 1u];
+	uint16_t port = 0, other_port = 0;
+	fzn_udp_addr_t hello;
+	uint64_t when = 0;
+	fzn_last_way_err_t err;
+
+	if (!node_apply.store || !node_apply.capability || !contact_id || memcmp(key, contact_id->pubkey, FZN_PUBKEY_LEN) == 0
+	    || fzn_udp_addr_text(at, host, &port) != FZN_UDP_OK)
+		return;
+	(void)last_way_of(key);
+	if (fzn_last_way_news(&last_ways, key, host, port, mono_ms()) != FZN_LAST_WAY_OK
+	    || !fzn_node_apply_holds(&node_apply, key, node_apply.capability)
+	    || (by_round && fzn_node_relay_where(&relay_tables, key, &hello, &when)) || ssh_via(key, other, &other_port)
+	    || fzn_node_settings_via(&node_settings, key, other, &other_port) || tcp_via(key, other, &other_port))
+		return;
+	err = fzn_last_way_heard(&last_ways, key, host, port, wall_ms() * 1000u, mono_ms());
+	if (err == FZN_LAST_WAY_OK)
+		say(FZN_ENTRY_INFO, "node/siblings", "%02x%02x%02x%02x was last heard at %s port %u, by its %s: kept, to be met there "
+		    "again after a restart", key[0], key[1], key[2], key[3], host, (unsigned)port, by_round ? "answer" : "hello");
+	else
+		say(FZN_ENTRY_WARNING, "node/siblings", "where %02x%02x%02x%02x was heard, %s port %u, could not be kept (%s): after a "
+		    "restart it is met only once it says hello", key[0], key[1], key[2], key[3], host, (unsigned)port,
+		    err == FZN_LAST_WAY_MEMORY ? "no memory" : "the store would not write");
+}
+
+/* WHETHER THE LAST WAY IS TO BE ASKED now, beside another: asked there, it answered; asked at the
+ * other, it did not. */
+static int last_way_turn(const fzn_last_way_t *r, const fzn_udp_addr_t *asked_at, int failed)
+{
+	fzn_udp_addr_t at;
+
+	return fzn_udp_resolve(contact_family, r->at, r->port, &at) == FZN_UDP_OK && same_way(&at, asked_at) == !failed;
+}
+
+/* THOSE TAKEN OUT OF THE ESTATE forgotten, a few each round, so that an estate of a thousand is
+ * looked through in a quarter of an hour. One only marked lost here is kept: it is still rung
+ * (`own_way`), and it is out once the others say so. */
+#define FZND_LAST_WAYS_A_ROUND 64u
+static void last_ways_tend(void)
+{
+	static size_t next;
+	uint8_t hops[FZN_CHAIN_MAX_HOPS][FZN_HOP_LEN], host[FZN_PUBKEY_LEN];
+	size_t i, hop_n;
+
+	if (!node_apply.store || !node_apply.capability || !contact_id)
+		return;
+	(void)last_way_of(contact_id->pubkey);
+	for (i = 0; i < FZND_LAST_WAYS_A_ROUND && i < last_ways.n; i++) {
+		next = next < last_ways.n ? next : 0u;
+		memcpy(host, last_ways.row[next].host, FZN_PUBKEY_LEN);
+		/* A CHAIN THAT HOLDS NO MORE, and not one not read yet. */
+		if (!fzn_node_apply_chain(&node_apply, host, node_apply.capability, hops, &hop_n)
+		    || fzn_node_apply_holds(&node_apply, host, node_apply.capability)) {
+			next++;
+			continue;
+		}
+		if (fzn_last_way_forget(&last_ways, host)) {
+			say(FZN_ENTRY_INFO, "node/siblings", "%02x%02x%02x%02x is of this estate no more: where it was last heard is "
+			    "forgotten", host[0], host[1], host[2], host[3]);
+			continue;
+		}
+		say(FZN_ENTRY_WARNING, "node/siblings", "where %02x%02x%02x%02x, out of this estate, was last heard could not be "
+		    "removed: tried again in a later round", host[0], host[1], host[2], host[3]);
+		next++;
+	}
+}
+
 /* WHERE THIS ROUND'S TURN OF SIBLINGS BEGINS, sec 964: an estate holds
  * as many machines as its user has, and a round asks
  * FZND_SIBLING_TARGETS_MAX of them, so each round asks the next ones,
@@ -17108,6 +17223,7 @@ static size_t siblings_anew(struct pull_target *pulls, size_t npulls, int family
 		sibling_drawn = 1;
 	}
 	if (new_turn) {
+		last_ways_tend();
 		asked_each_pick(turn);
 		sibling_from = sibling_next;
 		siblings_listed = n ? n - 1u : 0u;
@@ -17120,8 +17236,9 @@ static size_t siblings_anew(struct pull_target *pulls, size_t npulls, int family
 			struct pull_target *pt = &pulls[npulls + built];
 			struct introduced *in;
 			struct asked_each *each;
+			fzn_last_way_t *last;
 			uint16_t port = 0;
-			int fd, intro, by_hello = 0, via;
+			int fd, intro, by_hello = 0, via, told;
 
 			i = pass ? (sibling_from + j) % n : j;
 			in = intro_of(hosts[i], 0);
@@ -17171,9 +17288,18 @@ static size_t siblings_anew(struct pull_target *pulls, size_t npulls, int family
 			} else if (intro) {
 				(void)snprintf(sibling_hosts[built], sizeof(sibling_hosts[built]), "%s", in->host);
 				port = in->port;
-			} else if (!fzn_node_settings_address(&node_settings, hosts[i], sibling_hosts[built],
-			                                      &port)) {
-				continue;
+			} else {
+				told = fzn_node_settings_address(&node_settings, hosts[i], sibling_hosts[built], &port);
+				last = last_way_of(hosts[i]);
+				/* THE LAST WAY LAST, sec 2218: where it says no address, or where that
+				 * went unanswered -- in turn, and kept to while it is the one that answers. */
+				if (last && (!told || (t < n_carried && last_way_turn(last, &carried[t].asked_at, carried[t].failed)))) {
+					(void)snprintf(sibling_hosts[built], sizeof(sibling_hosts[built]), "%s", last->at);
+					port = last->port;
+					last_way_used(last);
+				} else if (!told) {
+					continue;
+				}
 			}
 			if (fzn_node_pairing_load(node_apply.store, hosts[i], &pt->pairing) != FZN_PERSIST_OK)
 				continue;
@@ -17263,7 +17389,7 @@ static int sibling_unasked(const struct pull_target *pulls, size_t npulls, const
 		if (ssh_via(hosts[i], host, &port) || fzn_node_settings_via(&node_settings, hosts[i], host, &port)
 		    || tcp_via(hosts[i], host, &port) || heard_way(hosts[i], NULL, 0, host, &port)
 		    || (in && in->until > now && in->port)
-		    || fzn_node_settings_address(&node_settings, hosts[i], host, &port)) {
+		    || fzn_node_settings_address(&node_settings, hosts[i], host, &port) || last_way_of(hosts[i])) {
 			say(FZN_ENTRY_INFO, "node/siblings", "%02x%02x%02x%02x has a way now and is in no turn: a round soon",
 			    hosts[i][0], hosts[i][1], hosts[i][2], hosts[i][3]);
 			return 1;
@@ -17553,6 +17679,7 @@ static void sibling_fact_of(const uint8_t *host, uint64_t now, uint64_t now_us,
                             struct sibling_fact *f)
 {
 	struct introduced *in = intro_of(host, 0);
+	const fzn_last_way_t *last;
 	fzn_node_pairing_t pairing;
 	uint8_t value[FZN_SETTING_VALUE_MAX];
 	fzn_setting_rank_t rank;
@@ -17563,11 +17690,18 @@ static void sibling_fact_of(const uint8_t *host, uint64_t now, uint64_t now_us,
 	memset(f, 0, sizeof(*f));
 	if (in && in->until > now && in->port)
 		(void)snprintf(f->where, sizeof(f->where), "%s:%u", in->host, (unsigned)in->port);
-	else if (fzn_node_settings_address(&node_settings, host, f->where, &port)) {
+	/* ELSE AS IT IS ASKED, sec 2218: by a way a person said, where it is heard, or where it last
+	 * was. "Not known" was said of every device joined by a code, in touch a second ago, and so
+	 * nothing told one that no way is held to. */
+	else if (fzn_node_settings_address(&node_settings, host, f->where, &port) || ssh_via(host, f->where, &port)
+	         || fzn_node_settings_via(&node_settings, host, f->where, &port) || tcp_via(host, f->where, &port)
+	         || heard_way(host, NULL, 0, f->where, &port)) {
 		size_t w = strlen(f->where);
 
 		(void)snprintf(f->where + w, sizeof(f->where) - w, ":%u", (unsigned)port);
-	} else
+	} else if ((last = last_way_of(host)) != NULL)
+		(void)snprintf(f->where, sizeof(f->where), "%s:%u", last->at, (unsigned)last->port);
+	else
 		f->where[0] = '\0';
 	f->unlinked = fzn_node_siblings_unlinked(node_apply.store, host, NULL);
 	f->out = host_out(host);
@@ -57527,6 +57661,7 @@ static size_t ring_call(void *ctx, const uint8_t *caller, const fzn_peer_t *peer
  * Its socket is the caller's to close. */
 static int own_way(const uint8_t host[FZN_PUBKEY_LEN], struct pull_target *pt, char at[FZN_NODE_SETTINGS_HOST_MAX + 1u])
 {
+	fzn_last_way_t *last;
 	uint16_t port = 0;
 
 	memset(pt, 0, sizeof(*pt));
@@ -57534,8 +57669,13 @@ static int own_way(const uint8_t host[FZN_PUBKEY_LEN], struct pull_target *pt, c
 	if (!node_apply.store || !contact_id || !contact_aead_ops || !contact_rng_ops)
 		return 0;
 	if (!ssh_via(host, at, &port) && !fzn_node_settings_via(&node_settings, host, at, &port) && !tcp_via(host, at, &port)
-	    && !heard_way(host, NULL, 0, at, &port) && !fzn_node_settings_address(&node_settings, host, at, &port))
-		return 0;
+	    && !heard_way(host, NULL, 0, at, &port) && !fzn_node_settings_address(&node_settings, host, at, &port)) {
+		if (!(last = last_way_of(host)))
+			return 0;
+		(void)snprintf(at, FZN_NODE_SETTINGS_HOST_MAX + 1u, "%s", last->at);
+		port = last->port;
+		last_way_used(last);
+	}
 	if (fzn_node_pairing_load(node_apply.store, host, &pt->pairing) != FZN_PERSIST_OK)
 		return 0;
 	memcpy(pt->node, host, FZN_PUBKEY_LEN);
@@ -65943,7 +66083,7 @@ static struct base_way {
 	const char *host;
 	long port;
 	fzn_udp_addr_t node;
-	int turned, by_hello;
+	int turned, by_hello, by_last;
 	char here[FZN_NODE_SETTINGS_HOST_MAX + 1u];
 } base_ways[FZND_ROUND_TARGETS_MAX];
 
@@ -72224,6 +72364,7 @@ static void hello_noted(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], const fzn_
 	if (!reach_ready())
 		return;
 	reach_learn(key, FZN_REACH_SERVING, at, FZN_REACH_HELLO, now);
+	last_way_note(key, at, 0);
 	if (fzn_reach_begun(&reach_table, key, at, now, &silent_s))
 		leg_heard_again(key, at, silent_s);
 	relayed_heard(key, at);
@@ -72240,7 +72381,8 @@ static void base_target_way(struct pull_target *pt, struct base_way *w)
 	char host[FZN_NODE_SETTINGS_HOST_MAX + 1u];
 	fzn_udp_addr_t node;
 	uint16_t port = 0;
-	int how = 0; /* 1 a way said, 2 where it says hello from */
+	int how = 0; /* 1 a way said, 2 where it says hello from, 3 where it was last heard */
+	fzn_last_way_t *last;
 
 	if (ssh_via(pt->pairing.node, host, &port) || fzn_node_settings_via(&node_settings, pt->pairing.node, host, &port)
 	    || tcp_via(pt->pairing.node, host, &port))
@@ -72258,6 +72400,14 @@ static void base_target_way(struct pull_target *pt, struct base_way *w)
 	         && (silent_peer(pt) || !answered_lately(pt) || missed_last_ask(pt) || (w->turned && w->by_hello))
 	         && target_heard_way(pt, host, &port))
 		how = 2;
+	/* AND WHERE IT WAS LAST HEARD, sec 2218, in turn with where it was told to be. */
+	else if (!pt->resting && (silent_peer(pt) || missed_last_ask(pt)) != (w->turned && w->by_last)
+	         && (last = last_way_of(pt->pairing.node)) != NULL) {
+		how = 3;
+		(void)snprintf(host, sizeof(host), "%s", last->at);
+		port = last->port;
+		last_way_used(last);
+	}
 	if (how) {
 		if (fzn_udp_resolve(contact_family, host, port, &node) != FZN_UDP_OK) {
 			say(FZN_ENTRY_WARNING, "node/round", "%s port %u, the way to %02x%02x%02x%02x, is no address here: asked where it "
@@ -72271,6 +72421,7 @@ static void base_target_way(struct pull_target *pt, struct base_way *w)
 			w->turned = 1;
 		}
 		w->by_hello = how == 2;
+		w->by_last = how == 3;
 		(void)snprintf(w->here, sizeof(w->here), "%s", host);
 		pt->host = w->here;
 		pt->port = (long)port;
@@ -72279,7 +72430,7 @@ static void base_target_way(struct pull_target *pt, struct base_way *w)
 		pt->host = w->host;
 		pt->port = w->port;
 		pt->caller.node = w->node;
-		w->turned = w->by_hello = 0;
+		w->turned = w->by_hello = w->by_last = 0;
 	}
 }
 
