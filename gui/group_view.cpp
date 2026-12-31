@@ -5,6 +5,7 @@
 #include <qtkit/qtkit_field.h>
 #include <qtkit/qtkit_flow_layout.h>
 #include "contrast.h"
+#include "face.h"
 #include "compact.h"
 #include "count_words.h"
 #include "answer_near.h"
@@ -47,7 +48,8 @@ static QString failed_words(const fzn_gui_rpc *r)
 }
 
 fzn_group_view::fzn_group_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent)
-    : QWidget(parent), m_rpc(new fzn_gui_rpc), m_admin(false)
+    : QWidget(parent), m_rpc(new fzn_gui_rpc), m_faces(new fzn_faces(this, ask, ask_ctx, [this]() { draw_faces(); })),
+      m_admin(false)
 {
 	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
 
@@ -184,7 +186,21 @@ fzn_group_view::fzn_group_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	fzn_answer_near(this, m_status);
 }
 
-fzn_group_view::~fzn_group_view() { delete m_rpc; }
+fzn_group_view::~fzn_group_view()
+{
+	delete m_faces;
+	delete m_rpc;
+}
+
+/* EVERY FACE DRAWN, the rows left where they are. */
+void fzn_group_view::draw_faces()
+{
+	m_faces->on_rows(m_members);
+}
+
+void fzn_group_view::picture_event(const QString &) { m_faces->picture_event(); }
+
+void fzn_group_view::answer_binary(fzn_rpc_binary_answer_t answer, void *ctx) { m_faces->answer_binary(answer, ctx); }
 
 void fzn_group_view::set_group(const QString &name)
 {
@@ -283,11 +299,15 @@ bool fzn_group_view::refresh()
 		item->setData(ROLE_NAME, you ? QString() : !name.isEmpty() ? name : key);
 		item->setData(ROLE_SAID, you ? QString() : !name.isEmpty() ? name : tr("the member %1").arg(key.left(16)));
 		item->setData(ROLE_ADMIN, (bool)m->admin);
+		/* THIS PERSON'S OWN PICTURE beside "you", kept by the key of no one. */
+		fzn_faces::of_row(item, name, you ? fzn_faces::own() : QByteArray((const char *)m->root_pubkey, 32));
 		if (!badge.isEmpty() && stale)
 			item->setForeground(fzn_dim(palette()));
 		if (!name.isEmpty())
 			in.insert(name);
 	}
+	m_faces->look();
+	draw_faces();
 	/* THE CONTACTS TO ADD, PUT BACK ONLY WHEN THEY DIFFER and never while
 	 * their list is open (sec 1989, as sec 1735's choosers): a host's poll
 	 * that cleared and filled them closed the list a person had open, or

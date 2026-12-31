@@ -8,6 +8,7 @@
 
 #include "../call_view.h"
 #include "shot.h"
+#include "picture_node.h"
 
 #include <QApplication>
 #include <QPushButton>
@@ -327,6 +328,36 @@ int main(int argc, char **argv)
 		CHECK(opened == "bob" && !rang[0], "a double click did not open the conversation, or rang");
 		fzn_test_shot(&p, "call_view_past");
 		/* OLDER ONES, the chosen one kept; and at the end no more of them. */
+		/* WHOSE CALL IT WAS, by their face, sec 2232; a group's by its mark, and one of
+		 * nobody known by a head. */
+		{
+			picture_node pictures;
+			const auto on_row = [&](QListWidget *of, int row) {
+				return of->item(row) ? of->item(row)->icon().pixmap(of->iconSize()).toImage() : QImage();
+			};
+			const auto middle = [](const QImage &i) { return i.isNull() ? QColor() : i.pixelColor(i.width() * 3 / 4, i.height() / 2); };
+			auto *now = p.findChild<QListWidget *>();
+			char had[sizeof live];
+
+			CHECK(!on_row(list, 0).isNull() && !on_row(list, 1).isNull() && on_row(list, 0) != on_row(list, 1)
+			              && on_row(list, 2) != on_row(list, 1),
+			      "a group's past call, bob's and somebody's look the same");
+			pictures.add(QByteArray::fromHex(BOB), picture_bytes(QColor(0, 90, 0)));
+			/* AND ONE THAT IS NOBODY'S, said of the group's id. */
+			pictures.add(QByteArray::fromHex(CREW), picture_bytes(QColor(120, 0, 0)));
+			p.answer_binary(picture_node::answer, &pictures);
+			p.picture_event("bob");
+			CHECK(picture_until([&]() { return middle(on_row(list, 1)) == QColor(0, 90, 0); }), "bob's picture is not on his past call");
+			CHECK(middle(on_row(list, 0)) != QColor(0, 90, 0) && middle(on_row(list, 0)) != QColor(120, 0, 0),
+			      "a group's call has a face");
+			memcpy(had, live, sizeof had);
+			snprintf(live, sizeof live, "1 " IN ",ringing-in,3," BOB);
+			CHECK(p.refresh() && now != list && now->count() == 1 && middle(on_row(now, 0)) == QColor(0, 90, 0),
+			      "bob rings, and his face is not on the call");
+			fzn_test_shot(&p, "call_view_faces");
+			memcpy(live, had, sizeof live);
+			(void)p.refresh();
+		}
 		CHECK(p.older() && p.past().size() == 100 && list->currentRow() == 1, "older calls were not shown, or the choice went");
 		CHECK(p.older() && p.past().size() == 130 && !p.older(), qPrintable(QString::number(p.past().size())));
 		/* THE MISSED ALONE. */

@@ -90,6 +90,14 @@ public:
 	bool may_change() const;
 	bool earlier() const;
 	QString status() const;
+
+	/* A PERSON'S PICTURE CHANGED: a host subscribed to fuzznetd's events calls this on
+	 * `event picture WHOSE`; without it the view looks again as it refreshes, at most each
+	 * half minute. The pictures are asked for in binary, which a test answers. */
+	void picture_event(const QString &whose);
+	void answer_binary(int (*answer)(void *ctx, const uint8_t *msg, size_t len, uint8_t *reply, size_t reply_cap,
+	                                 size_t *reply_len),
+	                   void *ctx);
 	/* THE DEVICES TAKEN OUT BY THEIR PERSON AND LISTED STILL, as said: each its
 	 * member and the first 16 digits of its key. */
 	QStringList taken_out() const;
@@ -100,6 +108,8 @@ private:
 	void enable();
 
 	struct fzn_gui_rpc *m_rpc;
+	class fzn_faces *m_faces;
+	void draw_faces();
 	std::function<void(const QString &)> m_left, m_members_changed;
 	std::function<QString(const QString &, bool *)> m_badge;
 	std::function<void(const QString &, const QString &)> m_renamed;

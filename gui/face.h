@@ -34,8 +34,10 @@
 #include <QIcon>
 #include <QImage>
 #include <QImageWriter>
+#include <QListWidget>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPalette>
 #include <QPixmap>
 #include <QPixmapCache>
 #include <QString>
@@ -139,6 +141,25 @@ static inline QPixmap fzn_face_draw(const QImage &picture, const QString &name, 
 	p.end();
 	pm.setDevicePixelRatio(dpr);
 	return pm;
+}
+
+/* A GROUP'S MARK beside faces, sec 1245: two heads, in the text's own colour. */
+static inline QIcon fzn_face_group(const QPalette &pal, int px, qreal dpr)
+{
+	QPixmap pm(qRound(px * dpr), qRound(px * dpr));
+	pm.fill(Qt::transparent);
+	QPainter p(&pm);
+	p.scale(pm.width() / 16.0, pm.height() / 16.0);
+	p.setRenderHint(QPainter::Antialiasing, true);
+	p.setPen(Qt::NoPen);
+	p.setBrush(pal.color(QPalette::Text));
+	p.drawEllipse(QRectF(1, 2, 6, 6));
+	p.drawEllipse(QRectF(9, 2, 6, 6));
+	p.drawRoundedRect(QRectF(0, 9, 8, 6), 2, 2);
+	p.drawRoundedRect(QRectF(8, 9, 8, 6), 2, 2);
+	p.end();
+	pm.setDevicePixelRatio(dpr);
+	return QIcon(pm);
 }
 
 /* A PICTURE MADE READY TO BE SOMEBODY'S, from a file's bytes: the square in its middle, at most
@@ -258,8 +279,35 @@ public:
 		icon.addPixmap(pm, QIcon::Selected);
 		return icon;
 	}
+	/* A LIST'S ROWS, each with the face said of it, or the mark of a group; the rows are left as
+	 * they are, and one nothing was said of has none. */
+	static void of_row(QListWidgetItem *item, const QString &name, const QByteArray &key, bool group = false)
+	{
+		item->setData(ROLE_FACE_KEY, key);
+		item->setData(ROLE_FACE_NAME, name);
+		item->setData(ROLE_FACE_GROUP, group);
+	}
+	void on_rows(QListWidget *list) const
+	{
+		const int px = fzn_face_row_px(list->fontMetrics(), qtkit_touch());
+		const qreal dpr = list->devicePixelRatioF();
+
+		list->setIconSize(QSize(px, px));
+		for (int i = 0; i < list->count(); i++) {
+			QListWidgetItem *item = list->item(i);
+
+			if (item->data(ROLE_FACE_GROUP).toBool())
+				item->setIcon(fzn_face_group(list->palette(), px, dpr));
+			else if (item->data(ROLE_FACE_KEY).isValid())
+				item->setIcon(icon(item->data(ROLE_FACE_NAME).toString(), item->data(ROLE_FACE_KEY).toByteArray(), px, dpr));
+		}
+	}
 
 private:
+	/* A row's own data, past what the views keep there. */
+	static constexpr int ROLE_FACE_KEY = Qt::UserRole + 40;
+	static constexpr int ROLE_FACE_NAME = ROLE_FACE_KEY + 1;
+	static constexpr int ROLE_FACE_GROUP = ROLE_FACE_KEY + 2;
 	struct held {
 		QByteArray hash;
 		std::shared_ptr<const QByteArray> bytes;

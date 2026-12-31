@@ -4,6 +4,7 @@
 #include "compact.h"
 #include "combo.h"
 #include "day_words.h"
+#include "face.h"
 #include "plain_label.h"
 #include <qtkit/qtkit_sheet.h>
 #include "keep_place.h"
@@ -62,7 +63,8 @@ static QString kinds_words(uint8_t kinds)
 }
 
 fzn_call_view::fzn_call_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent)
-    : QWidget(parent), m_rpc(new fzn_gui_rpc), m_seen(new seen), m_held(new past_calls)
+    : QWidget(parent), m_rpc(new fzn_gui_rpc), m_faces(new fzn_faces(this, ask, ask_ctx, [this]() { draw_faces(); })),
+      m_seen(new seen), m_held(new past_calls)
 {
 	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
 
@@ -249,6 +251,7 @@ void fzn_call_view::draw_past()
 		auto *item = new QListWidgetItem(QStringLiteral("%1  %2").arg(past_when(p.call.started, now), m_held->said.at(i)), m_past);
 		item->setData(ROLE_ID, QByteArray(p.call.id, FZN_RPC_ID_HEX));
 		item->setData(ROLE_AT, i);
+		fzn_faces::of_row(item, m_held->who.at(i), QByteArray((const char *)p.whose, 32), p.is_group);
 		/* A MISSED ONE STANDS OUT, by its weight: the words say it too. */
 		if (missed) {
 			QFont bold = m_past->font();
@@ -256,6 +259,7 @@ void fzn_call_view::draw_past()
 			item->setFont(bold);
 		}
 	}
+	m_faces->on_rows(m_past);
 	m_past_part->setVisible(!m_held->calls.isEmpty());
 	m_past->setVisible(m_past->count() > 0);
 	m_none->setVisible(!m_past->count());
@@ -413,10 +417,22 @@ bool fzn_call_view::choose_ring(int choice)
 
 fzn_call_view::~fzn_call_view()
 {
+	delete m_faces;
 	delete m_seen;
 	delete m_held;
 	delete m_rpc;
 }
+
+/* EVERY FACE DRAWN, the rows left where they are. */
+void fzn_call_view::draw_faces()
+{
+	m_faces->on_rows(m_list);
+	m_faces->on_rows(m_past);
+}
+
+void fzn_call_view::picture_event(const QString &) { m_faces->picture_event(); }
+
+void fzn_call_view::answer_binary(fzn_rpc_binary_answer_t answer, void *ctx) { m_faces->answer_binary(answer, ctx); }
 
 bool fzn_call_view::refresh()
 {
@@ -469,15 +485,23 @@ bool fzn_call_view::refresh()
 		if (e->state == FZN_RPC_RINGING_OUT && !e->reached)
 			said = in_group ? tr("Calling everyone in %1: nobody reached yet...").arg(g)
 			                : tr("Calling %1: not reached yet...").arg(who);
+		/* WHO RINGS HERE HAS THEIR FACE, though it is the group's call; one rung from here,
+		 * or up, has the group's mark. */
+		const bool person = e->has_user && !(in_group && e->state != FZN_RPC_RINGING_IN);
+		const QString named = who == tr("someone") ? QString() : who;
 		if (in_group)
 			who = tr("%1 in %2").arg(who, g);
 		auto *item = new QListWidgetItem(said, m_list);
 		item->setData(ROLE_ID, QByteArray(e->id, FZN_RPC_ID_HEX));
 		item->setData(ROLE_STATE, (int)e->state);
+		if (person || in_group)
+			fzn_faces::of_row(item, named, QByteArray((const char *)e->user, 32), !person);
 		now.ids.append(QByteArray(e->id, FZN_RPC_ID_HEX));
 		now.who.append(who);
 		now.state.append(e->state);
 	}
+	m_faces->look();
+	m_faces->on_rows(m_list);
 	/* A CALL GONE FROM THE LIST HAS ENDED: said with why, sec 1082, and a
 	 * missed one as missed, sec 1090. */
 	QString ended;

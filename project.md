@@ -113596,7 +113596,7 @@ admin and two contacts. Sabotage: `person-picture-*`, `picture-not-told`, `pictu
 `gui-contacts-picture-*`, `gui-call-face-over-nothing`.
 
 **Left:** a group's own picture. The cut is the middle of the picture, and cannot be moved. The rows of a group's
-members and of the call list have no faces yet.
+members and of the call list have them since sec 2232.
 
 ## 2226. Work done after other work, 2026-12-31 {#work-after-work}
 
@@ -113713,3 +113713,23 @@ reference. A later member with no history was never told the reference.
 **Tests:** `live_share_late` (fails on a build of before at the note), `live_group_skew`,
 `notes_sync_test`, `files_test`. Sabotage: `share-dated-when-heard`, `file-share-dated-when-heard`,
 `share-since-moves-on`, `file-share-since-moves-on`.
+
+## 2232. A face on a group's members and on the calls, 2026-12-31 {#faces-on-rows}
+Status:  settled 2026-12-31
+Decides: faces-on-rows
+
+The two lists of people sec 2225 left as text have their faces: who is in a group, this user's own
+picture beside *you*; and the calls, live and past.
+
+- **A call that is a group's has the group's mark**, not the face of who rang, as its row opens the
+  group and calls the group back. While it rings here it has the caller's face: whether to answer
+  is asked of who is calling.
+- **One nobody can name has a head and shoulders** on a colour of their key; a member who is no
+  contact the same.
+- **The rows stay where they are** when a picture comes, as in the other lists.
+
+A host passes `event picture` to `picture_event` of both views, or a change shows within half a
+minute.
+
+**Tests:** `group_view_test`, `call_view_test`. Sabotage: `gui-group-face-own`,
+`gui-group-face-event-lost`, `gui-call-face-of-a-group`, `gui-call-face-live`.

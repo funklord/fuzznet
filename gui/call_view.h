@@ -89,10 +89,20 @@ public:
 	QStringList calls() const;
 	QString status() const;
 
+	/* A PERSON'S PICTURE CHANGED: a host subscribed to fuzznetd's events calls this on
+	 * `event picture WHOSE`; without it the view looks again as it refreshes, at most each
+	 * half minute. The pictures are asked for in binary, which a test answers. */
+	void picture_event(const QString &whose);
+	void answer_binary(int (*answer)(void *ctx, const uint8_t *msg, size_t len, uint8_t *reply, size_t reply_cap,
+	                                 size_t *reply_len),
+	                   void *ctx);
+
 private:
 	bool respond(const char *what, int state);
 
 	struct fzn_gui_rpc *m_rpc;
+	class fzn_faces *m_faces;
+	void draw_faces();
 	struct seen;
 	seen *m_seen; /* the calls listed last time, to tell an ending */
 

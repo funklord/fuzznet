@@ -955,26 +955,6 @@ static QString waited_words(uint32_t s)
 	                    : fzn_count_words(s / 86400u, "day", "days");
 }
 
-/* A GROUP'S MARK in the one list a phone shows, sec 1245: two heads, in
- * the text's own colour. */
-static QIcon group_icon(const QPalette &pal, int px, qreal dpr)
-{
-	QPixmap pm(qRound(px * dpr), qRound(px * dpr));
-	pm.fill(Qt::transparent);
-	QPainter p(&pm);
-	p.scale(pm.width() / 16.0, pm.height() / 16.0);
-	p.setRenderHint(QPainter::Antialiasing, true);
-	p.setPen(Qt::NoPen);
-	p.setBrush(pal.color(QPalette::Text));
-	p.drawEllipse(QRectF(1, 2, 6, 6));
-	p.drawEllipse(QRectF(9, 2, 6, 6));
-	p.drawRoundedRect(QRectF(0, 9, 8, 6), 2, 2);
-	p.drawRoundedRect(QRectF(8, 9, 8, 6), 2, 2);
-	p.end();
-	pm.setDevicePixelRatio(dpr);
-	return QIcon(pm);
-}
-
 void fzn_conversations_view::lay_out()
 {
 	/* NOT UNDER A FINGER: laid out once the row pressed is let go. */
@@ -1047,7 +1027,7 @@ void fzn_conversations_view::lay_out()
 		item->setTextAlignment(2, Qt::AlignRight | Qt::AlignVCenter);
 		item->setData(0, ROLE_NAME_LEN, r.name_len);
 		if (m_flat && is_group) {
-			item->setIcon(0, group_icon(palette(), face_px(), devicePixelRatioF()));
+			item->setIcon(0, fzn_face_group(palette(), face_px(), devicePixelRatioF()));
 			item->setData(0, Qt::AccessibleDescriptionRole, tr("a group"));
 		} else if (!is_group && r.key.size() == 32) {
 			/* THE PICTURE THEY CHOSE, or their initial (secs 1264, 2225). */

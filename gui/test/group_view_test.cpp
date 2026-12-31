@@ -10,6 +10,7 @@
 #include "../group_view.h"
 #include "../contrast.h"
 #include "shot.h"
+#include "picture_node.h"
 
 #include <QApplication>
 #include <QLineEdit>
@@ -509,6 +510,39 @@ int main(int argc, char **argv)
 	/* NO WIDER THAN A 320 px SCREEN, sec 1503: a phone's cover screen. */
 	CHECK(v.minimumSizeHint().width() <= 320, "the view is wider than a 320 px cover screen");
 	fzn_test_shot(&v, "group_view");
+	/* EACH MEMBER'S FACE on their row, this user's own beside "you", sec 2232, the rows left
+	 * where they are. */
+	{
+		fzn_group_view w(node, nullptr);
+		picture_node pictures;
+		auto *list = w.findChild<QListWidget *>();
+		const auto on_row = [&](int row) {
+			const QImage i = list->item(row) ? list->item(row)->icon().pixmap(list->iconSize()).toImage() : QImage();
+
+			return i.isNull() ? QColor() : i.pixelColor(i.width() * 3 / 4, i.height() / 2);
+		};
+
+		silent = 0;
+		snprintf(called, sizeof called, "family");
+		snprintf(members, sizeof members, "4 0 " SELF " *bob carol " STRANGER);
+		pictures.add(QByteArray::fromHex(BOB), picture_bytes(QColor(0, 90, 0)));
+		pictures.add(QByteArray(32, '\0'), picture_bytes(QColor(0, 0, 120)));
+		w.answer_binary(picture_node::answer, &pictures);
+		w.set_group("family");
+		w.resize(320, 600);
+		w.show();
+		CHECK(w.refresh() && list->count() == 4 && on_row(1).isValid() && on_row(1) != QColor(0, 90, 0), "fixture: bob's initial");
+		QListWidgetItem *const bob = list->item(1);
+		CHECK(picture_until([&]() { return on_row(1) == QColor(0, 90, 0); }), "bob's picture did not come to his row in the group");
+		CHECK(list->item(1) == bob, "a picture that came filled the members again under the hand");
+		CHECK(on_row(0) == QColor(0, 0, 120), "this user's own picture is not beside \"you\"");
+		CHECK(on_row(2).isValid() && on_row(3).isValid() && on_row(2) != on_row(3), "carol and one who is no contact have no face of their own");
+		pictures.add(QByteArray::fromHex(BOB), picture_bytes(QColor(120, 0, 0)));
+		w.picture_event("bob");
+		CHECK(picture_until([&]() { return on_row(1) == QColor(120, 0, 0); }), "told of a change, his row kept the picture before it");
+		CHECK(!pictures.on_window, "the pictures were asked for on the window's thread");
+		fzn_test_shot(&w, "group_view_faces");
+	}
 	if (failures) {
 		fprintf(stderr, "gui group_view_test: %d of %d checks failed\n", failures, checks);
 		return 1;
