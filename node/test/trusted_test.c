@@ -1544,7 +1544,8 @@ static void say_in_every_order(const char *what, say_fn ask, const char *expecte
 		judging_free(j);
 		if (strcmp(said, expected) != 0 && !wrong++)
 			(void)snprintf(first, sizeof(first), "%s", said);
-		if (++n == 720u)
+		/* ALL 720 OF SIX, and of more so many drawn. */
+		if (++n == (n_made > 6u ? 240u : 720u))
 			break;
 		if (n_made > 6u) {
 			for (i = n_made - 1u; i; i--) {

@@ -3295,14 +3295,9 @@ SABOTAGES = [
 	(
 		"revocation-generation-moves-on-a-write",
 		"chain/revocation.c",
-		"\tstore->entries[store->used].withdrawn = 0;\n\tstore->entries[store->used].epoch = fzn_revocation_epoch(record);\n\tmemcpy(store->entries[store->used].held, id, FZN_REVOCATION_ID_LEN);\n\tmemcpy(store->entries[store->used].cut, fzn_revocation_cut(record), FZN_REVOCATION_ID_LEN);\n\tstore->used++;\n\t/* An answer this store gives may now differ; sec 354. */\n\tstore->generation++;",
-		"\tstore->entries[store->used].withdrawn = 0;\n\tstore->entries[store->used].epoch = fzn_revocation_epoch(record);\n\tmemcpy(store->entries[store->used].held, id, FZN_REVOCATION_ID_LEN);\n\tmemcpy(store->entries[store->used].cut, fzn_revocation_cut(record), FZN_REVOCATION_ID_LEN);\n\tstore->used++;",
-		"the store counts its own writes so a cache can tell an answer might "
-		"have changed. A write that does not bump leaves every memo entry "
-		"looking current, so a peer revoked a moment ago keeps its cached "
-		"authorisation -- the store is right and the cache is confidently "
-		"wrong. revocation_test asserts the number moves across an admit, "
-		"because that is the suite with a real record to admit. sec 354",
+		"\t/* An answer this store gives may now differ; sec 354. */\n\tstore->generation++;\n",
+		"\t/* An answer this store gives may now differ; sec 354. */\n",
+		"the store counts its own writes so a cache can tell an answer might have changed. A write that does not bump leaves every memo entry looking current, so a peer revoked a moment ago keeps its cached authorisation -- the store is right and the cache is confidently wrong. revocation_test asserts the number moves across an admit, because that is the suite with a real record to admit. sec 354",
 	),
 	(
 		"revocation-generation-moves-on-an-un-withdrawal",
@@ -10251,7 +10246,7 @@ SABOTAGES = [
 	(
 		"rev-walk-reads-action",
 		"chain/revocation.c",
-		"\t\tif (!store->entries[e].withdrawn)\n\t\t\tlive++;\n",
+		"\t\tif (!entry->withdrawn)\n\t\t\tlive++;\n",
 		"\t\tlive++;\n",
 		"the chain walk is a second reader and must read the action too",
 	),
@@ -11894,7 +11889,7 @@ SABOTAGES = [
 	(
 		"votes-stale-copy-not-saved",
 		"node/revoke.c",
-		"\tif (err != FZN_CHAIN_OK || !holds_exactly(revocations, hash, pull->record, rec)) {\n",
+		"\tif (err != FZN_CHAIN_OK\n\t    || (!holds_exactly(revocations, hash, pull->record, rec) && !kept_beside(revocations, hash, pull->record, rec))) {\n",
 		"\tif (err != FZN_CHAIN_OK) {\n",
 		"a stale copy that admission accepts without taking would be saved over the withdrawal that superseded it, and a restart revokes again -- sec 399",
 	),
@@ -12097,8 +12092,8 @@ SABOTAGES = [
 	(
 		"revocation-epoch-recorded-on-append",
 		"chain/revocation.c",
-		"\tstore->entries[store->used].epoch = fzn_revocation_epoch(record);\n\tmemcpy(store->entries[store->used].held, id, FZN_REVOCATION_ID_LEN);\n\tmemcpy(store->entries[store->used].cut, fzn_revocation_cut(record), FZN_REVOCATION_ID_LEN);\n\tstore->used++;\n\t/* An answer",
-		"\tmemcpy(store->entries[store->used].held, id, FZN_REVOCATION_ID_LEN);\n\tmemcpy(store->entries[store->used].cut, fzn_revocation_cut(record), FZN_REVOCATION_ID_LEN);\n\tstore->used++;\n\t/* An answer",
+		"\tstore->entries[store->used].epoch = fzn_revocation_epoch(record);\n\tmemcpy(store->entries[store->used].held, id, FZN_REVOCATION_ID_LEN);\n\tmemcpy(store->entries[store->used].cut, fzn_revocation_cut(record), FZN_REVOCATION_ID_LEN);\n",
+		"\tmemcpy(store->entries[store->used].held, id, FZN_REVOCATION_ID_LEN);\n\tmemcpy(store->entries[store->used].cut, fzn_revocation_cut(record), FZN_REVOCATION_ID_LEN);\n",
 		"an entry that does not keep its record's epoch is judged in whatever epoch its slot held -- sec 400",
 	),
 	(
@@ -12216,8 +12211,8 @@ SABOTAGES = [
 	(
 		"revocation-an-entry-holds-its-record",
 		"chain/revocation.c",
-		"\tmemcpy(store->entries[store->used].held, id, FZN_REVOCATION_ID_LEN);\n\tmemcpy(store->entries[store->used].cut, fzn_revocation_cut(record), FZN_REVOCATION_ID_LEN);\n\tstore->used++;\n",
-		"\tmemcpy(store->entries[store->used].cut, fzn_revocation_cut(record), FZN_REVOCATION_ID_LEN);\n\tstore->used++;\n",
+		"\tmemcpy(store->entries[store->used].held, id, FZN_REVOCATION_ID_LEN);\n\tmemcpy(store->entries[store->used].cut, fzn_revocation_cut(record), FZN_REVOCATION_ID_LEN);\n\tstore->entries[store->used].kept = 0;\n",
+		"\tmemcpy(store->entries[store->used].cut, fzn_revocation_cut(record), FZN_REVOCATION_ID_LEN);\n\tstore->entries[store->used].kept = 0;\n",
 		"an entry that does not know which record it holds cannot be asked about a removed root's log, and its revocation before the cut stops counting -- sec 406",
 	),
 	(
@@ -12503,8 +12498,8 @@ SABOTAGES = [
 	(
 		"revocation-full-is-permanent",
 		"chain/revocation.c",
-		"\"chain/revocation\", FLOG_CRIT,\n",
-		"\"chain/revocation\", FLOG_WARN,\n",
+		"\"chain/revocation\", FLOG_CRIT,\n\t\t        \"revocation store full at %zu entries and nothing",
+		"\"chain/revocation\", FLOG_WARN,\n\t\t        \"revocation store full at %zu entries and nothing",
 		"this store never evicts because a revocation does not expire, so a full one refuses every withdrawal from then on -- the host has stopped being able to learn about revocations at all, which is the one condition here that does not recover on its own -- sec 211",
 	),
 	(
@@ -14024,8 +14019,8 @@ SABOTAGES = [
 	(
 		"trusted-any-signature-counts",
 		"chain/trusted_set.c",
-		"\t\tn += (size_t)fzn_trusted_set_member(now, c->signatures + i * FZN_TRUSTED_SIGNATURE_LEN);\n",
-		"\t\tn++, (void)now;\n",
+		"\treturn keys_of(now, c->signatures, c->signature_count, FZN_TRUSTED_SIGNATURE_LEN);\n",
+		"\tstruct keys k = keys_of(now, c->signatures, c->signature_count, FZN_TRUSTED_SIGNATURE_LEN);\n\n\tif (!how_many(&k) && c->signature_count)\n\t\tadd_key(&k, 0);\n\treturn k;\n",
 		"a stranger's signature changes who a person is; trusted_set_test -- sec 1863",
 	),
 	(
@@ -14038,15 +14033,15 @@ SABOTAGES = [
 	(
 		"trusted-fight-not-seen",
 		"chain/trusted_set.c",
-		"\t\t\t    && (leaves_out(&records[i], &records[j], now) || leaves_out(&records[j], &records[i], now)))\n",
-		"\t\t\t    && leaves_out(&records[j], &records[j], now))\n",
+		"\t\t\t\telse if (!(keeps.w[k / 64u] >> (k % 64u) & 1u) && signed_n[k] > its)\n",
+		"\t\t\t\telse if (!(keeps.w[k / 64u] >> (k % 64u) & 1u) && its)\n",
 		"two devices putting each other out are settled by whose hash is lower; trusted_set_test -- sec 1863",
 	),
 	(
 		"trusted-most-not-counted",
 		"chain/trusted_set.c",
-		"\t\t\t\tleast = signed_by(&records[i], now);\n",
-		"\t\t\t\t(void)signed_by(&records[i], now);\n",
+		"\t\t\t\tleast = how_many(&by);\n",
+		"\t\t\t\t(void)how_many(&by);\n",
 		"two against one stolen device stay a fight for ever; trusted_set_test -- sec 1863",
 	),
 	(
@@ -14073,8 +14068,8 @@ SABOTAGES = [
 	(
 		"trusted-founding-short-of-k",
 		"chain/trusted_set.c",
-		"\tif (!now || signed_by(now, now) < now->k)\n",
-		"\tif (!now)\n",
+		"\tif (how_many(&by) < now->k)\n\t\treturn NULL;\n",
+		"\t(void)by;\n",
 		"a set is founded with keys whose holders never agreed; trusted_set_test -- sec 1863",
 	),
 	(
@@ -14087,8 +14082,8 @@ SABOTAGES = [
 	(
 		"trusted-ordinary-day-a-fight",
 		"chain/trusted_set.c",
-		"\t\tif (any_at_odds(records, count, now, least, halted, 1)) {\n",
-		"\t\tif (any_at_odds(records, count, now, least, halted, 0)) {\n",
+		"\t\tif (any_at_odds(&f, least, &hands)) {\n",
+		"\t\tif (any_at_odds(&f, least, NULL)) {\n",
 		"an old laptop taken out, which had made a change nobody heard of, leaves its person in doubt; trusted_set_test -- sec 1863",
 	),
 	(
@@ -14689,15 +14684,15 @@ SABOTAGES = [
 	(
 		"fallback-at-once",
 		"chain/trusted_set.c",
-		"\tif (c->halt || !c->aged)\n\t\treturn 1;\n",
-		"\tif (c->halt)\n\t\treturn 1;\n",
+		"(c->halt || !c->aged || f->answered)",
+		"(c->halt || f->answered)",
 		"what a machine's key alone signs changes the set at once; trusted_set_test, trusted_test -- sec 1939",
 	),
 	(
 		"fallback-unanswerable",
 		"chain/trusted_set.c",
-		"\t\tif (follows_by_id(&records[i], now) && signed_by(&records[i], now) && !by_fallbacks_alone(&records[i], now))\n\t\t\treturn 1;\n",
-		"\t\tif (0)\n\t\t\treturn 1;\n",
+		"\t\t\tf.answered = how_many(&by) && !slow(&f, &by);\n",
+		"\t\t\tf.answered = 0 && !slow(&f, &by);\n",
 		"a person answering a machine's key within its week does not stop it; make model's cases only -- sec 1939",
 	),
 	(
@@ -18807,8 +18802,8 @@ SABOTAGES = [
 	(
 		"rev-confirm-needs-a-confirmed-confirmer",
 		"chain/revocation.c",
-		"\t\t\t\t\tif (b >= store->admins_used || !confirmed[b]\n",
-		"\t\t\t\t\tif (b >= store->admins_used\n",
+		"\t\t\t\t\tif (!one_of_its(store, cf->confirmer, confirmed, eligible))\n",
+		"\t\t\t\t\tif (!one_of_its(store, cf->confirmer, NULL, eligible))\n",
 		"two unconfirmed admins confirming each other stand each other up, which is one grantor's two sock puppets -- sec 414",
 	),
 	(
@@ -19071,15 +19066,8 @@ SABOTAGES = [
 	(
 		"rev-withdrawal-tombstone",
 		"chain/revocation.c",
-		"\t\t\tstore->entries[store->used].withdrawn = 1;\n"
-		"\t\t\tstore->entries[store->used].epoch = fzn_revocation_epoch(record);\n"
-		"\t\t\tmemcpy(store->entries[store->used].held, id, FZN_REVOCATION_ID_LEN);\n"
-		"\t\t\t/* A tombstone undid a vote this host never saw, so it\n"
-		"\t\t\t * keeps no line of that vote's. */\n"
-		"\t\t\tmemset(store->entries[store->used].cut, 0, FZN_REVOCATION_ID_LEN);\n"
-		"\t\t\tstore->used++;\n"
-		"\t\t\tstore->generation++;\n\t\t\treturn FZN_CHAIN_OK;\n",
-		"\t\t\treturn FZN_CHAIN_ERR_UNKNOWN_TARGET;\n",
+		"\t\t\tstore->entries[store->used].withdrawn = 1;\n",
+		"\t\t\treturn FZN_CHAIN_ERR_UNKNOWN_TARGET;\n\t\t\tstore->entries[store->used].withdrawn = 1;\n",
 		"a withdrawal that overtakes its revocation is kept, not dropped",
 	),
 	(
@@ -20874,7 +20862,7 @@ SABOTAGES = [
 	(
 		"revocation-admin-stands-reads-the-strata",
 		"chain/revocation.c",
-		"\tstanding_admins(store, admin_ok);\n\treturn admin_ok[a] != 0u;\n",
+		"\tstanding_admins(store, admin_ok);\n\treturn one_of_its(store, key, admin_ok, NULL);\n",
 		"\treturn 1;\n",
 		"a revoked admin's rules go on pruning the estate's logs -- sec 479",
 	),
@@ -20923,7 +20911,7 @@ SABOTAGES = [
 	(
 		"revocation-epoch-skips-unstanding-admins",
 		"chain/revocation.c",
-		"\t\t\tif (a < store->admins_used && !h->admin_ok[a])\n\t\t\t\treturn 0;\n",
+		"\t\t\tif (find_admin(store, entry->issuer) < store->admins_used\n\t\t\t    && !one_of_its(store, entry->issuer, h->admin_ok, NULL))\n\t\t\t\treturn 0;\n",
 		"",
 		"admins nobody confirmed close the epoch standing admins vote in, and a stolen key is never revoked -- sec 481",
 	),
@@ -21056,8 +21044,8 @@ SABOTAGES = [
 	(
 		"revocation-a-cut-binds-every-vote",
 		"chain/revocation.c",
-		"\t\tbinding++;\n\t\tif (all_zero(entry->cut",
-		"\t\tif (binding++ > 0u)\n\t\t\tcontinue;\n\t\tif (all_zero(entry->cut",
+		"\t\tbinding++;\n\t\tif (!under_its_lines(",
+		"\t\tif (binding++ > 0u)\n\t\t\tcontinue;\n\t\tif (!under_its_lines(",
 		"one vote's line read alone lets the widest cut win, so a thief's acts after a careful voter's line count on a careless one's -- sec 496",
 	),
 	(
@@ -21077,15 +21065,15 @@ SABOTAGES = [
 	(
 		"revocation-an-entry-keeps-its-cut",
 		"chain/revocation.c",
-		"\tmemcpy(store->entries[store->used].cut, fzn_revocation_cut(record), FZN_REVOCATION_ID_LEN);\n\tstore->used++;\n\t/* An answer",
-		"\tstore->used++;\n\t/* An answer",
+		"\tmemcpy(store->entries[store->used].cut, fzn_revocation_cut(record), FZN_REVOCATION_ID_LEN);\n\tstore->entries[store->used].kept = 0;\n",
+		"\tstore->entries[store->used].kept = 0;\n",
 		"a store that drops a vote's cut keeps nothing a revoked key did, which is the revocation sec 496 replaced -- sec 496",
 	),
 	(
 		"revocation-a-reissue-moves-the-line",
 		"chain/revocation.c",
-		"\t\t\tif (!fzn_ct_memeq(entry->cut, fzn_revocation_cut(record),\n",
-		"\t\t\tif (0 && !fzn_ct_memeq(entry->cut, fzn_revocation_cut(record),\n",
+		"\t\t\tmemcpy(entry->cut, fzn_revocation_cut(record), FZN_REVOCATION_ID_LEN);\n\t\t\t/* AND WITH ITS EPOCH",
+		"\t\t\t/* AND WITH ITS EPOCH",
 		"a voter who learns more about a theft cannot say so without undoing its vote first -- sec 496",
 	),
 	(
@@ -21238,8 +21226,8 @@ SABOTAGES = [
 	(
 		"revocation-confirmed-by-a-root",
 		"chain/revocation.c",
-		"\t\tif (root_confirms(store, cf->confirmer, root, cf->act))\n\t\t\treturn 1;\n\t\tb = find_admin(store, cf->confirmer);\n",
-		"\t\tb = find_admin(store, cf->confirmer);\n",
+		"\t\tif (root_confirms(store, cf->confirmer, root, cf->act))\n\t\t\treturn 1;\n\t\tif (!one_of_its(",
+		"\t\tif (!one_of_its(",
 		"a root's confirmation that does not settle an admin's succession leaves the estate's authority waiting on admins -- sec 498",
 	),
 	(
@@ -28354,8 +28342,8 @@ SABOTAGES = [
 	(
 		"revoke-admins-full-refused",
 		"node/revoke.c",
-		"\tif (err == FZN_CHAIN_ERR_STORE_FULL && !admins_full(revocations, err))\n\t\treturn FZN_NODE_PULL_REFUSED;\n\tif (err != FZN_CHAIN_OK || !holds_exactly(",
-		"\tif (err == FZN_CHAIN_ERR_STORE_FULL)\n\t\treturn FZN_NODE_PULL_REFUSED;\n\tif (err != FZN_CHAIN_OK || !holds_exactly(",
+		"\tif (err == FZN_CHAIN_ERR_STORE_FULL && !admins_full(revocations, err))\n\t\treturn FZN_NODE_PULL_REFUSED;\n\tif (err != FZN_CHAIN_OK\n",
+		"\tif (err == FZN_CHAIN_ERR_STORE_FULL)\n\t\treturn FZN_NODE_PULL_REFUSED;\n\tif (err != FZN_CHAIN_OK\n",
 		"an admin's vote past the admins' table waits on room that never comes, and holds its stream for ever -- sec 704",
 	),
 	(
@@ -29404,15 +29392,15 @@ SABOTAGES = [
 	(
 		"halt-heard-as-nothing",
 		"chain/trusted_set.c",
-		"\thalted = fzn_trusted_set_halted(records, count, now) ? LIFTS_ONLY : toward_halt(records, count, now, NULL) ? STRONG_ONLY : AS_EVER;",
-		"\thalted = AS_EVER;",
+		"\thalts_after(&f, &toward);\n",
+		"\t(void)halts_after;\n",
 		"a person's halt is no halt; trusted_set_test against the model -- sec 1931",
 	),
 	(
 		"halt-lifted-by-one",
 		"chain/trusted_set.c",
-		"\tif (signed_by(c, now) >= (now->k > 2u ? now->k : 2u))\n\t\treturn 1;",
-		"\tif (signed_by(c, now) >= now->k)\n\t\treturn 1;",
+		"\t\treturn how_many(by) >= strong || (same_set(",
+		"\t\treturn how_many(by) >= f->now->k || (same_set(",
 		"one device alone lifts a halt, the stolen one among them; trusted_set_test against the model -- sec 1931",
 	),
 	(
@@ -48307,8 +48295,8 @@ SABOTAGES = [
 	(
 		"a-late-answer-undoes-what-is-settled",
 		"chain/trusted_set.c",
-		"\t\tif (records[i].settled && !records[i].halt && follows_by_id(&records[i], now) && signed_by(&records[i], now) >= least)\n",
-		"\t\tif (records[i].settled && !records[i].halt && follows(records, count, &records[i], now, least))\n",
+		"\t\t\tif (how_many(&by) >= least)\n\t\t\t\treturn &records[i];\n",
+		"\t\t\tif (follows(&f, &records[i], least, &by))\n\t\t\t\treturn &records[i];\n",
 		"whoever finds a phone lost a year ago undoes everything the machine let in since, by one change; trusted_test, trusted_set_test -- sec 2220",
 	),
 	(

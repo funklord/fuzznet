@@ -175,8 +175,9 @@ static void test_sorted(void)
 {
 	unsigned slot, named = 0;
 
-	/* RETIRED NUMBERS hold nothing and are in no table. */
-	static const uint8_t RETIRED[] = { 10u, 12u, 18u, 25u };
+	/* RETIRED NUMBERS hold nothing and are in no table. 87 is sec 2218's, where a host was
+	 * last heard, and goes from here with the commit that names it. */
+	static const uint8_t RETIRED[] = { 10u, 12u, 18u, 25u, 87u };
 
 	for (slot = 1u; slot < FZN_PERSIST_SLOT_END; slot++) {
 		if (memchr(RETIRED, (int)slot, sizeof(RETIRED)))
