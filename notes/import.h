@@ -74,6 +74,10 @@ typedef struct fzn_notes_import_entry {
 	size_t attachments;
 	const uint8_t *files;
 	size_t files_len;
+	/* CREATED IS THE FILE'S LAST CHANGE, in seconds, nothing in it saying when:
+	 * two files of one name in two directories, copied in one go, are of one
+	 * time, and only their text tells them apart (sec 2219). */
+	int by_file_time;
 } fzn_notes_import_entry_t;
 
 /* Called once per note parsed. Nonzero stops the parse. */

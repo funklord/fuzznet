@@ -2246,6 +2246,37 @@ static void test_import_run(void)
 	                         == FZN_NOTES_OK
 	              && run.imported == 3u && run.already == 1u && run.undated == 2u,
 	      "a second import recognises the dated note and cannot recognise the undated one");
+	/* ---- two files of one name and one second, sec 2219: two directories copied in one go */
+	{
+		const size_t was = run.imported, held = run.already;
+		uint8_t id[FZN_TREE_ID_LEN];
+		int edited = 0;
+#define TEXT_FILE(words) \
+	(fzn_notes_import_text((const uint8_t *)(words), sizeof(words) - 1u, "readme.md", 1650000000000u, \
+	                       fzn_notes_import_take, &run, fzn_notes_import_refuse, &run) == FZN_NOTES_OK)
+
+		CHECK(TEXT_FILE("of the house") && TEXT_FILE("of the boat") && run.imported == was + 2u && run.already == held,
+		      "of two files of one name and time, the second was taken for the first");
+		CHECK(TEXT_FILE("of the house") && TEXT_FILE("of the boat") && run.imported == was + 2u && run.already == held + 2u,
+		      "imported again, one of them came twice");
+		CHECK(fzn_notes_view_load(&store, &author_view) == FZN_NOTES_OK, "fixture: the view");
+		for (i = 0; i < author_view.count && !edited; i++)
+			if (fzn_notes_read(&store, blob_stub_open, NULL, &author_view.nodes[i], &meta, payload, sizeof(payload), &note)
+			            == FZN_NOTES_OK
+			    && is(note.text, note.text_len, "of the boat")) {
+				memcpy(id, author_view.nodes[i].id, sizeof(id));
+				memset(&note, 0, sizeof(note));
+				note.text = (const uint8_t *)"of the boat, sold";
+				note.text_len = 17u;
+				edited = fzn_notes_edit(&a, id, FZN_NOTES_EDIT_TEXT, &note, 0, 0, run.now_ms + 1u) == FZN_NOTES_OK;
+			}
+		CHECK(edited && TEXT_FILE("of the house") && TEXT_FILE("of the boat") && run.imported == was + 2u
+		              && run.already == held + 4u,
+		      "one changed here since came again");
+#undef TEXT_FILE
+		run.imported = was;
+		run.already = held;
+	}
 	{
 		static const char twin[] = "{\"title\":\"dated twin\",\"textContent\":\"z\","
 		                           "\"createdTimestampUsec\":1600000000000000}";

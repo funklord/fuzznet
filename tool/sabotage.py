@@ -39134,6 +39134,20 @@ SABOTAGES = [
 		"a re-imported mail held already has its attachments put again -- sec 1711",
 	),
 	(
+		"import-one-of-two-of-a-name",
+		"notes/import.c",
+		"\t\t\tif (e->by_file_time && meta.edited_at_ms == written_there(e)\n",
+		"\t\t\tif (0 && meta.edited_at_ms == written_there(e)\n",
+		"of two files of one name in two directories copied in one go, one is not imported and said to be here; notes_store_test -- sec 2219",
+	),
+	(
+		"import-again-what-was-changed-here",
+		"notes/import.c",
+		"\t\t\tif (e->by_file_time && meta.edited_at_ms == written_there(e)\n",
+		"\t\t\tif (e->by_file_time\n",
+		"a note brought from a file and changed since comes a second time when the directory is imported again; notes_store_test -- sec 2219",
+	),
+	(
 		"search-view-phone-when-kept",
 		"gui/search_view.cpp",
 		"\tm_table->setColumnHidden(2, narrow);\n",

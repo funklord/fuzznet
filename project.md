@@ -112971,6 +112971,11 @@ them took 3.0 s at a load of 108, 0.8 s of it work, and nothing was answered mea
 
 *Rejected:* the times kept in a file beside the log: one more thing to be wrong after a crash, to save one read a start.
 
+**Of two files of one name, one was not imported.** A note from a text file with no time in it takes the file's, in whole
+seconds, and one of that title and time is taken for it (sec 2195). `house/readme.md` and `boat/readme.md`, copied in one go,
+are of one second: the second was counted as here already. Such a file is now another note where its text is not the held
+one's, unless that was changed here since, which cannot be told from it and is left as it is.
+
 **Tests:** `backup_file_test` "THE CLAIM IS THE PROCESS'S"; `apart_test`; `live_road_back` b, a command run over and over
 while the restore is unpacked. Sabotage: `settled-by-a-command-beside-the-host`, `store-read-while-another-is-put-in-place`,
 `restore-clears-the-claim`, `restore-puts-an-old-claim-back`, `backup-holds-the-claim`;
@@ -112978,4 +112983,5 @@ while the restore is unpacked. Sabotage: `settled-by-a-command-beside-the-host`,
 `log-pack-found-of-another-name`;
 `pack_test` `test_rules_where_due`, `live_log_pack` e: `log-rules-read-what-is-not-due`, `log-rules-miss-what-is-due`,
 `log-rules-count-one-segment-alone`, `log-rules-of-before-kept`, `log-rules-part-left`, `log-rules-no-lag`,
-`log-rules-in-one-slice`, `log-rules-forget-each-round`.
+`log-rules-in-one-slice`, `log-rules-forget-each-round`;
+`notes_store_test`: `import-one-of-two-of-a-name`, `import-again-what-was-changed-here`.

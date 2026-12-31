@@ -894,8 +894,10 @@ fzn_notes_err_t fzn_notes_import_text(const uint8_t *data, size_t len, const cha
 		refuse(refused, refused_ctx, FZN_NOTES_IMPORT_TOO_LONG, stem, stem_len);
 		return FZN_NOTES_OK;
 	}
-	if (!e.created_at_ms)
+	if (!e.created_at_ms) {
 		e.created_at_ms = saved_at_ms;
+		e.by_file_time = 1;
+	}
 	if (!e.edited_at_ms)
 		e.edited_at_ms = saved_at_ms;
 	return fn(ctx, &e) ? FZN_NOTES_ERR_FULL : FZN_NOTES_OK;
@@ -1137,6 +1139,7 @@ fzn_notes_err_t fzn_notes_import_tasks(const uint8_t *ics, size_t len, fzn_notes
 
 static int imported_before(fzn_notes_import_run_t *run, const fzn_notes_import_entry_t *e,
                            uint8_t update_id[FZN_TREE_ID_LEN]);
+static uint64_t written_there(const fzn_notes_import_entry_t *e);
 static int in_page(fzn_notes_import_run_t *run);
 static void page_timed(fzn_notes_import_run_t *run);
 
@@ -1750,6 +1753,12 @@ static int imported_before(fzn_notes_import_run_t *run,
 					return 2;
 				}
 			}
+			/* ANOTHER FILE of that name and second, sec 2219: the held one is as
+			 * it came in, and says something else. One changed here since cannot
+			 * be told from it, and is taken for the same. */
+			if (e->by_file_time && meta.edited_at_ms == written_there(e)
+			    && (note.text_len != e->text_len || memcmp(note.text, e->text, e->text_len) != 0))
+				break;
 			/* AN ENTRY IS THE SAME ONE only with the same fields, sec 1621:
 			 * two people may share a name, and neither has a creation
 			 * time to tell them apart. */
