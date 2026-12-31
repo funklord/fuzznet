@@ -122,6 +122,19 @@ const fzn_group_out_t *fzn_group_out(const fzn_group_t *g, const uint8_t key[FZN
 	return NULL;
 }
 
+const fzn_group_out_t *fzn_group_out_of(const fzn_group_t *g, const uint8_t owner[FZN_PUBKEY_LEN],
+                                        const uint8_t key[FZN_PUBKEY_LEN])
+{
+	size_t i;
+
+	if (!g || !owner || !key)
+		return NULL;
+	for (i = 0; i < g->n_outs; i++)
+		if (memcmp(g->outs[i].key, key, FZN_PUBKEY_LEN) == 0 && memcmp(g->outs[i].owner, owner, FZN_PUBKEY_LEN) == 0)
+			return &g->outs[i];
+	return NULL;
+}
+
 const uint8_t *fzn_group_commit(const fzn_group_t *g, uint32_t epoch)
 {
 	const fzn_group_commit_t *c;
@@ -189,34 +202,47 @@ static fzn_group_log_err_t add_host(fzn_group_t *g, const uint8_t *owner, const 
 /* A HOST TAKEN OUT, or let back, sec 2052: by an admin, or by a host of its
  * own member's that is not itself out. Out, it is unlisted, kept among the
  * outs, and a new epoch begins that is sealed to everyone else; let back, it
- * leaves the outs and names itself again, as any host does. */
+ * leaves the outs and names itself again, as any host does. OUT AS THE
+ * MEMBER'S IT WAS LISTED FOR, sec 2221, and no other's: one listed for somebody
+ * whose device it is not was taken out by them, and could then never be named
+ * by its own person. An admin lets it back whoever's it was taken out as, its
+ * own person as theirs. */
 static fzn_group_log_err_t host_out(fzn_group_t *g, const fzn_group_act_t *a)
 {
 	const uint8_t *by = a->signer.owner;
 	const fzn_group_host_t *listed = fzn_group_host(g, a->subject);
-	const fzn_group_out_t *was = fzn_group_out(g, a->subject);
-	const uint8_t *owner = listed ? listed->owner : was ? was->owner : NULL;
-	size_t i;
+	const int admin = fzn_group_is_admin(g, by);
+	size_t i, was = 0, back = 0;
 
 	if (a->value > 1u)
 		return FZN_GROUP_LOG_ERR_MALFORMED;
-	if (!fzn_group_is_member(g, by) || fzn_group_out(g, fzn_contact_device_key(&a->signer)))
-		return FZN_GROUP_LOG_ERR_DENIED;
-	if (!owner)
-		return FZN_GROUP_LOG_ERR_MOOT;
-	if (!fzn_group_is_admin(g, by) && memcmp(by, owner, FZN_PUBKEY_LEN) != 0)
+	if (!fzn_group_is_member(g, by) || fzn_group_out_of(g, by, fzn_contact_device_key(&a->signer)))
 		return FZN_GROUP_LOG_ERR_DENIED;
 	if (!a->value) {
-		if (!was)
-			return FZN_GROUP_LOG_ERR_MOOT;
-		i = (size_t)(was - g->outs);
-		memmove(&g->outs[i], &g->outs[i + 1u], (g->n_outs - i - 1u) * sizeof(g->outs[0]));
-		g->n_outs--;
-		return FZN_GROUP_LOG_OK;
+		for (i = 0; i < g->n_outs;) {
+			if (memcmp(g->outs[i].key, a->subject, FZN_PUBKEY_LEN) != 0) {
+				i++;
+				continue;
+			}
+			was++;
+			if (!admin && memcmp(g->outs[i].owner, by, FZN_PUBKEY_LEN) != 0) {
+				i++;
+				continue;
+			}
+			memmove(&g->outs[i], &g->outs[i + 1u], (g->n_outs - i - 1u) * sizeof(g->outs[0]));
+			g->n_outs--;
+			back++;
+		}
+		return back ? FZN_GROUP_LOG_OK : was || (listed && !admin && memcmp(by, listed->owner, FZN_PUBKEY_LEN) != 0)
+		                                         ? FZN_GROUP_LOG_ERR_DENIED
+		                                         : FZN_GROUP_LOG_ERR_MOOT;
 	}
 	if (!listed)
-		return FZN_GROUP_LOG_ERR_MOOT;
-	if (!was) {
+		return !fzn_group_out(g, a->subject) || admin || fzn_group_out_of(g, by, a->subject) ? FZN_GROUP_LOG_ERR_MOOT
+		                                                                                     : FZN_GROUP_LOG_ERR_DENIED;
+	if (!admin && memcmp(by, listed->owner, FZN_PUBKEY_LEN) != 0)
+		return FZN_GROUP_LOG_ERR_DENIED;
+	if (!fzn_group_out_of(g, listed->owner, a->subject)) {
 		if (g->n_outs == FZN_GROUP_HOSTS_MAX)
 			return FZN_GROUP_LOG_ERR_FULL;
 		memcpy(g->outs[g->n_outs].owner, listed->owner, FZN_PUBKEY_LEN);
@@ -232,7 +258,13 @@ static fzn_group_log_err_t host_out(fzn_group_t *g, const fzn_group_act_t *a)
 
 /* A LISTED HOST NAMED AGAIN, sec 803: its entry points at the act at `seq`,
  * whose prekey later boxes are sealed to. `holds` keeps what the log gave
- * it; otherwise it is given the current epoch and the older ones again. */
+ * it; otherwise it is given the current epoch and the older ones again.
+ *
+ * LISTED FOR ANOTHER, sec 2221, it is `owner`'s from here on: this act is
+ * signed by the host's own key and names whose it is, where the listing may be
+ * an ADD's, which is the adder's word -- anybody signs a chain to any key, so a
+ * member's estate could name somebody else's device as its own. The epochs the
+ * group gave the other member before its owner joined are not owed to it. */
 static fzn_group_log_err_t rename_host(fzn_group_t *g, const uint8_t *owner, const uint8_t *key,
                                        uint32_t seq, int holds)
 {
@@ -240,8 +272,10 @@ static fzn_group_log_err_t rename_host(fzn_group_t *g, const uint8_t *owner, con
 
 	if (!h)
 		return FZN_GROUP_LOG_ERR_MOOT;
-	if (memcmp(h->owner, owner, FZN_PUBKEY_LEN) != 0)
-		return FZN_GROUP_LOG_ERR_DENIED;
+	if (memcmp(h->owner, owner, FZN_PUBKEY_LEN) != 0) {
+		memcpy(h->owner, owner, FZN_PUBKEY_LEN);
+		h->joined_epoch = g->epoch;
+	}
 	h->seq = seq;
 	if (!holds) {
 		h->keyed_epoch = 0u;
@@ -385,7 +419,8 @@ static fzn_group_log_err_t judge(fzn_group_t *g, const fzn_group_act_t *a, const
 				    || memcmp(h.owner, a->subject, FZN_PUBKEY_LEN) != 0)
 					return FZN_GROUP_LOG_ERR_MALFORMED;
 				/* ONE TAKEN OUT stays out, sec 2052: the adder's entry for it
-				 * may be older than the act that took it out. */
+				 * may be older than the act that took it out. Whoever's it was
+				 * taken out as: its own HOST act says otherwise (sec 2221). */
 				if (fzn_group_out(g, fzn_contact_device_key(&h)))
 					continue;
 				err = add_host(g, a->subject, fzn_contact_device_key(&h), a->seq);
@@ -479,8 +514,8 @@ static fzn_group_log_err_t judge(fzn_group_t *g, const fzn_group_act_t *a, const
 		if (a->value > 1u)
 			return FZN_GROUP_LOG_ERR_MALFORMED;
 		/* TAKEN OUT, sec 2052: never listed again by its own act -- a stolen
-		 * device would name itself back the next round. */
-		if (fzn_group_out(g, fzn_contact_device_key(&a->signer)))
+		 * device would name itself back the next round. As that member's. */
+		if (fzn_group_out_of(g, by, fzn_contact_device_key(&a->signer)))
 			return FZN_GROUP_LOG_ERR_DENIED;
 		/* NAMED AGAIN, its prekey rotated (sec 803). */
 		if (fzn_group_host(g, fzn_contact_device_key(&a->signer)))
@@ -1046,6 +1081,16 @@ fzn_group_log_err_t fzn_group_log_cut_out(const fzn_group_log_ops_t *ops, const 
 	*cut = g->seq - first;
 	*judged = first;
 	return FZN_GROUP_LOG_OK;
+}
+
+int fzn_group_log_host_by_itself(const fzn_group_log_ops_t *ops, const fzn_group_t *g, const fzn_group_host_t *h)
+{
+	static uint8_t bytes[FZN_GROUP_ACT_MAX];
+	static fzn_group_act_t a;
+	size_t n = 0;
+
+	return ops && g && h && fzn_group_log_act(ops, g->id, h->seq, bytes, sizeof(bytes), &n) == FZN_GROUP_LOG_OK
+	       && fzn_group_act_decode(bytes, n, &a) == FZN_GROUP_ACT_OK && a.kind != FZN_GROUP_ACT_ADD;
 }
 
 fzn_group_log_err_t fzn_group_log_reread(const fzn_group_log_ops_t *ops, const uint8_t id[FZN_GROUP_ID_LEN],

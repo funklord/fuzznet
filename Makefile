@@ -10338,6 +10338,9 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@# A NEWCOMER KEYED WITHOUT ITS ADDER, AND A MEMBER'S LINE WAITING FOR ITS
 	@# HOST, sec 2039: FZN_TUNE_GROUP_HOST_UNSAID and _ADD_NO_HOSTS, which only this build reads.
 	@TMPDIR=/dev/shm timeout 1200 python3 tool/live_group_newcomer.py $(BUILD_DIR)/faults/fuzznetd
+	@# A DEVICE A CONTACT NAMES AS THEIRS AND IS NOT, sec 2221: FZN_TUNE_OFFER_ANOTHERS,
+	@# which only this build reads.
+	@TMPDIR=/dev/shm timeout 960 python3 tool/live_device_of_another.py $(BUILD_DIR)/faults/fuzznetd
 	@# A CHANGE'S ROUND THAT MISSED A LIVE SIBLING, sec 1149: R cut off by
 	@# FZN_FAULT_MUTE_FILE, which only this build has.
 	@timeout 330 python3 tool/live_object_missed.py $(BUILD_DIR)/faults/fuzznetd

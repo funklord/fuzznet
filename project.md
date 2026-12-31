@@ -100895,7 +100895,9 @@ group stands at, from a member, sealed by a host no HOST act here lists, waits**
 lines behind it from that host -- and is looked at again each lines pass, said once (`waits for
 its host to be listed`). The wait ends by itself: the host listed files it; a later epoch admits
 it as written before (`fzn_group_line_admit`); its sender taken out passes it over as before. A
-host listed for another owner is passed over as before. *Rejected:* a time bound -- the host
+host that named itself for another owner is passed over as before; one that an ADD listed for
+another is not, since that listing is the adder's word: it gives way to the host's own signed
+act, and the line waits for it (sec 2221). *Rejected:* a time bound -- the host
 comes back when it is next on, which may be days, and a line passed over is lost for good.
 
 **Somebody invited who switches off at once can read nothing until the adder is on.** Only a
@@ -113168,3 +113170,50 @@ from the disk each time: `what-a-root-said-before-its-line-is-gone`, `what-a-roo
 `test_one_signer_and_no_end`: `one-signer-has-no-end-of-room`, `what-is-left-behind-waits-for-ever`,
 `one-signers-room-is-everybodys`.
 `votes_fuzz` keeps every record too.
+
+## 2221. A device is its own person's, a group is keyed without the one that cannot be, and a line stands where it was filed, 2026-12-31 {#device-of-another}
+
+Status:  settled 2026-12-31
+Decides: device-of-another
+
+A review of what contacts are believed about each other, by a harness for each question; what follows was shown before it
+was mended.
+
+**A contact who named somebody else's device as theirs got it.** A chain from a person's root to a device's key is the root's
+to sign, and the key need not know: any person can sign one to any key. A host keeps one row a device, under its key, with
+whose it is; the last to offer it was believed. So M, a contact of A's, offered V's device; what V then wrote to A was filed
+as M's, V's own offer was refused, and a group A put M into listed V's device as M's. There V's act naming itself was
+denied, its lines were passed over, and M could take it out for good.
+
+- **Whose a device is, is the device's own word.** One held for a contact who stands is another's only when the device says so
+  itself, which its key shows: its offer of itself over its own session, its answer when it is asked, or its signed request to
+  be a contact. So is a contact's own first key. Said by anybody else it is refused and logged. One whose earlier person
+  stands here no more, or has revoked it, or whose chain no longer holds, is taken from anybody, as before.
+- **A person who gives the same device another account moves it by that**: after a re-key, a hand-over or a restore its next offer
+  says whose it is, to each of a friend's hosts from itself, and an older record, as a restored one has, is no bar. What a
+  friend's other hosts pass on does not move it: they hear it from the device.
+- **In a group an ADD's listing is the adder's word, and gives way to the host's own act** (amends sec 2039). A HOST act signed by
+  a device listed for another member makes it its signer's from there on, given the group's words from that person's
+  joining. A host taken out is out as the member's it was listed for: that bars that member's naming of it and no other's, and
+  only an admin or that member lets it back. Every tend looks whether its own device is listed for somebody else, and says
+  whose it is. The answer is the acts' in the log's order, so the same on every host once the log is: 24 seeds, five hosts,
+  forks, each host offered them in four orders.
+- **A line whose sender's host an ADD lists for another waits** for the host's own act, as one not listed does.
+
+**What an older build makes of it.** Nothing new travels. A build from before refuses the act by which a device moves itself in a
+group, and stays at the act before it, as one from before sec 2052 does at a host taken out; it is reached only where an
+ADD named a device as somebody else's.
+
+*Rejected:* the ADD refused where a device is listed for two (one wrong word would then keep a person out); the first to name a
+device keeping it (then a false claim, made first, stands for ever).
+
+**Tests:** `contact_devices_test` "A DEVICE NAMED BY ANOTHER"; `groups_test`, a device listed for another, taken out as another's,
+and whose it is in every order; `live_device_of_another` (`make livecheck-faults`), with a knob of the faults build by which M
+offers its contacts' devices, `FZN_TUNE_OFFER_ANOTHERS`, and one by which V's names itself in a group late,
+`FZN_TUNE_GROUP_NAME_LATE`. Sabotage: `contact-device-anothers-taken`,
+`contact-device-own-word-unheard`, `contact-first-key-anothers`, `contact-device-given-up-kept`, `contact-device-moved-too-old`,
+`contact-offer-of-itself-unheard`, `group-host-rehome-denied`, `group-host-rehome-keeps-epochs`,
+`group-host-out-anothers-bars`, `group-host-out-undoes-anothers`, `group-tend-listed-elsewhere`,
+`group-line-host-added-for-another-passed-over`.
+
+**Left:** what a device held for the wrong contact wrote before it first spoke for itself stays filed under that contact.

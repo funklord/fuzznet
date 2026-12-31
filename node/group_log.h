@@ -131,7 +131,7 @@ typedef struct fzn_group_host {
 } fzn_group_host_t;
 
 /* A HOST TAKEN OUT OF THE GROUP, sec 2052: whose it was, and its key, which
- * no act of its own lists again. */
+ * no act of its own lists again as that member's. */
 typedef struct fzn_group_out {
 	uint8_t owner[FZN_PUBKEY_LEN];
 	uint8_t key[FZN_PUBKEY_LEN];
@@ -185,6 +185,10 @@ const fzn_group_host_t *fzn_group_host(const fzn_group_t *g, const uint8_t key[F
 /* The host `key` as one taken out of the group (sec 2052), or NULL when it
  * was not. */
 const fzn_group_out_t *fzn_group_out(const fzn_group_t *g, const uint8_t key[FZN_PUBKEY_LEN]);
+/* The host `key` as one taken out as `owner`'s, sec 2221, or NULL: the one
+ * asked of an act it signs for `owner`. */
+const fzn_group_out_t *fzn_group_out_of(const fzn_group_t *g, const uint8_t owner[FZN_PUBKEY_LEN],
+                                        const uint8_t key[FZN_PUBKEY_LEN]);
 /* Epoch `epoch`'s commitment, or NULL when it has none or is not kept. */
 const uint8_t *fzn_group_commit(const fzn_group_t *g, uint32_t epoch);
 /* THE NEXT EPOCH A BACKFILL GIVES `h`, sec 1523: the newest below the
@@ -261,6 +265,11 @@ typedef enum fzn_group_reread {
 	FZN_GROUP_REREAD_CUT = 2,  /* an act these rules refuse: the log cut back before it */
 	FZN_GROUP_REREAD_KEPT = 3  /* an act not held or not read: kept as it was */
 } fzn_group_reread_t;
+
+/* WHETHER `h` IS LISTED BY AN ACT IT SIGNED -- the group's making, or its own
+ * naming -- and not by the ADD that brought its member in, which says it on the
+ * adder's word (sec 2221). 0 where the act is not read. */
+int fzn_group_log_host_by_itself(const fzn_group_log_ops_t *ops, const fzn_group_t *g, const fzn_group_host_t *h);
 
 /* A GROUP KEPT BY AN EARLIER BUILD, READ ANEW FROM ITS ACTS, sec 2076: once,
  * where the store holds it at a version before this build's. A build before

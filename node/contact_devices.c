@@ -39,6 +39,8 @@ const char *fzn_contact_device_err_str(fzn_contact_device_err_t err)
 		return "the store refused";
 	case FZN_CONTACT_DEVICE_ERR_ROOM:
 		return "more devices kept than the caller had room for";
+	case FZN_CONTACT_DEVICE_ERR_ANOTHERS:
+		return "it is another contact's, and has not said otherwise itself";
 	}
 	return "unknown";
 }
@@ -189,24 +191,52 @@ static uint64_t created_at(const uint8_t record[FZN_PREKEY_LEN_TOTAL])
 	return fzn_get_be64(record + FZN_PREKEY_OFF_CREATED_AT);
 }
 
-fzn_contact_device_err_t fzn_contact_device_keep(const fzn_persist_ops_t *store,
-                                                 const fzn_contact_device_t *d)
+static fzn_contact_device_err_t device_save(const fzn_persist_ops_t *store, const fzn_contact_device_t *d)
 {
 	static FZN_PER_THREAD uint8_t bytes[FZN_CONTACT_DEVICE_MAX];
-	fzn_contact_device_t held;
 	size_t len = 0;
 
-	if (!store || !store->save || !d)
-		return FZN_CONTACT_DEVICE_ERR_MALFORMED;
-	if (fzn_contact_device_get(store, fzn_contact_device_key(d), &held) == FZN_CONTACT_DEVICE_OK
-	    && created_at(held.record) > created_at(d->record))
-		return FZN_CONTACT_DEVICE_ERR_STALE;
 	if (fzn_contact_device_encode(d, bytes, sizeof(bytes), &len) != FZN_CONTACT_DEVICE_OK)
 		return FZN_CONTACT_DEVICE_ERR_MALFORMED;
 	return store->save(store->ctx, FZN_PERSIST_CONTACT_DEVICE, fzn_contact_device_key(d), bytes,
 	                   len)
 	               ? FZN_CONTACT_DEVICE_OK
 	               : FZN_CONTACT_DEVICE_ERR_BACKEND;
+}
+
+fzn_contact_device_err_t fzn_contact_device_keep(const fzn_persist_ops_t *store,
+                                                 const fzn_contact_device_t *d)
+{
+	fzn_contact_device_t held;
+
+	if (!store || !store->save || !d)
+		return FZN_CONTACT_DEVICE_ERR_MALFORMED;
+	if (fzn_contact_device_get(store, fzn_contact_device_key(d), &held) == FZN_CONTACT_DEVICE_OK
+	    && created_at(held.record) > created_at(d->record))
+		return FZN_CONTACT_DEVICE_ERR_STALE;
+	return device_save(store, d);
+}
+
+fzn_contact_device_err_t fzn_contact_device_keep_shown(const fzn_persist_ops_t *store, const fzn_contact_device_t *d,
+                                                       int by_itself,
+                                                       int (*theirs)(void *ctx, const uint8_t root[FZN_PUBKEY_LEN],
+                                                                     const fzn_contact_device_t *held),
+                                                       void *ctx)
+{
+	fzn_contact_device_t held;
+	const uint8_t *key;
+
+	if (!store || !store->save || !d || !theirs)
+		return FZN_CONTACT_DEVICE_ERR_MALFORMED;
+	key = fzn_contact_device_key(d);
+	if (!by_itself && memcmp(key, d->owner, FZN_PUBKEY_LEN) != 0 && theirs(ctx, key, NULL))
+		return FZN_CONTACT_DEVICE_ERR_ANOTHERS;
+	if (fzn_contact_device_get(store, key, &held) != FZN_CONTACT_DEVICE_OK
+	    || memcmp(held.owner, d->owner, FZN_PUBKEY_LEN) == 0)
+		return fzn_contact_device_keep(store, d);
+	if (!by_itself && theirs(ctx, held.owner, &held))
+		return FZN_CONTACT_DEVICE_ERR_ANOTHERS;
+	return device_save(store, d);
 }
 
 /* ONE ROW OF `slot`, the device's or the heard's (sec 2032): the same entry in both. */

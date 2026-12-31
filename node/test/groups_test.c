@@ -2338,6 +2338,315 @@ static void test_a_place_claimed_for_another(void)
 	}
 }
 
+/* ---- a device named by another than its person, sec 2221 ------------------ */
+
+/* THREE PEOPLE AND FIVE HOSTS: A the maker, M a member, V another, V2 the second device
+ * of V's, and B a member. */
+static struct user cast[5];
+enum { AS_A, AS_M, AS_V, AS_V2, AS_B };
+
+/* `who`'S CHAIN to the key `d` names, one hop: anybody signs one, to any key. */
+static void chained(fzn_contact_device_t *d, const struct user *who)
+{
+	memcpy(d->owner, who->device.owner, FZN_PUBKEY_LEN);
+	d->hop_count = fzn_chain_mint(d->owner, fzn_contact_device_key(d), &member, 100u, FZN_NO_EXPIRY, 0, &who->sign,
+	                              d->hops[0])
+	                               == FZN_CHAIN_OK
+	                       ? 1u
+	                       : 0u;
+}
+
+/* `at` KEEPS V2 AS `who`'s, as `who` offered it. */
+static void misknows(struct user *at, const struct user *who)
+{
+	fzn_contact_device_t d = cast[AS_V2].device;
+
+	chained(&d, who);
+	memcpy(d.address, "127.0.0.1", 9u);
+	d.address_len = 9u;
+	d.port = 4044u;
+	CHECK(fzn_contact_device_keep(&at->ops, &d) == FZN_CONTACT_DEVICE_OK, "fixture: V2 kept as another's");
+}
+
+static void cast_up(void)
+{
+	user_up(&cast[AS_A], 0x11u);
+	user_up(&cast[AS_M], 0x22u);
+	user_up(&cast[AS_V], 0x33u);
+	user_up(&cast[AS_V2], 0x44u);
+	user_up(&cast[AS_B], 0x55u);
+	chained(&cast[AS_V2].device, &cast[AS_V]);
+}
+
+/* WHOSE `u` SAYS V2 IS in the group: the first octet of its owner, 0 where unlisted. */
+static uint8_t v2_owner(struct user *u, const uint8_t *id)
+{
+	static fzn_group_t g;
+	const fzn_group_host_t *h;
+
+	if (fzn_group_log_get(&u->ops, id, &g) != FZN_GROUP_LOG_OK
+	    || !(h = fzn_group_host(&g, fzn_contact_device_key(&cast[AS_V2].device))))
+		return 0u;
+	return h->owner[0];
+}
+
+static fzn_group_log_err_t out_or_in(struct user *u, const uint8_t *id, uint64_t out)
+{
+	return fzn_node_groups_act(&u->groups, FZN_GROUP_ACT_HOST_OUT, id, fzn_contact_device_key(&cast[AS_V2].device), 0u, out,
+	                           NULL);
+}
+
+/* A DEVICE AN ADD LISTED FOR SOMEBODY ELSE NAMES ITSELF. M's estate offered V2, which is V's,
+ * and A's add of M listed it so: V2's lines were refused, its own HOST act denied, and M, no
+ * admin, could take it out for good. */
+static void test_a_device_listed_for_another_names_itself(void)
+{
+	struct user *a = &cast[AS_A], *m = &cast[AS_M], *v = &cast[AS_V], *v2 = &cast[AS_V2];
+	static fzn_group_t g;
+	const uint8_t *key;
+	uint8_t id[FZN_GROUP_ID_LEN];
+	fzn_group_line_t line;
+
+	cast_up();
+	key = fzn_contact_device_key(&v2->device);
+	knows(a, m);
+	misknows(a, m);
+	(void)fzn_node_groups_act(&a->groups, FZN_GROUP_ACT_CREATE, NULL, NULL, 0u, 0u, id);
+	(void)fzn_node_groups_act(&a->groups, FZN_GROUP_ACT_ADD, id, m->device.owner, 0u, 0u, NULL);
+	knows(a, v);
+	(void)fzn_node_groups_act(&a->groups, FZN_GROUP_ACT_ADD, id, v->device.owner, 0u, 0u, NULL);
+	(void)tend(a, id);
+	CHECK(v2_owner(a, id) == 0x22u, "fixture: V2 listed as M's by the add");
+	sync(a, v2, id);
+	memset(&line, 0, sizeof(line));
+	(void)fzn_group_log_get(&v2->ops, id, &g);
+	memcpy(line.group, id, FZN_GROUP_ID_LEN);
+	memcpy(line.sender, v->device.owner, FZN_PUBKEY_LEN);
+	memcpy(line.host, key, FZN_PUBKEY_LEN);
+	line.epoch = g.epoch;
+	CHECK(fzn_group_line_admit(&g, &line) == FZN_GROUP_LINE_ERR_STRANGER
+	              && !fzn_group_log_host_by_itself(&v2->groups.log, &g, fzn_group_host(&g, key))
+	              && fzn_group_log_host_by_itself(&v2->groups.log, &g, fzn_group_host(&g, fzn_contact_device_key(&a->device))),
+	      "a host an add listed was not told from one that named itself");
+	CHECK(tend(v2, id) == 1u, "a device listed for another did not name itself");
+	CHECK(v2_owner(v2, id) == 0x33u, "a device that named itself is listed for another still");
+	(void)fzn_group_log_get(&v2->ops, id, &g);
+	CHECK(fzn_group_line_admit(&g, &line) == FZN_GROUP_LINE_OK
+	              && fzn_group_log_host_by_itself(&v2->groups.log, &g, fzn_group_host(&g, key)),
+	      "the line of a device that named itself is refused still");
+	CHECK(fzn_group_host(&g, key)->joined_epoch == g.epoch, "a device named by its person kept the other's epochs");
+	CHECK(tend(v2, id) == 0u, "a device that named itself did so again");
+	sync(v2, a, id);
+	(void)tend(a, id);
+	sync(a, v2, id);
+	(void)tend(v2, id);
+	CHECK(same_secret(a, v2, id, epoch_of(a, id)), "a device that named itself was not given the epoch");
+	/* M, WHOSE IT IS NO MORE, may not take it out; V, whose it is, may, and then it stays out. */
+	sync(a, m, id);
+	CHECK(out_or_in(m, id, 1u) == FZN_GROUP_LOG_ERR_DENIED, "a member took another's device out");
+	sync(a, v, id);
+	CHECK(out_or_in(v, id, 1u) == FZN_GROUP_LOG_OK, "a person could not take their own device out");
+	sync(v, v2, id);
+	CHECK(tend(v2, id) == 0u && fzn_node_groups_act(&v2->groups, FZN_GROUP_ACT_HOST, id, v->device.owner, 0u, 0u, NULL)
+	                                    == FZN_GROUP_LOG_ERR_DENIED,
+	      "a device its person took out named itself back");
+	CHECK(out_or_in(v, id, 0u) == FZN_GROUP_LOG_OK, "a person could not let their device back");
+	sync(v, v2, id);
+	CHECK(tend(v2, id) == 1u && v2_owner(v2, id) == 0x33u, "a device let back did not name itself");
+}
+
+/* AND TAKEN OUT BY THE ONE IT WAS LISTED FOR, before it was heard: out as theirs, and no
+ * bar to its own person's. */
+static void test_a_device_taken_out_as_anothers(void)
+{
+	struct user *a = &cast[AS_A], *m = &cast[AS_M], *v = &cast[AS_V], *v2 = &cast[AS_V2];
+	static fzn_group_t g;
+	uint8_t id[FZN_GROUP_ID_LEN];
+
+	cast_up();
+	knows(a, m);
+	misknows(a, m);
+	(void)fzn_node_groups_act(&a->groups, FZN_GROUP_ACT_CREATE, NULL, NULL, 0u, 0u, id);
+	(void)fzn_node_groups_act(&a->groups, FZN_GROUP_ACT_ADD, id, m->device.owner, 0u, 0u, NULL);
+	(void)fzn_node_groups_act(&a->groups, FZN_GROUP_ACT_ADD, id, v->device.owner, 0u, 0u, NULL);
+	(void)tend(a, id);
+	sync(a, m, id);
+	CHECK(out_or_in(m, id, 1u) == FZN_GROUP_LOG_OK, "fixture: M takes out the device listed as M's");
+	sync(m, v2, id);
+	CHECK(tend(v2, id) == 1u && v2_owner(v2, id) == 0x33u, "a device taken out as another's could not name itself for its person");
+	(void)fzn_group_log_get(&v2->ops, id, &g);
+	CHECK(fzn_group_out_of(&g, m->device.owner, fzn_contact_device_key(&v2->device))
+	              && !fzn_group_out_of(&g, v->device.owner, fzn_contact_device_key(&v2->device)),
+	      "whose a device was taken out as is not told apart");
+	/* OUT AS BOTH, an admin's word lets it back as both, and each person's as their own. */
+	sync(v2, v, id);
+	CHECK(out_or_in(v, id, 1u) == FZN_GROUP_LOG_OK, "its person could not take it out after");
+	sync(v, m, id);
+	CHECK(out_or_in(m, id, 0u) == FZN_GROUP_LOG_OK, "M could not let back what M took out");
+	(void)fzn_group_log_get(&m->ops, id, &g);
+	CHECK(g.n_outs == 1u && fzn_group_out_of(&g, v->device.owner, fzn_contact_device_key(&v2->device)),
+	      "a member's letting back undid another's taking out");
+	CHECK(out_or_in(m, id, 0u) == FZN_GROUP_LOG_ERR_DENIED, "a member let back another's device");
+	sync(v, a, id);
+	CHECK(out_or_in(a, id, 0u) == FZN_GROUP_LOG_OK && fzn_group_log_get(&a->ops, id, &g) == FZN_GROUP_LOG_OK && !g.n_outs,
+	      "an admin's letting back left it out for somebody");
+}
+
+static uint32_t draw_state;
+
+static uint32_t draw(uint32_t below)
+{
+	draw_state = draw_state * 1664525u + 1013904223u;
+	return (draw_state >> 8) % below;
+}
+
+/* EVERY ACT ANY HOST EVER MADE in a run, to be offered in other orders. */
+#define KEPT_ACTS 256u
+static struct {
+	uint8_t bytes[FZN_GROUP_ACT_MAX];
+	size_t len;
+} kept_acts[KEPT_ACTS];
+static size_t n_kept_acts;
+
+static void acts_kept(const struct user *u, const uint8_t *id)
+{
+	static uint8_t bytes[FZN_GROUP_ACT_MAX];
+	static fzn_group_t g;
+	size_t n = 0, i;
+	uint32_t s;
+
+	if (fzn_group_log_get(&u->ops, id, &g) != FZN_GROUP_LOG_OK)
+		return;
+	for (s = 0; s < g.seq; s++) {
+		if (fzn_group_log_act(&u->groups.log, id, s, bytes, sizeof(bytes), &n) != FZN_GROUP_LOG_OK)
+			continue;
+		for (i = 0; i < n_kept_acts && (kept_acts[i].len != n || memcmp(kept_acts[i].bytes, bytes, n) != 0); i++)
+			;
+		if (i == n_kept_acts && i < KEPT_ACTS) {
+			memcpy(kept_acts[i].bytes, bytes, n);
+			kept_acts[i].len = n;
+			n_kept_acts++;
+		}
+	}
+}
+
+/* EVERY HOST ALIKE WHATEVER THE ORDER, seeds fixed. Five hosts act at random -- V2 named for M
+ * by A's add, naming itself, taken out by M, by V or by A and let back, B added and removed --
+ * and hear each other at random, their acts forking; then all hear all, and each log is one.
+ * Every act any of them made, offered to an empty host in an order drawn anew, over and over
+ * until nothing is taken, gives the same group again. */
+static void test_whose_a_device_is_in_every_order(void)
+{
+	static fzn_group_t want, got;
+	static struct user fresh;
+	uint32_t seed, step;
+	size_t ends_v = 0, ends_out = 0, forked = 0;
+
+	for (seed = 1u; seed <= 24u; seed++) {
+		uint8_t id[FZN_GROUP_ID_LEN];
+		size_t i, j, took;
+		int same = 1, orders = 1;
+
+		draw_state = seed * 7919u;
+		test_now = 5000u;
+		cast_up();
+		n_kept_acts = 0;
+		knows(&cast[AS_A], &cast[AS_M]);
+		knows(&cast[AS_A], &cast[AS_V]);
+		misknows(&cast[AS_A], &cast[AS_M]);
+		(void)fzn_node_groups_act(&cast[AS_A].groups, FZN_GROUP_ACT_CREATE, NULL, NULL, 0u, 0u, id);
+		(void)fzn_node_groups_act(&cast[AS_A].groups, FZN_GROUP_ACT_ADD, id, cast[AS_M].device.owner, 0u, 0u, NULL);
+		(void)fzn_node_groups_act(&cast[AS_A].groups, FZN_GROUP_ACT_ADD, id, cast[AS_V].device.owner, 0u, 0u, NULL);
+		for (i = 1; i < 5u; i++)
+			sync(&cast[AS_A], &cast[i], id);
+		for (step = 0; step < 40u; step++) {
+			struct user *u = &cast[draw(5u)];
+			size_t made = 0;
+
+			test_now += draw(9u);
+			switch (draw(8u)) {
+			case 0:
+			case 1:
+			case 2:
+				sync(&cast[draw(5u)], u, id);
+				break;
+			case 3:
+			case 4:
+				(void)fzn_node_groups_tend(&u->groups, id, &made);
+				break;
+			case 5:
+				(void)out_or_in(u, id, draw(3u) ? 1u : 0u);
+				break;
+			case 6:
+				(void)fzn_node_groups_act(&cast[AS_A].groups, draw(2u) ? FZN_GROUP_ACT_ADD : FZN_GROUP_ACT_REMOVE, id,
+				                          cast[AS_B].device.owner, 0u, 0u, NULL);
+				break;
+			case 7:
+				(void)fzn_node_groups_act(&cast[AS_A].groups, draw(2u) ? FZN_GROUP_ACT_ADD : FZN_GROUP_ACT_REMOVE, id,
+				                          cast[draw(2u) ? AS_V : AS_M].device.owner, 0u, 0u, NULL);
+				break;
+			}
+			acts_kept(u, id);
+			acts_kept(&cast[AS_A], id);
+		}
+		for (step = 0; step < 6u; step++)
+			for (i = 0; i < 5u; i++)
+				for (j = 0; j < 5u; j++)
+					sync(&cast[i], &cast[j], id);
+		(void)fzn_group_log_get(&cast[AS_A].ops, id, &want);
+		forked += n_kept_acts > want.seq;
+		for (i = 1; i < 5u; i++)
+			same &= fzn_group_log_get(&cast[i].ops, id, &got) == FZN_GROUP_LOG_OK && got.seq == want.seq
+			        && memcmp(got.head, want.head, 32u) == 0 && got.n_hosts == want.n_hosts
+			        && memcmp(got.hosts, want.hosts, want.n_hosts * sizeof(want.hosts[0])) == 0 && got.n_outs == want.n_outs
+			        && memcmp(got.outs, want.outs, want.n_outs * sizeof(want.outs[0])) == 0;
+		CHECK(same, "hosts that heard every act hold different groups");
+		/* THE SAME ACTS IN ANOTHER ORDER. */
+		for (step = 0; step < 4u; step++) {
+			user_up(&fresh, 0x66u);
+			do {
+				took = 0;
+				for (i = n_kept_acts; i > 1u; i--) {
+					const size_t with = draw((uint32_t)i);
+					static uint8_t swap[FZN_GROUP_ACT_MAX];
+					const size_t swap_len = kept_acts[i - 1u].len;
+
+					memcpy(swap, kept_acts[i - 1u].bytes, swap_len);
+					memcpy(kept_acts[i - 1u].bytes, kept_acts[with].bytes, kept_acts[with].len);
+					kept_acts[i - 1u].len = kept_acts[with].len;
+					memcpy(kept_acts[with].bytes, swap, swap_len);
+					kept_acts[with].len = swap_len;
+				}
+				for (i = 0; i < n_kept_acts; i++) {
+					fzn_group_offer_t did = FZN_GROUP_OFFER_HELD;
+					size_t dropped = 0;
+
+					if (fzn_group_log_offer(&fresh.groups.log, kept_acts[i].bytes, kept_acts[i].len, &did, &dropped)
+					            == FZN_GROUP_LOG_OK
+					    && (did == FZN_GROUP_OFFER_TAKEN || did == FZN_GROUP_OFFER_REPLACED))
+						took++;
+				}
+			} while (took);
+			orders &= fzn_group_log_get(&fresh.ops, id, &got) == FZN_GROUP_LOG_OK && got.seq == want.seq
+			          && memcmp(got.head, want.head, 32u) == 0 && got.n_hosts == want.n_hosts
+			          && memcmp(got.hosts, want.hosts, want.n_hosts * sizeof(want.hosts[0])) == 0
+			          && got.n_outs == want.n_outs && memcmp(got.outs, want.outs, want.n_outs * sizeof(want.outs[0])) == 0;
+		}
+		CHECK(orders, "the same acts in another order gave another group");
+		/* V2 TENDS LAST: its person's wherever they are a member and have not taken it out. */
+		(void)tend(&cast[AS_V2], id);
+		(void)fzn_group_log_get(&cast[AS_V2].ops, id, &got);
+		if (fzn_group_out_of(&got, cast[AS_V].device.owner, fzn_contact_device_key(&cast[AS_V2].device)))
+			ends_out++;
+		else if (fzn_group_is_member(&got, cast[AS_V].device.owner)) {
+			ends_v++;
+			CHECK(v2_owner(&cast[AS_V2], id) == 0x33u, "a device is another's after all was heard");
+		}
+	}
+	CHECK(ends_v > 4u && ends_out > 1u && forked > 12u, "the orders drawn did not reach what they are for");
+	test_now = 5000u;
+}
+
 static void test_the_suite_can_tell_pass_from_fail(void)
 {
 	int before = failures;
@@ -2359,6 +2668,9 @@ int main(void)
 	test_the_suite_can_tell_pass_from_fail();
 	test_epochs_reach_members_and_no_one_else();
 	test_a_host_taken_out_by_its_person();
+	test_a_device_listed_for_another_names_itself();
+	test_a_device_taken_out_as_anothers();
+	test_whose_a_device_is_in_every_order();
 	test_a_secret_drawn_on_a_lost_fork_is_let_go();
 	test_acts_a_fork_dropped_come_back();
 	test_a_line_is_read_by_members_alone();

@@ -67,7 +67,7 @@ SETTLE = 120.0
 UNSAID = "FZN_TUNE_GROUP_HOST_UNSAID"
 NO_HOSTS = "FZN_TUNE_GROUP_ADD_NO_HOSTS"
 ACTS_RE = re.compile(r"group act\(s\) made tending|group pass: \d+ act\(s\) taken|lost a fork")
-SEEN_RE = re.compile(r"waits for its host to be listed|passed over: its sender or host is not the group's")
+SEEN_RE = re.compile(r"waits for its host to be listed for its sender|passed over: its sender or host is not the group's")
 
 
 def until(what, test, within=SETTLE):

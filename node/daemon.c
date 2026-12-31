@@ -18828,6 +18828,24 @@ static size_t persons_devices(fzn_contact_device_t *out, size_t cap, int hosts)
 			out[kept] = out[i];
 		kept++;
 	}
+	/* EVERY CONTACT'S DEVICE OFFERED AS THIS USER'S TOO, on a faults build told
+	 * FZN_TUNE_OFFER_ANOTHERS: a chain of one hop to any key is anybody's to sign, and what
+	 * a contact makes of it is live_device_of_another's (sec 2221). */
+	if (FZN_TUNE("OFFER_ANOTHERS", 0u, 1u)) {
+		static fzn_contact_device_t theirs[16];
+		size_t m = 0;
+
+		if (fzn_contact_device_list(node_apply.store, theirs, 16u, &m) == FZN_CONTACT_DEVICE_OK)
+			for (i = 0; i < m && kept < cap && node_apply.capability; i++) {
+				out[kept] = theirs[i];
+				memcpy(out[kept].owner, contact_id->pubkey, FZN_PUBKEY_LEN);
+				out[kept].hop_count = fzn_chain_mint(contact_id->pubkey, fzn_contact_device_key(&theirs[i]),
+				                                     node_apply.capability, 1u, FZN_NO_EXPIRY, 0, contact_id->sign,
+				                                     out[kept].hops[0])
+				                      == FZN_CHAIN_OK;
+				kept += out[kept].hop_count;
+			}
+	}
 	return kept;
 }
 
@@ -19030,12 +19048,29 @@ static int kept_at(void *ctx, size_t i, fzn_contact_device_t *out)
 	return 1;
 }
 
+/* WHETHER `root` IS A CONTACT STANDING HERE and, `held` given, that entry still one of theirs, sec
+ * 2221: judged as it would be were it offered now. */
+static int device_theirs(void *ctx, const uint8_t root[FZN_PUBKEY_LEN], const fzn_contact_device_t *held)
+{
+	(void)ctx;
+	return fzn_node_admin_contact_stands(running_admin, root)
+	       && (!held
+	           || (fzn_contact_estate_device_verify(estate_of(root), held, contact_id->sign, node_apply.capability,
+	                                                wall_clock())
+	                       == FZN_CONTACT_DEVICE_OK
+	               && !contact_device_revoked(held)));
+}
+
 /* WHETHER `d` IS ONE TO KEEP for the contact `owner` speaks as: owned by
  * it, verifying, no key of this estate's, not revoked by its owner (sec
- * 776), and kept. */
-static int keep_device(const uint8_t owner[FZN_PUBKEY_LEN], const fzn_contact_device_t *d)
+ * 776), and kept. `by_itself`: the device offered it, over its own session or
+ * signed by its key; only so does one kept for another contact change hands, sec 2221. */
+static int keep_device(const uint8_t owner[FZN_PUBKEY_LEN], const fzn_contact_device_t *d, int by_itself)
 {
 	fzn_contact_device_err_t err;
+	fzn_contact_device_t was;
+	char hex[2u * FZN_PUBKEY_LEN + 1u];
+	int moved;
 
 	if (!running_admin || memcmp(d->owner, owner, FZN_PUBKEY_LEN) != 0
 	    || !node_apply.capability || !contact_id
@@ -19044,7 +19079,20 @@ static int keep_device(const uint8_t owner[FZN_PUBKEY_LEN], const fzn_contact_de
 	               != FZN_CONTACT_DEVICE_OK
 	    || contact_device_revoked(d))
 		return 0;
-	err = fzn_contact_device_keep(node_apply.store, d);
+	moved = fzn_contact_device_get(node_apply.store, fzn_contact_device_key(d), &was) == FZN_CONTACT_DEVICE_OK
+	        && memcmp(was.owner, owner, FZN_PUBKEY_LEN) != 0;
+	err = fzn_contact_device_keep_shown(node_apply.store, d, by_itself, device_theirs, NULL);
+	if (moved || err == FZN_CONTACT_DEVICE_ERR_ANOTHERS)
+		hex_of(fzn_contact_device_key(d), FZN_PUBKEY_LEN, hex);
+	if (err == FZN_CONTACT_DEVICE_ERR_ANOTHERS)
+		say(FZN_ENTRY_WARNING, "contact/devices",
+		    "the device %.16s was named as %.2x%.2x%.2x%.2x's, and is %s here: not taken, as it has not said so itself", hex,
+		    owner[0], owner[1], owner[2], owner[3], moved ? "another contact's" : "a contact in its own right");
+	else if (moved && err == FZN_CONTACT_DEVICE_OK)
+		say(FZN_ENTRY_NOTE, "contact/devices",
+		    "the device %.16s, kept as %.2x%.2x%.2x%.2x's, is %.2x%.2x%.2x%.2x's from here on: %s", hex, was.owner[0],
+		    was.owner[1], was.owner[2], was.owner[3], owner[0], owner[1], owner[2], owner[3],
+		    by_itself ? "it says so itself" : "the one before stands here no more, or gave it up");
 	return err == FZN_CONTACT_DEVICE_OK || err == FZN_CONTACT_DEVICE_ERR_STALE;
 }
 
@@ -19114,11 +19162,18 @@ static void asked_answered(const uint8_t root[FZN_PUBKEY_LEN]);
 
 static int take_offered(void *ctx, const fzn_contact_device_t *d)
 {
-	if (!keep_device((const uint8_t *)ctx, d))
+	const uint8_t *const from = running_admin ? running_admin->contact_devices_from : NULL;
+	/* ITS OWN ENTRY, sec 2221: whose it is by its own word, whoever it speaks as here -- kept
+	 * for somebody else, it could not say so otherwise. */
+	const int itself = from && memcmp(from, fzn_contact_device_key(d), FZN_PUBKEY_LEN) == 0
+	                   && fzn_node_admin_contact_stands(running_admin, d->owner);
+	const uint8_t *const owner = itself ? d->owner : (const uint8_t *)ctx;
+
+	if (!keep_device(owner, d, itself))
 		return 0;
 	contact_pair_due = 1;
 	/* AN OFFER FROM A USER THIS ONE ASKED is the answer, sec 619. */
-	asked_answered((const uint8_t *)ctx);
+	asked_answered(owner);
 	return 1;
 }
 
@@ -20053,14 +20108,17 @@ static void take_host(void *ctx, const fzn_contact_device_t *d)
 	struct hosts_taking *ht = (struct hosts_taking *)ctx;
 	fzn_contact_device_t filled = *d;
 
-	if (!filled.port && ht->asked
-	    && memcmp(fzn_contact_device_key(d), ht->asked, FZN_PUBKEY_LEN) == 0 && ht->host
+	const int itself = ht->asked && memcmp(fzn_contact_device_key(d), ht->asked, FZN_PUBKEY_LEN) == 0;
+
+	if (!filled.port && itself && ht->host
 	    && strlen(ht->host) <= FZN_CONTACT_DEVICE_ADDRESS_MAX) {
 		filled.address_len = strlen(ht->host);
 		memcpy(filled.address, ht->host, filled.address_len + 1u);
 		filled.port = ht->port;
 	}
-	if (keep_device(ht->contact, &filled))
+	/* THE HOST ASKED NAMING ITSELF, sec 2221: whose it says it is, where that is a contact. */
+	if (keep_device(itself && fzn_node_admin_contact_stands(running_admin, d->owner) ? d->owner : ht->contact, &filled,
+	                itself))
 		ht->kept++;
 }
 
@@ -20070,7 +20128,7 @@ static void take_kept(void *ctx, const fzn_contact_device_t *d)
 	size_t *kept = (size_t *)ctx;
 
 	if (running_admin && fzn_node_admin_contact_stands(running_admin, d->owner)
-	    && keep_device(d->owner, d))
+	    && keep_device(d->owner, d, 0))
 		(*kept)++;
 }
 
@@ -20811,7 +20869,7 @@ static void load_heard_targets(void)
 			continue;
 		}
 		if (!contact_device_revoked(d)) {
-			if (keep_device(d->owner, d)) {
+			if (keep_device(d->owner, d, 0)) {
 				(void)fzn_contact_heard_remove(node_apply.store, fzn_contact_device_key(d));
 				(void)fzn_contact_lines_told_forget(node_apply.store, contact_hash_ops, fzn_contact_device_key(d));
 				group_lines_told_forget(fzn_contact_device_key(d));
@@ -21833,7 +21891,8 @@ static void contact_box(void *ctx, const uint8_t *box, size_t len, const fzn_udp
 		return;
 	hex_of(r.card.host.owner, FZN_PUBKEY_LEN, hex);
 	if (fzn_node_admin_contact_stands(running_admin, r.card.host.owner)) {
-		if (keep_device(r.card.host.owner, &r.card.host))
+		/* SIGNED BY THE HOST ITS CARD NAMES. */
+		if (keep_device(r.card.host.owner, &r.card.host, 1))
 			contact_pair_due = 1;
 		/* OR NOT YET KNOWN TO BE THEIRS, sec 1995: asked for their set, as long as the
 		 * request is sent. */
@@ -22193,7 +22252,7 @@ static size_t request_contact(const uint8_t *name, size_t name_len, const uint8_
 	}
 	/* KEPT WHERE IT IS THE OWNER'S, by a chain from the first key or the set already told;
 	 * else asked for the set, while the request lasts. */
-	if (!keep_device(card.host.owner, &card.host))
+	if (!keep_device(card.host.owner, &card.host, 0))
 		(void)worded_take(&card.host, now + FZND_REQUEST_LIFE_S);
 	/* THE REQUEST, carrying this host's card built above; small enough, with its box,
 	 * for one datagram. */
@@ -22386,7 +22445,7 @@ static int request_grant(const uint8_t root[FZN_PUBKEY_LEN], const char *name, s
 		return -4;
 	}
 	/* KEPT, or not yet known to be the asker's: asked for their set, sec 1995. */
-	if (!keep_device(root, &one.request.card.host))
+	if (!keep_device(root, &one.request.card.host, 0))
 		(void)worded_take(&one.request.card.host, one.request.expires_at);
 	/* ANSWERED, and remembered as a refusal is (sec 1799): the asker's node
 	 * says its request each round until its next round hears this host,
@@ -31496,6 +31555,7 @@ static size_t own_devices(void)
 
 	if (siblings_list(&counting, &keys, &n, 0u) != FZN_NODE_SIBLINGS_OK)
 		n = 0;
+	n += FZN_TUNE("OFFER_ANOTHERS", 0u, 1u) * 16u;
 	if (n + 1u > contact_own_cap) {
 		fzn_contact_device_t *grown = calloc(n + 1u + (n / 4u), sizeof(*grown));
 
@@ -34169,6 +34229,13 @@ static void line_wait_said(const fzn_group_t *g, const fzn_group_host_t *me, con
 	    me ? (unsigned)me->keyed_epoch : 0u, me ? (unsigned)me->backfilled_to : 0u);
 }
 
+/* WHAT A GROUP'S TEND DECIDED, sec 2221, into this log. */
+static void groups_said(void *ctx, fzn_entry_level_t level, const char *line)
+{
+	(void)ctx;
+	say(level, "node/groups", "%s", line);
+}
+
 /* A MEMBER'S LINE WAITING FOR ITS HOST TO BE LISTED, sec 2039, said once per
  * line as `line_wait_said` is. */
 static void line_host_wait_said(const fzn_group_t *g, const uint8_t host[FZN_PUBKEY_LEN], uint32_t seq,
@@ -34187,7 +34254,7 @@ static void line_host_wait_said(const fzn_group_t *g, const uint8_t host[FZN_PUB
 	memcpy(said_host, host, sizeof(said_host));
 	say(FZN_ENTRY_INFO, "node/groups",
 	    "a line of group %02x%02x%02x%02x from host %02x%02x%02x%02x, its %lu, waits for its host to be "
-	    "listed: its sender is a member, its epoch %u, the group's %u",
+	    "listed for its sender: its sender is a member, its epoch %u, the group's %u",
 	    g->id[0], g->id[1], g->id[2], g->id[3], host[0], host[1], host[2], host[3], (unsigned long)seq,
 	    (unsigned)epoch, (unsigned)g->epoch);
 }
@@ -34541,6 +34608,7 @@ static size_t group_file(const fzn_group_t *g, const fzn_contact_device_t *own)
 				int own_line = memcmp(line.sender, own->owner, FZN_PUBKEY_LEN) == 0, tried = 0;
 				uint64_t read_to = 0;
 				uint32_t fade_to = 0;
+				const fzn_group_host_t *lister;
 
 				/* A MEMBER'S LINE FROM A HOST NOT LISTED YET WAITS, sec 2039: a
 				 * host whose HOST act lost a fork is off the list until it makes
@@ -34548,9 +34616,14 @@ static size_t group_file(const fzn_group_t *g, const fzn_contact_device_t *own)
 				 * at again -- fuzzypickles' thirty lost 341 of 4176 deliveries so.
 				 * It waits, the lines behind it too, while it is of the epoch the
 				 * group stands at and its sender a member: a later epoch admits it
-				 * as written before, and a sender taken out passes it over. */
+				 * as written before, and a sender taken out passes it over. ONE AN ADD
+				 * LISTED FOR ANOTHER MEMBER waits likewise, sec 2221: the adder's word, and
+				 * the host names itself for its own person within a round. One that named
+				 * itself for that other is passed over. */
 				if (admitted == FZN_GROUP_LINE_ERR_STRANGER && line.epoch >= g->epoch
-				    && fzn_group_is_member(g, line.sender) && !fzn_group_host(g, line.host)) {
+				    && fzn_group_is_member(g, line.sender)
+				    && (!(lister = fzn_group_host(g, line.host))
+				        || !fzn_group_log_host_by_itself(&node_groups.log, g, lister))) {
 					line_host_wait_said(g, heads[i].host, s, line.epoch);
 					break;
 				}
@@ -75520,6 +75593,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			node_groups.lines = &group_lines;
 			/* A HOST ITS OWN PERSON TOOK OUT, sealed nothing here, sec 2052. */
 			node_groups.host_out = group_host_taken_out;
+			node_groups.said = groups_said;
 			node_groups.host_here = lately_here;
 			/* GROUPS KEPT BY AN EARLIER BUILD read anew from their acts,
 			 * sec 2076. */

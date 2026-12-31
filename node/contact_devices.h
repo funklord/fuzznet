@@ -74,7 +74,8 @@ typedef enum fzn_contact_device_err {
 	FZN_CONTACT_DEVICE_ERR_STALE = -4,     /* the one kept has a newer record */
 	FZN_CONTACT_DEVICE_ERR_ABSENT = -5,    /* none kept for that device */
 	FZN_CONTACT_DEVICE_ERR_BACKEND = -6,   /* the store refused, or cannot list */
-	FZN_CONTACT_DEVICE_ERR_ROOM = -7       /* more kept than the caller's room */
+	FZN_CONTACT_DEVICE_ERR_ROOM = -7,      /* more kept than the caller's room */
+	FZN_CONTACT_DEVICE_ERR_ANOTHERS = -8   /* another contact's, by its own word or a row that holds */
 } fzn_contact_device_err_t;
 
 const char *fzn_contact_device_err_str(fzn_contact_device_err_t err);
@@ -124,6 +125,27 @@ fzn_contact_device_err_t fzn_contact_device_verify_worded(const fzn_contact_devi
  * renewed under the same record is taken. */
 fzn_contact_device_err_t fzn_contact_device_keep(const fzn_persist_ops_t *store,
                                                  const fzn_contact_device_t *d);
+
+/* KEEP `d` AS SOMEBODY SAID IT, sec 2221. A CHAIN SAYS WHO GRANTS, NOT WHO IS GRANTED:
+ * anybody signs one to any key, and copies that key's own prekey record beside it, so an
+ * entry verifies for whoever names the device. The row is by the device's key alone, and
+ * the last to offer it had it: a contact who named another's device had that person's
+ * lines filed as their own. So a device kept for one contact goes to another only
+ *
+ *   - by its own word, `by_itself`: it offered the entry itself, over a session or under a
+ *     signature its key made. A person who changed account on that device says so with it,
+ *     and an older record than the one kept is no bar there;
+ *   - or where `theirs` says the row kept holds no more: its owner stands here no longer,
+ *     or its estate took the device out, or the chain has run out.
+ *
+ * And one that is itself a contact's first key is taken for another by its own word alone.
+ * ANOTHERS otherwise, and the row stays. `theirs(ctx, root, held)`: whether `root` is a
+ * contact standing here and, `held` not NULL, that entry still shows a device of theirs. */
+fzn_contact_device_err_t fzn_contact_device_keep_shown(const fzn_persist_ops_t *store, const fzn_contact_device_t *d,
+                                                       int by_itself,
+                                                       int (*theirs)(void *ctx, const uint8_t root[FZN_PUBKEY_LEN],
+                                                                     const fzn_contact_device_t *held),
+                                                       void *ctx);
 
 fzn_contact_device_err_t fzn_contact_device_get(const fzn_persist_ops_t *store,
                                                 const uint8_t key[FZN_PUBKEY_LEN],

@@ -55,6 +55,7 @@
 
 #include "group_lines.h"
 #include "group_log.h"
+#include "../log/entry.h"
 #include "../contact/contact.h"
 #include "../local/vocabulary.h"
 #include "../session/aead.h"
@@ -143,6 +144,9 @@ typedef struct fzn_node_groups {
 	 * lately; another person's unless it was heard once and is no more. One that is not is waited
 	 * for by nobody. NULL: each is. */
 	int (*host_here)(const uint8_t key[FZN_PUBKEY_LEN], int own);
+	/* WHAT A TEND DECIDED THAT A PERSON MAY ASK ABOUT, a line each, sec 2221. NULL: unsaid. */
+	void (*said)(void *ctx, fzn_entry_level_t level, const char *line);
+	void *said_ctx;
 } fzn_node_groups_t;
 
 /* HOW LONG HOST `self` LEAVES AN EPOCH of `held` to those before it, seconds, sec 2213, once it is

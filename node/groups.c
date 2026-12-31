@@ -2,6 +2,7 @@
 #include "groups.h"
 #include "responsible.h"
 
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -906,6 +907,24 @@ static uint32_t backfill_epoch(const fzn_node_groups_t *g, const fzn_group_t *he
 	return e;
 }
 
+/* ONE LINE OF WHAT WAS DECIDED, to whoever asked to hear it. */
+#if defined(__GNUC__)
+static void say_log(const fzn_node_groups_t *g, fzn_entry_level_t level, const char *fmt, ...)
+        __attribute__((format(printf, 3, 4)));
+#endif
+static void say_log(const fzn_node_groups_t *g, fzn_entry_level_t level, const char *fmt, ...)
+{
+	char line[512];
+	va_list ap;
+
+	if (!g->said)
+		return;
+	va_start(ap, fmt);
+	(void)vsnprintf(line, sizeof(line), fmt, ap);
+	va_end(ap);
+	g->said(g->said_ctx, level, line);
+}
+
 /* WHO KEYS AN EPOCH, sec 2040: the host whose act began it -- the maker, the adder,
  * the remover -- draws its secret, seals it to every host and gives the newer hosts
  * the older ones, at once; for a leave, whose host keys nothing more, the first host
@@ -1000,15 +1019,35 @@ fzn_group_log_err_t fzn_node_groups_tend(const fzn_node_groups_t *g,
 	self = fzn_contact_device_key(&own);
 	/* TAKEN OUT OF THE GROUP, sec 2052: it may not name itself again, and has
 	 * nothing more to do here until it is let back. */
-	if (fzn_group_out(held, self))
+	if (fzn_group_out_of(held, own.owner, self))
 		return FZN_GROUP_LOG_OK;
 	/* NAMED AMONG ITS HOSTS, and named again when its prekey rotated (sec
-	 * 803), saying whether it still holds every epoch the log gave it. */
+	 * 803), saying whether it still holds every epoch the log gave it; and when
+	 * an ADD listed it for somebody else, whose device it is not (sec 2221). */
 	{
 		const fzn_group_host_t *me = fzn_group_host(held, self);
 		uint64_t holds = 0u;
 
-		if (!me || rotated(g, held, me, &own)) {
+		int elsewhere = me && memcmp(me->owner, own.owner, FZN_PUBKEY_LEN) != 0;
+
+		/* NAMED LATE, in the faults build alone: FZN_TUNE_GROUP_NAME_LATE seconds after it
+		 * is first seen, so that a line can come from it before (sec 2221). */
+		if (elsewhere) {
+			const uint64_t late = FZN_TUNE("GROUP_NAME_LATE", 0u, 3600u);
+			static uint64_t since;
+
+			if (!since)
+				since = g->clock();
+			if (g->clock() < since + late)
+				elsewhere = 0;
+		}
+		if (!me || elsewhere || rotated(g, held, me, &own)) {
+			if (elsewhere)
+				say_log(g, FZN_ENTRY_WARNING,
+				        "group %02x%02x%02x%02x lists this device for %02x%02x%02x%02x, whose it is not: it names "
+				        "itself for its own person, %02x%02x%02x%02x",
+				        id[0], id[1], id[2], id[3], me->owner[0], me->owner[1], me->owner[2], me->owner[3], own.owner[0],
+				        own.owner[1], own.owner[2], own.owner[3]);
 			if (me)
 				holds = holds_given(g, held, me) ? 1u : 0u;
 			err = fzn_node_groups_act(g, FZN_GROUP_ACT_HOST, id, own.owner, 0u, holds, NULL);

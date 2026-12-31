@@ -1920,6 +1920,70 @@ static void test_every_cut_key_listed(void)
 	free(list);
 }
 
+/* WHO STANDS HERE, by the first octet of a root; and a device its owner's estate took back. */
+static uint8_t standing[4], given_up;
+
+static int theirs(void *ctx, const uint8_t root[FZN_PUBKEY_LEN], const fzn_contact_device_t *held)
+{
+	(void)ctx;
+	return memchr(standing, root[0], sizeof(standing)) && (!held || fzn_contact_device_key(held)[0] != given_up);
+}
+
+/* A DEVICE IS NOT ANOTHER'S FOR THE NAMING, sec 2221: `other`, a contact too, signs a chain to
+ * `phone`, `owner`'s device, and offers it with phone's own record. The row stays `owner`'s; and
+ * goes where the phone itself says, and where `owner` holds it no more. */
+static void test_a_device_named_by_another(void)
+{
+	static fzn_contact_device_t mine, theirs_said, got;
+	uint8_t was[32];
+
+	memset(rows, 0, sizeof(rows));
+	standing[0] = owner[0];
+	standing[1] = other[0];
+	device(&mine, phone, 1000u);
+	granted(&mine, phone, &member);
+	memcpy(was, owner, 32u);
+	memcpy(owner, other, 32u);
+	device(&theirs_said, phone, 1000u);
+	granted(&theirs_said, phone, &member);
+	memcpy(owner, was, 32u);
+	CHECK(fzn_contact_device_verify(&theirs_said, &SIGN, &member, 2000u) == FZN_CONTACT_DEVICE_OK,
+	      "fixture: anybody's chain to a key verifies");
+	CHECK(fzn_contact_device_keep_shown(&STORE, &mine, 0, theirs, NULL) == FZN_CONTACT_DEVICE_OK, "a new device was not kept");
+	CHECK(fzn_contact_device_keep_shown(&STORE, &theirs_said, 0, theirs, NULL) == FZN_CONTACT_DEVICE_ERR_ANOTHERS
+	              && fzn_contact_device_get(&STORE, phone, &got) == FZN_CONTACT_DEVICE_OK && memcmp(got.owner, owner, 32u) == 0,
+	      "a contact took another contact's device by naming it");
+	/* ITS OWN WORD moves it, on an older record too; and back. */
+	CHECK(fzn_contact_device_keep_shown(&STORE, &theirs_said, 1, theirs, NULL) == FZN_CONTACT_DEVICE_OK
+	              && fzn_contact_device_get(&STORE, phone, &got) == FZN_CONTACT_DEVICE_OK && memcmp(got.owner, other, 32u) == 0,
+	      "a device that changed account could not say so");
+	device(&mine, phone, 900u);
+	granted(&mine, phone, &member);
+	CHECK(fzn_contact_device_keep_shown(&STORE, &mine, 1, theirs, NULL) == FZN_CONTACT_DEVICE_OK
+	              && fzn_contact_device_get(&STORE, phone, &got) == FZN_CONTACT_DEVICE_OK && memcmp(got.owner, owner, 32u) == 0,
+	      "a device restored to its account before could not say so");
+	/* THE SAME PERSON'S OLDER RECORD is stale as ever. */
+	device(&mine, phone, 800u);
+	granted(&mine, phone, &member);
+	CHECK(fzn_contact_device_keep_shown(&STORE, &mine, 1, theirs, NULL) == FZN_CONTACT_DEVICE_ERR_STALE,
+	      "an older record of the same person's replaced the newer");
+	/* GIVEN UP BY THE ONE IT IS KEPT FOR, or they stand here no more: anybody's to name. */
+	given_up = phone[0];
+	CHECK(fzn_contact_device_keep_shown(&STORE, &theirs_said, 0, theirs, NULL) == FZN_CONTACT_DEVICE_OK,
+	      "a device its person's estate took back could not be another's");
+	given_up = 0u;
+	standing[1] = 0u;
+	CHECK(fzn_contact_device_keep_shown(&STORE, &mine, 0, theirs, NULL) == FZN_CONTACT_DEVICE_OK,
+	      "a device of one who is no contact now could not be another's");
+	/* A CONTACT'S OWN FIRST KEY, no row of it kept: another's by its own word alone. */
+	memset(rows, 0, sizeof(rows));
+	standing[1] = phone[0];
+	CHECK(fzn_contact_device_keep_shown(&STORE, &mine, 0, theirs, NULL) == FZN_CONTACT_DEVICE_ERR_ANOTHERS,
+	      "a contact named another contact's own key as its device");
+	CHECK(fzn_contact_device_keep_shown(&STORE, &mine, 1, theirs, NULL) == FZN_CONTACT_DEVICE_OK,
+	      "a contact's first key could not say it is another's device now");
+}
+
 static void test_the_suite_can_tell_pass_from_fail(void)
 {
 	int before = failures;
@@ -2253,6 +2317,7 @@ int main(void)
 	test_an_entry_round_trips();
 	test_what_makes_one_hold();
 	test_the_store();
+	test_a_device_named_by_another();
 	test_the_messages();
 	test_a_listing_by_sums();
 	test_thousands_of_devices();
