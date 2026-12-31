@@ -1747,7 +1747,9 @@ int main(void)
 				              && says(detail, detail_len, want),
 				      "list succession did not name the re-key to a joined successor");
 			}
-			/* A LINE SAID WITH THE RE-KEY, sec 2223, is the one it draws. */
+			/* A LINE DRAWN ALREADY IS THE RE-KEY'S, sec 2223: stolen, voted
+			 * out, and re-keyed later; what the thief logged in between
+			 * stays past it. A line said with the re-key moves it. */
 			{
 				static struct node stolen, heir;
 				static uint8_t held[FZN_REVOCATION_LEN];
@@ -1797,8 +1799,13 @@ int main(void)
 				snprintf(line, sizeof(line), "add succession %s %s", old_key, heir_key);
 				CHECK(ask(&admin, &owner, line, reply, sizeof(reply), &reply_len)
 				              && fzn_reply_of(reply, reply_len, &detail, &detail_len) == FZN_REPLY_OK
-				              && ns.set.used == used + 1u,
-				      "fixture: re-keyed with no line said");
+				              && fzn_node_issued_revocation(admin.store, stolen.id.pubkey, held)
+				              && fzn_revocation_open(held, sizeof(held), &vote) == FZN_CHAIN_OK
+				              && memcmp(fzn_revocation_cut(vote), before, sizeof(before)) == 0,
+				      "re-keying a device voted out moved its line to the thief's last act");
+				CHECK(ns.set.used == used + 1u
+				              && memcmp(ns.set.entries[used].cut, before, sizeof(before)) == 0,
+				      "the succession was drawn at the thief's last act");
 				snprintf(line, sizeof(line), "add succession %s %s none", old_key, heir_key);
 				CHECK(ask(&admin, &owner, line, reply, sizeof(reply), &reply_len)
 				              && fzn_node_issued_revocation(admin.store, stolen.id.pubkey, held)

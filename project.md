@@ -113424,4 +113424,10 @@ by a test that failed first:
 and its length passed before it was known: C leaves that order to the compiler, and ours takes the last first. So
 nobody could say of a stolen device re-keyed that none of its acts were to be kept. The word is read first now.
 
-**Tests:** `admin_test`. Sabotage: `rekey-line-word-unread`.
+**A stolen device voted out, and re-keyed days later, had what the thief did in between kept.** `add succession`
+with no line said drew one at the last act of the old key as held then, and moved the vote there already to it: the
+thief's settings and grants counted again. Asking again must never do that (sec 497), and
+`revoke peer` does not. A re-key now goes by the line of the vote that stands, the succession with it, and says so in
+the log. One said with it moves the line, as before.
+
+**Tests:** `admin_test`. Sabotage: `rekey-line-word-unread`, `rekey-line-drawn-anew`.

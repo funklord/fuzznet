@@ -48824,6 +48824,13 @@ SABOTAGES = [
 		"\tif (!next_word(&rest, &rest_len, &line, &line_len))\n\t\tline = NULL;\n\tline_len = 0;\n",
 		"admin_test: a line said with a re-key is refused as no line -- sec 2223",
 	),
+	(
+		"rekey-line-drawn-anew",
+		"node/admin.c",
+		"\tif (word || !fzn_node_issued_revocation(admin->store, old, held)\n",
+		"\tif (1 || word || !fzn_node_issued_revocation(admin->store, old, held)\n",
+		"admin_test: a device voted out and re-keyed later has what the thief signed in between kept -- sec 2223",
+	),
 ]
 
 

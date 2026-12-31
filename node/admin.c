@@ -29,6 +29,19 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* To the log the roots were given, as `node/roots.c` has it: what a verb
+ * decided and its answer does not say. */
+#ifdef FZN_FLOG_ON
+#include "flog.h"
+#define ADMIN_LOG(admin, sev, ...)                                                             \
+	do {                                                                                   \
+		if ((admin)->roots && (admin)->roots->log)                                     \
+			flog_printf((admin)->roots->log, "node/admin", sev, FLOG_MSG_NONE, __VA_ARGS__); \
+	} while (0)
+#else
+#define ADMIN_LOG(admin, sev, ...) ((void)0)
+#endif
+
 static int log_grant(struct fzn_node_admin *admin, const uint8_t device[FZN_PUBKEY_LEN]);
 static fzn_persist_err_t reload_peers(fzn_node_admin_t *admin, size_t *loaded);
 static int next_word(const uint8_t **rest, size_t *rest_len, const uint8_t **w, size_t *w_len);
@@ -732,6 +745,28 @@ static int line_of(fzn_node_admin_t *admin, const uint8_t old[FZN_PUBKEY_LEN],
 	return 1;
 }
 
+/* THE LINE A RE-KEY OF `old` DRAWS, sec 2223: as `line_of`, but with no word
+ * and `old` voted out already, that vote's own. A new one at the head as held
+ * now would let in what was signed with the key since it was taken, as
+ * `revoke peer` never does (sec 497). */
+static int rekey_line_of(fzn_node_admin_t *admin, const uint8_t old[FZN_PUBKEY_LEN], const uint8_t *word,
+                         size_t word_len, uint8_t cut[FZN_REVOCATION_ID_LEN], const uint8_t **drawn)
+{
+	static const uint8_t NOTHING[FZN_REVOCATION_ID_LEN] = { 0 };
+	uint8_t held[FZN_REVOCATION_LEN];
+	fzn_revocation_record_t rec;
+
+	if (word || !fzn_node_issued_revocation(admin->store, old, held)
+	    || fzn_revocation_open(held, sizeof(held), &rec) != FZN_CHAIN_OK || fzn_revocation_is_withdrawal(rec))
+		return line_of(admin, old, word, word_len, cut, drawn);
+	memcpy(cut, fzn_revocation_cut(rec), FZN_REVOCATION_ID_LEN);
+	*drawn = memcmp(cut, NOTHING, sizeof(NOTHING)) == 0 ? NULL : cut;
+	ADMIN_LOG(admin, FLOG_NOTE,
+	          "key %02x%02x%02x%02x is re-keyed at the line it was voted out by, record %02x%02x%02x%02x (zeros for "
+	          "none): what it signed since is not kept", old[0], old[1], old[2], old[3], cut[0], cut[1], cut[2], cut[3]);
+	return 1;
+}
+
 /* This node's vote against `old` at `drawn`, logged: what a re-key and a
  * confirmation of one both cast. NULL when it stood, else the words to say. */
 static const char *vote_at(fzn_node_admin_t *admin, const uint8_t old[FZN_PUBKEY_LEN],
@@ -869,7 +904,7 @@ static size_t add_succession(fzn_node_admin_t *admin, const uint8_t *rest, size_
 		if (!fzn_node_admin_is_member(admin, successor))
 			return answer_text(reply, cap, FZN_REPLY_DENIED,
 			                   "that key has not joined this estate; join it first, or give its prekey");
-		if (!line_of(admin, old, line, line_len, cut, &drawn))
+		if (!rekey_line_of(admin, old, line, line_len, cut, &drawn))
 			return answer_text(reply, cap, FZN_REPLY_MALFORMED, "not a log entry id, nor none");
 		why = vote_at(admin, old, drawn);
 		if (why) {
@@ -896,7 +931,7 @@ static size_t add_succession(fzn_node_admin_t *admin, const uint8_t *rest, size_
 	if (memcmp(record.host, old, FZN_PUBKEY_LEN) == 0)
 		return answer_text(reply, cap, FZN_REPLY_MALFORMED,
 		                   "a key is not its own successor");
-	if (!line_of(admin, old, line, line_len, cut, &drawn))
+	if (!rekey_line_of(admin, old, line, line_len, cut, &drawn))
 		return answer_text(reply, cap, FZN_REPLY_MALFORMED, "not a log entry id, nor none");
 
 	/* THE NEW KEY'S GRANT FIRST, answered with its card -- one it may pass
