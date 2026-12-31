@@ -188,6 +188,11 @@ typedef struct fzn_node_state {
 	void (*on_unserved)(void *ctx, const uint8_t sender[FZN_PUBKEY_LEN], const uint8_t *frame,
 	                    size_t flen);
 	void *on_unserved_ctx;
+	/* A FRAME NAMING ONE SERVED HERE THAT DID NOT OPEN, sec 2238, before it is dropped: sealed
+	 * with a key this node has not, or forged -- the sender is what the frame says, unproved.
+	 * Told so that somebody can be: to the sender it is silence. NULL says nothing. */
+	void (*on_shut)(void *ctx, const uint8_t sender[FZN_PUBKEY_LEN]);
+	void *on_shut_ctx;
 	/* REQUESTS THIS NODE AWAITS, sec 636: their sockets polled beside the
 	 * serving ones, each answer handed to its callback, each past its
 	 * deadline failed. NULL awaits nothing. */

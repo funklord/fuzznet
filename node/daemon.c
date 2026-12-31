@@ -13657,9 +13657,63 @@ static void heard_again(const uint8_t sender[FZN_PUBKEY_LEN]);
 static void heard_unserved(const uint8_t key[FZN_PUBKEY_LEN], const uint8_t *frame, size_t flen);
 static size_t n_heard_waits;
 
+/* A FRAME OF ONE OF THIS ESTATE'S, OR A CONTACT'S, DROPPED UNREAD, sec 2238: once for each and each
+ * reason in FRAME_DROPPED_SAID_MS. It was said by neither end, so a member let in and heard by nobody
+ * for ten minutes left nothing to tell why. Whom a frame names is not proved, so a row is kept only
+ * for those known here. */
+#define FRAME_DROPPED_SAID_MS 600000u
+static void frame_dropped(const uint8_t sender[FZN_PUBKEY_LEN], int shut)
+{
+	static struct dropped_said {
+		uint8_t key[FZN_PUBKEY_LEN];
+		uint64_t said_ms[2];
+		unsigned long since[2];
+	} *rows;
+	static size_t n, cap;
+	const uint64_t now = mono_ms();
+	size_t i;
+
+	for (i = 0; i < n && memcmp(rows[i].key, sender, FZN_PUBKEY_LEN) != 0; i++)
+		;
+	if (i == n) {
+		if (!heap_room((void **)&rows, &cap, n + 1u, sizeof(*rows)))
+			return;
+		memset(&rows[n], 0, sizeof(rows[n]));
+		memcpy(rows[n++].key, sender, FZN_PUBKEY_LEN);
+	}
+	rows[i].since[shut]++;
+	if (rows[i].said_ms[shut] && now - rows[i].said_ms[shut] < FRAME_DROPPED_SAID_MS)
+		return;
+	rows[i].said_ms[shut] = now ? now : 1u;
+	say(FZN_ENTRY_INFO, "node/remote",
+	    shut ? "a frame naming %02x%02x%02x%02x did not open and was dropped, %lu since this was last said: sealed with a "
+	           "key this host has not, or not that host's"
+	         : "a frame naming %02x%02x%02x%02x, a member here, was dropped, %lu since this was last said: this host is "
+	           "not paired with it",
+	    sender[0], sender[1], sender[2], sender[3], rows[i].since[shut]);
+	rows[i].since[shut] = 0;
+}
+
+static void frame_shut(void *ctx, const uint8_t sender[FZN_PUBKEY_LEN])
+{
+	(void)ctx;
+	frame_dropped(sender, 1);
+}
+
 static void frame_unserved(void *ctx, const uint8_t sender[FZN_PUBKEY_LEN], const uint8_t *frame, size_t flen)
 {
 	(void)ctx;
+	/* ONE A SECOND LOOKED AT: whether a key is a member's is a chain read, and anybody may send. */
+	{
+		static uint64_t looked_ms;
+		const uint64_t now = mono_ms();
+
+		if (looked_ms && now - looked_ms < 1000u)
+			return;
+		looked_ms = now ? now : 1u;
+	}
+	if (node_apply.store && node_apply.capability && fzn_node_apply_holds(&node_apply, sender, node_apply.capability))
+		frame_dropped(sender, 0);
 	if (n_heard_waits)
 		heard_unserved(sender, frame, flen);
 }
@@ -77260,6 +77314,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			state.on_heard = frame_heard;
 			state.on_heard_at = beside_heard;
 			state.on_unserved = frame_unserved;
+			state.on_shut = frame_shut;
 			state.relay_charge = relayed_frame_charged;
 			/* A CONTACT'S NAME, the user's, sec 699. */
 			admin.contact_named = contact_named;

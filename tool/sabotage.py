@@ -35528,6 +35528,20 @@ SABOTAGES = [
 		"a call answered here and still rung is not said answered again: caught by live_call x -- sec 2236",
 	),
 	(
+		"shut-frame-nobody-told",
+		"node/serve.c",
+		"\t\tstate->on_shut(state->on_shut_ctx, peer->sender);\n",
+		"\t\t(void)0;\n",
+		"a peer's frame that does not open is dropped and nobody told -- sec 2238",
+	),
+	(
+		"shut-frame-said-each-time",
+		"node/daemon.c",
+		"\tif (rows[i].said_ms[shut] && now - rows[i].said_ms[shut] < FRAME_DROPPED_SAID_MS)\n\t\treturn;\n",
+		"",
+		"a line in the log for each datagram anybody sends under a peer's name: caught by live_ring_ways d -- sec 2238",
+	),
+	(
 		"away-never-noted",
 		"node/daemon.c",
 		"\t\tif (!silent_peer(&pulls[i])) {\n\t\t\tif (a",

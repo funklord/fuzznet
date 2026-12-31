@@ -886,6 +886,16 @@ static void unserved_heard(void *ctx, const uint8_t sender[FZN_PUBKEY_LEN], cons
 		memcpy(unserved.frame, frame, flen);
 }
 
+static int shut_calls;
+static uint8_t shut_sender[FZN_PUBKEY_LEN];
+
+static void shut_heard(void *ctx, const uint8_t sender[FZN_PUBKEY_LEN])
+{
+	(void)ctx;
+	shut_calls++;
+	memcpy(shut_sender, sender, FZN_PUBKEY_LEN);
+}
+
 static size_t sealed_by(const fzn_node_peer_t *as, const fzn_hash_ops_t *hash, const fzn_random_ops_t *rng,
                         const fzn_aead_ops_t *aead, uint8_t *frame, size_t cap)
 {
@@ -972,12 +982,26 @@ static void test_an_unserved_frame(void)
 	(void)fzn_udp_send(sfd, &to, frame, n);
 	(void)fzn_node_run_once(&state, 1000);
 	ok(unserved.calls == 1, "a served peer's frame was handed over as not served");
+	/* ONE THAT DOES NOT OPEN IS SAID, sec 2238: it is silence to whoever sent it. */
+	state.on_shut = shut_heard;
+	wrong = served;
+	memset(wrong.recv_key, 0x75, sizeof(wrong.recv_key));
+	n = sealed_by(&wrong, &hash, &rng, &aead, frame, sizeof(frame));
+	(void)fzn_udp_send(sfd, &to, frame, n);
+	(void)fzn_node_run_once(&state, 1000);
+	ok(shut_calls == 1 && !memcmp(shut_sender, served.sender, FZN_PUBKEY_LEN),
+	   "a served peer's frame that did not open was dropped with nobody told");
+	n = sealed_by(&other, &hash, &rng, &aead, frame, sizeof(frame));
+	(void)fzn_udp_send(sfd, &to, frame, n);
+	(void)fzn_node_run_once(&state, 1000);
+	ok(shut_calls == 1, "one not served here was said not to open");
+	state.on_shut = NULL;
 	/* AND WITH NO ONE TO HAND IT TO, dropped as before. */
 	state.on_unserved = NULL;
 	n = sealed_by(&other, &hash, &rng, &aead, frame, sizeof(frame));
 	(void)fzn_udp_send(sfd, &to, frame, n);
 	(void)fzn_node_run_once(&state, 1000);
-	ok(unserved.calls == 1, "a frame went to a handler that was taken away");
+	ok(unserved.calls == 2, "a frame went to a handler that was taken away");
 out:
 	if (ufd >= 0)
 		fzn_udp_close(ufd);

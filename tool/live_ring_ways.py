@@ -15,6 +15,9 @@ mapping alone. B says hello every second (FZN_TUNE_HELLO_EVERY_S, the fault buil
     c  so the call is still ringing at both ends past the 5 s a ring unheard is dropped in,
        and B's answer puts it up at A
 
+    d  a frame of B's changed on the way, twice over: A says once that a frame naming B did not
+       open and was dropped, where it said nothing and nor did B (sec 2238)
+
 Against a daemon that says each ring only where the session's last frame came from, b
 waits out its 4 s and fails, and c's call has ended as gone at both ends.
 
@@ -63,6 +66,7 @@ class box(threading.Thread):
 		self.which = 0
 		self.lock = threading.Lock()
 		self.from_a, self.from_b = [], []
+		self.last = None
 		self.done = False
 
 	@staticmethod
@@ -94,6 +98,8 @@ class box(threading.Thread):
 					with self.lock:
 						if s is self.inside:
 							self.from_b.append((now, which, data[0] if data else -1))
+							if len(data) > 100 and data[0] != SESSION_FRAME_MARK:
+								self.last = data
 							mapping.sendto(data, self.a_at)
 						else:
 							self.from_a.append((now, which, data[0] if data else -1))
@@ -101,6 +107,15 @@ class box(threading.Thread):
 			except (OSError, ValueError):
 				# THE MAPPING CLOSED under the select, as `move` does: the next pass reads the new one.
 				continue
+
+	def spoiled(self, times):
+		"""B's last whole frame at A again, its last byte changed."""
+		with self.lock:
+			if not self.last:
+				return False
+			for _ in range(times):
+				self.mapping.sendto(self.last[:-1] + bytes([self.last[-1] ^ 1]), self.a_at)
+		return True
 
 	def stop(self):
 		self.done = True
@@ -218,6 +233,15 @@ def main(argv):
 			until("c: A never held the call up", lambda: calls(socks["a"]).get(call) == "up", 10.0)
 			expect(socks["a"], "a", "set call %s hangup" % call, "ok")
 			print("livecheck: c: the call rang on at both ends past the move, and B's answer put it up at A")
+
+			# d: A FRAME CHANGED ON THE WAY is said, once.
+			said = "a frame naming %s did not open and was dropped" % keys["b"][:8]
+			until("d: B sent no whole frame", lambda: nat.spoiled(3), 10.0)
+			until("d: A never said that a frame of B's did not open", lambda: said in started["a"].log(), 10.0)
+			time.sleep(1.0)
+			if started["a"].log().count(said) != 1:
+				raise failed("d: A said %d times that B's frames did not open" % started["a"].log().count(said))
+			print("livecheck: d: three frames of B's changed on the way, and A said once that they did not open")
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e, file=sys.stderr)
 			return 1

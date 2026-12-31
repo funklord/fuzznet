@@ -113933,3 +113933,22 @@ The old and new were run beside each other over every text of up to fourteen let
 differed but in what it gives when there is no word.
 
 **Tests:** `types_test`. Sabotage: `word-none-keeps-the-last`, `word-text-*`.
+
+## 2238. A frame dropped unread is said, 2026-12-31 {#dropped-frame-said}
+Status:  settled 2026-12-31
+Decides: dropped-frame-said
+
+diskcfgd's founder took ten and a half minutes to hear the first member it had let in, once in two runs, and its log had not
+one line of it. A frame that does not open, and one from a member this host is not paired with, were each dropped without a
+word at either end: the sender sees silence, which is also what a host that is off looks like.
+
+- **Each is said at level info, once for each sender and reason in ten minutes**, with how many came since. Whom a frame names
+  is not proved, so only one paired here or a member is said, and whether a key is a member's is looked up once a second.
+
+**The ten minutes are not explained.** 77 members let in 0.1 to 3.6 s after the founder's first start were each heard within a
+second, among them on machines booted 5 to 30 s before and with clocks up to 100 s apart either way. If it comes again the
+founder's log says which of the two it was, or that no frame came at all.
+
+*Not pinned:* the line for a member not paired with.
+
+**Tests:** `serve_test`, `live_ring_ways` d. Sabotage: `shut-frame-*`.

@@ -716,6 +716,8 @@ static void serve_ready_datagram(fzn_node_state_t *state)
 	    && (opened.expires_at <= now || opened.expires_at > now + state->replay->max_ahead))
 		state->on_stale(state->on_stale_ctx, peer->sender, opened.expires_at, now,
 		                state->replay->max_ahead);
+	if (result == FZN_NODE_REMOTE_DROPPED && !opened.expires_at && state->on_shut)
+		state->on_shut(state->on_shut_ctx, peer->sender);
 	/* THE HOP BYTE, outside the seal and so still as it came, for the
 	 * handler (sec 622). */
 	state->asking_hops = flen > 1u ? frame[1] : 0u;
