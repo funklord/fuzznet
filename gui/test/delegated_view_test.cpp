@@ -699,6 +699,22 @@ int main(int argc, char **argv)
 	stated_text.clear();
 	state->click();
 	CHECK(stated_text == PLAIN " every=1d from=02:00", "a time of the clock, opened to change, was stated as another");
+	/* AFTER OTHER WORK, sec 2226: chosen of what there is, told in words, and stated so. */
+	tasks.push_back({ "verify", PLAIN " after=nightly", FZN_RPC_TASK_WAITING, 0, 0, 0, 1, 0, "", "", 0 });
+	(void)v.refresh();
+	v.select(row_of("verify"));
+	CHECK(v.statement().contains("once each time nightly has been done") && says(&v, "Waits until nightly has been done."),
+	      "work that comes after other work is not told so");
+	button(&v, "Change...")->click();
+	{
+		QComboBox *const after = by_name<QComboBox>(&v, "After which other work");
+
+		CHECK(after && after->currentText() == "nightly" && after->findText("timed") >= 0 && after->findText("verify") < 0,
+		      "the work it may come after is not offered, or it is itself");
+		stated_text.clear();
+		state->click();
+		CHECK(stated_text == PLAIN " after=nightly", "work after other work, opened to change, was stated as another");
+	}
 	/* A NAME THERE IS ALREADY takes that work's place, which is asked first. */
 	fresh->click();
 	CHECK(by_name<QLineEdit>(&v, NAME_FIELD)->text().isEmpty(), "new work began with the words of the last");

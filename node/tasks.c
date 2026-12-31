@@ -58,6 +58,13 @@ struct woken {
 	uint64_t run, turn;
 };
 
+/* SINCE WHEN A TASK THAT COMES AFTER ANOTHER has waited to be begun: its runs have no
+ * time of their own, so that one gone by leaves nothing in the records. */
+struct owed {
+	uint8_t id[FZN_TASK_ID_LEN];
+	uint64_t since_ms;
+};
+
 /* SINCE WHEN A HOST COULD TAKE A TASK, as this host saw it. */
 struct came {
 	uint8_t key[32];
@@ -70,7 +77,8 @@ struct fzn_node_tasks_state {
 	struct offer *offers;
 	struct turn *turns;
 	struct woken *woken;
-	size_t n_offers, n_turns, n_woken;
+	struct owed *owed;
+	size_t n_offers, n_turns, n_woken, n_owed;
 	int moved, offers_known;
 	uint64_t looked_ms, weighed_ms, started_ms;
 	int weigh; /* in this pass, also what is not offered here */
@@ -632,6 +640,7 @@ void fzn_node_tasks_free(fzn_node_tasks_t *n)
 	free(s->offers);
 	free(s->turns);
 	free(s->woken);
+	free(s->owed);
 	free(s->tasks);
 	free(s->statements);
 	free(s->same);
@@ -863,12 +872,81 @@ static int goes_on(void *ctx, const uint8_t a[FZN_TASK_ID_LEN], const uint8_t b[
 	return x && y ? fzn_task_better(o->t, x, y) : 0;
 }
 
-static void stands(const struct fzn_node_tasks_state *s, const fzn_task_t *t, const fzn_task_word_t *words, size_t n,
+/* WHEN THE ONE IT COMES AFTER WAS DONE, sec 2226, by what the records say of it now. */
+static void followed(struct fzn_node_tasks_state *s, fzn_task_t *t)
+{
+	const char *before = t->after;
+	const fzn_task_word_t *words;
+	size_t i, k, n;
+
+	if (!t->after[0])
+		return;
+	t->after_ms = 0;
+	t->after_gone = 1;
+	for (i = 0; i < s->n_tasks; i++)
+		if (!strcmp(s->tasks[i]->name, t->after)) {
+			words = words_of(s, s->tasks[i]->id, &n);
+			t->after_ms = fzn_task_done_ms(s->tasks[i], words, n);
+			t->after_gone = 0;
+			break;
+		}
+	/* A RING, which one host refuses to state and two that have not heard each other can. */
+	for (k = 0; !t->after_gone && before[0] && k < s->n_tasks; k++) {
+		if (!strcmp(before, t->name))
+			t->after_gone = 2;
+		for (i = 0; i < s->n_tasks && strcmp(s->tasks[i]->name, before) != 0; i++)
+			;
+		before = i < s->n_tasks ? s->tasks[i]->after : "";
+	}
+}
+
+static void stands(struct fzn_node_tasks_state *s, fzn_task_t *t, const fzn_task_word_t *words, size_t n,
                    uint64_t now, fzn_task_standing_t *out)
 {
 	struct of_task o = { s, t };
 
+	followed(s, t);
 	fzn_task_stands(t, words, n, now, goes_on, &o, out);
+}
+
+static struct owed *owed_of(struct fzn_node_tasks_state *s, const uint8_t id[FZN_TASK_ID_LEN])
+{
+	size_t i;
+
+	for (i = 0; i < s->n_owed; i++)
+		if (!memcmp(s->owed[i].id, id, FZN_TASK_ID_LEN))
+			return &s->owed[i];
+	return NULL;
+}
+
+/* WHETHER A RUN OF IT WAITS that nobody has begun, and since when: the first such, though the other
+ * has been done again since. */
+static void owed_since(struct fzn_node_tasks_state *s, fzn_task_t *t, const fzn_task_word_t *words, size_t n,
+                       const fzn_task_standing_t *st)
+{
+	const fzn_task_word_t *const last = fzn_task_newest(t, words, n);
+	struct owed *o = owed_of(s, t->id), *more;
+
+	if (!t->after[0])
+		return;
+	if (o && last && last->says != FZN_TASK_SAYS_CLAIMED && last->began_ms
+	    && (last->run >= o->since_ms || last->began_ms >= o->since_ms)) {
+		*o = s->owed[--s->n_owed];
+		o = NULL;
+	}
+	if (!o && (st->state == FZN_TASK_OPEN || st->state == FZN_TASK_LATE)
+	    && !(last && last->run == st->run && last->says != FZN_TASK_SAYS_CLAIMED && last->began_ms)) {
+		more = realloc(s->owed, (s->n_owed + 1u) * sizeof(*more));
+		if (!more)
+			return;
+		s->owed = more;
+		o = &s->owed[s->n_owed++];
+		memcpy(o->id, t->id, FZN_TASK_ID_LEN);
+		o->since_ms = st->run;
+	}
+	if (o && o->since_ms < t->at_ms)
+		o->since_ms = t->at_ms;
+	t->owed_ms = o ? o->since_ms : 0u;
 }
 
 static int at_it(const fzn_task_word_t *w)
@@ -1264,6 +1342,13 @@ static const char *undone_of(const fzn_task_t *t, const fzn_task_word_t *words, 
 		return why;
 	}
 	/* WITH `until` AS LONG AS `every` no run is ever late, the next one being due by then. */
+	if (t->after_gone && now >= t->at_ms + grace) {
+		(void)snprintf(why, WHY_MAX, t->after_gone == 2 ? "it is to come after %s, and that one after this"
+		                                                 : "it is to come after %s, and there is no such task any more", t->after);
+		return why;
+	}
+	if (t->owed_ms && t->until_ms && now >= t->owed_ms + t->until_ms)
+		return "nobody began it in time";
 	if (fzn_task_passed(t, words, n_words, st) && now >= st->since_ms + grace)
 		return "nobody began it the last time it was due, nor since";
 	if (st->state == FZN_TASK_WRONG)
@@ -1287,7 +1372,7 @@ static const char *undone_of(const fzn_task_t *t, const fzn_task_word_t *words, 
 	return NULL;
 }
 
-static void task_pass(fzn_node_tasks_t *n, const fzn_task_t *t, size_t *order, uint64_t now)
+static void task_pass(fzn_node_tasks_t *n, fzn_task_t *t, size_t *order, uint64_t now)
 {
 	struct fzn_node_tasks_state *const s = n->state;
 	const uint64_t there = n->there_ms ? n->there_ms : FZN_NODE_TASKS_THERE_MS;
@@ -1304,6 +1389,7 @@ static void task_pass(fzn_node_tasks_t *n, const fzn_task_t *t, size_t *order, u
 	char why_not[WHY_MAX];
 
 	stands(s, t, words, n_words, now, &st);
+	owed_since(s, t, words, n_words, &st);
 	if (mine && at_it(mine)) {
 		struct turn *const r = turn_of_word(n, t, mine, now);
 
@@ -1468,6 +1554,12 @@ static void gone_taken_back(fzn_node_tasks_t *n, uint64_t now)
 			i++;
 		else
 			s->woken[i] = s->woken[--s->n_woken];
+	}
+	for (i = 0; i < s->n_owed;) {
+		if (stated_yet(s, s->owed[i].id))
+			i++;
+		else
+			s->owed[i] = s->owed[--s->n_owed];
 	}
 	for (i = 0; i < s->n_words + s->n_votes; i++) {
 		const int word = i < s->n_words;
@@ -1738,6 +1830,32 @@ static int moment_of(const struct fzn_task_clock *c, uint64_t now, uint64_t *ms)
 	return 1;
 }
 
+/* WHETHER WHAT IT IS TO COME AFTER can ever be done before it: 1, or 0 with `why`. */
+static int follows(fzn_node_tasks_t *n, const fzn_task_t *t, const char *name, size_t name_len, char *why, size_t cap)
+{
+	const fzn_task_t *before = t;
+	size_t i;
+
+	for (i = 0; before->after[0] && i <= n->state->n_tasks; i++) {
+		if (strlen(before->after) == name_len && !memcmp(before->after, name, name_len)) {
+			if (why && cap)
+				(void)snprintf(why, cap, before == t ? "after=%s: that is this task itself"
+				                                     : "after=%s: that one is itself done only after this one, so neither would ever be",
+				               t->after);
+			return 0;
+		}
+		before = task_named(n, before->after, strlen(before->after));
+		if (!before && !i) {
+			if (why && cap)
+				(void)snprintf(why, cap, "after=%s: there is no task of that name here; state that one first", t->after);
+			return 0;
+		}
+		if (!before)
+			return 1;
+	}
+	return 1;
+}
+
 static fzn_node_tasks_err_t state_it(fzn_node_tasks_t *n, const char *name, size_t name_len, const char *text,
                                      size_t text_len, int again, char *why, size_t cap)
 {
@@ -1773,6 +1891,10 @@ static fzn_node_tasks_err_t state_it(fzn_node_tasks_t *n, const char *name, size
 	if (!(t = calloc(1, sizeof(*t))))
 		return FZN_NODE_TASKS_BACKEND;
 	if (!fzn_task_read(text, text_len, t, why, cap)) {
+		free(t);
+		return FZN_NODE_TASKS_MALFORMED;
+	}
+	if (!again && !follows(n, t, name, name_len, why, cap)) {
 		free(t);
 		return FZN_NODE_TASKS_MALFORMED;
 	}
@@ -1875,7 +1997,8 @@ int fzn_node_tasks_each(fzn_node_tasks_t *n, void (*each)(void *ctx, const fzn_n
 
 		memset(&row, 0, sizeof(row));
 		row.task = s->tasks[i];
-		stands(s, row.task, words, n_words, now, &row.stands);
+		stands(s, s->tasks[i], words, n_words, now, &row.stands);
+		owed_since(s, s->tasks[i], words, n_words, &row.stands);
 		/* HOW MANY, in no order: that is for a plan. */
 		for (j = k = 0; j < s->n_hosts; j++)
 			if (fzn_task_may(row.task, &s->hosts[j], NULL, 0))
@@ -1922,6 +2045,10 @@ fzn_node_tasks_err_t fzn_node_tasks_plan(fzn_node_tasks_t *n, const char *name, 
 			return FZN_NODE_TASKS_BACKEND;
 		}
 		if (!fzn_task_read(text, text_len, made, why, cap)) {
+			free(made);
+			return FZN_NODE_TASKS_MALFORMED;
+		}
+		if (!follows(n, made, name, name_len, why, cap)) {
 			free(made);
 			return FZN_NODE_TASKS_MALFORMED;
 		}

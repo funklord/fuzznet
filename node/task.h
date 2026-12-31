@@ -33,6 +33,9 @@
  *          |2027-01-05T02:00  the statement, or that day's; or ms since 1970. Else when it
  *          |MS           was stated
  *     every=TIME         again each so often, counted from `from`
+ *     after=NAME         once each time the task NAME has been done, the last time it was before
+ *                        this was stated among them; and not while NAME is being done again. In
+ *                        place of `from` and `every`: the other says when
  *     phase=MS           put there by the host that takes the statement: what `from` was for it,
  *                        or, stated again, what the runs were counted from before
  *     voters=ID,...      put there by it as well
@@ -80,6 +83,13 @@ typedef struct fzn_task {
 		int said, year, month, day, hour, minute;
 	} clock;
 	int phased; /* `phase` is there */
+	/* THE ONE IT COMES AFTER, sec 2226; "" for none. `after_ms` is the reader's: when that was done last,
+	 * by its words, 0 where it is not, and `after_gone` that there is no such task. A RUN IS THAT
+	 * MOMENT, so that every host counts the same, also where the other was stated anew. */
+	char after[FZN_TASK_NAME_MAX + 1u];
+	uint64_t after_ms;
+	uint64_t owed_ms; /* since when a run of it has waited and none was begun, as this host saw */
+	int after_gone; /* 2 where that one comes itself after this */
 	int harmful;
 	uint8_t voters[FZN_TASK_VOTERS_MAX][FZN_TASK_ID_LEN];
 	size_t n_voters;
@@ -190,6 +200,10 @@ uint64_t fzn_task_good_until(const fzn_task_t *t, const fzn_task_word_t *w);
 void fzn_task_stands(const fzn_task_t *t, const fzn_task_word_t *words, size_t n, uint64_t now,
                      int (*better)(void *ctx, const uint8_t a[FZN_TASK_ID_LEN], const uint8_t b[FZN_TASK_ID_LEN]),
                      void *ctx, fzn_task_standing_t *out);
+
+/* WHEN `t` WAS LAST DONE, by its hosts' words: of its latest run, and where two did that one the
+ * first of them. 0 where it was not, or a later run was begun and is not done. */
+uint64_t fzn_task_done_ms(const fzn_task_t *t, const fzn_task_word_t *words, size_t n);
 
 /* THE NEWEST WORD of this statement, of any run: NULL for none. */
 const fzn_task_word_t *fzn_task_newest(const fzn_task_t *t, const fzn_task_word_t *words, size_t n);

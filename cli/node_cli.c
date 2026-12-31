@@ -820,7 +820,8 @@ static const char *const usage_pieces[] = {
 	      "                and if wanted: with=ARGUMENT (each one more for the command),\n"
 	      "                every=1d, steps of 24 hours, so an hour later in summer;\n"
 	      "                from=02:00, the next one there is, 2027-01-05T02:00, or ms since\n"
-	      "                1970. At night: from=02:00 every=1d until=4h)\n"
+	      "                1970. At night: from=02:00 every=1d until=4h.\n"
+	      "                Or after=TASK: once each time TASK has been done)\n"
 	      "  task-plan --name N [-- WORD=VALUE...]\n"
 	      "                (who would do it, in which order, and why the others may not:\n"
 	      "                these words before they are stated, or the task as it stands)\n",

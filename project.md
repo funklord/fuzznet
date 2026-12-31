@@ -112485,7 +112485,7 @@ already is replaced at a second press alone. The machines that lack the same are
 counted, since an estate of hundreds lacks one thing in most. A refresh asks for the list and one plan.
 
 **Left:** a question of its own for the operations offered and the facts there are, which `fact-list` and the window
-ask by the plan of a task that is nobody's. What cannot be said: work after other work, at most so many of one kind
+ask by the plan of a task that is nobody's. Work after other work can be said since sec 2226. What cannot be: at most so many of one kind
 over all hosts, and that nobody sits at a machine, which a script there may say as a fact; README has a table.
 
 **What a review of it found**, before anybody had it (2026-12-30), and what each cost, as measured. *A second program
@@ -113525,3 +113525,41 @@ grows, up to 262144 entries, 25 MB, and writes each row of the ids once, where i
 **Left:** a bridge is begun again from its start where the round ends within it, and its rows are written in one go, some
 hundreds for five thousand acts, the loop waiting for the disk. A bucket is gone through again each six hours where two
 hosts have let different lines go, as sec 1882 decided.
+
+## 2226. Work done after other work, 2026-12-31 {#work-after-work}
+
+Status:  settled 2026-12-31
+Decides: work-after-work
+
+Sec 2212 left it as what could not be said: copy the photographs, and then check the copy. README told people to
+have the first command state the second as it ended, which leaves the second undone, and no alarm, where that one
+line fails.
+
+**`after=NAME` in a statement: done once each time the task NAME has been.** It stands in place of `from` and `every`,
+and beside either it is refused. No host says to another that the turn has come. Each reads it from the words the
+other's hosts have written already: **the run is the moment the other was done**, in ms, so all count the same run, and
+a statement of either in other words confuses none, where a count of the other's runs would begin at one again.
+`until` counts from that moment. `task-run` gives its command the run in `FZN_TASK_RUN`, as before.
+
+- **Done is of the other's latest run.** Once anybody has a word of a later one, the one before it counts no more: a copy
+  under way again, or failed, is nothing to check. Two that did one run each, an estate having been cut, count as the first.
+- **What has begun goes on** though the other is done again meanwhile, and then comes the new one. What is only
+  asked after is not carried over.
+- **Stated when the other was done already, it is done at once.** That is what a person who adds a check to last
+  night's copy means, and the other reading, wait for the next, is a day without one.
+- **What it comes after has to be there** as it is stated, so that a name misspelt is refused and not waited for, and
+  a ring is refused with why. Two devices that have not heard each other can state one, and the other may be dropped
+  later: then it would wait for good, which is an alarm.
+- **A run that went by unbegun is told**, as sec 2212 has it for `every`. The records hold nothing of it, the next run
+  having no number that says so, and each host remembers since when one has waited: until a later one is begun.
+- **The window** offers the other work there is, and says *Waits until copy has been done*.
+
+An older host does not know the word, reads no such task and does nothing of it; it is done by those that do.
+
+*Rejected:* several names. Which of two ends makes the run is then a question with three answers, and a chain says it
+with none. A task that hands its result on, as a file or a word: the hosts share files as they are, and the command
+that needs the first one's machine is one command.
+
+**Tests:** `tasks_test`, `live_tasks` h, `delegated_view_test`. Sabotage: `task-after-begun-before`,
+`task-after-while-done-again`, `task-after-ring-taken`, `task-after-gone-untold`, `task-after-passed-untold`,
+`delegated-view-after-lost`.

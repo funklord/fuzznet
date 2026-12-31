@@ -219,6 +219,8 @@ static QStringList statement_words(const QString &text)
 		out << QObject::tr("It is not begun before %1.")
 		               .arg(moment_of(said) ? QLocale().toString(QDateTime::fromMSecsSinceEpoch(moment_of(said)), QLocale::ShortFormat)
 		                                    : v);
+	if (!(v = one("after")).isEmpty())
+		out << QObject::tr("It is done once each time %1 has been done.").arg(v);
 	if (!(v = one("every")).isEmpty())
 		out << QObject::tr("It is done again and again, %1 apart.").arg(length_words(v));
 	return out;
@@ -233,7 +235,7 @@ static QString lines(const QStringList &sentences)
 /* WHO WOULD DO IT, a line each; and of the rest what they lack, those that lack the same
  * together, since an estate of hundreds lacks one thing in most. */
 static QString plan_words(const fzn_delegated_plan &plan, const std::function<QString(const QString &)> &host,
-                          const QString &at_it = QString(), bool asks = false)
+                          const QString &at_it = QString(), bool asks = false, bool follows = false)
 {
 	QStringList order, reasons, out;
 	QHash<QString, QStringList> lacking;
@@ -271,6 +273,8 @@ static QString plan_words(const fzn_delegated_plan &plan, const std::function<QS
 	if (may && since > (quint64)QDateTime::currentMSecsSinceEpoch())
 		out << QObject::tr("That is from %1.")
 		               .arg(QLocale().toString(QDateTime::fromMSecsSinceEpoch((qint64)since), QLocale::ShortFormat));
+	if (may && !since && follows)
+		out << QObject::tr("That is once the work it comes after has been done.");
 	for (const QString &why : reasons) {
 		const QStringList &names = lacking[why];
 		QString who = names.mid(0, NAMED_MOST).join(QObject::tr(", "));
@@ -914,6 +918,21 @@ public:
 		wanted("from", tr("When it is first to be done"), tr("Left off, its time is when you state it."), from, m_later,
 		       []() { return QString(); });
 
+		auto *after = new QWidget(held);
+		auto *after_col = new QVBoxLayout(after);
+		fzn_no_margins(after_col);
+		m_after = chooser(after, tr("After which other work"), tr("after no other"), true);
+		after_col->addWidget(m_after);
+		connect(m_after, &QComboBox::currentTextChanged, [this](const QString &) { edited(); });
+		wanted("after", tr("After which other work"),
+		       tr("It is done once each time that other work has been done, by whichever machine is best for this. Then it has no time "
+		          "of its own: leave the two above empty."),
+		       after, m_after, [this]() {
+			       const QString v = m_after->currentText().trimmed();
+
+			       return v.isEmpty() || name_ok(v) ? QString() : tr("The name of one other piece of work, as the list has it.");
+		       });
+
 		m_told = new QWidget(this);
 		auto *told = new QVBoxLayout(m_told);
 		fzn_no_margins(told);
@@ -971,6 +990,8 @@ public:
 			out << QStringLiteral("every=") + m_every->text();
 		if (m_later->isChecked())
 			out << QStringLiteral("from=") + from_text();
+		if (!m_after->currentText().trimmed().isEmpty())
+			out << QStringLiteral("after=") + m_after->currentText().trimmed();
 		return out.join(QLatin1Char(' '));
 	}
 	/* THE TIME AS IT WAS STATED while nobody sets another: the fields hold whole minutes. */
@@ -1009,6 +1030,8 @@ public:
 		m_twice->set(one("twice"));
 		m_with->set(said.value(QStringLiteral("with")));
 		m_every->set(one("every"));
+		m_after->setCurrentIndex(-1);
+		m_after->setEditText(one("after"));
 		m_date->setDate(at.date());
 		m_time->setTime(QTime(at.time().hour(), at.time().minute()));
 		m_from = from;
@@ -1023,6 +1046,13 @@ public:
 		m_scroll->verticalScrollBar()->setValue(0);
 		m_settled->stop();
 		mark();
+	}
+
+	/* THE OTHER WORK there is, to come after. */
+	void others(QStringList names)
+	{
+		names.removeAll(changes);
+		offer(m_after, names);
 	}
 
 	/* THE FACTS ASKED FOR as the form opens, by the question the command line's fact-list
@@ -1060,7 +1090,7 @@ public:
 			if (p.rc == FZN_RPC_OK) {
 				read_facts(p);
 				if (!first)
-					m_plan->setText(plan_words(p, host));
+					m_plan->setText(plan_words(p, host, QString(), false, !words_of(words).value(QStringLiteral("after")).isEmpty()));
 			} else if (p.rc != FZN_RPC_ERR_MALFORMED || !p.why.startsWith(QLatin1String("it does not say "))) {
 				field *const about = about_of(p.why);
 
@@ -1266,6 +1296,7 @@ private:
 	length_edit *m_next, *m_alive, *m_longest, *m_every;
 	arguments_edit *m_with;
 	QCheckBox *m_later;
+	fzn_combo_box *m_after;
 	QDateEdit *m_date;
 	QTimeEdit *m_time;
 	QPushButton *m_state, *m_back;
@@ -1488,7 +1519,12 @@ QString fzn_delegated_view::stands(const work &w) const
 
 	switch ((fzn_rpc_task_state_t)w.state) {
 	case FZN_RPC_TASK_WAITING:
-		out = tr("Waits for its time, %1.").arg(since);
+		if (w.since_ms)
+			out = tr("Waits for its time, %1.").arg(since);
+		else if (!w.undone.isEmpty())
+			out = tr("Not done: %1.").arg(w.undone);
+		else
+			out = tr("Waits until %1 has been done.").arg(words_of(w.text).value(QStringLiteral("after")).value(0));
 		break;
 	case FZN_RPC_TASK_OPEN:
 		if (!w.able)
@@ -1653,7 +1689,7 @@ void fzn_delegated_view::show_chosen(bool ask)
 		m_plan->setText(p.rc != FZN_RPC_OK ? p.why
 		                                   : plan_words(
 		                                             p, [this](const QString &key) { return host(key); }, at_it ? w->by : QString(),
-		                                             w->state == FZN_RPC_TASK_CLAIMED));
+		                                             w->state == FZN_RPC_TASK_CLAIMED, !words_of(w->text).value(QStringLiteral("after")).isEmpty()));
 	}
 	place_parts();
 }
@@ -1694,7 +1730,10 @@ bool fzn_delegated_view::again()
 	refresh();
 	const work *const w = named(name);
 	/* ITS OWN TIME STILL TO COME is not passed over by asking again. */
-	m_status->setText(w && w->state == FZN_RPC_TASK_WAITING
+	m_status->setText(w && w->state == FZN_RPC_TASK_WAITING && !w->since_ms
+	                          ? tr("%1 is done once %2 has been. Have that one done again.")
+	                                    .arg(name, words_of(w->text).value(QStringLiteral("after")).value(0))
+	                  : w && w->state == FZN_RPC_TASK_WAITING
 	                          ? tr("%1 is not done before its time, %2. Change that to have it done now.")
 	                                    .arg(name, fzn_due_words(w->since_ms, QDateTime::currentMSecsSinceEpoch()))
 	                          : tr("%1 is to be done again.").arg(name));
@@ -1721,6 +1760,11 @@ void fzn_delegated_view::open_form()
 {
 	fzn_keep_answer::drop(m_status);
 	m_pages->setCurrentWidget(m_form);
+	QStringList names;
+	for (const work &w : m_work)
+		names << w.name;
+	names.sort();
+	m_form->others(names);
 	m_form->learn();
 }
 

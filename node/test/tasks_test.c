@@ -611,6 +611,8 @@ static int who(void)
 	return -1;
 }
 
+static char finished[64];
+
 static void steps(uint64_t ms, uint64_t step)
 {
 	const uint64_t end = true_ms + ms;
@@ -639,6 +641,13 @@ static void steps(uint64_t ms, uint64_t step)
 				}
 			} else if (h->at) {
 				if (true_ms - h->began >= work_ms) {
+					const size_t k = strlen(finished);
+
+					/* WHAT WAS DONE, in order: the first letter of its name, a capital for one that failed. */
+					if (k + 1u < sizeof(finished)) {
+						finished[k] = (char)(h->does_fail ? h->turn.name[0] - 'a' + 'A' : h->turn.name[0]);
+						finished[k + 1u] = '\0';
+					}
 					h->done += fzn_node_tasks_ended(&h->tasks, h->turn.name, strlen(h->turn.name), h->turn.stated_ms, h->turn.run,
 					                                h->turn.turn, h->does_fail ? (fzn_task_says_t)h->does_fail : FZN_TASK_SAYS_DONE, 0,
 					                                "that was it", 11u)
@@ -1005,6 +1014,126 @@ static int says_undone(int i, const char *what)
 {
 	(void)state_at(i);
 	return seen.undone && strstr(seen.undone, what);
+}
+
+static const char *wanted;
+
+static void on_named(void *ctx, const fzn_node_task_row_t *row)
+{
+	(void)ctx;
+	if (!strcmp(row->task->name, wanted))
+		seen = *row;
+}
+
+static fzn_task_state_t state_named(int i, const char *name)
+{
+	as(i);
+	wanted = name;
+	memset(&seen, 0, sizeof(seen));
+	(void)fzn_node_tasks_each(&hosts[i].tasks, on_named, NULL);
+	return seen.stands.state;
+}
+
+static const char *refused_on(int i, const char *name, const char *text)
+{
+	static char why[1024];
+
+	why[0] = '\0';
+	as(i);
+	return fzn_node_tasks_state(&hosts[i].tasks, name, strlen(name), text, strlen(text), why, sizeof(why)) == FZN_NODE_TASKS_MALFORMED
+	               ? why
+	               : "it was taken";
+}
+
+/* DONE ONCE EACH TIME ANOTHER HAS BEEN, sec 2226. */
+static void test_one_after_another(void)
+{
+	fzn_task_t t;
+	char why[1024];
+
+	CHECK(reads(ALL " after=copy", &t, why) && !strcmp(t.after, "copy"), "after= is not read");
+	CHECK(!reads(ALL " after=copy every=1d", &t, why) && strstr(why, "each time the other"), "after= beside every= was taken");
+	CHECK(!reads(ALL " after=copy from=02:00", &t, why) && strstr(why, "from"), "after= beside from= was taken");
+	CHECK(!reads(ALL " after=a,b", &t, why) && strstr(why, "one task"), "two names were taken, or not said why not");
+
+	/* DONE IS OF THE LATEST RUN: one of before by a host that has not had a turn since is no more so. */
+	{
+		fzn_task_word_t w[3];
+
+		memset(w, 0, sizeof(w));
+		t.at_ms = 7u;
+		w[0].stated_ms = w[1].stated_ms = w[2].stated_ms = 7u;
+		w[0].host[0] = 1u, w[0].run = 1u, w[0].says = FZN_TASK_SAYS_DONE, w[0].said_ms = 100u;
+		w[1].host[0] = 2u, w[1].run = 2u, w[1].says = FZN_TASK_SAYS_DONE, w[1].said_ms = 300u;
+		w[2].host[0] = 3u, w[2].run = 2u, w[2].says = FZN_TASK_SAYS_DONE, w[2].said_ms = 250u;
+		CHECK(fzn_task_done_ms(&t, w, 1u) == 100u && fzn_task_done_ms(&t, w, 3u) == 250u, "when it was last done is not the first of its latest run");
+		w[2].run = 3u, w[2].says = FZN_TASK_SAYS_WORKING;
+		CHECK(!fzn_task_done_ms(&t, w, 3u), "while it is being done again it is taken as done");
+		w[2].stated_ms = 6u;
+		CHECK(fzn_task_done_ms(&t, w, 3u) == 300u, "a word of what it said before counts");
+	}
+
+	estate(4);
+	facts(4);
+	work_ms = 300000u;
+	finished[0] = '\0';
+	steps(10000u, 1000u);
+	CHECK(strstr(refused_on(0, "verify", DAILY "until=never after=copy"), "no task of that name"), "it is to come after what is not there");
+	CHECK(state_on(0, "copy", DAILY "until=never every=2h") && state_on(0, "verify", DAILY "until=2h after=copy"), "a whole task was not taken");
+	CHECK(strstr(refused_on(0, "verify", DAILY "until=2h after=verify"), "itself"), "it is to come after itself");
+	CHECK(state_on(0, "write", DAILY "until=never after=verify"), "one after one that comes after another was not taken");
+	CHECK(strstr(refused_on(0, "copy", DAILY "until=never after=write"), "neither"), "three were to come after each other in a ring");
+	steps(200000u, 1000u);
+	CHECK(state_named(2, "verify") == FZN_TASK_WAITING && !seen.stands.since_ms && !seen.undone, "it does not wait for the other");
+	steps(3000000u, 1000u);
+	CHECK(!strcmp(finished, "cvw"), "one after another they were not done, or not once each");
+	CHECK(state_named(3, "verify") == FZN_TASK_DONE, "that it is done is not known everywhere");
+
+	/* THE OTHER FAILS: this is not begun, and is once a later host has done that. */
+	hosts[1].does_fail = FZN_TASK_SAYS_FAILED;
+	finished[0] = '\0';
+	steps(7200000u, 1000u);
+	CHECK(!strncmp(finished, "Cc", 2u) && strchr(finished, 'v') && !strchr(strchr(finished, 'v') + 1, 'v'),
+	      "with the other failed at first, it was done before it, or not once");
+	CHECK(state_named(0, "copy") == FZN_TASK_DONE, "the other was not done by the next host");
+	hosts[1].does_fail = 0;
+
+	/* STATED AGAIN, the other is done over, and so is this, and what comes after this. */
+	finished[0] = '\0';
+	as(3);
+	CHECK(fzn_node_tasks_again(&hosts[3].tasks, "copy", 4u, NULL, 0) == FZN_NODE_TASKS_OK, "a task could not be stated again");
+	steps(1500000u, 1000u);
+	CHECK(!strcmp(finished, "cvw"), "the other done over, it was not done once more after it");
+
+	/* AND STATED ANEW ITSELF, it is done after what has been done already. */
+	finished[0] = '\0';
+	CHECK(state_on(2, "verify", DAILY "until=3h after=copy"), "a whole task was not taken");
+	steps(700000u, 1000u);
+	CHECK(finished[0] == 'v', "stated when the other was done, it waits for the next time");
+
+	/* NOBODY BEGINS IT, and the other is done again and again meanwhile: told once it is late. */
+	estate(3);
+	facts(3);
+	work_ms = 60000u;
+	steps(10000u, 1000u);
+	CHECK(state_on(0, "copy", DAILY "until=never every=2h") && state_on(0, "verify", "do=backup needs=print=yes best=any next=1m alive=4m "
+	                                                                                  "longest=1h wake=no twice=harmless until=3h after=copy"),
+	      "a whole task was not taken");
+	steps(9000000u, 2000u);
+	(void)state_named(1, "verify");
+	CHECK(seen.undone && strstr(seen.undone, "no host"), "that no host may do it is not said");
+	steps(3600000u, 2000u);
+	(void)state_named(1, "verify");
+	CHECK(seen.undone && strstr(seen.undone, "in time"), "runs went by that nobody began, and nobody is told");
+
+	/* WHAT IT COMES AFTER IS DROPPED: it never will be done, and that is told. */
+	as(1);
+	CHECK(fzn_node_tasks_drop(&hosts[1].tasks, "copy", 4u) == FZN_NODE_TASKS_OK, "a task could not be dropped");
+	CHECK(state_on(1, "verify", DAILY "until=never after=copy") == 0, "it is to come after what was dropped");
+	steps(600000u, 2000u);
+	(void)state_named(2, "verify");
+	CHECK(seen.undone && strstr(seen.undone, "no such task"), "it waits for good for a task that was dropped, and nobody is told");
+	work_ms = 1800000u;
 }
 
 /* THE HOUR AND THE MINUTE of a moment, by this machine's clock. */
@@ -1560,6 +1689,7 @@ int main(int argc, char **argv)
 	test_nobody_agrees();
 	test_again_each_day();
 	test_at_night();
+	test_one_after_another();
 	test_nobody_is_told();
 	test_an_offer_nobody_keeps();
 	test_what_waits_costs();

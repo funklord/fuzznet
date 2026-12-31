@@ -316,6 +316,12 @@ next one there is by the clock of the machine you state it on,
 `2027-01-05T02:00`, or ms since 1970. A day is 24 hours to `every=`, so what is
 done at two is done at three once summer time begins.
 
+`after=copy`, in place of `from=` and `every=`, does it once each time the work
+named `copy` has been done, by whichever machine is best for this. It is not
+begun while `copy` is being done again, nor where that failed. Its `until=` is
+counted from when `copy` was done. Where work has to be done on the machine
+that did the other, let one command do both.
+
 What people often need, and how to say it:
 
 | only | say |
@@ -325,8 +331,9 @@ What people often need, and how to say it:
 | where there is room | `needs="free>=100"`, quoted, since a shell reads `>` as its own |
 | where a folder is | on the machines that have it, `fact-set --name photos -- photos=yes`, and `needs=photos`; or offer the work there alone |
 | on a machine nobody sits at | no such fact is known: let a script there say `fact-set --name desk -- idle=yes` or `idle=no` as that changes, and ask `needs=idle=yes` |
-| three pieces of work, one at a time | on one machine, one `task-run` for all three (one operation, told apart by `with=`), which does one at a time. On all your machines together it cannot be said |
-| after another piece of work | it cannot be said. Let one command do both, or the first state the second as it ends: `fuzznet task-add` |
+| three pieces of work, one at a time | on one machine, one `task-run` for all three (one operation, told apart by `with=`), which does one at a time. On all your machines together: `after=` in each but the first, naming the one before |
+| after another piece of work | `after=copy`: once each time `copy` has been done |
+| after several others | let them come after each other, and this one after the last |
 
 **What the command says by how it ends** decides what happens next, so let it
 end with the right one:

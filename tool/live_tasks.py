@@ -208,6 +208,28 @@ def main(argv):
 			until("g: dropped, its command goes on", lambda: "large stopped" in done("dropped"), 60.0)
 			print("livecheck: g: dropped at work: its command is stopped")
 
+			# h: after another, sec 2226: not while that is being done, and once each time it was.
+			tool("r", "task-add", "--name", "copy", *says("harmless", "with=x", "with=20"))
+			tool("none", "task-list")
+			until("h: what it comes after is not known where it is stated",
+			      lambda: "copy: " in tool("small", "task-list"), 30.0)
+			tool("small", "task-add", "--name", "check", *says("harmless", "with=y", "after=copy"))
+			until(lambda: "h: that it waits for the other is not said everywhere: %s" % tool("r", "task-list"),
+			      lambda: "check: to be done once copy has been" in tool("r", "task-list") or done("check"), 30.0)
+			if done("check") and "large ends" not in done("copy"):
+				raise failed("h: begun before the other was done: %r %r" % (done("copy"), done("check")))
+			until(lambda: "h: the other done, it was not: %r %r %s" % (done("copy"), done("check"), tool("r", "task-list")),
+			      lambda: any("ends" in w for w in done("check")), 90.0)
+			time.sleep(12.0)
+			if len([w for w in done("check") if "begins" in w]) != 1:
+				raise failed("h: not done once: %r" % done("check"))
+			tool("r", "task-again", "--name", "copy")
+			until(lambda: "h: the other done again, it was not: %r %r" % (done("copy"), done("check")),
+			      lambda: len([w for w in done("check") if "ends" in w]) == 2, 120.0)
+			if len([w for w in done("copy") if "ends" in w]) != 2:
+				raise failed("h: done again before the other was: %r %r" % (done("copy"), done("check")))
+			print("livecheck: h: done after another, once each time that was")
+
 			# e, f: the best killed at it. A host does one at a time: the second goes to the middle one.
 			tool("r", "task-add", "--name", "dies", *says("harmless", "with=x", "with=200"))
 			until("e: it was not begun", lambda: done("dies") == ["large begins x"], 60.0)

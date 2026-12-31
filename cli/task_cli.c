@@ -75,17 +75,34 @@ static void safe_text(const char *label, const char *text)
 	free(out);
 }
 
+/* THE TASK IT COMES AFTER, by its own words, and 0 where it says none. */
+static int comes_after(const char *text, char out[80])
+{
+	const char *w = strstr(text, "after=");
+
+	while (w && w != text && w[-1] != ' ')
+		w = strstr(w + 1, "after=");
+	if (!w)
+		return 0;
+	(void)snprintf(out, 80u, "%.*s", (int)strspn(w + 6, "abcdefghijklmnopqrstuvwxyz0123456789._-"), w + 6);
+	return out[0] != '\0';
+}
+
 static void task_shown(void *ctx, const fzn_rpc_task_t *t)
 {
 	struct showing *const s = ctx;
-	char at[32], next[32], who[256];
+	char at[32], next[32], who[256], other[80];
+	const int follows = comes_after(t->text, other);
 	const char *const by = t->by[0] ? s->called(t->by, who, sizeof(who)) : "";
 
 	s->n++;
 	printf("%s: ", t->name);
 	switch (t->state) {
 	case FZN_RPC_TASK_WAITING:
-		printf("to be done from %s", time_words(t->since_ms, at));
+		if (follows && !t->since_ms)
+			printf("to be done once %s has been", other);
+		else
+			printf("to be done from %s", time_words(t->since_ms, at));
 		break;
 	case FZN_RPC_TASK_OPEN:
 		printf("to be done since %s, by one of %u host(s), %u of them tried", time_words(t->since_ms, at), t->able, t->tried);
@@ -108,6 +125,8 @@ static void task_shown(void *ctx, const fzn_rpc_task_t *t)
 	}
 	if (t->next_ms)
 		printf(", again at %s", time_words(t->next_ms, next));
+	else if (follows && t->since_ms && t->state != FZN_RPC_TASK_OPEN && t->state != FZN_RPC_TASK_CLAIMED)
+		printf(", again once %s has been again", other);
 	printf("\n");
 	if (t->undone[0])
 		safe_text("    not done: ", t->undone);
@@ -122,7 +141,9 @@ static void place_shown(void *ctx, const fzn_rpc_task_place_t *p)
 	char who[256], after[48], at[32];
 
 	/* WHEN, before who: a time typed as `from=02:00` is read back as the day it is. */
-	if (!s->n++ && !s->all && p->since_ms > s->now_ms)
+	if (!s->n++ && !s->all && !p->since_ms)
+		printf("to be done once the task it comes after has been\n");
+	else if (s->n == 1u && !s->all && p->since_ms > s->now_ms)
 		printf("to be done from %s\n", time_words(p->since_ms, at));
 	s->called(p->host, who, sizeof(who));
 	if (s->all) {

@@ -263,7 +263,7 @@ static int voters_of(const char *s, size_t len, fzn_task_t *t)
 }
 
 /* THE WORDS A TASK SAYS, with what each is for where it is missing or wrong. */
-enum { DO, NEEDS, BEST, WAKE, UNTIL, NEXT, ALIVE, LONGEST, TWICE, WITH, FROM, EVERY, PHASE, VOTERS, KNOWN };
+enum { DO, NEEDS, BEST, WAKE, UNTIL, NEXT, ALIVE, LONGEST, TWICE, WITH, FROM, EVERY, AFTER, PHASE, VOTERS, KNOWN };
 #define ASKED WITH /* those before it are asked for, always */
 static const struct {
 	const char *word, *is;
@@ -280,6 +280,7 @@ static const struct {
 	{ "with", "an argument" },
 	{ "from", "the time before which it is not begun" },
 	{ "every", "how long after a run begins the next one does" },
+	{ "after", "the task that is to be done before it" },
 	{ "phase", "" },
 	{ "voters", "" },
 };
@@ -357,6 +358,7 @@ static int word_of(fzn_task_t *t, int which, const char *v, size_t len, struct w
 	case WITH: return unescaped(v, len, scratch, sizeof(scratch)) || no(x, "a %% in it is written %%25, and a space %%20");
 	case FROM: return from_of(v, len, t, x);
 	case EVERY: return time_of(v, len, NULL, &t->every_ms, x);
+	case AFTER: return fact_name(v, len, t->after) || no(x, "write the name of one task, %s; where it comes after several, let those come after each other", NAMES);
 	case PHASE: return (t->phased = number_of(v, len, &phase_ms) && phase_ms) != 0 || no(x, "the host that takes a task says it, in ms");
 	default: return voters_of(v, len, t) || no(x, "the host that takes a task names them");
 	}
@@ -384,7 +386,9 @@ int fzn_task_read(const char *text, size_t len, fzn_task_t *t, char *why, size_t
 	t->from_ms = t->every_ms = t->until_ms = t->wake_ms = t->next_ms = t->alive_ms = t->longest_ms = 0;
 	t->harmful = t->phased = 0;
 	memset(&t->clock, 0, sizeof(t->clock));
-	t->does[0] = '\0';
+	t->does[0] = t->after[0] = '\0';
+	t->after_ms = t->owed_ms = 0;
+	t->after_gone = 0;
 	while (at < len) {
 		const char *w = text + at, *space = memchr(w, ' ', len - at), *eq;
 		const size_t n = space ? (size_t)(space - w) : len - at;
@@ -402,7 +406,7 @@ int fzn_task_read(const char *text, size_t len, fzn_task_t *t, char *why, size_t
 		}
 		if (i == KNOWN)
 			return refuse(why, cap, w, n, "no word of a task's: do needs best wake until next alive longest twice, "
-			              "and with from every");
+			              "and with from every after");
 		if (i != WITH && (had & 1u << i))
 			return refuse(why, cap, w, n, "said twice");
 		had |= 1u << i;
@@ -442,6 +446,9 @@ int fzn_task_read(const char *text, size_t len, fzn_task_t *t, char *why, size_t
 		return refuse(why, cap, "longest", 7u, "shorter than alive: it is how long all of it may last, and alive how long a host may be silent");
 	if (t->every_ms && t->every_ms < t->longest_ms)
 		return refuse(why, cap, "every", 5u, "shorter than longest: a run would begin inside the last");
+	if (t->after[0] && (had & (1u << FROM | 1u << EVERY)))
+		return refuse(why, cap, had & 1u << EVERY ? "every" : "from", had & 1u << EVERY ? 5u : 4u,
+		              "not said beside after: it is done each time the other has been");
 	if (t->text != text) {
 		memcpy(t->text, text, len);
 		t->text[len] = '\0';
@@ -642,6 +649,43 @@ static const fzn_task_word_t *decides(const fzn_task_t *t, const fzn_task_word_t
 	return top;
 }
 
+uint64_t fzn_task_done_ms(const fzn_task_t *t, const fzn_task_word_t *words, size_t n)
+{
+	uint64_t run = 0, at = 0;
+	size_t i;
+
+	for (i = 0; i < n; i++) {
+		const fzn_task_word_t *const w = &words[i];
+
+		if (w->stated_ms != t->at_ms || w->run < run)
+			continue;
+		/* A LATER RUN SPOKEN OF by anybody is under way or failed: the one before it counts no more. */
+		if (w->run > run)
+			at = 0;
+		run = w->run;
+		if (w->says == FZN_TASK_SAYS_DONE && (!at || w->said_ms < at))
+			at = w->said_ms;
+	}
+	return at;
+}
+
+/* ONE THAT COMES AFTER ANOTHER: `run` is when that was done last, and `newest` the last this one's hosts
+ * have said a word of. 1 with the run it is at, 0 where it waits for the other. */
+static int after_run(const fzn_task_t *t, const fzn_task_word_t *words, size_t n, uint64_t now, uint64_t newest,
+                     int (*better)(void *, const uint8_t *, const uint8_t *), void *ctx, uint64_t *run)
+{
+	const fzn_task_word_t *const w = newest ? decides(t, words, n, newest, better, ctx) : NULL;
+
+	*run = t->after_ms;
+	/* BEGUN BY A HOST THAT HAS HEARD MORE than this one; or being done yet, as the other was done
+	 * once more; or done, and the other has been stated anew or is under way again. */
+	if (w && (newest > *run ? *run != 0 || w->says == FZN_TASK_SAYS_DONE || w->says == FZN_TASK_SAYS_WRONG : 0))
+		*run = newest;
+	else if (w && w->says == FZN_TASK_SAYS_WORKING && now < fzn_task_good_until(t, w))
+		*run = newest;
+	return *run != 0;
+}
+
 void fzn_task_stands(const fzn_task_t *t, const fzn_task_word_t *words, size_t n, uint64_t now,
                      int (*better)(void *ctx, const uint8_t a[FZN_TASK_ID_LEN], const uint8_t b[FZN_TASK_ID_LEN]),
                      void *ctx, fzn_task_standing_t *out)
@@ -667,6 +711,15 @@ void fzn_task_stands(const fzn_task_t *t, const fzn_task_word_t *words, size_t n
 			run = newest;
 			start = from + (run - 1u) * t->every_ms;
 		}
+	}
+	if (t->after[0]) {
+		if (!after_run(t, words, n, now, newest, better, ctx, &run)) {
+			out->state = FZN_TASK_WAITING;
+			out->run = out->turn = 1;
+			out->by = newest ? decides(t, words, n, newest, better, ctx) : NULL;
+			return;
+		}
+		start = run;
 	}
 	out->run = run;
 	out->turn = 1;
