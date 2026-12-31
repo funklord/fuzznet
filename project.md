@@ -108816,7 +108816,8 @@ gone -- a line has no history to purge and its words are in one row.
 (`test_let_go_and_cleared_by_the_verbs`), `rpc_test`, `conversation_view_test`.
 `tool/live_letgo.py`, three devices of one person: a (gone from the store at one, held at the
 next), b (one off and started again, one put back from a copy taken before), c (the words out of
-all three stores once the hold is over), d (a device marked lost). Sabotage, each built and run by
+all three stores once the hold is over), d (a device marked lost, at one of them while its store refuses: the undo is
+tried again each minute, `lost-undo-tried-once`). Sabotage, each built and run by
 hand: `letgo-hidden-from-a-page`, `letgo-not-taken-in-again`, `letgo-by-another-device-held`,
 `letgo-by-a-lost-device-refused`, `letgo-unsent-line-still-sent`, `letgo-takes-its-edits`,
 `unsend-leaves-the-exchange`, `sweep-mended-before-an-add`, `letgo-file-another-line-holds`.

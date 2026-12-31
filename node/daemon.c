@@ -11951,8 +11951,10 @@ static int letgo_more;
  * one asked, as the mark is this host's alone (sec 1831). */
 static void letgo_of_the_lost(void)
 {
-	static uint64_t known;
+	static uint64_t known, again;
 	static int started;
+	const uint64_t again_ms = FZN_TUNE("LOST_AGAIN_MS", FZND_LOST_AGAIN_MS, FZND_LOST_AGAIN_MS);
+	int refused = 0;
 	const fzn_node_roots_t *rs = running_admin ? running_admin->roots : NULL;
 	uint64_t now_is = 0;
 	size_t i, undone;
@@ -11961,22 +11963,26 @@ static void letgo_of_the_lost(void)
 		return;
 	for (i = 0; i < rs->hands_used; i++)
 		now_is = now_is * 31u + fzn_get_be64(rs->hands[i].key) + 1u;
-	if (started && now_is == known)
+	if (started && now_is == known && (!again || mono_ms() < again))
 		return;
 	started = 1;
 	known = now_is;
 	for (i = 0; i < rs->hands_used; i++) {
 		const uint8_t *key = rs->hands[i].key;
 
-		if (fzn_messages_let_go_undo(&node_messages.m, key, &undone) != FZN_MESSAGES_OK)
+		/* A STORE THAT REFUSED is asked again: past their hour the lines are erased. */
+		if (FZN_FAULT_REFUSE("messages.undo")
+		    || fzn_messages_let_go_undo(&node_messages.m, key, &undone) != FZN_MESSAGES_OK) {
+			refused = 1;
 			say(FZN_ENTRY_WARNING, "messages/let-go",
-			    "what lost device %02x%02x%02x%02x let go was not all brought back: the store refused", key[0], key[1],
-			    key[2], key[3]);
-		else if (undone)
+			    "what lost device %02x%02x%02x%02x let go was not all brought back: the store refused, tried again in "
+			    "%u s", key[0], key[1], key[2], key[3], (unsigned)(again_ms / 1000u));
+		} else if (undone)
 			say(FZN_ENTRY_NOTE, "messages/let-go",
 			    "%zu deletion(s) of lines by device %02x%02x%02x%02x, marked lost, brought back here", undone, key[0],
 			    key[1], key[2], key[3]);
 	}
+	again = refused ? mono_ms() + again_ms : 0u;
 }
 
 /* A CONVERSATIONS STREAM ABOUT TO BE TAKEN BACK, sec 2184: noted before the journal is. */

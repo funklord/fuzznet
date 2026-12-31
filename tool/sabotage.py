@@ -48008,6 +48008,13 @@ SABOTAGES = [
 	 "if (!file_state(nj, key, stream, 0, out) || !out->size || !fzn_file_time_wait(out->changed)",
 	 "if (!file_state(nj, key, stream, 0, out) || !fzn_file_time_wait(out->changed)",
 	 "the first start of a host with 300 devices takes half a minute; journal_place_test 'waited for the clock at each device' -- sec 2178"),
+	("lost-undo-tried-once",
+	 "node/daemon.c",
+	 """	if (started && now_is == known && (!again || mono_ms() < again))
+""",
+	 """	if (started && now_is == known)
+""",
+	 "what a stolen device let go is erased where the disk was full as it was marked lost; live_letgo d -- sec 2158"),
 	("words-sent-with-two-stickers",
 	 "gui/sticker_picker_view.cpp",
 	 """&QLineEdit::returnPressed, [&]() {

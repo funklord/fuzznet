@@ -68,6 +68,7 @@ def main(argv):
 	os.environ["FZN_TUNE_PULL_EVERY"] = "3"
 	os.environ["FZN_TUNE_LETGO_HOLD_MS"] = str(HOLD_MS)
 	os.environ["FZN_TUNE_FADE_MIN_S"] = "2"
+	os.environ["FZN_TUNE_LOST_AGAIN_MS"] = "3000"
 	os.environ["FZN_TUNE_FADE_EVERY_MS"] = "1000"
 	base = free_slot(41600, 4, 100, 4)
 	port = {k: str(base + i) for i, k in enumerate(ALL)}
@@ -123,6 +124,7 @@ def main(argv):
 
 		def start(who):
 			os.environ["FZN_MACHINE_ID"] = "letgo-" + who
+			os.environ["FZN_FAULT_REFUSE_FILE"] = os.path.join(scratch, "refuse-" + who)
 			started[who] = daemon(run, who, dirs[who], socks[who], extra=["--udp-port=" + port[who]])
 
 		def everywhere(what, want, contact=ONE, hosts=WHO, within=90.0):
@@ -190,8 +192,16 @@ def main(argv):
 			everywhere("d", [], TWO)
 			m_key = does("m", "get identity").split()[1]
 			started["m"].stop()
+			# L'S STORE REFUSES the first time, as a full disk does: asked again until it takes it.
+			refuse = os.path.join(scratch, "refuse-l")
+			with open(refuse, "w") as f:
+				f.write("messages.undo\n")
 			for who in ("n", "l"):
 				does(who, "add lost %s none" % m_key)
+			until("d: L's store refused nothing", lambda: "was not all brought back" in started["l"].log(), 20.0)
+			if listed("l", TWO):
+				raise failed("d: L's store refused, and lines were brought back")
+			os.unlink(refuse)
 			everywhere("d, after M was marked lost", two, TWO, ("n", "l"), 20.0)
 			if listed("n", TWO)[0][1] != "otherword59":
 				raise failed("d: a line brought back at N has no words")
