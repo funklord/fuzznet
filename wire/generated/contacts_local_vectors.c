@@ -975,6 +975,150 @@ static void test_message_check_row(void **state)
 	situ_check_bytes(buf, vector_message_check_row, sizeof(buf));
 }
 
+/* message / pictures */
+static const uint8_t vector_message_pictures[2u] = {
+	0x0B, 0x89,
+};
+
+static void test_message_pictures(void **state)
+{
+	uint8_t     buf[2u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_message_pictures, sizeof(buf));
+	situ_msg_init(&msg, buf, 2u);
+	situ_check_eq(fzn_contacts_local_message_view(&msg, 0, 2u, &view), SITU_OK);
+	situ_check_eq(fzn_contacts_local_message_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_contacts_local_message_cmd_set(view, fzn_contacts_local_message_cmd_get(view));
+	fzn_contacts_local_message_op_set(&msg, view, fzn_contacts_local_message_op_get(view));
+	situ_check_bytes(buf, vector_message_pictures, sizeof(buf));
+}
+
+/* message / picture_row */
+static const uint8_t vector_message_picture_row[76u] = {
+	0x0B, 0x8A, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0x00, 0x00, 0x01, 0x94, 0x1A, 0x2B, 0x3C, 0x4D, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x29, 0x2A, 0x2B, 0x2C, 0x2D, 0x2E, 0x2F, 0x00, 0x04,
+};
+
+static void test_message_picture_row(void **state)
+{
+	uint8_t     buf[76u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_message_picture_row, sizeof(buf));
+	situ_msg_init(&msg, buf, 76u);
+	situ_check_eq(fzn_contacts_local_message_view(&msg, 0, 76u, &view), SITU_OK);
+	situ_check_eq(fzn_contacts_local_message_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_contacts_local_message_cmd_set(view, fzn_contacts_local_message_cmd_get(view));
+	fzn_contacts_local_message_op_set(&msg, view, fzn_contacts_local_message_op_get(view));
+	situ_check_bytes(buf, vector_message_picture_row, sizeof(buf));
+}
+
+/* message / picture */
+static const uint8_t vector_message_picture[66u] = {
+	0x0B, 0x8B, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x29, 0x2A, 0x2B, 0x2C, 0x2D, 0x2E, 0x2F,
+};
+
+static void test_message_picture(void **state)
+{
+	uint8_t     buf[66u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_message_picture, sizeof(buf));
+	situ_msg_init(&msg, buf, 66u);
+	situ_check_eq(fzn_contacts_local_message_view(&msg, 0, 66u, &view), SITU_OK);
+	situ_check_eq(fzn_contacts_local_message_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_contacts_local_message_cmd_set(view, fzn_contacts_local_message_cmd_get(view));
+	fzn_contacts_local_message_op_set(&msg, view, fzn_contacts_local_message_op_get(view));
+	situ_check_bytes(buf, vector_message_picture, sizeof(buf));
+}
+
+/* message / picture_part */
+static const uint8_t vector_message_picture_part[40u] = {
+	0x0B, 0x8C, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x29, 0x2A, 0x2B, 0x2C, 0x2D, 0x2E, 0x2F, 0x00, 0x04, 0x00, 0x02, 0xFF, 0xD9,
+};
+
+static void test_message_picture_part(void **state)
+{
+	uint8_t     buf[40u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_message_picture_part, sizeof(buf));
+	situ_msg_init(&msg, buf, 40u);
+	situ_check_eq(fzn_contacts_local_message_view(&msg, 0, 40u, &view), SITU_OK);
+	situ_check_eq(fzn_contacts_local_message_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_contacts_local_message_cmd_set(view, fzn_contacts_local_message_cmd_get(view));
+	fzn_contacts_local_message_op_set(&msg, view, fzn_contacts_local_message_op_get(view));
+	situ_check_bytes(buf, vector_message_picture_part, sizeof(buf));
+}
+
+/* message / picture_set */
+static const uint8_t vector_message_picture_set[24u] = {
+	0x0B, 0x8D, 0x0C, 0x0C, 0x0C, 0x0C, 0x0C, 0x0C, 0x0C, 0x0C, 0x0C, 0x0C, 0x0C, 0x0C, 0x0C, 0x0C, 0x0C, 0x0C, 0x00, 0x04, 0x00, 0x00, 0xFF, 0xD8,
+};
+
+static void test_message_picture_set(void **state)
+{
+	uint8_t     buf[24u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_message_picture_set, sizeof(buf));
+	situ_msg_init(&msg, buf, 24u);
+	situ_check_eq(fzn_contacts_local_message_view(&msg, 0, 24u, &view), SITU_OK);
+	situ_check_eq(fzn_contacts_local_message_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_contacts_local_message_cmd_set(view, fzn_contacts_local_message_cmd_get(view));
+	fzn_contacts_local_message_op_set(&msg, view, fzn_contacts_local_message_op_get(view));
+	situ_check_bytes(buf, vector_message_picture_set, sizeof(buf));
+}
+
+/* message / picture_clear */
+static const uint8_t vector_message_picture_clear[2u] = {
+	0x0B, 0x8E,
+};
+
+static void test_message_picture_clear(void **state)
+{
+	uint8_t     buf[2u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_message_picture_clear, sizeof(buf));
+	situ_msg_init(&msg, buf, 2u);
+	situ_check_eq(fzn_contacts_local_message_view(&msg, 0, 2u, &view), SITU_OK);
+	situ_check_eq(fzn_contacts_local_message_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_contacts_local_message_cmd_set(view, fzn_contacts_local_message_cmd_get(view));
+	fzn_contacts_local_message_op_set(&msg, view, fzn_contacts_local_message_op_get(view));
+	situ_check_bytes(buf, vector_message_picture_clear, sizeof(buf));
+}
+
 int main(void)
 {
 	const struct situ_check_case tests[] = {
@@ -1014,6 +1158,12 @@ int main(void)
 		situ_check_case(test_message_check),
 		situ_check_case(test_message_check_yes),
 		situ_check_case(test_message_check_row),
+		situ_check_case(test_message_pictures),
+		situ_check_case(test_message_picture_row),
+		situ_check_case(test_message_picture),
+		situ_check_case(test_message_picture_part),
+		situ_check_case(test_message_picture_set),
+		situ_check_case(test_message_picture_clear),
 	};
 
 	return situ_check_run(tests, sizeof tests / sizeof tests[0], "tests");

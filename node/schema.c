@@ -391,6 +391,37 @@ int fzn_node_away_stays(uint64_t after, uint64_t said, int muted)
 	return muted || said <= after || after >= AWAY_AFTER_MAX;
 }
 
+int fzn_node_picture_word_read(const uint8_t *value, size_t len, uint8_t hash[32])
+{
+	size_t i;
+
+	if (!value || !hash)
+		return 0;
+	memset(hash, 0, 32u);
+	if (len == 4u && memcmp(value, "none", 4u) == 0)
+		return 1;
+	if (len != 64u)
+		return 0;
+	for (i = 0; i < len; i++) {
+		const uint8_t c = value[i];
+		const int d = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+
+		if (d < 0)
+			return 0;
+		hash[i / 2u] = (uint8_t)(hash[i / 2u] << 4 | d);
+	}
+	return 1;
+}
+
+static const char *picture_check(const uint8_t *value, size_t len)
+{
+	uint8_t hash[32];
+
+	return fzn_node_picture_word_read(value, len, hash) ? NULL
+	                                                      : "a picture's hash in 64 lowercase hex digits, or none; "
+	                                                        "`picture-set` and `picture-clear` write it";
+}
+
 static const char *away_check(const uint8_t *value, size_t len)
 {
 	uint8_t key[FZN_PUBKEY_LEN];
@@ -462,6 +493,7 @@ static const struct {
 	{ "auth/decide", decide_check },         { "auth/method/", method_check },
 	{ "host/beside", beside_check },         { "ring/refused/", ring_held_check },
 	{ "ring/let/", ring_let_check },         { "host/wake", wake_check },
+	{ "person/picture", picture_check },
 	{ "visit/audience", visit_audience_check }, { "visit/permit/", visit_permit_check },
 	{ "visit/admin", visit_admin_check },     { "visit/rule/", visit_rule_check }, { "visit/default", visit_default_check }, { "visit/member/", visit_member_check },
 };

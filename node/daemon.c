@@ -132,6 +132,7 @@
 #include "apply.h"
 #include "heard.h"
 #include "last_way.h"
+#include "person_picture.h"
 #ifdef FZN_LOG_PACK_ON
 #include "log_buckets.h"
 #include "piece_buckets.h"
@@ -19231,6 +19232,400 @@ static uint8_t news_from[8][FZN_PUBKEY_LEN];
 static size_t n_news_from;
 #define CONTACT_NEWS_GAP_MS 10000u
 
+/* ---- A PERSON'S PICTURE, sec 2225 (`node/person_picture.h`) ---------------
+ *
+ * WHICH ONE IS THIS PERSON'S is what each of their devices last chose, in a
+ * cell of its own, `person/picture`, the latest of them standing: a device that
+ * is no admin may write no setting of the estate's (sec 2168). THE BYTES are
+ * asked for, by this person's other devices and by their contacts alike: once,
+ * where one is new or was told of, and seldom otherwise. */
+static fzn_person_pictures_t person_pictures;
+#define PICTURE_KEY "person/picture"
+#define PICTURE_KEY_LEN (sizeof(PICTURE_KEY) - 1u)
+/* HOW OFTEN A CONTACT IS ASKED with nothing told, each at its own time of it. */
+#define PICTURE_EVERY_MS (1000u * (uint64_t)FZN_TUNE("PICTURE_EVERY_S", 86400u, 604800u))
+/* AND WHERE THE ANSWER WAS NOT THE LAST WORD: bytes still to come to the host
+ * asked, an older word than the one held, a store that would not write. */
+#define PICTURE_AGAIN_MS 600000u
+/* THE WORD READ AGAIN with nothing said to have changed: a device marked lost,
+ * or found, changes which stand. */
+#define PICTURE_WORD_EVERY_MS 3600000u
+
+static struct {
+	uint64_t at;
+	uint8_t hash[FZN_PERSON_PICTURE_HASH_LEN], by[FZN_PUBKEY_LEN];
+	uint64_t read_ms; /* when it was last read, 0 for never */
+	int due;
+	/* THE BYTES IT NAMES ARE NOT HERE: asked of the others since, how often,
+	 * and when next; and the one asked now, until when. */
+	int wanted;
+	unsigned tries;
+	uint64_t next_ms, asked_until_ms;
+} picture_word;
+
+/* THIS PERSON'S CONTACTS' HOSTS, and whether each has the word that stands: told
+ * by whoever chose it at once, and by any of their devices as they talk. */
+#define PICTURE_TOLD_TRIES 6u
+#define PICTURE_TOLD_GAP_MS 20000u
+static struct picture_told {
+	uint8_t host[FZN_PUBKEY_LEN];
+	uint8_t knows, heard;
+	unsigned tries;
+	uint64_t told_ms;
+} *picture_told;
+static size_t n_picture_told, picture_told_cap;
+static int picture_told_due;
+static uint64_t picture_told_next_ms;
+
+static fzn_person_picture_t *picture_of(const uint8_t key[FZN_PUBKEY_LEN])
+{
+	const int read = person_pictures.loaded;
+	fzn_person_picture_t *r;
+
+	person_pictures.store = node_apply.store;
+	person_pictures.hash = contact_hash_ops;
+	r = fzn_person_picture_of(&person_pictures, key);
+	if (!read && (person_pictures.n || person_pictures.unread))
+		say(person_pictures.unread ? FZN_ENTRY_WARNING : FZN_ENTRY_INFO, "contact/picture",
+		    "the pictures of %zu person(s) are read; %zu would not read", person_pictures.n, person_pictures.unread);
+	return r;
+}
+
+static void picture_published(const uint8_t key[FZN_PUBKEY_LEN])
+{
+	char hex[2u * FZN_PUBKEY_LEN + 1u];
+
+	if (memcmp(key, fzn_person_picture_own, FZN_PUBKEY_LEN) == 0) {
+		publish_word("picture", "own");
+		return;
+	}
+	hex_of(key, FZN_PUBKEY_LEN, hex);
+	publish("picture", hex);
+}
+
+/* A SETTING KEPT, whoever wrote it: whether it says which picture is theirs. */
+static void setting_kept(void *ctx, const fzn_setting_t *s)
+{
+	(void)ctx;
+	if (s->scope == FZN_SCOPE_HOST && s->key_len == PICTURE_KEY_LEN && memcmp(s->key, PICTURE_KEY, PICTURE_KEY_LEN) == 0)
+		picture_word.due = 1;
+}
+
+struct picture_words {
+	uint64_t at;
+	uint8_t hash[FZN_PERSON_PICTURE_HASH_LEN], by[FZN_PUBKEY_LEN];
+};
+
+static void picture_word_one(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t rank)
+{
+	struct picture_words *w = ctx;
+	uint8_t hash[FZN_PERSON_PICTURE_HASH_LEN];
+
+	(void)rank;
+	if (s->scope != FZN_SCOPE_HOST || s->key_len != PICTURE_KEY_LEN || memcmp(s->key, PICTURE_KEY, PICTURE_KEY_LEN) != 0
+	    || !fzn_node_picture_word_read(s->value, s->value_len, hash)
+	    || fzn_person_picture_cmp(s->version, hash, w->at, w->hash) <= 0)
+		return;
+	w->at = s->version;
+	memcpy(w->hash, hash, sizeof(w->hash));
+	memcpy(w->by, s->about, sizeof(w->by));
+}
+
+/* THE WORD THAT STANDS IS KEPT, with the bytes it names: told to those who show
+ * it here, and owed to every contact's host. */
+static void picture_own_changed(void)
+{
+	n_picture_told = 0;
+	picture_told_due = 1;
+	picture_told_next_ms = 0;
+	picture_word.wanted = 0;
+	picture_published(fzn_person_picture_own);
+}
+
+/* WHICH PICTURE IS THIS PERSON'S, read where something says it may be another,
+ * and once an hour. `bytes` where the caller has them, as whoever chose it does. */
+static int picture_word_read(const uint8_t *bytes, size_t len)
+{
+	struct picture_words w;
+	const fzn_person_picture_t *own;
+	fzn_person_picture_err_t err;
+	char hex[17];
+
+	memset(&w, 0, sizeof(w));
+	picture_word.read_ms = mono_ms() | 1u;
+	if (fzn_node_settings_each(&node_settings, picture_word_one, &w) != FZN_NODE_SETTINGS_OK) {
+		say(FZN_ENTRY_WARNING, "contact/picture", "which picture is this person's would not read from the settings: read again later");
+		return 0;
+	}
+	picture_word.due = 0;
+	picture_word.at = w.at;
+	memcpy(picture_word.hash, w.hash, sizeof(w.hash));
+	memcpy(picture_word.by, w.by, sizeof(w.by));
+	own = picture_of(fzn_person_picture_own);
+	/* NEVER A WORD SAID, and none kept: nothing to keep either. */
+	if (own ? own->kept && fzn_person_picture_cmp(w.at, w.hash, own->at, own->hash) == 0 : !w.at) {
+		picture_word.wanted = 0;
+		return 1;
+	}
+	err = fzn_person_picture_keep(&person_pictures, fzn_person_picture_own, w.at, w.hash, bytes, len);
+	hex_of(w.hash, 8u, hex);
+	if (err == FZN_PERSON_PICTURE_OK || err == FZN_PERSON_PICTURE_SAME) {
+		say(FZN_ENTRY_INFO, "contact/picture", "this person's picture is %s, as %.2x%.2x%.2x%.2x said",
+		    fzn_person_picture_none(w.hash) ? "none" : hex, w.by[0], w.by[1], w.by[2], w.by[3]);
+		picture_own_changed();
+		return 1;
+	}
+	if (err == FZN_PERSON_PICTURE_REFUSED && !bytes) {
+		if (!picture_word.wanted)
+			say(FZN_ENTRY_INFO, "contact/picture",
+			    "this person's picture is %s, chosen on %.2x%.2x%.2x%.2x: asked of their other devices", hex, w.by[0], w.by[1],
+			    w.by[2], w.by[3]);
+		picture_word.wanted = 1;
+		picture_word.tries = 0;
+		picture_word.next_ms = picture_word.asked_until_ms = 0;
+		return 1;
+	}
+	say(FZN_ENTRY_WARNING, "contact/picture", "this person's picture %s could not be kept (%d): tried again within the hour", hex, (int)err);
+	return 0;
+}
+
+static void picture_word_tend(void)
+{
+	const uint64_t now = mono_ms();
+
+	if (!node_settings.store || !node_apply.store || !contact_hash_ops)
+		return;
+	/* A STORE THAT WOULD NOT READ is not read again in every pass. */
+	if (!picture_word.read_ms || now - picture_word.read_ms >= PICTURE_WORD_EVERY_MS
+	    || (picture_word.due && now - picture_word.read_ms >= 1000u))
+		(void)picture_word_read(NULL, 0u);
+}
+
+/* WHETHER THE BYTES OF THIS PERSON'S OWN are to be asked for now, and no round
+ * would soon: sooner at first, and left to the rounds after five times. */
+static int picture_fetch_due(void)
+{
+	const uint64_t now = mono_ms();
+
+	if (!picture_word.wanted || picture_word.tries >= 5u || now < picture_word.next_ms)
+		return 0;
+	picture_word.next_ms = now + ((uint64_t)3000u << picture_word.tries++);
+	return 1;
+}
+
+/* A HOST'S ROW AMONG THE TOLD, made where there is none; NULL for no memory. */
+static struct picture_told *picture_told_of(const uint8_t host[FZN_PUBKEY_LEN])
+{
+	size_t i;
+
+	for (i = 0; i < n_picture_told; i++)
+		if (memcmp(picture_told[i].host, host, FZN_PUBKEY_LEN) == 0)
+			return &picture_told[i];
+	if (!heap_room((void **)&picture_told, &picture_told_cap, n_picture_told + 1u, sizeof(*picture_told)))
+		return NULL;
+	memset(&picture_told[n_picture_told], 0, sizeof(*picture_told));
+	memcpy(picture_told[n_picture_told].host, host, FZN_PUBKEY_LEN);
+	return &picture_told[n_picture_told++];
+}
+
+/* WHETHER THERE IS A WORD TO TELL A CONTACT, and the bytes it names are here. */
+static int picture_tellable(void)
+{
+	const fzn_person_picture_t *own = picture_of(fzn_person_picture_own);
+
+	return own && own->kept && own->at && !picture_word.wanted;
+}
+
+/* "YOUR PICTURE", asked by a contact's host or by a device of this person's; and
+ * NEWS of a contact's. 0 for neither. Who may ask was judged before: a contact
+ * who stands, or a member of the estate. */
+static size_t picture_remote(const uint8_t *owner, const uint8_t *from, const uint8_t *request, size_t len, uint8_t *reply,
+                             size_t cap)
+{
+	const uint8_t *have, *hash;
+	fzn_person_picture_said_t said;
+	const fzn_person_picture_t *own;
+	struct picture_told *told;
+	uint8_t *bytes = NULL;
+	uint64_t at;
+	size_t n;
+
+	if (fzn_person_picture_news_read(request, len, &at, &hash)) {
+		fzn_person_picture_t *r;
+
+		if (!owner)
+			return fzn_status_write(reply, cap, FZN_STATUS_DENIED, "this person's own devices read their settings");
+		r = picture_of(owner);
+		/* THE SAME, OR OLDER, said by a host that has not heard: no news. */
+		if (r && r->kept && fzn_person_picture_cmp(at, hash, r->at, r->hash) <= 0)
+			return fzn_status_write(reply, cap, FZN_STATUS_OK, "");
+		if ((r = fzn_person_picture_seat(&person_pictures, owner)) != NULL && !r->news) {
+			r->news = 1;
+			contact_news_due = 1;
+			if (from)
+				memcpy(news_from[n_news_from++ % (sizeof(news_from) / sizeof(news_from[0]))], from, FZN_PUBKEY_LEN);
+			say(FZN_ENTRY_INFO, "contact/picture", "%.2x%.2x%.2x%.2x says they have another picture, or none: asked for",
+			    owner[0], owner[1], owner[2], owner[3]);
+		}
+		return fzn_status_write(reply, cap, FZN_STATUS_OK, "");
+	}
+	if (owner && from && n_picture_told + (size_t)picture_tellable() != 0u && (told = picture_told_of(from)) != NULL && !told->knows
+	    && !told->heard) {
+		/* IT IS THERE NOW, and may not have been when it was told. */
+		told->heard = 1;
+		picture_told_due = 1;
+	}
+	if (!fzn_person_picture_ask_read(request, len, &have))
+		return 0;
+	if (!node_settings.store)
+		return fzn_status_write(reply, cap, FZN_STATUS_UNSUPPORTED, "this host keeps no settings");
+	own = picture_of(fzn_person_picture_own);
+	memset(&said, 0, sizeof(said));
+	said.at = picture_word.at;
+	said.hash = picture_word.hash;
+	if (fzn_person_picture_none(picture_word.hash))
+		said.state = FZN_PERSON_PICTURE_SAYS_NONE;
+	else if (memcmp(have, picture_word.hash, sizeof(picture_word.hash)) == 0)
+		said.state = FZN_PERSON_PICTURE_SAYS_SAME;
+	else if (own && memcmp(own->hash, picture_word.hash, sizeof(picture_word.hash)) == 0
+	         && (bytes = malloc(FZN_PERSON_PICTURE_MAX)) != NULL
+	         && fzn_person_picture_bytes(&person_pictures, fzn_person_picture_own, bytes, FZN_PERSON_PICTURE_MAX, &said.len)) {
+		said.state = FZN_PERSON_PICTURE_SAYS_HERE;
+		said.bytes = bytes;
+	} else {
+		said.state = FZN_PERSON_PICTURE_SAYS_LATER;
+		/* KEPT, AND NOT WHAT IT WAS: let go, to be asked for again. */
+		if (bytes && fzn_person_picture_forget(&person_pictures, fzn_person_picture_own) == 1) {
+			say(FZN_ENTRY_ERROR, "contact/picture", "this person's picture in the store is not what was kept: asked for again");
+			picture_word.due = 1;
+		}
+	}
+	n = fzn_person_picture_answer(&said, reply, cap);
+	free(bytes);
+	if (!n) {
+		say(FZN_ENTRY_WARNING, "contact/picture", "this person's picture did not fit an answer of %zu bytes", cap);
+		return fzn_status_write(reply, cap, FZN_STATUS_ERROR, "the picture does not fit the answer");
+	}
+	if (owner && from && said.state != FZN_PERSON_PICTURE_SAYS_LATER && (told = picture_told_of(from)) != NULL)
+		told->knows = 1;
+	say(FZN_ENTRY_DEBUG, "contact/picture", "this person's picture asked by %s, answered in %zu byte(s)",
+	    owner ? "a contact" : "a device of theirs", n);
+	return n;
+}
+
+/* WHETHER `contact` IS TO BE ASKED for theirs now: never asked, told of
+ * another, or its day has come. One whose picture was here at the start waits
+ * for a time of its own, so that a daemon started asks nobody. */
+static int picture_ask_next(const uint8_t contact[FZN_PUBKEY_LEN], uint8_t *request, size_t cap, size_t *len)
+{
+	static const uint8_t none[FZN_PERSON_PICTURE_HASH_LEN];
+	fzn_person_picture_t *r = picture_of(contact);
+	const uint64_t now = mono_ms();
+
+	if (r && !r->news && r->kept && !r->ask_ms)
+		r->ask_ms = now + 1u + ((uint64_t)contact[1] << 8 | contact[2]) * PICTURE_EVERY_MS / 65536u;
+	if (r && !r->news && r->ask_ms && now < r->ask_ms)
+		return 0;
+	if (!r && !(r = fzn_person_picture_seat(&person_pictures, contact)))
+		return 0;
+	*len = fzn_person_picture_ask(r->len ? r->hash : none, request, cap);
+	/* HELD OFF until answered, or lost on the way. */
+	r->ask_ms = now + 60000u;
+	return *len != 0u;
+}
+
+static void picture_answered(const uint8_t contact[FZN_PUBKEY_LEN], const uint8_t *reply, size_t reply_len)
+{
+	fzn_person_picture_said_t said;
+	fzn_person_picture_err_t err;
+	fzn_person_picture_t *r;
+
+	/* NO CONTACT ANY MORE since it was asked: nothing of theirs is kept. */
+	if (!running_admin || !fzn_node_admin_contact_stands(running_admin, contact) || !(r = fzn_person_picture_seat(&person_pictures, contact)))
+		return;
+	r->ask_ms = mono_ms() + PICTURE_EVERY_MS;
+	r->news = 0;
+	if (!fzn_person_picture_answer_read(reply, reply_len, &said)) {
+		say(FZN_ENTRY_DEBUG, "contact/picture", "%.2x%.2x%.2x%.2x did not say which picture is theirs, as a build of before does: "
+		    "asked again in a day", contact[0], contact[1], contact[2], contact[3]);
+		return;
+	}
+	if (said.state == FZN_PERSON_PICTURE_SAYS_LATER) {
+		say(FZN_ENTRY_DEBUG, "contact/picture", "%.2x%.2x%.2x%.2x has a picture that has not come to the device asked yet", contact[0],
+		    contact[1], contact[2], contact[3]);
+		r->ask_ms = mono_ms() + PICTURE_AGAIN_MS;
+		return;
+	}
+	err = fzn_person_picture_keep(&person_pictures, contact, said.at, said.hash, said.bytes, said.len);
+	/* THE TABLE MAY HAVE MOVED. */
+	if ((err == FZN_PERSON_PICTURE_OLDER || err == FZN_PERSON_PICTURE_BACKEND) && (r = picture_of(contact)) != NULL)
+		r->ask_ms = mono_ms() + PICTURE_AGAIN_MS;
+	if (err == FZN_PERSON_PICTURE_OK) {
+		say(FZN_ENTRY_INFO, "contact/picture", "%.2x%.2x%.2x%.2x has %s of %zu byte(s)", contact[0], contact[1], contact[2], contact[3],
+		    said.len ? "another picture," : "no picture now,", said.len);
+		picture_published(contact);
+	} else if (err != FZN_PERSON_PICTURE_SAME)
+		say(err == FZN_PERSON_PICTURE_OLDER ? FZN_ENTRY_DEBUG : FZN_ENTRY_WARNING, "contact/picture",
+		    "the picture %.2x%.2x%.2x%.2x gave was not kept: %s", contact[0], contact[1], contact[2], contact[3],
+		    err == FZN_PERSON_PICTURE_OLDER     ? "an older word than the one held"
+		    : err == FZN_PERSON_PICTURE_REFUSED ? "not the bytes it was said to be"
+		                                        : "the store would not write");
+}
+
+/* THIS PERSON'S OWN, asked of `host`, a device of theirs, where its bytes are not
+ * here: of one at a time, an estate of hundreds else sending hundreds of it, and
+ * of whoever chose it whatever the others do. */
+static int picture_own_ask(const uint8_t host[FZN_PUBKEY_LEN], uint8_t *request, size_t cap, size_t *len)
+{
+	const fzn_person_picture_t *own = picture_of(fzn_person_picture_own);
+	static const uint8_t none[FZN_PERSON_PICTURE_HASH_LEN];
+	const uint64_t now = mono_ms();
+
+	if (!picture_word.wanted || (now < picture_word.asked_until_ms && memcmp(host, picture_word.by, FZN_PUBKEY_LEN) != 0))
+		return 0;
+	*len = fzn_person_picture_ask(own ? own->hash : none, request, cap);
+	if (*len)
+		picture_word.asked_until_ms = now + 10000u;
+	return *len != 0u;
+}
+
+static void picture_own_answered(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *reply, size_t reply_len)
+{
+	fzn_person_picture_said_t said;
+	fzn_person_picture_err_t err;
+
+	if (!picture_word.wanted)
+		return;
+	/* THE NEXT MAY BE ASKED, where this one had it not. */
+	picture_word.asked_until_ms = 0;
+	if (!fzn_person_picture_answer_read(reply, reply_len, &said) || said.state != FZN_PERSON_PICTURE_SAYS_HERE
+	    || memcmp(said.hash, picture_word.hash, sizeof(picture_word.hash)) != 0) {
+		say(FZN_ENTRY_DEBUG, "contact/picture", "%.2x%.2x%.2x%.2x has not this person's picture yet", host[0], host[1], host[2], host[3]);
+		return;
+	}
+	err = fzn_person_picture_keep(&person_pictures, fzn_person_picture_own, picture_word.at, picture_word.hash, said.bytes, said.len);
+	if (err == FZN_PERSON_PICTURE_OK || err == FZN_PERSON_PICTURE_SAME) {
+		say(FZN_ENTRY_INFO, "contact/picture", "this person's picture, %zu byte(s), came from %.2x%.2x%.2x%.2x", said.len, host[0], host[1],
+		    host[2], host[3]);
+		picture_own_changed();
+	} else
+		say(FZN_ENTRY_WARNING, "contact/picture", "this person's picture from %.2x%.2x%.2x%.2x was not kept (%d)", host[0], host[1], host[2],
+		    host[3], (int)err);
+}
+
+/* NO CONTACT ANY MORE: their picture goes with them. */
+static void picture_gone(const uint8_t key[FZN_PUBKEY_LEN])
+{
+	const int gone = picture_of(key) ? fzn_person_picture_forget(&person_pictures, key) : 0;
+
+	if (gone < 0)
+		say(FZN_ENTRY_WARNING, "contact/picture", "the picture of somebody who is no contact any more would not go: tried again");
+	if (gone <= 0)
+		return;
+	say(FZN_ENTRY_INFO, "contact/picture", "%.2x%.2x%.2x%.2x is no contact any more: their picture let go", key[0], key[1], key[2], key[3]);
+	picture_published(key);
+}
+
 /* AN OFFER FROM A CONTACT: kept, and paired by the loop afterwards. NOT
  * PAIRED HERE: pairing reloads the running peer set in place, and the
  * request being answered holds a pointer into it -- the reply was sealed
@@ -20091,6 +20486,9 @@ static size_t contact_devices_remote(void *ctx, const uint8_t *owner, const uint
 			return n;
 		}
 	}
+	n = picture_remote(owner, running_admin ? running_admin->contact_devices_from : NULL, request, request_len, reply, reply_cap);
+	if (n)
+		return n;
 	if (!owner) {
 		n = fzn_contact_revoked_answer(request, request_len, kept_revocation_at, NULL, reply,
 		                               reply_cap);
@@ -31132,7 +31530,7 @@ struct devices_talk {
 	fzn_node_talk_t talk;
 	struct meter m;
 	uint8_t request[FZN_CONTACT_DEVICES_QUERY_IN_MAX]; /* the longest of the three it asks */
-	int revoked, rows, level;
+	int revoked, rows, level, picture;
 	fzn_contact_revoked_querying_t rq;
 	fzn_contact_rows_querying_t wq;
 	fzn_contact_devices_querying_t q;
@@ -31202,10 +31600,21 @@ static int devices_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, 
 	int done = 0, ok;
 
 	meter_answer(&dt->m, reply, reply_len);
-	if (dt->level) {
+	if (dt->picture) {
+		/* THIS PERSON'S OWN PICTURE, sec 2225, the last of all. */
 		if (reply)
-			level_answered(dt->m.pt->pairing.node, reply, reply_len);
+			picture_own_answered(dt->m.pt->pairing.node, reply, reply_len);
 		return 0;
+	}
+	if (dt->level) {
+		if (!reply)
+			return 0;
+		level_answered(dt->m.pt->pairing.node, reply, reply_len);
+		if (!picture_own_ask(dt->m.pt->pairing.node, request, cap, request_len))
+			return 0;
+		dt->picture = 1;
+		meter_asked(&dt->m, *request_len);
+		return 1;
 	}
 	if (dt->rows) {
 		/* THE SAME FOR THE ROWS: a member older than sec 782 moves on. */
@@ -31250,9 +31659,12 @@ static int devices_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, 
 	if (done) {
 		/* ONE THAT HAS SET NO LEVEL, sec 2167, is asked it: its setting may only not have come
 		 * yet, and a build from before levels refuses the question. */
-		if (level_set_by(dt->m.pt->pairing.node) >= 0 || !level_ask(dt->m.pt->pairing.node, request, cap, request_len))
+		if (level_set_by(dt->m.pt->pairing.node) < 0 && level_ask(dt->m.pt->pairing.node, request, cap, request_len))
+			dt->level = 1;
+		else if (picture_own_ask(dt->m.pt->pairing.node, request, cap, request_len))
+			dt->picture = 1;
+		else
 			return 0;
-		dt->level = 1;
 	}
 	meter_asked(&dt->m, *request_len);
 	return 1;
@@ -31322,7 +31734,9 @@ enum {
 	CONTACT_TWIN_TELL = 11,
 	CONTACT_GROUP_LINES = 12,
 	CONTACT_DISOWN = 13,
-	CONTACT_LEVEL = 14
+	CONTACT_LEVEL = 14,
+	CONTACT_PICTURE = 15,
+	CONTACT_PICTURE_TELL = 16
 };
 
 /* HOW MANY LINES A TALK LOOKS AT, AND TELLS, at most, sec 2043: a conversation deeper than
@@ -31996,18 +32410,37 @@ static int contact_next(struct contact_talk *ct, uint8_t *request, size_t cap, s
 	return 1;
 }
 
-/* THE TALK'S LAST QUESTION, sec 2167: which level the host asked is of, where it is due, once a
- * start and a day. Last, and with `ok` set, so a host that will not answer it has done all the
- * rest. None of one taken on its card's word, which is told nothing of this user's hosts. */
-static int contact_level_next(struct contact_talk *ct, uint8_t *request, size_t cap, size_t *request_len)
+/* THE TALK'S LAST QUESTIONS, each where it is due: which level the host asked is of (sec 2167),
+ * once a start and a day; which picture is theirs, and that this person has another (sec 2225).
+ * Last, and with `ok` set, so a host that will not answer one has done all the rest. None of
+ * one taken on its card's word, which is told nothing of this user's hosts. */
+static int contact_last_next(struct contact_talk *ct, uint8_t *request, size_t cap, size_t *request_len)
 {
 	const struct pull_target *pt = ct->hosts[ct->at];
+	int asked = 0;
 
-	ct->phase = CONTACT_LEVEL;
-	if (worded_target(pt) || !level_ask(pt->pairing.node, request, cap, request_len))
+	if (worded_target(pt))
 		return 0;
-	meter_asked(&ct->m, *request_len);
-	return 1;
+	if (ct->phase < CONTACT_LEVEL) {
+		ct->phase = CONTACT_LEVEL;
+		asked = level_ask(pt->pairing.node, request, cap, request_len);
+	}
+	if (!asked && ct->phase < CONTACT_PICTURE) {
+		ct->phase = CONTACT_PICTURE;
+		asked = picture_ask_next(ct->contact, request, cap, request_len);
+	}
+	if (!asked && ct->phase < CONTACT_PICTURE_TELL) {
+		const struct picture_told *told = picture_tellable() ? picture_told_of(pt->pairing.node) : NULL;
+
+		ct->phase = CONTACT_PICTURE_TELL;
+		if (told && !told->knows) {
+			*request_len = fzn_person_picture_news(picture_word.at, picture_word.hash, request, cap);
+			asked = *request_len != 0u;
+		}
+	}
+	if (asked)
+		meter_asked(&ct->m, *request_len);
+	return asked;
 }
 
 static int contact_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, uint8_t *request,
@@ -32023,6 +32456,18 @@ static int contact_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, 
 		return 0;
 	if (ct->phase == CONTACT_LEVEL) {
 		level_answered(ct->hosts[ct->at]->pairing.node, reply, reply_len);
+		return contact_last_next(ct, request, cap, request_len);
+	}
+	if (ct->phase == CONTACT_PICTURE) {
+		picture_answered(ct->contact, reply, reply_len);
+		return contact_last_next(ct, request, cap, request_len);
+	}
+	if (ct->phase == CONTACT_PICTURE_TELL) {
+		/* WHATEVER IT ANSWERS, it was told: a host of before this says it knows no such type. */
+		struct picture_told *told = picture_told_of(ct->hosts[ct->at]->pairing.node);
+
+		if (told)
+			told->knows = 1;
 		return 0;
 	}
 	if (contact_twin_step(ct, reply, reply_len)) {
@@ -32175,7 +32620,7 @@ static int contact_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, 
 		ct->phase = CONTACT_ROUTING;
 		if (routing_quiet_of(ct->contact, ct->now)) {
 			ct->ok = 1;
-			return contact_level_next(ct, request, cap, request_len);
+			return contact_last_next(ct, request, cap, request_len);
 		}
 	} else {
 		/* A REFUSAL, held off on: answered all the same. Anything but the
@@ -32191,7 +32636,7 @@ static int contact_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, 
 			                   ct->now);
 		}
 		ct->ok = 1;
-		return contact_level_next(ct, request, cap, request_len);
+		return contact_last_next(ct, request, cap, request_len);
 	}
 	if (!contact_next(ct, request, cap, request_len))
 		return 0;
@@ -32543,7 +32988,7 @@ static void contact_round(struct pull_target *pulls, size_t npulls, uint64_t now
 
 		dt->revoked = 1;
 		dt->rows = 0;
-		dt->level = 0;
+		dt->level = dt->picture = 0;
 		if (silent_peer(&pulls[i]) || !peer_in_estate(&pulls[i])
 		    || !fzn_contact_revoked_query_begin(&dt->rq, take_member_revoked, NULL, dt->request,
 		                                        sizeof(dt->request), &len))
@@ -32589,6 +33034,51 @@ static void contact_news_told(void)
 	if (sent)
 		say(FZN_ENTRY_INFO, "contact/devices", "what this estate takes back has changed: %zu host(s) of contacts told to ask",
 		    sent);
+}
+
+/* THE PICTURE THAT STANDS TOLD, sec 2225: by the device it was chosen on, at once to every
+ * host of a contact; by each device of this person's, to a host that said something since and
+ * may not know. The rest are told as they are talked with (`contact_last_next`). */
+static void picture_news_told(void)
+{
+	const uint64_t now = mono_ms();
+	uint8_t news[FZN_PERSON_PICTURE_NEWS_LEN];
+	size_t i, sent = 0, len;
+	int chose, later = 0;
+
+	if (!picture_told_due || now < picture_told_next_ms)
+		return;
+	picture_told_due = 0;
+	picture_told_next_ms = now + 1000u;
+	if (!picture_tellable() || !contact_id || !(len = fzn_person_picture_news(picture_word.at, picture_word.hash, news, sizeof(news))))
+		return;
+	chose = memcmp(picture_word.by, contact_id->pubkey, FZN_PUBKEY_LEN) == 0;
+	load_contact_targets();
+	for (i = 0; i < ncontact_targets; i++) {
+		struct picture_told *told = picture_told_of(contact_targets[i].pt.pairing.node);
+		fzn_caller_t via = contact_targets[i].pt.caller;
+		uint32_t msg = 0;
+
+		if (!told || told->knows || told->tries >= PICTURE_TOLD_TRIES || !(told->heard || (chose && !told->tries)))
+			continue;
+		if (told->tries && now - told->told_ms < PICTURE_TOLD_GAP_MS) {
+			later = 1;
+			continue;
+		}
+		told->heard = 0;
+		if (!contact_targets[i].pt.port || fzn_caller_send(&via, news, len, wall_clock() + 300u, &msg) != FZN_CALLER_OK)
+			continue;
+		contact_targets[i].pt.caller.next_msg = via.next_msg;
+		told->tries++;
+		told->told_ms = now;
+		sent++;
+	}
+	if (later) {
+		picture_told_due = 1;
+		picture_told_next_ms = now + PICTURE_TOLD_GAP_MS / 4u;
+	}
+	if (sent)
+		say(FZN_ENTRY_INFO, "contact/picture", "%zu host(s) of contacts told that this person has another picture, or none", sent);
 }
 
 /* THE CONTACT PASS'S END: the devices their owners revoked dropped, those
@@ -36246,6 +36736,7 @@ static void contact_gone(void *ctx, const uint8_t key[FZN_PUBKEY_LEN])
 
 	(void)ctx;
 	contact_checked_gone(key);
+	picture_gone(key);
 	if (!stream_granted("location", 8u, key, &level))
 		return;
 	/* THIS HOST'S OWN SLOT, a member's grant that could not set the
@@ -46145,6 +46636,189 @@ static int local_requests(int fd, const uint8_t *msg, size_t len)
 	}
 }
 
+/* ---- PICTURES IN BINARY, sec 2225 ---------------------------------------- */
+
+/* THE ONE BEING GIVEN, a part to a message, by one client at a time: another that
+ * begins takes its place. */
+static struct {
+	uint8_t id[16];
+	uint8_t *bytes;
+	size_t total, got;
+} picture_stage;
+
+static void picture_stage_end(void)
+{
+	free(picture_stage.bytes);
+	memset(&picture_stage, 0, sizeof(picture_stage));
+}
+
+/* THIS PERSON'S PICTURE IS `hash`, zeros for none: this device's word, later than
+ * every one held, and the bytes kept with it. NULL, or why not. */
+static const char *picture_choose(const uint8_t hash[FZN_PERSON_PICTURE_HASH_LEN], const uint8_t *bytes, size_t len)
+{
+	char word[2u * FZN_PERSON_PICTURE_HASH_LEN + 1u], was[2u * FZN_PERSON_PICTURE_HASH_LEN + 1u];
+	fzn_node_settings_err_t err;
+
+	if (!node_settings.store || !node_settings.journal || !contact_id || !node_apply.store || !contact_hash_ops)
+		return "this host keeps no settings, and so no picture";
+	/* AS THE OTHERS SAY IT NOW, which the new word is to be later than. */
+	if (!picture_word_read(NULL, 0u) && picture_word.due)
+		return "which picture is yours would not read from the settings";
+	if (fzn_person_picture_none(hash) ? fzn_person_picture_none(picture_word.hash)
+	                                  : !picture_word.wanted && memcmp(hash, picture_word.hash, sizeof(picture_word.hash)) == 0)
+		return "unchanged";
+	memcpy(was, "none", 5u);
+	if (!fzn_person_picture_none(picture_word.hash))
+		hex_of(picture_word.hash, FZN_PERSON_PICTURE_HASH_LEN, was);
+	memcpy(word, "none", 5u);
+	if (!fzn_person_picture_none(hash))
+		hex_of(hash, FZN_PERSON_PICTURE_HASH_LEN, word);
+	err = fzn_node_settings_write_after(&node_settings, FZN_SCOPE_HOST, contact_id->pubkey, (const uint8_t *)PICTURE_KEY, PICTURE_KEY_LEN,
+	                                    1, (const uint8_t *)word, strlen(word), picture_word.at);
+	if (err != FZN_NODE_SETTINGS_OK) {
+		say(FZN_ENTRY_WARNING, "contact/picture", "which picture is this person's could not be written (%d)", (int)err);
+		return "it could not be written";
+	}
+	journal_pushed = 1;
+	/* THEIR OTHER DEVICES HEAR OF IT NOW, not at the next timed round. */
+	news_round_due = 1;
+	if (picture_word_read(bytes, len) && !picture_word.wanted)
+		return NULL;
+	/* NO ROOM FOR IT, and every device would ask for what nobody has: the word
+	 * before stands again, its bytes kept until now. */
+	(void)fzn_node_settings_write_after(&node_settings, FZN_SCOPE_HOST, contact_id->pubkey, (const uint8_t *)PICTURE_KEY, PICTURE_KEY_LEN, 1,
+	                                    (const uint8_t *)was, strlen(was), picture_word.at);
+	(void)picture_word_read(NULL, 0u);
+	return "it could not be kept, so the picture is the one before";
+}
+
+/* A PART OF ONE CHOSEN: 0 for more to come, 1 set, -1 refused, `*why` said. */
+static int picture_part_take(situ_view_t b, const char **why)
+{
+	const uint8_t *id = fzn_contacts_local_picture_given_id_ptr(b);
+	const size_t total = fzn_contacts_local_picture_given_total_get(b), from = fzn_contacts_local_picture_given_from_get(b);
+	const size_t n = fzn_contacts_local_picture_given_bytes_len(b);
+	uint8_t is[FZN_PERSON_PICTURE_HASH_LEN];
+
+	*why = "a part of a picture out of its order";
+	if (from == 0u) {
+		picture_stage_end();
+		memcpy(picture_stage.id, id, sizeof(picture_stage.id));
+		picture_stage.total = total;
+		if (!(picture_stage.bytes = malloc(total))) {
+			picture_stage_end();
+			*why = "no memory for the picture";
+			return -1;
+		}
+	}
+	if (!picture_stage.bytes || !n || from != picture_stage.got || total != picture_stage.total || n > total - from
+	    || memcmp(id, picture_stage.id, sizeof(picture_stage.id)) != 0)
+		return -1;
+	memcpy(picture_stage.bytes + from, fzn_contacts_local_picture_given_bytes_ptr(b), n);
+	picture_stage.got += n;
+	if (picture_stage.got < total)
+		return 0;
+	/* WHERE IT WAS TAKEN IS SAID TO NOBODY, whichever client chose it. */
+	if ((*why = fzn_person_picture_refused(picture_stage.bytes, total)) != NULL)
+		return -1;
+	if (!contact_hash_ops || !contact_hash_ops->hash(contact_hash_ops->ctx, is, sizeof(is), picture_stage.bytes, total)) {
+		*why = "this host has nothing to tell pictures apart by";
+		return -1;
+	}
+	*why = picture_choose(is, picture_stage.bytes, total);
+	return *why && strcmp(*why, "unchanged") != 0 ? -1 : 1;
+}
+
+static int local_picture_get(int fd, situ_view_t b)
+{
+	const uint8_t *key = fzn_contacts_local_picture_ask_key_ptr(b);
+	const fzn_person_picture_t *r = picture_of(key);
+	static uint8_t out[2u + 36u + 8000u];
+	uint8_t *bytes;
+	size_t len = 0, at, n;
+
+	if (!r || !r->len || memcmp(r->hash, fzn_contacts_local_picture_ask_have_ptr(b), sizeof(r->hash)) == 0)
+		return local_binary_status(fd, FZN_STATUS_OK, r && r->len ? "unchanged" : "none"), 0;
+	if (!(bytes = malloc(FZN_PERSON_PICTURE_MAX)))
+		return local_binary_status(fd, FZN_STATUS_ERROR, "no memory for the picture"), 0;
+	if (!fzn_person_picture_bytes(&person_pictures, key, bytes, FZN_PERSON_PICTURE_MAX, &len)) {
+		free(bytes);
+		say(FZN_ENTRY_WARNING, "contact/picture", "the picture of %.2x%.2x%.2x%.2x is not in the store as it was kept", key[0], key[1], key[2],
+		    key[3]);
+		return local_binary_status(fd, FZN_STATUS_ERROR, "the picture would not read"), 0;
+	}
+	for (at = 0; at < len; at += n) {
+		uint32_t wrote = 0;
+
+		n = len - at < 8000u ? len - at : 8000u;
+		out[0] = FZN_CMD_CONTACTS;
+		out[1] = FZN_CONTACTS_LOCAL_OP_PICTURE_PART;
+		if (fzn_contacts_local_picture_part_build(out + 2, sizeof(out) - 2u, r->hash, (uint16_t)len, (uint16_t)at, bytes + at, (uint32_t)n,
+		                                          &wrote) != SITU_OK
+		    || !local_binary_send_wait(fd, out, 2u + wrote)) {
+			free(bytes);
+			return 0;
+		}
+	}
+	free(bytes);
+	return local_binary_status(fd, FZN_STATUS_OK, ""), 0;
+}
+
+static int local_pictures(int fd, const uint8_t *msg, size_t len)
+{
+	static const uint8_t none[FZN_PERSON_PICTURE_HASH_LEN];
+	const char *why = NULL;
+	situ_msg_t m;
+	situ_view_t v, b;
+	size_t i;
+	int took;
+
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (len > UINT32_MAX || fzn_contacts_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_contacts_local_message_validate(v) != SITU_OK)
+		return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a request about pictures"), 0;
+	switch (fzn_contacts_local_message_op_get(v)) {
+	case FZN_CONTACTS_LOCAL_OP_PICTURES:
+		(void)picture_of(fzn_person_picture_own);
+		for (i = 0; i < person_pictures.n; i++) {
+			const fzn_person_picture_t *r = &person_pictures.row[i];
+			uint8_t out[2u + 74u];
+			uint32_t wrote = 0;
+
+			if (!r->kept)
+				continue;
+			out[0] = FZN_CMD_CONTACTS;
+			out[1] = FZN_CONTACTS_LOCAL_OP_PICTURE_ROW;
+			if (fzn_contacts_local_picture_row_build(out + 2, sizeof(out) - 2u, r->key, r->at, r->hash, (uint16_t)r->len, &wrote) != SITU_OK
+			    || !local_binary_send_wait(fd, out, 2u + wrote))
+				return 0;
+		}
+		return local_binary_status(fd, FZN_STATUS_OK, ""), 0;
+	case FZN_CONTACTS_LOCAL_OP_PICTURE:
+		if (fzn_contacts_local_message_body_picture_view(v, &b) != SITU_OK)
+			break;
+		return local_picture_get(fd, b);
+	case FZN_CONTACTS_LOCAL_OP_PICTURE_SET:
+		if (fzn_contacts_local_message_body_picture_set_view(v, &b) != SITU_OK)
+			break;
+		took = picture_part_take(b, &why);
+		if (took)
+			picture_stage_end();
+		if (took < 0) {
+			say(FZN_ENTRY_INFO, "contact/picture", "a picture given for this person's was not taken: %s", why);
+			return local_binary_status(fd, FZN_STATUS_ERROR, why), 0;
+		}
+		return local_binary_status(fd, FZN_STATUS_OK, took ? (why ? why : "") : "more"), 0;
+	case FZN_CONTACTS_LOCAL_OP_PICTURE_CLEAR:
+		picture_stage_end();
+		why = picture_choose(none, NULL, 0u);
+		return local_binary_status(fd, why && strcmp(why, "unchanged") != 0 ? FZN_STATUS_ERROR : FZN_STATUS_OK, why ? why : ""), 0;
+	default:
+		break;
+	}
+	return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a request about pictures"), 0;
+}
+
 /* THIS USER'S CONTACTS IN BINARY, sec 1162: the node's own user's alone,
  * as the text verb answers them. */
 static int local_contacts(int fd, fzn_origin_t origin, const uint8_t *msg, size_t len)
@@ -46160,6 +46834,9 @@ static int local_contacts(int fd, fzn_origin_t origin, const uint8_t *msg, size_
 	    && (msg[1] == FZN_CONTACTS_LOCAL_OP_REQUESTS || msg[1] == FZN_CONTACTS_LOCAL_OP_GRANT
 	        || msg[1] == FZN_CONTACTS_LOCAL_OP_REFUSE || msg[1] == FZN_CONTACTS_LOCAL_OP_ASKED))
 		return local_requests(fd, msg, len);
+	/* THE PICTURES, sec 2225, which the daemon asks for and answers with. */
+	if (len >= 2u && msg[1] >= FZN_CONTACTS_LOCAL_OP_PICTURES && msg[1] <= FZN_CONTACTS_LOCAL_OP_PICTURE_CLEAR)
+		return local_pictures(fd, msg, len);
 	(void)fzn_node_contacts_binary(running_admin, msg, len, local_put, &fd);
 	return 0;
 }
@@ -75548,6 +76225,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					node_settings.now_ms = wall_ms;
 				}
 				node_settings.decided = setting_decided;
+				node_settings.kept = setting_kept;
 				node_settings.may_set = preset_may;
 				node_settings.follows = preset_follows;
 				node_settings.followed = preset_followed;
@@ -76789,7 +77467,9 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					static uint64_t asked_at;
 
 					contact_news_told();
-					if (contact_news_due && (!asked_at || mono_ms() - asked_at >= CONTACT_NEWS_GAP_MS)) {
+					picture_word_tend();
+					picture_news_told();
+					if ((contact_news_due && (!asked_at || mono_ms() - asked_at >= CONTACT_NEWS_GAP_MS)) || picture_fetch_due()) {
 						contact_news_due = 0;
 						asked_at = mono_ms();
 						plan = contacts_plan;

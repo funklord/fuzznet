@@ -136,6 +136,7 @@ registry node
   key="net/tcp" cell=count display=sensitive\x20|\x20advertised max=65535 min=1 scope=host
   key="net/tcp-address" cell=address display=advertised max_size=253 scope=host
   key="net/via/" cell=address family max_size=253 scope=host
+  key="person/picture" cell=text display=verb max_size=64 min_size=4 scope=host
   key="preset/applied" cell=text display=advanced max_size=64 min_size=1 scope=host
   key="preset/chosen" cell=text display=advanced max_size=32 min_size=1 scope=host
   key="pressure/rank/" cell=pressure_rank family display=advanced max_size=16 min_size=1 scope=host

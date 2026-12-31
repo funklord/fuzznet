@@ -115,6 +115,10 @@ typedef struct fzn_node_settings {
 	void (*decided)(void *ctx, const uint8_t *key, size_t key_len, const uint8_t *value,
 	                size_t value_len, uint64_t seen, const uint8_t *seen_by);
 	void *decided_ctx;
+	/* A SETTING NEWER THAN THE ONE HELD WAS KEPT, sec 2225, whoever wrote it and
+	 * however it came. It may write no setting. May be NULL. */
+	void (*kept)(void *ctx, const fzn_setting_t *s);
+	void *kept_ctx;
 	/* THIS HOST'S PROFILE, sec 908: whether `rank` may change `key` on this
 	 * host's own cell by `set setting`. NULL for every key. */
 	int (*may_set)(void *ctx, const uint8_t *key, size_t key_len, fzn_setting_rank_t rank);

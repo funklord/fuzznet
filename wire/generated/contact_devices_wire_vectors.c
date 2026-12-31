@@ -490,6 +490,107 @@ static void test_fzn_contact_devices_level_two(void **state)
 	situ_check_bytes(buf, vector_fzn_contact_devices_level_two, sizeof(buf));
 }
 
+/* fzn_contact_devices_picture_ask / none */
+static const uint8_t vector_fzn_contact_devices_picture_ask_none[FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_DEVICES_PICTURE_ASK_SIZE_FIXED] = {
+	0x0B, 0x56, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+};
+
+static void test_fzn_contact_devices_picture_ask_none(void **state)
+{
+	uint8_t     buf[FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_DEVICES_PICTURE_ASK_SIZE_FIXED];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_fzn_contact_devices_picture_ask_none, sizeof(buf));
+	situ_msg_init(&msg, buf, FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_DEVICES_PICTURE_ASK_SIZE_FIXED);
+	situ_check_eq(fzn_contact_devices_wire_fzn_contact_devices_picture_ask_view(&msg, 0, &view), SITU_OK);
+	situ_check_eq(fzn_contact_devices_wire_fzn_contact_devices_picture_ask_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_contact_devices_wire_fzn_contact_devices_picture_ask_version_set(view, fzn_contact_devices_wire_fzn_contact_devices_picture_ask_version_get(view));
+	fzn_contact_devices_wire_fzn_contact_devices_picture_ask_type_set(view, fzn_contact_devices_wire_fzn_contact_devices_picture_ask_type_get(view));
+	situ_check_bytes(buf, vector_fzn_contact_devices_picture_ask_none, sizeof(buf));
+}
+
+/* fzn_contact_devices_picture / same */
+static const uint8_t vector_fzn_contact_devices_picture_same[43u] = {
+	0x0B, 0x57, 0x01, 0x00, 0x00, 0x01, 0x94, 0x1A, 0x2B, 0x3C, 0x4D, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x29, 0x2A, 0x2B, 0x2C, 0x2D, 0x2E, 0x2F,
+};
+
+static void test_fzn_contact_devices_picture_same(void **state)
+{
+	uint8_t     buf[43u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_fzn_contact_devices_picture_same, sizeof(buf));
+	situ_msg_init(&msg, buf, 43u);
+	situ_check_eq(fzn_contact_devices_wire_fzn_contact_devices_picture_view(&msg, 0, 43u, &view), SITU_OK);
+	situ_check_eq(fzn_contact_devices_wire_fzn_contact_devices_picture_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_contact_devices_wire_fzn_contact_devices_picture_version_set(view, fzn_contact_devices_wire_fzn_contact_devices_picture_version_get(view));
+	fzn_contact_devices_wire_fzn_contact_devices_picture_type_set(view, fzn_contact_devices_wire_fzn_contact_devices_picture_type_get(view));
+	fzn_contact_devices_wire_fzn_contact_devices_picture_state_set(view, fzn_contact_devices_wire_fzn_contact_devices_picture_state_get(view));
+	fzn_contact_devices_wire_fzn_contact_devices_picture_at_set(view, fzn_contact_devices_wire_fzn_contact_devices_picture_at_get(view));
+	situ_check_bytes(buf, vector_fzn_contact_devices_picture_same, sizeof(buf));
+}
+
+/* fzn_contact_devices_picture / here */
+static const uint8_t vector_fzn_contact_devices_picture_here[47u] = {
+	0x0B, 0x57, 0x02, 0x00, 0x00, 0x01, 0x94, 0x1A, 0x2B, 0x3C, 0x4D, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x29, 0x2A, 0x2B, 0x2C, 0x2D, 0x2E, 0x2F, 0xFF, 0xD8, 0xFF, 0xD9,
+};
+
+static void test_fzn_contact_devices_picture_here(void **state)
+{
+	uint8_t     buf[47u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_fzn_contact_devices_picture_here, sizeof(buf));
+	situ_msg_init(&msg, buf, 47u);
+	situ_check_eq(fzn_contact_devices_wire_fzn_contact_devices_picture_view(&msg, 0, 47u, &view), SITU_OK);
+	situ_check_eq(fzn_contact_devices_wire_fzn_contact_devices_picture_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_contact_devices_wire_fzn_contact_devices_picture_version_set(view, fzn_contact_devices_wire_fzn_contact_devices_picture_version_get(view));
+	fzn_contact_devices_wire_fzn_contact_devices_picture_type_set(view, fzn_contact_devices_wire_fzn_contact_devices_picture_type_get(view));
+	fzn_contact_devices_wire_fzn_contact_devices_picture_state_set(view, fzn_contact_devices_wire_fzn_contact_devices_picture_state_get(view));
+	fzn_contact_devices_wire_fzn_contact_devices_picture_at_set(view, fzn_contact_devices_wire_fzn_contact_devices_picture_at_get(view));
+	situ_check_bytes(buf, vector_fzn_contact_devices_picture_here, sizeof(buf));
+}
+
+/* fzn_contact_devices_picture_news / other */
+static const uint8_t vector_fzn_contact_devices_picture_news_other[FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_DEVICES_PICTURE_NEWS_SIZE_FIXED] = {
+	0x0B, 0x58, 0x00, 0x00, 0x01, 0x94, 0x1A, 0x2B, 0x3C, 0x4D, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x29, 0x2A, 0x2B, 0x2C, 0x2D, 0x2E, 0x2F,
+};
+
+static void test_fzn_contact_devices_picture_news_other(void **state)
+{
+	uint8_t     buf[FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_DEVICES_PICTURE_NEWS_SIZE_FIXED];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_fzn_contact_devices_picture_news_other, sizeof(buf));
+	situ_msg_init(&msg, buf, FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_DEVICES_PICTURE_NEWS_SIZE_FIXED);
+	situ_check_eq(fzn_contact_devices_wire_fzn_contact_devices_picture_news_view(&msg, 0, &view), SITU_OK);
+	situ_check_eq(fzn_contact_devices_wire_fzn_contact_devices_picture_news_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_contact_devices_wire_fzn_contact_devices_picture_news_version_set(view, fzn_contact_devices_wire_fzn_contact_devices_picture_news_version_get(view));
+	fzn_contact_devices_wire_fzn_contact_devices_picture_news_type_set(view, fzn_contact_devices_wire_fzn_contact_devices_picture_news_type_get(view));
+	fzn_contact_devices_wire_fzn_contact_devices_picture_news_at_set(view, fzn_contact_devices_wire_fzn_contact_devices_picture_news_at_get(view));
+	situ_check_bytes(buf, vector_fzn_contact_devices_picture_news_other, sizeof(buf));
+}
+
 int main(void)
 {
 	const struct situ_check_case tests[] = {
@@ -508,6 +609,10 @@ int main(void)
 		situ_check_case(test_fzn_contact_devices_line_unheld_id),
 		situ_check_case(test_fzn_contact_devices_level_ask_two),
 		situ_check_case(test_fzn_contact_devices_level_two),
+		situ_check_case(test_fzn_contact_devices_picture_ask_none),
+		situ_check_case(test_fzn_contact_devices_picture_same),
+		situ_check_case(test_fzn_contact_devices_picture_here),
+		situ_check_case(test_fzn_contact_devices_picture_news_other),
 	};
 
 	return situ_check_run(tests, sizeof tests / sizeof tests[0], "tests");

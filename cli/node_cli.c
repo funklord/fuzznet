@@ -656,6 +656,13 @@ static const char *const usage_pieces[] = {
 	      "                                               (prints this host's own contact card,\n"
 	      "                                                hex and FZC1: text -- share it with anyone\n"
 	      "                                                who should be able to peer-request you)\n"
+	      "  picture-set --file PATH                      (your picture, a JPEG or a PNG of at most\n"
+	      "                48 KiB, on all your devices, and shown to your contacts; one that\n"
+	      "                says where it was taken is refused)\n"
+	      "  picture-clear                                (taken away again, everywhere)\n"
+	      "  picture-get [--name NAME] --out PATH         (yours, or a contact's, into a file; a\n"
+	      "                contact's bytes are theirs, and not looked into here)\n"
+	      "  picture-list                                 (whose pictures are here)\n",
 	      "  peer-request --card FZC1:...|HEX --name LOCAL_NAME\n"
 	      "                [--propose-name NAME]\n"
 	      "                                               (adopt a contact card, add its issuer\n"
@@ -8891,6 +8898,110 @@ static int do_contact_card_show(const cli_opts_t *o) {
 	return 0;
 }
 
+/* A PERSON'S PICTURE, sec 2225. */
+static int do_picture_set(const cli_opts_t *o) {
+	static uint8_t bytes[FZN_RPC_PICTURE_MAX + 1];
+	if (!o->file) {
+		say("picture-set requires --file PATH\n");
+		return 2;
+	}
+	FILE *f = fopen(o->file, "rb");
+	if (!f) {
+		say("cannot read %s\n", o->file);
+		return 1;
+	}
+	const size_t len = fread(bytes, 1, sizeof bytes, f);
+	const int failed = ferror(f);
+	fclose(f);
+	if (failed) {
+		say("cannot read %s\n", o->file);
+		return 1;
+	}
+	const int rc = fzn_rpc_picture_set(&g_call, bytes, len);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("your picture is set, on all your devices and for your contacts\n");
+	return 0;
+}
+
+static int do_picture_clear(void) {
+	const int rc = fzn_rpc_picture_clear(&g_call);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("you have no picture now\n");
+	return 0;
+}
+
+static int do_picture_get(const cli_opts_t *o) {
+	static uint8_t bytes[FZN_RPC_PICTURE_MAX];
+	uint8_t key[32] = {0};
+	size_t len = 0;
+	if (!o->out) {
+		say("picture-get requires --out PATH, and takes --name NAME\n");
+		return 2;
+	}
+	if (o->name) {
+		cli_opts_t who = *o;
+		who.to = o->name;
+		who.to_group = NULL;
+		const int bad = conversation_key(&who, "picture-get", key);
+		if (bad) return bad;
+	}
+	const int rc = fzn_rpc_picture_get(&g_call, key, bytes, sizeof bytes, &len);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	cli_safe_t n;
+	if (!len) {
+		if (o->name) printf("%s has no picture\n", cli_safe(o->name, &n));
+		else printf("you have no picture\n");
+		return 1;
+	}
+	FILE *out = fopen(o->out, "wb");
+	const int wrote = out && fwrite(bytes, 1, len, out) == len;
+	if ((out && fclose(out) != 0) || !wrote) {
+		say("cannot write %s\n", o->out);
+		return 1;
+	}
+	printf("wrote %zu bytes to %s\n", len, o->out);
+	return 0;
+}
+
+/* A LINE EACH: whose, its size, the picture's hash and the contact's key. */
+static int do_picture_list(void) {
+	static const uint8_t own[32];
+	static fzn_rpc_picture_row_t *rows;
+	static size_t room;
+	size_t count = 0, shown = 0;
+	int rc;
+	while ((rc = fzn_rpc_picture_list(&g_call, rows, room, &count)) == FZN_RPC_OK && count > room) {
+		fzn_rpc_picture_row_t *grown = realloc(rows, count * sizeof *rows);
+		if (!grown) {
+			say("no memory for %zu pictures\n", count);
+			return 1;
+		}
+		rows = grown;
+		room = count;
+	}
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	static fzn_rpc_peer_list_resp_t peers;
+	if ((rc = fzn_rpc_peer_list(&g_call, &peers)) != FZN_RPC_OK) return call_failed(rc);
+	for (size_t k = 0; k < count; k++) {
+		const int mine = memcmp(rows[k].key, own, 32) == 0;
+		const char *name = NULL;
+		if (!rows[k].len) continue;
+		for (size_t i = 0; !mine && !name && i < peers.count; i++)
+			if (memcmp(peers.entries[i].root_pubkey, rows[k].key, 32) == 0) name = peers.entries[i].name;
+		cli_safe_t n;
+		printf("%-16s %6u bytes  hash=", mine ? "(you)" : name ? cli_safe(name, &n) : "-", (unsigned)rows[k].len);
+		print_hex(rows[k].hash, 32);
+		if (!mine) {
+			printf("  key=");
+			print_hex(rows[k].key, 32);
+		}
+		printf("\n");
+		shown++;
+	}
+	if (!shown) printf("(nobody has a picture here)\n");
+	return 0;
+}
+
 static int do_peer_request(const cli_opts_t *o) {
 	if (!o->card) {
 		say("peer-request requires --card FZC1:... or --card HEX\n");
@@ -10767,6 +10878,10 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "peer-request-approve") == 0) return do_peer_request_approve(o);
 	if (strcmp(cmd, "peer-request-reject") == 0) return do_peer_request_reject(o);
 	if (strcmp(cmd, "contact-card-show") == 0) return do_contact_card_show(o);
+	if (strcmp(cmd, "picture-set") == 0) return do_picture_set(o);
+	if (strcmp(cmd, "picture-clear") == 0) return do_picture_clear();
+	if (strcmp(cmd, "picture-get") == 0) return do_picture_get(o);
+	if (strcmp(cmd, "picture-list") == 0) return do_picture_list();
 	if (strcmp(cmd, "message-send") == 0) return do_message_send(o);
 	if (strcmp(cmd, "search") == 0) return do_search(o);
 	if (strcmp(cmd, "inbox") == 0) return do_inbox(o);

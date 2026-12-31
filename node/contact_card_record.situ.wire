@@ -187,6 +187,25 @@ struct fzn_contact_devices_offer size=2..1862
   @0x0001   1         u8         type  must_eq=29
   @0x0002   0..1860   u8         entry  sized-by=remaining
 
+struct fzn_contact_devices_picture size=43..49195
+  @0x0000   1         u8         version  must_eq=11
+  @0x0001   1         u8         type  must_eq=87
+  @0x0002   1         u8         state  max=3
+  @0x0003   8         u64        at  big
+  @0x000b   32        u8         hash  big
+  @0x002b   0..49152  u8         bytes  sized-by=remaining
+
+struct fzn_contact_devices_picture_ask size=34
+  @0x0000   1         u8         version  must_eq=11
+  @0x0001   1         u8         type  must_eq=86
+  @0x0002   32        u8         have  big
+
+struct fzn_contact_devices_picture_news size=42
+  @0x0000   1         u8         version  must_eq=11
+  @0x0001   1         u8         type  must_eq=88
+  @0x0002   8         u64        at  big
+  @0x000a   32        u8         hash  big
+
 struct fzn_contact_devices_query size=4
   @0x0000   1         u8         version  must_eq=11
   @0x0001   1         u8         type  must_eq=31

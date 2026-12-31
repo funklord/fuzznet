@@ -185,6 +185,8 @@ registry node {
 		"a login's password as a verifier, sealed to the hosts given `grant auth`, by `set login-password`";
 	"host/name" : words [min_size = 1, max_size = 32, scope = host]
 		"what this host's user calls it -- laptop, phone -- as every device of the estate lists it";
+	"person/picture" : text [min_size = 4, max_size = 64, scope = host, display = verb]
+		"which picture this device's person last chose here, by its hash in 64 hex digits, or none; the latest said on any of their devices is theirs, and `picture-set` and `picture-clear` write it";
 	"host/machine" : text [min_size = 16, max_size = 16, scope = host, display = verb]
 		"the machine this host runs on, sixteen hex digits its hosts there share, so that one phone's are shown and voted out as one; written by `add invite here`";
 	"host/beside" : text [min_size = 16, max_size = 255, scope = host, display = verb]

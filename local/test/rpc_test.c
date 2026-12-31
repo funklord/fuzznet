@@ -1561,10 +1561,8 @@ static int bscripted(void *ctx, const uint8_t *msg, size_t len, uint8_t *reply, 
 
 	if (s->at >= s->n || s->lens[s->at] > reply_cap)
 		return FZN_RPC_ERR_SEND_FAILED;
-	if (len <= sizeof(s->asked[0])) {
-		memcpy(s->asked[s->at], msg, len);
-		s->asked_len[s->at] = len;
-	}
+	memcpy(s->asked[s->at], msg, len < sizeof(s->asked[0]) ? len : sizeof(s->asked[0]));
+	s->asked_len[s->at] = len;
 	memcpy(reply, s->replies[s->at], s->lens[s->at]);
 	*reply_len = s->lens[s->at++];
 	return FZN_RPC_OK;
@@ -3147,6 +3145,87 @@ static void test_a_conversation_written_out(void)
 		              && s.at == 1,
 		      "a relative path, or one with a line break, was asked of the node");
 	}
+}
+
+/* A PERSON'S PICTURE, sec 2225: given in parts, read back from its parts, and
+ * parts that do not follow each other refused. */
+static void test_a_persons_picture(void)
+{
+	static struct bscript set, got, lost, none, list, old, no;
+	static uint8_t bytes[9000], back[FZN_RPC_PICTURE_MAX], m[8100];
+	static const uint8_t own[32];
+	fzn_rpc_picture_row_t rows[2];
+	uint8_t key[32], hash[32];
+	uint32_t n = 0;
+	size_t len = 1, count = 0, i;
+
+	memset(key, 0xab, sizeof(key));
+	memset(hash, 0x42, sizeof(hash));
+	for (i = 0; i < sizeof(bytes); i++)
+		bytes[i] = (uint8_t)(i * 31u >> 3);
+	status_onto(&set, 0, FZN_STATUS_OK, "more");
+	status_onto(&set, 1, FZN_STATUS_OK, NULL);
+	bon(&c, &set);
+	CHECK(fzn_rpc_picture_set(&c, bytes, sizeof(bytes)) == FZN_RPC_OK && set.at == 2u && set.asked[0][0] == 11u
+	              && set.asked[0][1] == 141u && set.asked_len[0] == 2u + 20u + 8000u && set.asked_len[1] == 2u + 20u + 1000u,
+	      "a picture was not given in its two parts");
+	CHECK(fzn_rpc_picture_set(&c, bytes, 0u) != FZN_RPC_OK && fzn_rpc_picture_set(&c, bytes, FZN_RPC_PICTURE_MAX + 1u) != FZN_RPC_OK
+	              && set.at == 2u,
+	      "no picture, or one too large, was sent");
+	status_onto(&no, 0, FZN_STATUS_ERROR, "the picture carries more");
+	bon(&c, &no);
+	CHECK(fzn_rpc_picture_set(&c, bytes, sizeof(bytes)) != FZN_RPC_OK && no.at == 1u && strcmp(c.error, "the picture carries more") == 0,
+	      "a refused part was followed by another, or the node's words lost");
+
+	m[0] = 11u;
+	m[1] = 140u;
+	(void)fzn_contacts_local_picture_part_build(m + 2, sizeof(m) - 2u, hash, 300u, 0u, bytes, 200u, &n);
+	framed(&got, 0, m, 2u + n);
+	framed(&lost, 0, m, 2u + n);
+	(void)fzn_contacts_local_picture_part_build(m + 2, sizeof(m) - 2u, hash, 300u, 200u, bytes + 200, 100u, &n);
+	framed(&got, 0, m, 2u + n);
+	status_onto(&got, 0, FZN_STATUS_OK, "");
+	status_onto(&lost, 0, FZN_STATUS_OK, "");
+	bon(&c, &got);
+	CHECK(fzn_rpc_picture_get(&c, key, back, sizeof(back), &len) == FZN_RPC_OK && len == 300u && memcmp(back, bytes, 300u) == 0
+	              && got.asked_len[0] == 66u && got.asked[0][1] == 139u && memcmp(got.asked[0] + 2, key, 32u) == 0,
+	      "a picture in two parts did not read back");
+	bon(&c, &lost);
+	CHECK(fzn_rpc_picture_get(&c, key, back, sizeof(back), &len) != FZN_RPC_OK && len == 0u, "a picture without its end was given");
+	memset(&lost, 0, sizeof(lost));
+	(void)fzn_contacts_local_picture_part_build(m + 2, sizeof(m) - 2u, hash, 300u, 100u, bytes, 200u, &n);
+	framed(&lost, 0, m, 2u + n);
+	status_onto(&lost, 0, FZN_STATUS_OK, "");
+	bon(&c, &lost);
+	CHECK(fzn_rpc_picture_get(&c, key, back, sizeof(back), &len) != FZN_RPC_OK, "a picture without its beginning was given");
+	memset(&lost, 0, sizeof(lost));
+	(void)fzn_contacts_local_picture_part_build(m + 2, sizeof(m) - 2u, hash, 300u, 0u, bytes, 200u, &n);
+	framed(&lost, 0, m, 2u + n);
+	status_onto(&lost, 0, FZN_STATUS_OK, "");
+	bon(&c, &lost);
+	CHECK(fzn_rpc_picture_get(&c, key, back, 250u, &len) != FZN_RPC_OK, "a picture larger than the room for it was written");
+	status_onto(&none, 0, FZN_STATUS_OK, "none");
+	bon(&c, &none);
+	len = 7u;
+	CHECK(fzn_rpc_picture_get(&c, key, back, sizeof(back), &len) == FZN_RPC_OK && len == 0u, "none read as a picture");
+
+	m[1] = 138u;
+	(void)fzn_contacts_local_picture_row_build(m + 2, sizeof(m) - 2u, own, 5u, hash, 300u, &n);
+	framed(&list, 0, m, 2u + n);
+	(void)fzn_contacts_local_picture_row_build(m + 2, sizeof(m) - 2u, key, 6u, own, 0u, &n);
+	framed(&list, 0, m, 2u + n);
+	framed(&list, 0, m, 2u + n);
+	status_onto(&list, 0, FZN_STATUS_OK, "");
+	bon(&c, &list);
+	CHECK(fzn_rpc_picture_list(&c, rows, 2u, &count) == FZN_RPC_OK && count == 3u && memcmp(rows[0].key, own, 32u) == 0
+	              && rows[0].len == 300u && memcmp(rows[0].hash, hash, 32u) == 0 && memcmp(rows[1].key, key, 32u) == 0 && rows[1].len == 0u,
+	      "whose pictures are held did not read back");
+	/* A NODE FROM BEFORE is said to be one, and no verb is made up for it. */
+	status_onto(&old, 0, FZN_STATUS_MALFORMED, "not a contacts request");
+	status_onto(&old, 1, FZN_STATUS_MALFORMED, "not a contacts request");
+	bon(&c, &old);
+	CHECK(fzn_rpc_picture_list(&c, rows, 2u, &count) == FZN_RPC_ERR_UNKNOWN_MSG_TYPE && fzn_rpc_picture_clear(&c) == FZN_RPC_ERR_UNKNOWN_MSG_TYPE,
+	      "a node without pictures was not said to be one");
 }
 
 static void test_moved_verbs_in_binary(void)
@@ -9978,6 +10057,7 @@ int main(void)
 	test_silence_is_a_timeout();
 	test_writes_go_under_the_callers_id();
 	test_a_note_not_held_is_no_such_note();
+	test_a_persons_picture();
 	test_moved_verbs_in_binary();
 	test_a_conversation_written_out();
 	test_store_held();

@@ -974,6 +974,32 @@ int fzn_rpc_contact_asked_list(fzn_rpc_t *c, fzn_rpc_contact_asked_list_resp_t *
 void fzn_rpc_contact_asked_list_release(fzn_rpc_contact_asked_list_resp_t *out);
 int fzn_rpc_card_show(fzn_rpc_t *c, const char *display_name, size_t display_name_len,
                        fzn_rpc_card_show_resp_t *out);
+/*
+ * A PERSON'S PICTURE, sec 2225: a JPEG or a PNG of at most
+ * FZN_RPC_PICTURE_MAX bytes, this person's own -- KEY all zeros -- on every
+ * device of theirs, and each contact's by their root key. `_list` says whose
+ * the node holds, a row each, `len` 0 for one who has none: `*count` how many
+ * there are, the first `cap` written; the hash tells one picture from the
+ * next, so a view asks for the bytes where it has another. `_get` writes them
+ * into `out`, `*len` 0 where they have none. `_set` makes `bytes` this
+ * person's: refused with the node's words where they are neither, are too
+ * many, or carry more than what draws them, such as where a photograph was
+ * taken -- whoever chooses one writes it again without. `_clear` takes it
+ * away, on every device and for every contact. `event picture KEY` says one
+ * changed, `event picture own` this person's. A node from before answers
+ * FZN_RPC_ERR_UNKNOWN_MSG_TYPE. A CONTACT'S BYTES ARE THEIRS, and may be
+ * anything that begins as a picture does: decode them with limits.
+ */
+#define FZN_RPC_PICTURE_MAX 49152u
+typedef struct fzn_rpc_picture_row {
+	uint8_t key[32]; /* zeros for this person's own */
+	uint8_t hash[32];
+	uint32_t len;
+} fzn_rpc_picture_row_t;
+int fzn_rpc_picture_list(fzn_rpc_t *c, fzn_rpc_picture_row_t *rows, size_t cap, size_t *count);
+int fzn_rpc_picture_get(fzn_rpc_t *c, const uint8_t key[32], uint8_t *out, size_t cap, size_t *len);
+int fzn_rpc_picture_set(fzn_rpc_t *c, const uint8_t *bytes, size_t len);
+int fzn_rpc_picture_clear(fzn_rpc_t *c);
 /* An empty acknowledgement: FZN_RPC_OK means the daemon took it. `via` NULL or
  * empty sends directly. PEER a contact's name or its root key in 64 hex; a
  * key's line goes in binary, the text whole (fuzznet sec 1161), and a name's

@@ -902,6 +902,83 @@ static inline situ_err_t fzn_group_act_record_fzn_contact_act_listed_edit_decode
 	return SITU_OK;
 }
 
+/* `fzn_contact_devices_picture`, decoded into storage you own.
+ *
+ * Call `backing` for how many bytes the variable members need, then
+ * `decode` with that much storage. Both take the length you have,
+ * because this struct's extent is decided by its own bytes. The
+ * message may go afterwards;
+ * the backing is yours and outlives it, which is the whole trade.
+ */
+typedef struct {
+	uint8_t version;
+	uint8_t type;
+	uint8_t state;
+	uint64_t at;
+	uint8_t hash[32u];
+	const uint8_t *bytes;	/* into your backing */
+	uint32_t bytes_len;
+} fzn_group_act_record_fzn_contact_devices_picture_edit_t;
+
+/* How much backing a whole one needs, from the bytes. */
+static inline situ_err_t fzn_group_act_record_fzn_contact_devices_picture_edit_backing(const situ_msg_t *msg,
+                                        uint32_t len, uint32_t *need)
+{
+	situ_view_t view;
+	const situ_err_t err = fzn_group_act_record_fzn_contact_devices_picture_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	*need = 0u;
+	*need += fzn_group_act_record_fzn_contact_devices_picture_bytes_len(view);
+	return SITU_OK;
+}
+
+/* Copy into your backing. SITU_ERR_BOUNDS where it does not fit,
+ * which `backing` above answers before you have to guess. */
+static inline situ_err_t fzn_group_act_record_fzn_contact_devices_picture_edit_decode(const situ_msg_t *msg,
+                                       uint32_t len,
+                                       uint8_t *backing, uint32_t cap,
+                                       fzn_group_act_record_fzn_contact_devices_picture_edit_t *out)
+{
+	situ_view_t view;
+	situ_err_t err = fzn_group_act_record_fzn_contact_devices_picture_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	uint32_t need = 0u;
+	err = fzn_group_act_record_fzn_contact_devices_picture_edit_backing(msg, len, &need);
+	if (err != SITU_OK) {
+		return err;
+	}
+	if (need > cap) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	uint32_t at = 0u;
+	out->version = (uint8_t)fzn_group_act_record_fzn_contact_devices_picture_version_get(view);
+	out->type = (uint8_t)fzn_group_act_record_fzn_contact_devices_picture_type_get(view);
+	out->state = (uint8_t)fzn_group_act_record_fzn_contact_devices_picture_state_get(view);
+	out->at = (uint64_t)fzn_group_act_record_fzn_contact_devices_picture_at_get(view);
+	{
+		const uint8_t *from = fzn_group_act_record_fzn_contact_devices_picture_hash_ptr(view);
+
+		for (uint32_t i = 0u; i < 32u; i++) {
+			out->hash[i] = (uint8_t)(from == NULL ? 0u : from[i]);
+		}
+	}
+	out->bytes_len = fzn_group_act_record_fzn_contact_devices_picture_bytes_len(view);
+	out->bytes     = backing + at;
+	for (uint32_t i = 0u; i < out->bytes_len; i++) {
+		backing[at + i] = fzn_group_act_record_fzn_contact_devices_picture_bytes_ptr(view)[i];
+	}
+	at += out->bytes_len;
+	(void)at;
+	return SITU_OK;
+}
+
 /* `fzn_group_act`, decoded into storage you own.
  *
  * Call `backing` for how many bytes the variable members need, then

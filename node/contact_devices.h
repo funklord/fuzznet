@@ -209,6 +209,11 @@ fzn_contact_device_err_t fzn_contact_heard_remove(const fzn_persist_ops_t *store
 #define FZN_CONTACT_DEVICES_LEVEL_ASK 84u
 #define FZN_CONTACT_DEVICES_LEVEL 85u
 #define FZN_CONTACT_DEVICES_LEVEL_LEN 3u
+/* A PERSON'S PICTURE, sec 2225: asked for, answered, and told of. Written and read by
+ * `node/person_picture.h`. */
+#define FZN_CONTACT_DEVICES_PICTURE_ASK 86u
+#define FZN_CONTACT_DEVICES_PICTURE 87u
+#define FZN_CONTACT_DEVICES_PICTURE_NEWS 88u
 #define FZN_CONTACT_DEVICES_HOSTS 0u
 #define FZN_CONTACT_DEVICES_KEPT 1u
 #define FZN_CONTACT_DEVICES_QUERY_LEN 4u

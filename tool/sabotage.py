@@ -7269,8 +7269,8 @@ SABOTAGES = [
 	(
 		"level-device-unasked",
 		"node/daemon.c",
-		"\t\tif (level_set_by(dt->m.pt->pairing.node) >= 0 || !level_ask(dt->m.pt->pairing.node, request, cap, request_len))\n",
-		"\t\tif (1)\n",
+		"\t\tif (level_set_by(dt->m.pt->pairing.node) < 0 && level_ask(dt->m.pt->pairing.node, request, cap, request_len))\n",
+		"\t\tif (0)\n",
 		"live_wire_level d only: a device that sets no level is asked none, and an old one of this user's is said nowhere -- sec 2167",
 	),
 	(
@@ -26876,8 +26876,8 @@ SABOTAGES = [
 	(
 		"settings-learning-is-stamped",
 		"node/settings.c",
-		"\treturn row_save(ns, row, rank, ns->now ? ns->now() : 0u, bytes, len)",
-		"\treturn row_save(ns, row, rank, 0u, bytes, len)",
+		"\tif (!row_save(ns, row, rank, ns->now ? ns->now() : 0u, bytes, len))",
+		"\tif (!row_save(ns, row, rank, 0u, bytes, len))",
 		"every setting reads as learned at a time not known, and no clear is ever forgotten -- sec 549",
 	),
 	(
@@ -49060,6 +49060,62 @@ SABOTAGES = [
 		"FZN_CONTACT_DEVICE_OK)\n\t       && contact_device_revoked(&d);\n",
 		"FZN_CONTACT_DEVICE_OK)\n\t       && (contact_device_revoked(&d) || 1);\n",
 		"a contact's device that is not their first is nobody's while it stands, and is let in nowhere; live_first_host a only -- sec 2223",
+	),
+	(
+		"person-picture-hash-unchecked",
+		"node/person_picture.c",
+		"(!fzn_person_picture_known(bytes, len) || !hash_is(t, hash, bytes, len))",
+		"(!fzn_person_picture_known(bytes, len))",
+		"any picture is kept as the one a person's word names; person_picture_test -- sec 2225",
+	),
+	(
+		"person-picture-says-where",
+		"node/person_picture.c",
+		"\t\t\treturn SAYS_MORE;\n\t\tat += 2u + n;",
+		"\t\t\t;\n\t\tat += 2u + n;",
+		"a picture that says where it was taken goes to every contact as it is; person_picture_test -- sec 2225",
+	),
+	(
+		"person-picture-chunk-says-where",
+		"node/person_picture.c",
+		"\t\tif (!chunk_plain(b + at + 4u))\n\t\t\treturn SAYS_MORE;\n",
+		"",
+		"a PNG's words go to every contact with it; person_picture_test -- sec 2225",
+	),
+	(
+		"person-picture-older-never-taken",
+		"node/person_picture.c",
+		"if (cmp < 0 && !own && ++r->older < FZN_PERSON_PICTURE_OLDER_TIMES)",
+		"if (cmp < 0 && !own)",
+		"where the newer word was a device's since taken out, a contact keeps its picture for good; person_picture_test -- sec 2225",
+	),
+	(
+		"person-picture-older-taken-at-once",
+		"node/person_picture.c",
+		"if (cmp < 0 && !own && ++r->older < FZN_PERSON_PICTURE_OLDER_TIMES)",
+		"if (0 && cmp < 0 && !own)",
+		"a device that has not heard puts the picture before back at a contact; person_picture_test -- sec 2225",
+	),
+	(
+		"picture-not-told",
+		"node/daemon.c",
+		"\treturn own && own->kept && own->at && !picture_word.wanted;",
+		"\treturn 0 && own;",
+		"a picture chosen comes to a contact with the day's asking and no sooner; live_picture a -- sec 2225",
+	),
+	(
+		"picture-kept-of-one-removed",
+		"node/daemon.c",
+		"\tpicture_gone(key);\n",
+		"",
+		"the picture of somebody removed as a contact stays here; live_picture f -- sec 2225",
+	),
+	(
+		"picture-taken-as-given",
+		"node/daemon.c",
+		"\tif ((*why = fzn_person_picture_refused(picture_stage.bytes, total)) != NULL)\n\t\treturn -1;\n",
+		"",
+		"a client that gives a picture with where it was taken sends that to every contact; live_picture e -- sec 2225",
 	),
 ]
 

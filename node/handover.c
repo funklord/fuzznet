@@ -103,7 +103,9 @@ static const struct {
 	{ FZN_PERSIST_GROUP_LINE_SENDER, FZN_HANDOVER_OWN, "" },
 
 	/* ASKED FOR AGAIN of whoever it came from: a contact's devices and what
-	 * its estate says, requests, which are sent again, and telemetry. */
+	 * its estate says, their picture, and this person's own, which the setting
+	 * names; requests, which are sent again, and telemetry. */
+	{ FZN_PERSIST_PERSON_PICTURE, FZN_HANDOVER_OWN, "" },
 	{ FZN_PERSIST_ROUTING, FZN_HANDOVER_OWN, "" },
 	{ FZN_PERSIST_CONTACT_DEVICE, FZN_HANDOVER_OWN, "" },
 	{ FZN_PERSIST_CONTACT_HEARD, FZN_HANDOVER_OWN, "" },

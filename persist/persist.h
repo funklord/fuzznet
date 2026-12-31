@@ -506,13 +506,17 @@ typedef enum fzn_persist_slot {
 	 * with it. A build of before reads those two as it did. `node/revoke.h` keeps it. sec
 	 * 2220. */
 	FZN_PERSIST_VOTE_KEPT = 88u,
+	/* Per contact, keyed by their root key, and this person's own under zeros:
+	 * the picture they chose, or that they have none. STORE: lost, it is asked
+	 * for again. `node/person_picture.h` keeps it. sec 2225. */
+	FZN_PERSIST_PERSON_PICTURE = 89u,
 } fzn_persist_slot_t;
 
 /* ONE PAST THE HIGHEST SLOT, for a caller that walks every slot: the
  * operation journal's snapshot (sec 524) lists each in turn. A slot added
  * above moves it, and persist_test holds it to the highest slot its core
  * and store lists name. */
-#define FZN_PERSIST_SLOT_END 89u
+#define FZN_PERSIST_SLOT_END 90u
 
 /* WHAT GOES FIRST WHEN THINGS GET HAIRY, sec 917: every kind of data a host
  * holds has a rank, and traffic has the same ones (`node/pressure.h`). Lowest

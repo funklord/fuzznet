@@ -19,7 +19,7 @@ endian big
 target buffer
 
 enum op : u8 unknown=error
-  list=128 row=129 add=130 remove=131 clash=132 requests=133 request_row=134 grant=135 refuse=136 people=150 people_page=151 person_row=152 person_merge=153 checked=154 checked_page=155 checked_row=156 check=157 check_row=158 asked=170 asked_row=171 remove_named=172 shares=173 share_row=174 share=175 fetch=176 fix=177 card=178 card_row=179 hosts=180 host_row=181 request_send=182 request_sent=183
+  list=128 row=129 add=130 remove=131 clash=132 requests=133 request_row=134 grant=135 refuse=136 people=150 people_page=151 person_row=152 person_merge=153 checked=154 checked_page=155 checked_row=156 check=157 check_row=158 pictures=137 picture_row=138 picture=139 picture_part=140 picture_set=141 picture_clear=142 asked=170 asked_row=171 remove_named=172 shares=173 share_row=174 share=175 fetch=176 fix=177 card=178 card_row=179 hosts=180 host_row=181 request_send=182 request_sent=183
 
 enum standing : u8 unknown=error
   active=0 suspended=1 retired=2 absent=3
@@ -81,10 +81,10 @@ struct host_row size=32
 struct keyed size=32
   @0x0000   32        u8         key  big
 
-struct message size=2..4166
+struct message size=2..8038
   @0x0000   1         u8         cmd  must_eq=11
   @0x0001   1         op         op
-  @0x0002   0..4164   variant    body
+  @0x0002   0..8036   variant    body
   body switch: op
   body case 128: list nothing -
   body case 129: row row -
@@ -95,6 +95,12 @@ struct message size=2..4166
   body case 134: request_row request_row -
   body case 135: grant add -
   body case 136: refuse keyed -
+  body case 137: pictures nothing -
+  body case 138: picture_row picture_row -
+  body case 139: picture picture_ask -
+  body case 140: picture_part picture_part -
+  body case 141: picture_set picture_given -
+  body case 142: picture_clear nothing -
   body case 150: people people_ask -
   body case 151: people_page people_page -
   body case 152: person_row person_row -
@@ -141,6 +147,28 @@ struct person_row size=35..517
   ~         0..255    u8         email  sized-by=email_len
   ~         1         u8         phone_len  max=127
   ~         0..127    u8         phone  sized-by=phone_len
+
+struct picture_ask size=64
+  @0x0000   32        u8         key  big
+  @0x0020   32        u8         have  big
+
+struct picture_given size=20..8020
+  @0x0000   16        u8         id  big
+  @0x0010   2         u16        total  big min=1 max=49152
+  @0x0012   2         u16        from  big
+  @0x0014   0..8000   u8         bytes  sized-by=remaining
+
+struct picture_part size=36..8036
+  @0x0000   32        u8         hash  big
+  @0x0020   2         u16        total  big min=1 max=49152
+  @0x0022   2         u16        from  big
+  @0x0024   0..8000   u8         bytes  sized-by=remaining
+
+struct picture_row size=74
+  @0x0000   32        u8         key  big
+  @0x0020   8         u64        at  big
+  @0x0028   32        u8         hash  big
+  @0x0048   2         u16        len  big
 
 struct request_row size=44..140
   @0x0000   32        u8         key  big

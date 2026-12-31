@@ -341,3 +341,34 @@ struct fzn_contact_act_listed {
 	u8   spine [max = 1];                   // 0 a record, 1 a spine entry
 	u8   bytes[len - 1];                    // the record, or id, prev, subject
 }
+
+// A PERSON'S PICTURE, sec 2225. ASK: "your picture, I hold HAVE", put to a
+// contact's host by a contact, and to a device of the asker's own by another;
+// HAVE is zeros for none held.
+struct fzn_contact_devices_picture_ask {
+	u8   version [must_eq = 11];
+	u8   type [must_eq = 86];
+	u8   have[32];
+}
+
+// THE ANSWER. STATE 0 the person has none, 1 what the asker holds, 2 here it
+// is, 3 there is one whose bytes have not come to this device yet. AT the
+// version of the word that says so, 0 where nothing was ever said; HASH of
+// the picture's bytes, zeros for none. BYTES a JPEG or a PNG, in state 2 alone.
+struct fzn_contact_devices_picture {
+	u8   version [must_eq = 11];
+	u8   type [must_eq = 87];
+	u8   state [max = 3];
+	u64  at;
+	u8   hash[32];
+	u8   bytes[remaining] max 49152;
+}
+
+// TOLD OF ANOTHER PICTURE, or of none, by a contact's host: whoever is told
+// asks where that is news. Answered with a STATUS ok, which nobody waits for.
+struct fzn_contact_devices_picture_news {
+	u8   version [must_eq = 11];
+	u8   type [must_eq = 88];
+	u64  at;
+	u8   hash[32];
+}

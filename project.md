@@ -113625,3 +113625,59 @@ same call's sound started again is muted still, from its first turn. Muting ever
 one was the other way: nobody hears a person who answers, and it is they who must notice.
 
 **Tests:** `call_bar_test`. Sabotage: `call-mute-outlives-its-call`.
+
+## 2225. A person's picture, 2026-12-31 {#persons-picture}
+
+Status:  settled 2026-12-31
+Decides: persons-picture
+
+**Why.** A contact was drawn as the initial of their name in a coloured circle (sec 1264), since nothing carried a
+picture. A person now chooses one once: their own devices have it, and their contacts see it in place of the
+initial, in the list of conversations, at the head of one, in the contacts list and when they call. A group keeps
+its icon.
+
+- **Made small and plain where it is chosen** (`fzn_face_made`, `gui/face.h`): the square in its middle, 256 a side
+  at most and never enlarged, drawn anew, as a PNG where that is small enough and else the best JPEG of at most
+  48 KiB. So it goes whole in one answer (sec 942) and needs no blob.
+- **And refused by the daemon where it says more than what draws it** (`fzn_person_picture_refused`): EXIF, a
+  comment, a colour profile, a PNG's words, or anything after its end. Whichever client gives it, where a picture was
+  taken goes to nobody. The segments are walked and nothing is decoded.
+- **Which one is theirs is each device's own word**: the setting `person/picture`, of the host, 64 hex digits of the
+  picture's hash or `none`. The latest word of all the person's devices stands, of two at once the greater hash. It
+  is written later than every one held, so what is chosen last wins whatever the clocks say.
+- **The bytes are a row of the store** (`node/person_picture.h`, `FZN_PERSIST_PERSON_PICTURE`, slot 89,
+  `node/person_picture_row.situ`), one for each contact and one for this person. A new holder of the estate's store
+  does not get them in its handover: they are asked for again.
+- **One question gets them**, "your picture, I have HASH": none, the same, the bytes, or not here yet. A person's
+  other devices ask it where the word names what they have not, of one device at a time and of the one that chose it;
+  contacts ask it of the hosts they talk with. It is answered to these alone, by the rule of every question between
+  contacts, so not to one suspended or removed, nor to a device taken out.
+- **Told at once**: 42 bytes from the device it was chosen on to each contact's hosts, and by any device to one heard
+  since that may not know. Else a contact is asked once a day, each at a time of its own. So an estate at rest pays
+  one question a day for each contact, and an older host is asked no oftener.
+- **What a contact gives is hostile**: its length capped, its bytes held to the hash and to the first bytes of a
+  JPEG or a PNG, and decoded only in a window, by `gui/picture_load.h`, where one of more than 512 by 512, that moves,
+  or that is damaged is not drawn. A word older than the one held is taken once it is said twice running, as the
+  newer may have been a device's that was since taken out. Theirs goes when they are removed.
+- **Locally in binary** (sec 1061): `fzn_rpc_picture_list`, `_get`, `_set` and `_clear`, the bytes in parts of
+  8000; `event picture KEY`, or `own`; and `picture-set`, `picture-clear`, `picture-get` and `picture-list`.
+- **One drawing for every view** (`fzn_faces`, `gui/face.h`, a header alone, so a host links nothing more): asked for
+  off the window's thread, once in the program for each picture, at most each half minute however often a view
+  refreshes, and at once on `picture_event`. A desktop's list has the faces too. A host whose own page names the
+  conversation takes the picture from `fzn_conversation_view::face`.
+- **Chosen in the contacts view**, above *Copy my card*: the picture round, who sees it, *Choose a picture...* and
+  *Take it away*; hidden on a node that knows of none.
+
+*Rejected:* a setting of the estate, one cell for all: only an admin may write one (secs 1766, 2168), so a phone that
+is none could not choose. The picture as a file of the library: it would be listed, shared and replicated by rules
+that are about something else. The picture in the card: a card is a code to scan. Drawing it in the daemon, or
+making it small there: no decoder runs there.
+
+**Tests:** `person_picture_test`, `rpc_test`, `settings_registry_test`, `face_test`, `conversations_view_test`,
+`conversation_view_test`, `contacts_view_test`, `call_bar_test`, and `live_picture` with a phone, a tablet that is no
+admin and two contacts. Sabotage: `person-picture-*`, `picture-not-told`, `picture-kept-of-one-removed`,
+`picture-taken-as-given`, `gui-face-*`, `gui-conversations-face-refills`, `gui-conversation-face-alone`,
+`gui-contacts-picture-*`, `gui-call-face-over-nothing`.
+
+**Left:** a group's own picture. The cut is the middle of the picture, and cannot be moved. The rows of a group's
+members and of the call list have no faces yet.

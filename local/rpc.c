@@ -2758,6 +2758,8 @@ static int rest_contacts_row(const uint8_t *msg, size_t len, uint8_t op, situ_vi
 	case FZN_CONTACTS_LOCAL_OP_SHARE_ROW: return fzn_contacts_local_message_body_share_row_view(v, b) == SITU_OK;
 	case FZN_CONTACTS_LOCAL_OP_CARD_ROW: return fzn_contacts_local_message_body_card_row_view(v, b) == SITU_OK;
 	case FZN_CONTACTS_LOCAL_OP_HOST_ROW: return fzn_contacts_local_message_body_host_row_view(v, b) == SITU_OK;
+	case FZN_CONTACTS_LOCAL_OP_PICTURE_ROW: return fzn_contacts_local_message_body_picture_row_view(v, b) == SITU_OK;
+	case FZN_CONTACTS_LOCAL_OP_PICTURE_PART: return fzn_contacts_local_message_body_picture_part_view(v, b) == SITU_OK;
 	default: return 0;
 	}
 }
@@ -8441,6 +8443,116 @@ int fzn_rpc_card_show(fzn_rpc_t *c, const char *display_name, size_t display_nam
 		}
 	}
 	return node_card_show(c, display_name, display_name_len, out);
+}
+
+/* A PERSON'S PICTURE, sec 2225, in binary alone. */
+struct picture_rows {
+	fzn_rpc_picture_row_t *rows;
+	size_t cap, n;
+};
+
+static int rest_picture_row(void *ctx, const uint8_t *msg, size_t len) {
+	struct picture_rows *p = ctx;
+	situ_view_t b;
+	if (!rest_contacts_row(msg, len, FZN_CONTACTS_LOCAL_OP_PICTURE_ROW, &b)) return 0;
+	if (p->n < p->cap) {
+		fzn_rpc_picture_row_t *r = &p->rows[p->n];
+		memcpy(r->key, fzn_contacts_local_picture_row_key_ptr(b), 32);
+		memcpy(r->hash, fzn_contacts_local_picture_row_hash_ptr(b), 32);
+		r->len = fzn_contacts_local_picture_row_len_get(b);
+	}
+	p->n++;
+	return 1;
+}
+
+/* A NODE FROM BEFORE calls each of these malformed, and there is no verb. */
+static int picture_unknown(fzn_rpc_t *c) {
+	return fail(c, FZN_RPC_ERR_UNKNOWN_MSG_TYPE, "this node is of a version without pictures of people");
+}
+
+int fzn_rpc_picture_list(fzn_rpc_t *c, fzn_rpc_picture_row_t *rows, size_t cap, size_t *count) {
+	static const uint8_t ask[] = {FZN_CMD_CONTACTS, FZN_CONTACTS_LOCAL_OP_PICTURES};
+	struct picture_rows p = {rows, cap, 0};
+	int text = 0;
+	*count = 0;
+	const int rc = rest_ask(c, ask, sizeof ask, rest_picture_row, &p, &text);
+	if (text) return picture_unknown(c);
+	if (rc == FZN_RPC_OK) *count = p.n;
+	return rc;
+}
+
+struct picture_parts {
+	uint8_t *out;
+	size_t cap, got, total;
+	uint8_t hash[32];
+};
+
+/* EACH PART after the one before it, all of one picture. */
+static int rest_picture_part(void *ctx, const uint8_t *msg, size_t len) {
+	struct picture_parts *p = ctx;
+	situ_view_t b;
+	if (!rest_contacts_row(msg, len, FZN_CONTACTS_LOCAL_OP_PICTURE_PART, &b)) return 0;
+	const size_t n = fzn_contacts_local_picture_part_bytes_len(b), total = fzn_contacts_local_picture_part_total_get(b);
+	const uint8_t *hash = fzn_contacts_local_picture_part_hash_ptr(b);
+	if (!p->got) {
+		p->total = total;
+		memcpy(p->hash, hash, 32);
+	}
+	if (!n || total != p->total || total > p->cap || fzn_contacts_local_picture_part_from_get(b) != p->got
+	    || n > total - p->got || memcmp(p->hash, hash, 32) != 0)
+		return 0;
+	memcpy(p->out + p->got, fzn_contacts_local_picture_part_bytes_ptr(b), n);
+	p->got += n;
+	return 1;
+}
+
+int fzn_rpc_picture_get(fzn_rpc_t *c, const uint8_t key[32], uint8_t *out, size_t cap, size_t *len) {
+	uint8_t ask[2 + 64];
+	struct picture_parts p;
+	int text = 0;
+	memset(&p, 0, sizeof p);
+	p.out = out;
+	p.cap = cap;
+	*len = 0;
+	ask[0] = FZN_CMD_CONTACTS;
+	ask[1] = FZN_CONTACTS_LOCAL_OP_PICTURE;
+	memcpy(ask + 2, key, 32);
+	memset(ask + 34, 0, 32);
+	const int rc = rest_ask(c, ask, sizeof ask, rest_picture_part, &p, &text);
+	if (text) return picture_unknown(c);
+	if (rc != FZN_RPC_OK) return rc;
+	if (p.got != p.total) return unreadable(c);
+	*len = p.got;
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_picture_set(fzn_rpc_t *c, const uint8_t *bytes, size_t len) {
+	uint8_t ask[2 + 20 + 8000], id[16];
+	if (!bytes || !len) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "there is no picture to set");
+	if (len > FZN_RPC_PICTURE_MAX) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "a person's picture is at most 48 KiB");
+	if (fzn_rpc_entropy(id, sizeof id) != 0) return node_unasked(c, FZN_RPC_ERR_ENTROPY, "no randomness for the picture's id");
+	ask[0] = FZN_CMD_CONTACTS;
+	ask[1] = FZN_CONTACTS_LOCAL_OP_PICTURE_SET;
+	for (size_t at = 0; at < len;) {
+		const size_t n = len - at < 8000 ? len - at : 8000;
+		uint32_t wrote = 0;
+		int text = 0;
+		if (fzn_contacts_local_picture_given_build(ask + 2, sizeof ask - 2, id, (uint16_t)len, (uint16_t)at, bytes + at,
+		                                           (uint32_t)n, &wrote) != SITU_OK)
+			return encode_failed(c);
+		const int rc = rest_ask(c, ask, 2 + wrote, NULL, NULL, &text);
+		if (text) return picture_unknown(c);
+		if (rc != FZN_RPC_OK) return rc;
+		at += n;
+	}
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_picture_clear(fzn_rpc_t *c) {
+	static const uint8_t ask[] = {FZN_CMD_CONTACTS, FZN_CONTACTS_LOCAL_OP_PICTURE_CLEAR};
+	int text = 0;
+	const int rc = rest_ask(c, ask, sizeof ask, NULL, NULL, &text);
+	return text ? picture_unknown(c) : rc;
 }
 
 static int send_in_binary(fzn_rpc_t *c, const char *who, size_t who_len, int attach, const uint8_t *root,

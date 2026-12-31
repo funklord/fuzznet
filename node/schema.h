@@ -89,6 +89,11 @@ int fzn_node_mute_read(const uint8_t *value, size_t len, uint64_t *until, uint64
  * wrong: an hour's mute is never past two. */
 int fzn_node_mute_stands(const uint8_t *value, size_t len, uint64_t now, uint64_t *left);
 
+/* WHICH PICTURE A DEVICE'S PERSON LAST CHOSE THERE, `person/picture`, sec 2225, a
+ * host's own cell read on every host of the user's: the picture's hash in hex, or
+ * `none`, zeros in `hash`. 1 where it reads as one. */
+int fzn_node_picture_word_read(const uint8_t *value, size_t len, uint8_t hash[32]);
+
 /* A CONVERSATION PUT AWAY, `message/away/KEY`, sec 2168, a host's own cell read
  * on every host of the user's: `away T after A of KEY`, T when it was put away,
  * in ms, A when the newest line from another that was there then was written, 0

@@ -32,6 +32,12 @@ enum op : u8 {
 	checked_row  = 156, // an answer: one contact checked
 	check        = 157, // a contact's number to compare, or it said the same or no more, as `get|set contact-check NAME` (sec 2019)
 	check_row    = 158, // an answer: the number, and when the two were found the same
+	pictures      = 137, // whose pictures this host holds, this person's own among them (sec 2225)
+	picture_row   = 138, // an answer: one of them, without its bytes
+	picture       = 139, // one person's picture, unless it is the one the asker holds
+	picture_part  = 140, // an answer: a part of its bytes, in their order
+	picture_set   = 141, // a part of the picture this person chose; the last one sets it
+	picture_clear = 142, // this person's picture taken away
 	asked     = 170, // the users this one asked who have not answered (sec 1986)
 	asked_row = 171, // an answer: one of them
 	remove_named = 172, // a contact removed by this user's name for them, as `remove contact WHO` (sec 2000)
@@ -241,6 +247,41 @@ struct request_send {
 	u8   card[card_len];
 }
 
+// PICTURES, sec 2225. KEY is a contact's root key, or zeros for this person's
+// own. AT the version of the word that says so. HASH and LEN of the bytes,
+// zeros for one who said they have none.
+struct picture_row {
+	u8   key[32];
+	u64  at;
+	u8   hash[32];
+	u16  len;
+}
+
+// HAVE the hash the asker holds, zeros for none: answered with the STATUS
+// alone where that is the picture still, or there is none.
+struct picture_ask {
+	u8   key[32];
+	u8   have[32];
+}
+
+// TOTAL of the picture of HASH, whose bytes from FROM on are BYTES, each part
+// in a message of its own.
+struct picture_part {
+	u8   hash[32];
+	u16  total [min = 1, max = 49152];
+	u16  from;
+	u8   bytes[remaining] max 8000;
+}
+
+// THE SAME OF ONE CHOSEN, by an ID the asker drew for all its parts: which
+// picture it is, by its hash, is the node's to say.
+struct picture_given {
+	u8   id[16];
+	u16  total [min = 1, max = 49152];
+	u16  from;
+	u8   bytes[remaining] max 8000;
+}
+
 struct message {
 	u8   cmd [must_eq = 11];
 	op   op;
@@ -264,6 +305,12 @@ struct message {
 		case op.checked_row: checked_row checked_row;
 		case op.check: check_ask check;
 		case op.check_row: check_row check_row;
+		case op.pictures: nothing pictures;
+		case op.picture_row: picture_row picture_row;
+		case op.picture: picture_ask picture;
+		case op.picture_part: picture_part picture_part;
+		case op.picture_set: picture_given picture_set;
+		case op.picture_clear: nothing picture_clear;
 		case op.asked: nothing asked;
 		case op.asked_row: asked_row asked_row;
 		case op.remove_named: who remove_named;

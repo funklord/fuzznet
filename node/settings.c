@@ -381,9 +381,11 @@ fzn_node_settings_err_t fzn_node_settings_learn(const fzn_node_settings_t *ns,
 	}
 	if (!row_of(ns, cell, rank, row))
 		return FZN_NODE_SETTINGS_BACKEND;
-	return row_save(ns, row, rank, ns->now ? ns->now() : 0u, bytes, len)
-	               ? FZN_NODE_SETTINGS_OK
-	               : FZN_NODE_SETTINGS_BACKEND;
+	if (!row_save(ns, row, rank, ns->now ? ns->now() : 0u, bytes, len))
+		return FZN_NODE_SETTINGS_BACKEND;
+	if (ns->kept)
+		ns->kept(ns->kept_ctx, &s);
+	return FZN_NODE_SETTINGS_OK;
 }
 
 /* THE RANK IN FORCE for `cell`: the highest whose standing setting sets a

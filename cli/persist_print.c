@@ -132,6 +132,8 @@ static const char *slot_words(fzn_persist_slot_t slot, int *known)
 		return "when this node last heard from a host";
 	case FZN_PERSIST_LAST_WAY:
 		return "where a host of this estate was last heard";
+	case FZN_PERSIST_PERSON_PICTURE:
+		return "a contact's picture, or this person's own";
 	case FZN_PERSIST_ROUTING:
 		return "a user's routing manifest: where their hosts may be reached";
 	case FZN_PERSIST_CONTACT_DEVICE:

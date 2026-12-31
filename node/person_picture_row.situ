@@ -1,0 +1,20 @@
+// A person's picture as kept in persist slot FZN_PERSIST_PERSON_PICTURE: a
+// contact's, keyed by their root key, or this person's own, keyed by zeros:
+// project.md sec 2225. node/person_picture.c reads and writes it through the
+// code situ generates from this; `_row`, so that the generated file's name
+// meets no source's (sec 1313).
+//
+// What the schema cannot say and the reader checks: HASH is of the bytes, and
+// zeros where there are none, which is what is kept of a person who has no
+// picture.
+
+target buffer;
+endian big;
+
+struct person_picture {
+	u8   version [must_eq = 1];
+	u64  at;                                // the version of the word that names it, 0 for none said
+	u8   hash[32];
+	u16  bytes_len [max = 49152];
+	u8   bytes[bytes_len];
+}

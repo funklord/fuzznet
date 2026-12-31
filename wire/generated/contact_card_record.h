@@ -7358,6 +7358,458 @@ static inline situ_err_t fzn_contact_card_record_fzn_contact_devices_act_entries
 }
 
 
+/* ---- struct fzn_contact_devices_picture_ask ---- */
+
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_ASK_SIZE_FIXED 34u
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_ASK_SIZE_MIN   34u
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_ASK_SIZE_MAX   34u
+
+/* INVALIDATION: nothing invalidates a fzn_contact_devices_picture_ask view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_contact_card_record_fzn_contact_devices_picture_ask_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_ASK_SIZE_FIXED, out);
+}
+
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_ASK_VERSION_VALUE_MIN 11u
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_ASK_VERSION_VALUE_MAX 11u
+
+/** fzn_contact_devices_picture_ask.version : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_contact_card_record_fzn_contact_devices_picture_ask_version_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_contact_card_record_fzn_contact_devices_picture_ask_version_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+static inline void fzn_contact_card_record_fzn_contact_devices_picture_ask_version_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_ASK_TYPE_VALUE_MIN 86u
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_ASK_TYPE_VALUE_MAX 86u
+
+/** fzn_contact_devices_picture_ask.type : u8  at AbsoluteStatic(0x01)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_contact_card_record_fzn_contact_devices_picture_ask_type_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[1u]);
+}
+static inline uint8_t *fzn_contact_card_record_fzn_contact_devices_picture_ask_type_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 1u);
+}
+static inline void fzn_contact_card_record_fzn_contact_devices_picture_ask_type_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[1u] = (uint8_t)value;
+}
+
+/** fzn_contact_devices_picture_ask.have : u8  at AbsoluteStatic(0x02)
+ * size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_ASK_HAVE_COUNT 32u
+static inline uint8_t *fzn_contact_card_record_fzn_contact_devices_picture_ask_have_ptr(situ_view_t view)
+{
+	return situ_base(view) + 2u;
+}
+
+/** How many bytes a whole `fzn_contact_devices_picture_ask` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_contact_card_record_fzn_contact_devices_picture_ask_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_ASK_SIZE_FIXED;
+	return have >= FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_ASK_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** `fzn_contact_devices_picture_ask` arrives by `import`, so its checks are
+ * `static inline` here rather than external in the `.c`:
+ * another schema importing the same file defines the same
+ * names, and those definitions need not agree.
+ */
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_ASK_VERSION_CHECK 0u
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_ASK_TYPE_CHECK 1u
+static inline situ_err_t fzn_contact_card_record_fzn_contact_devices_picture_ask_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_ASK_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_contact_devices_picture_ask.version [must_eq = 11] */
+	if (fzn_contact_card_record_fzn_contact_devices_picture_ask_version_get(view) != 11) {
+		*which = FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_ASK_VERSION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_contact_devices_picture_ask.type [must_eq = 86] */
+	if (fzn_contact_card_record_fzn_contact_devices_picture_ask_type_get(view) != 86) {
+		*which = FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_ASK_TYPE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return SITU_OK;
+}
+
+static inline situ_err_t fzn_contact_card_record_fzn_contact_devices_picture_ask_validate(situ_view_t view)
+{
+	return fzn_contact_card_record_fzn_contact_devices_picture_ask_check(view, NULL);
+}
+
+
+/* ---- struct fzn_contact_devices_picture ---- */
+
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_SIZE_MIN   43u
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_SIZE_MAX   49195u
+
+/* INVALIDATION: nothing invalidates a fzn_contact_devices_picture view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This struct is a frame: its extent depends on the
+ * data, so the caller supplies the length they have and the bounds
+ * check is made against that. The fields at a static offset are then
+ * constant offsets from the base; the rest resolve through their own
+ * offset functions below.
+ */
+static inline situ_err_t fzn_contact_card_record_fzn_contact_devices_picture_view(const situ_msg_t *msg, uint32_t offset, uint32_t length,
+		situ_view_t *out)
+{
+	if (length < FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_at(msg, offset, length, out);
+}
+
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_VERSION_VALUE_MIN 11u
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_VERSION_VALUE_MAX 11u
+
+/** fzn_contact_devices_picture.version : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_contact_card_record_fzn_contact_devices_picture_version_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_contact_card_record_fzn_contact_devices_picture_version_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+static inline void fzn_contact_card_record_fzn_contact_devices_picture_version_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_TYPE_VALUE_MIN 87u
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_TYPE_VALUE_MAX 87u
+
+/** fzn_contact_devices_picture.type : u8  at AbsoluteStatic(0x01)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_contact_card_record_fzn_contact_devices_picture_type_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[1u]);
+}
+static inline uint8_t *fzn_contact_card_record_fzn_contact_devices_picture_type_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 1u);
+}
+static inline void fzn_contact_card_record_fzn_contact_devices_picture_type_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[1u] = (uint8_t)value;
+}
+
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_STATE_VALUE_MAX 3u
+
+/** fzn_contact_devices_picture.state : u8  at AbsoluteStatic(0x02)
+ * size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_contact_card_record_fzn_contact_devices_picture_state_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[2u]);
+}
+static inline uint8_t *fzn_contact_card_record_fzn_contact_devices_picture_state_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 2u);
+}
+static inline void fzn_contact_card_record_fzn_contact_devices_picture_state_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[2u] = (uint8_t)value;
+}
+
+/** fzn_contact_devices_picture.at : u64  at AbsoluteStatic(0x03)
+ * size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_contact_card_record_fzn_contact_devices_picture_at_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 3u));
+}
+static inline void fzn_contact_card_record_fzn_contact_devices_picture_at_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 3u, (uint64_t)value);
+}
+
+/** fzn_contact_devices_picture.hash : u8  at AbsoluteStatic(0x0B)
+ * size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_HASH_COUNT 32u
+static inline uint8_t *fzn_contact_card_record_fzn_contact_devices_picture_hash_ptr(situ_view_t view)
+{
+	return situ_base(view) + 11u;
+}
+
+/** fzn_contact_devices_picture.bytes : u8  at AbsoluteStatic(0x2B)
+ * size=Bounded(0, 49152) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=Shifting
+ */
+static inline uint32_t fzn_contact_card_record_fzn_contact_devices_picture_bytes_len(situ_view_t view)
+{
+	return situ_min_u32(situ_remaining_u32(view.limit, 43u),
+		situ_remaining_u32(view.limit, 43u));
+}
+static inline uint8_t *fzn_contact_card_record_fzn_contact_devices_picture_bytes_ptr(situ_view_t view)
+{
+	return situ_base(view) + 43u;
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member whose length comes from an earlier field
+ *              writing a different length moves every member after this one
+ *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
+ */
+
+/* No `fzn_contact_devices_picture_required`: it ends where the view ends, so how long one is is the transport's answer rather than the message's.
+ * Framing such a message is the layer below's job -- situ can say what
+ * the bytes mean and not when they have all arrived. */
+
+/** `fzn_contact_devices_picture` arrives by `import`, so its checks are
+ * `static inline` here rather than external in the `.c`:
+ * another schema importing the same file defines the same
+ * names, and those definitions need not agree.
+ */
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_VERSION_CHECK 0u
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_TYPE_CHECK 1u
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_STATE_CHECK 2u
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_BYTES_CHECK 3u
+static inline situ_err_t fzn_contact_card_record_fzn_contact_devices_picture_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+
+	if (view.limit > FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_SIZE_MAX) {
+		/* The trailing run reaches further than the schema
+		 * says it may. No member is at fault -- the frame is
+		 * -- so `*which` says so, as the floor above does. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_contact_devices_picture.version [must_eq = 11] */
+	if (fzn_contact_card_record_fzn_contact_devices_picture_version_get(view) != 11) {
+		*which = FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_VERSION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_contact_devices_picture.type [must_eq = 87] */
+	if (fzn_contact_card_record_fzn_contact_devices_picture_type_get(view) != 87) {
+		*which = FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_TYPE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_contact_devices_picture.state [max = 3] */
+	if (fzn_contact_card_record_fzn_contact_devices_picture_state_get(view) > 3) {
+		*which = FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_STATE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_contact_devices_picture.bytes: its declared cap. The struct's own
+	 * maximum bounds this run only where nothing variable
+	 * precedes it (26.681, decision 0059). */
+	if (situ_remaining_u32(view.limit, 43u) > 49152u) {
+		*which = FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_BYTES_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	return SITU_OK;
+}
+
+static inline situ_err_t fzn_contact_card_record_fzn_contact_devices_picture_validate(situ_view_t view)
+{
+	return fzn_contact_card_record_fzn_contact_devices_picture_check(view, NULL);
+}
+
+
+/* ---- struct fzn_contact_devices_picture_news ---- */
+
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_NEWS_SIZE_FIXED 42u
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_NEWS_SIZE_MIN   42u
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_NEWS_SIZE_MAX   42u
+
+/* INVALIDATION: nothing invalidates a fzn_contact_devices_picture_news view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_contact_card_record_fzn_contact_devices_picture_news_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_NEWS_SIZE_FIXED, out);
+}
+
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_NEWS_VERSION_VALUE_MIN 11u
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_NEWS_VERSION_VALUE_MAX 11u
+
+/** fzn_contact_devices_picture_news.version : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_contact_card_record_fzn_contact_devices_picture_news_version_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_contact_card_record_fzn_contact_devices_picture_news_version_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+static inline void fzn_contact_card_record_fzn_contact_devices_picture_news_version_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_NEWS_TYPE_VALUE_MIN 88u
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_NEWS_TYPE_VALUE_MAX 88u
+
+/** fzn_contact_devices_picture_news.type : u8  at AbsoluteStatic(0x01)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_contact_card_record_fzn_contact_devices_picture_news_type_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[1u]);
+}
+static inline uint8_t *fzn_contact_card_record_fzn_contact_devices_picture_news_type_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 1u);
+}
+static inline void fzn_contact_card_record_fzn_contact_devices_picture_news_type_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[1u] = (uint8_t)value;
+}
+
+/** fzn_contact_devices_picture_news.at : u64  at AbsoluteStatic(0x02)
+ * size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_contact_card_record_fzn_contact_devices_picture_news_at_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 2u));
+}
+static inline void fzn_contact_card_record_fzn_contact_devices_picture_news_at_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 2u, (uint64_t)value);
+}
+
+/** fzn_contact_devices_picture_news.hash : u8  at AbsoluteStatic(0x0A)
+ * size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_NEWS_HASH_COUNT 32u
+static inline uint8_t *fzn_contact_card_record_fzn_contact_devices_picture_news_hash_ptr(situ_view_t view)
+{
+	return situ_base(view) + 10u;
+}
+
+/** How many bytes a whole `fzn_contact_devices_picture_news` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_contact_card_record_fzn_contact_devices_picture_news_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_NEWS_SIZE_FIXED;
+	return have >= FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_NEWS_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** `fzn_contact_devices_picture_news` arrives by `import`, so its checks are
+ * `static inline` here rather than external in the `.c`:
+ * another schema importing the same file defines the same
+ * names, and those definitions need not agree.
+ */
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_NEWS_VERSION_CHECK 0u
+#define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_NEWS_TYPE_CHECK 1u
+static inline situ_err_t fzn_contact_card_record_fzn_contact_devices_picture_news_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_NEWS_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_contact_devices_picture_news.version [must_eq = 11] */
+	if (fzn_contact_card_record_fzn_contact_devices_picture_news_version_get(view) != 11) {
+		*which = FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_NEWS_VERSION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_contact_devices_picture_news.type [must_eq = 88] */
+	if (fzn_contact_card_record_fzn_contact_devices_picture_news_type_get(view) != 88) {
+		*which = FZN_CONTACT_CARD_RECORD_FZN_CONTACT_DEVICES_PICTURE_NEWS_TYPE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return SITU_OK;
+}
+
+static inline situ_err_t fzn_contact_card_record_fzn_contact_devices_picture_news_validate(situ_view_t view)
+{
+	return fzn_contact_card_record_fzn_contact_devices_picture_news_check(view, NULL);
+}
+
+
 /* ---- struct fzn_contact_card_seed ---- */
 
 #define FZN_CONTACT_CARD_RECORD_FZN_CONTACT_CARD_SEED_SIZE_MIN   6u
