@@ -269,14 +269,17 @@ static void test_what_opening_refuses(void)
 	 * build above has written into the buffer before refusing. */
 	CHECK(build(&m), "fixture: the pack again");
 	{
-		size_t at = 1u + 8u + 1u + m.name_len + 4u + 8u + 8u + 1u + 2u + 1u
-		            + m.entries[0].description_len + 1u + (1u + 4u) + (1u + 11u) + 10u + 8u + 1u
+		size_t at = 1u + 8u + 8u + 1u + m.name_len + 4u + 8u + 8u + 1u + 2u + 1u
+		            + m.entries[0].description_len + 1u + (1u + 4u) + (1u + 11u) + 10u + 10u + 8u + 1u
 		            + 6u;
 
 		memcpy(copy, pack, pack_len);
-		fzn_put_be32(copy + at, 0x00ffffffu);
 		CHECK(fzn_sticker_pack_open(pack, pack_len, &back, &data, &data_len)
-		              && !fzn_sticker_pack_open(copy, pack_len, &back, &data, &data_len),
+		              && fzn_get_be32(pack + at) == back.entries[0].renditions[0].offset
+		              && fzn_get_be32(pack + at + 4u) == back.entries[0].renditions[0].len,
+		      "fixture: not the offset of the first rendition");
+		fzn_put_be32(copy + at, 0x00ffffffu);
+		CHECK(!fzn_sticker_pack_open(copy, pack_len, &back, &data, &data_len),
 		      "a rendition past the data area opened");
 	}
 }

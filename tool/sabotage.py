@@ -22569,8 +22569,8 @@ SABOTAGES = [
 	(
 		"journal-spine-entry-per-seq",
 		"node/journal.c",
-		"\tmemcpy(bytes + ((size_t)((seq - 1u) % SPINE_CHUNK) * SPINE_ENTRY), entry, SPINE_ENTRY);",
-		"\tmemcpy(bytes, entry, SPINE_ENTRY);",
+		"\tmemcpy(bytes + ((size_t)((seq - 1u) % SPINE_CHUNK) * SPINE_ENTRY), entries, n * SPINE_ENTRY);",
+		"\tmemcpy(bytes, entries, n * SPINE_ENTRY);",
 		"every kept entry lands on the row's first, so a cut stream answers for one record -- sec 546",
 	),
 	(
@@ -22653,14 +22653,14 @@ SABOTAGES = [
 	(
 		"reconcile-settled-item-not-asked",
 		"node/reconcile.c",
-		"\t\t\tif (fzn_buckets_has(f->b, f->kind, f->ids[f->i]) || settled(filer->settled, SETTLED_ITEM, f->ids[f->i], NULL)) {\n",
-		"\t\t\tif (fzn_buckets_has(f->b, f->kind, f->ids[f->i])) {\n",
+		"\t\t\tif (fzn_buckets_has(f->b, f->kind, listed_id) || settled(filer->settled, SETTLED_ITEM, listed_id, NULL)) {\n",
+		"\t\t\tif (fzn_buckets_has(f->b, f->kind, listed_id)) {\n",
 		"every id a peer lists and no longer has is asked for again every round, for good -- buckets_test, sec 1882",
 	),
 	(
 		'reconcile-settled-bucket-not-listed',
 		'node/reconcile.c',
-		"\t\t\tif (settled(filer->settled, SETTLED_TAKEN, f->page[f->i].digest, f->mine.digest))",
+		"\t\t\tif (settled(filer->settled, SETTLED_TAKEN, listed->digest, f->mine.digest))",
 		"\t\t\tif (0)",
 		'two buckets that never agree are listed whole every round -- buckets_test, sec 1882',
 	),
@@ -22681,8 +22681,8 @@ SABOTAGES = [
 	(
 		'reconcile-settled-passes',
 		'node/reconcile.c',
-		'\treturn s->rows[settled_at(s->rows, s->cap, key)].until > s->now;',
-		'\treturn s->rows[settled_at(s->rows, s->cap, key)].until > 0u;',
+		"\treturn holds(s->rows[settled_at(s->rows, s->cap, key)].until, s->now);",
+		"\treturn s->rows[settled_at(s->rows, s->cap, key)].until > 0u;",
 		'what was noted once is never asked for again -- buckets_test, sec 1882',
 	),
 	(
@@ -22695,21 +22695,21 @@ SABOTAGES = [
 	(
 		'reconcile-bucket-item-is-its-id',
 		'node/reconcile.c',
-		"\t\t\t\tif (memcmp(id, f->ids[f->i], sizeof(id)) != 0) {",
+		"\t\t\t\tif (memcmp(id, listed_id, sizeof(id)) != 0) {",
 		"\t\t\t\tif (0) {",
 		"a peer's changed bytes are filed as the item asked for -- sec 564",
 	),
 	(
 		'reconcile-bucket-passes-gone',
 		'node/reconcile.c',
-		"\t\t\tif (fzn_buckets_gone(f->b, f->kind, f->page[f->i].subject, f->page[f->i].month)) {\n\t\t\t\ttally->passed++;",
+		"\t\t\tif (fzn_buckets_gone(f->b, f->kind, listed->subject, listed->month)) {\n\t\t\t\ttally->passed++;",
 		"\t\t\tif (0) {\n\t\t\t\ttally->passed++;",
 		'a month let go here is fetched from every peer every round -- sec 564',
 	),
 	(
 		'reconcile-bucket-agreeing-is-skipped',
 		'node/reconcile.c',
-		"\t\t\tif (f->mine.count == f->page[f->i].count\n\t\t\t    && memcmp(f->mine.digest, f->page[f->i].digest, FZN_BUCKETS_ID_LEN) == 0)\n\t\t\t\tcontinue;\n",
+		"\t\t\tif (f->mine.count == listed->count\n\t\t\t    && memcmp(f->mine.digest, listed->digest, FZN_BUCKETS_ID_LEN) == 0)\n\t\t\t\tcontinue;\n",
 		"",
 		"every bucket's ids are listed every round, agreeing or not -- sec 564",
 	),
@@ -27016,7 +27016,7 @@ SABOTAGES = [
 	(
 		"reconcile-witness-disagreement-refuses",
 		"node/reconcile.c",
-		"\t\t\tif (memcmp(witnessed[i], bridge[i], FZN_NODE_JOURNAL_SPINE_ENTRY) != 0)\n\t\t\t\treturn FZN_RECONCILE_ERR_CONFLICT;",
+		"\t\t\tif (memcmp(witnessed->entries[i], bridge->entries[i], FZN_NODE_JOURNAL_SPINE_ENTRY) != 0)\n\t\t\t\treturn FZN_RECONCILE_ERR_CONFLICT;",
 		"\t\t\tif (0)\n\t\t\t\treturn FZN_RECONCILE_ERR_CONFLICT;",
 		"a bridge a second peer tells otherwise moves the stream anyway -- sec 557",
 	),
@@ -41418,8 +41418,8 @@ SABOTAGES = [
 	(
 		"sticker-distinct-ids",
 		"sticker/pack.c",
-		"\t\t\t\tif (out->entries[i].id == out->entries[j].id)\n\t\t\t\t\treturn 0;\n",
-		"\t\t\t\tif (0)\n\t\t\t\t\treturn 0;\n",
+		"\tok = ok && (!ids || distinct(ids, count));\n",
+		"\t(void)distinct;\n",
 		"sec 680: a reference names a sticker by id, so two with one id make it ambiguous; sticker_test's repeated-id check catches it",
 	),
 	(
@@ -41446,15 +41446,15 @@ SABOTAGES = [
 	(
 		"sticker-range-in-data",
 		"sticker/pack.c",
-		"\t\tif ((uint64_t)e->renditions[r].offset + e->renditions[r].len > dl)\n",
-		"\t\tif (0 && (uint64_t)e->renditions[r].offset + e->renditions[r].len > dl)\n",
+		" || rd.left || reach > dl)\n",
+		" || rd.left)\n",
 		"sec 680: a rendition past the data area reads bytes the pack does not hold; sticker_test's past-the-data check catches it",
 	),
 	(
 		"sticker-nothing-after",
 		"sticker/pack.c",
-		"\tif (rd.bad || !(b = take(&rd, dl)) || rd.left)\n",
-		"\tif (rd.bad || !(b = take(&rd, dl)))\n",
+		" || rd.left || reach > dl)\n",
+		" || reach > dl)\n",
 		"sec 680: bytes after the data area are no part of the pack, and accepting them makes two packs of one; sticker_test's byte-after check catches it",
 	),
 	(
@@ -45857,8 +45857,8 @@ SABOTAGES = [
 	(
 		"reconcile-taking-not-ended",
 		"node/reconcile.c",
-		"\t\t\tif (filer->taking)\n\t\t\t\tfiler->taking(filer->ctx, f->page[f->i].subject, f->page[f->i].month, 0);\n",
-		"",
+		"\t\t\t\tfiler->taking(filer->ctx, listed->subject, listed->month, 0);",
+		"\t\t\t\t(void)0;",
 		"a bucket taken is never said ended, so what is asked after it is counted against its rule; buckets_test's taking check catches it -- sec 2068",
 	),
 	(
