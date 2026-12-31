@@ -113746,10 +113746,18 @@ signing a removal again that was lost with its maker gone (it would be made by n
 remover gone; a removal beside honest acts; an admin taken out who goes back and removes twenty; a line read in pieces, and
 a stop at every write; forty drawings of removals, additions, votes, partitions, older copies put back and lines heard in
 part, every host equal at the end, and forty with each line read by asks; a line read by asks, claimed heavier, gone silent,
-changed meanwhile, told in part. `group_log_test`: a group kept by an older build. Sabotage: `group-fork-heavier-stands`,
+changed meanwhile, told in part. `group_log_test`: a group kept by an older build. `live_taken_out_stays` (`make
+livecheck-faults`): a knob of the faults build, `FZN_TUNE_GROUP_PUT_SELF_BACK`, has the host of one taken out go back to before
+it at every round, and `FZN_TUNE_GROUP_ACTS_PAGE` cuts an answer short; and in `livecheck-upgrade` with a host of an older
+build, then updated. Sabotage: `group-fork-heavier-stands`,
 `group-weight-counts-removals`, `group-weight-not-by-a-device-out`, `group-weight-counts-admins-first`,
 `group-weight-kept-in-the-row`, `group-weight-old-row-read-anew`, `group-line-not-read-on`, `group-line-places-from-the-start`,
-`group-line-behind-not-said`, `group-line-lie-not-seen`, `group-line-told-past-a-removal`, `group-line-of-another-group`.
+`group-line-behind-not-said`, `group-line-lie-not-seen`, `group-line-told-past-a-removal`, `group-line-of-another-group`,
+`group-line-full-answer-the-end`.
+
+**`live_group_upgrade` says when it is given the wrong build.** It needs one from before sec 2040, and was given whichever worktree was
+at hand, whose passing by of nothing read as a fault of the build under test. One that lists the newcomer's host by the ADD ends it
+with 2 and the revision to build.
 
 **Left:**
 

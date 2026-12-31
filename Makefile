@@ -10158,6 +10158,8 @@ livecheck-upgrade: fuzznetd-faults
 	@test -n "$(OLD_BUILD)" && test -x "$(OLD_BUILD)/fuzznetd" \
 	 || { echo "livecheck-upgrade: OLD_BUILD must name a build of $(UPGRADE_OLD_REV) holding fuzznetd; the Makefile says how" >&2; exit 2; }
 	@TMPDIR=/dev/shm timeout 900 python3 tool/live_group_upgrade.py $(BUILD_DIR)/faults/fuzznetd $(OLD_BUILD)/fuzznetd
+	@# ONE TAKEN OUT WHO PUTS THEMSELVES BACK at a host from before sec 2230.
+	@TMPDIR=/dev/shm timeout 1160 python3 tool/live_taken_out_stays.py $(BUILD_DIR)/faults/fuzznetd $(OLD_BUILD)/fuzznetd
 
 # THE EMBEDDED PROFILE, sec 922: nearly everything off, `FZN_NOTES=1` and its like
 # bringing back what a board needs. Held to what the lean build is held to, and to
@@ -10363,6 +10365,9 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@# A DEVICE A CONTACT NAMES AS THEIRS AND IS NOT, sec 2221: FZN_TUNE_OFFER_ANOTHERS,
 	@# which only this build reads.
 	@TMPDIR=/dev/shm timeout 960 python3 tool/live_device_of_another.py $(BUILD_DIR)/faults/fuzznetd
+	@# A MEMBER TAKEN OUT WHO PUTS THEMSELVES BACK, sec 2230: FZN_TUNE_GROUP_PUT_SELF_BACK
+	@# and _GROUP_ACTS_PAGE, which only this build reads.
+	@TMPDIR=/dev/shm timeout 1160 python3 tool/live_taken_out_stays.py $(BUILD_DIR)/faults/fuzznetd
 	@# A CHANGE'S ROUND THAT MISSED A LIVE SIBLING, sec 1149: R cut off by
 	@# FZN_FAULT_MUTE_FILE, which only this build has.
 	@timeout 330 python3 tool/live_object_missed.py $(BUILD_DIR)/faults/fuzznetd

@@ -31503,6 +31503,13 @@ SABOTAGES = [
 		"an answer about another group is taken for the one asked about; groups_test -- sec 2230",
 	),
 	(
+		"group-line-full-answer-the-end",
+		"node/daemon.c",
+		"\twhile (gt->n_on)\n\t\tif ((*request_len = line_read_begin(gt, gt->on[--gt->n_on], request, cap)) != 0u) {\n",
+		"\twhile (0)\n\t\tif ((*request_len = line_read_begin(gt, gt->on[--gt->n_on], request, cap)) != 0u) {\n",
+		"a group's log longer than an answer is judged by the first of it, and one taken out never hears so; live_taken_out_stays -- sec 2230",
+	),
+	(
 		"group-weight-kept-in-the-row",
 		"node/group_log.c",
 		"\t\tg->weight.members_out = fzn_get_be32(in + at + 4u);\n",

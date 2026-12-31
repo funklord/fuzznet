@@ -23,7 +23,9 @@ BOUNDED FROM INSIDE as live_group_newcomer.py is: one deadline, each daemon
 in its own process group, and every daemon checked gone.
 
 Usage: live_group_upgrade.py FAULTS_FUZZNETD OLD_FUZZNETD. Exit 0 on a pass, 1 on a
-failure, 2 on bad arguments or no OLD_FUZZNETD.
+failure, 2 on bad arguments, no OLD_FUZZNETD, or one that lists D's host by A's
+ADD: a build of sec 2040 or later, which leaves the update nothing to mend. The
+Makefile's UPGRADE_OLD_REV names one that is old enough.
 """
 
 import os
@@ -196,6 +198,12 @@ def main(argv):
 			expect(socks["d"], "d", "add message @club out %s while_old" % ("4d" * 16), "ok")
 			end = time.monotonic() + OLD_LOOK
 			while time.monotonic() < end and not OLD_RE.search(started["b"].log()):
+				# A BUILD THAT IS NOT OLD ENOUGH, told from a fault of the one under
+				# test: any worktree at hand was once named here, and read as one.
+				if keys["d"][:16] in water("b", "club"):
+					print("livecheck: %s lists D's host by A's ADD, so it is of sec 2040 or later: build the Makefile's "
+					      "UPGRADE_OLD_REV and name that" % old_bin, file=sys.stderr)
+					return 2
 				time.sleep(1.0)
 			# EITHER WAY THE OLD BUILD GOES, by which KEYS act won the fork at
 			# the new epoch: A's, which the old B took the secret of where A

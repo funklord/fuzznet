@@ -36943,6 +36943,63 @@ static void group_tend_slice(void)
 		say(FZN_ENTRY_INFO, "node/groups", "%zu group act(s) made tending", tending.made);
 }
 
+/* A HOST OF ONE TAKEN OUT THAT PUTS THEM BACK, sec 2230, by FZN_TUNE_GROUP_PUT_SELF_BACK alone,
+ * which only the faults build reads: the log cut to one place before the removal, and an act
+ * of this host's made there until one hashes lower. What tool/live_taken_out_stays.py runs
+ * for the one taken out. */
+static uint64_t put_back_clock_s;
+static uint64_t put_back_clock(void)
+{
+	return put_back_clock_s;
+}
+
+static int put_back_out(void *ctx, const fzn_contact_device_t *signer, uint64_t *since)
+{
+	(void)ctx;
+	(void)signer;
+	*since = 1u;
+	return 1;
+}
+
+static void group_put_self_back(const uint8_t *id)
+{
+	static uint8_t act[FZN_GROUP_ACT_MAX];
+	static fzn_group_t *g_room; /* 7 MiB, allocated at first use (sec 1826) */
+	fzn_group_t *const g = group_room(&g_room);
+	fzn_node_groups_t mine = node_groups;
+	fzn_contact_device_t me;
+	uint8_t removal[32], made[32];
+	uint32_t p, judged = 0;
+	size_t n = 0, cut = 0;
+	unsigned tries;
+
+	if (!g || !groups_signer(NULL, &me) || fzn_group_log_get(node_apply.store, id, g) != FZN_GROUP_LOG_OK
+	    || fzn_group_is_member(g, me.owner) || (p = group_removal_end(id, g, me.owner)) < 2u
+	    || fzn_group_log_act(&node_groups.log, id, p - 1u, act, sizeof(act), &n) != FZN_GROUP_LOG_OK
+	    || !node_groups.log.hash->hash(node_groups.log.hash->ctx, removal, sizeof(removal), act, n))
+		return;
+	p--;
+	mine.log.out = put_back_out;
+	mine.log.dropped = NULL;
+	mine.acted = NULL;
+	mine.clock = put_back_clock;
+	put_back_clock_s = estate_clock();
+	for (tries = 1u; tries < 400u; tries++, put_back_clock_s++) {
+		if (fzn_group_log_cut_out(&mine.log, id, p, &cut, &judged) != FZN_GROUP_LOG_OK)
+			return;
+		mine.log.out = NULL;
+		if (fzn_node_groups_act(&mine, FZN_GROUP_ACT_HOST, id, me.owner, 0u, 0u, NULL) != FZN_GROUP_LOG_OK
+		    || fzn_group_log_act(&mine.log, id, p, act, sizeof(act), &n) != FZN_GROUP_LOG_OK
+		    || !node_groups.log.hash->hash(node_groups.log.hash->ctx, made, sizeof(made), act, n))
+			return;
+		mine.log.out = put_back_out;
+		if (memcmp(made, removal, sizeof(made)) < 0)
+			break;
+	}
+	say(FZN_ENTRY_WARNING, "node/groups", "TEST: this host put its own person back into group %02x%02x%02x%02x at place %u, "
+	    "%u act(s) signed", id[0], id[1], id[2], id[3], p, tries);
+}
+
 /* THE GROUPS ROUND'S END, once its siblings have answered: what came taken
  * stock of, and this host's duties begun. */
 static void group_settle(struct pull_target *pulls, size_t npulls, uint64_t now)
@@ -36953,6 +37010,13 @@ static void group_settle(struct pull_target *pulls, size_t npulls, uint64_t now)
 		return;
 	for (i = 0; i < n_group_sync_talks; i++)
 		taken += group_sync_talks[i].taken;
+	if (FZN_TUNE("GROUP_PUT_SELF_BACK", 0u, 1u)) {
+		static fzn_group_held_t held;
+
+		if (fzn_group_log_held(node_apply.store, &held) == FZN_GROUP_LOG_OK)
+			for (i = 0; i < held.n; i++)
+				group_put_self_back(held.ids[i]);
+	}
 	group_redo_all();
 	/* THIS HOST'S DUTIES to every group held, sec 627: named among its
 	 * hosts, the epoch's secret drawn, sealed, backfilled, opened. A pass not
