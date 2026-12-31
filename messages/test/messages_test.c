@@ -1037,6 +1037,287 @@ static void test_filed_apart_listed_alike(void)
 	      "B lists X's lines in the order B filed them, not the order X wrote them");
 }
 
+/* A STORE FROM BEFORE MARKS, sec 575: its lines marked once, by the
+ * upgrade. Made here by taking one line's mark and the pass's own flag out
+ * of a store, their rows found as the store finds them. */
+static int index_row_of(const char *what, const uint8_t key[FZN_PUBKEY_LEN], uint8_t row[32])
+{
+	static const char DOMAIN[] = "fuzznet.message.";
+	uint8_t in[sizeof(DOMAIN) - 1u + 8u + FZN_PUBKEY_LEN + 4u];
+	size_t at = sizeof(DOMAIN) - 1u;
+
+	memset(in, 0, sizeof(in));
+	memcpy(in, DOMAIN, at);
+	memcpy(in + at, what, strlen(what));
+	memcpy(in + at + 8u, key, FZN_PUBKEY_LEN);
+	return HASH.hash(HASH.ctx, row, 32u, in, sizeof(in));
+}
+
+/* ---- a contact's line stamped far ahead, sec 2221 ------------------------------ */
+
+#define YEAR_MS 31536000000ull
+/* Written now, by a clock that is right: before it is filed, and after all that was. */
+#define WRITTEN_NOW (clock_ms + 500u)
+
+/* X's lines on `d`, the oldest first, into `out`; how many. */
+static size_t ids_on(device_t *d, uint8_t *out, size_t cap)
+{
+	size_t n = 0, i, from;
+
+	for (from = 0; list(d, X, from, 7u) && count; from += count)
+		for (i = 0; i < count && n < cap; i++)
+			out[n++] = page[i].id[0];
+	for (i = 0; i < n / 2u; i++) {
+		const uint8_t one = out[i];
+
+		out[i] = out[n - 1u - i];
+		out[n - 1u - i] = one;
+	}
+	return n;
+}
+
+static int ids_are(device_t *d, const char *want)
+{
+	uint8_t got[64];
+	size_t n = ids_on(d, got, sizeof(got)), i;
+
+	if (n != strlen(want))
+		return 0;
+	for (i = 0; i < n; i++)
+		if (got[i] != (uint8_t)(want[i] - '0'))
+			return 0;
+	return 1;
+}
+
+static int unread_on(device_t *d, size_t want)
+{
+	size_t n = 0;
+	int over = 0;
+
+	return fzn_messages_unread(&d->m, X, &n, &over) == FZN_MESSAGES_OK && n == want;
+}
+
+/* THE LINE STANDS WHERE IT WAS FILED, its stamp as X wrote it: what comes after it is newer,
+ * and unread once it alone was read. It was the newest for the year it was ahead. */
+static void test_a_stamp_far_ahead(void)
+{
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	uint64_t at = 0;
+
+	setup();
+	CHECK(file_line(&A, 1u, WRITTEN_NOW) && file_line(&A, 5u, clock_ms + YEAR_MS) && file_line(&A, 2u, WRITTEN_NOW)
+	              && write_line(&A, X, FZN_MESSAGE_OUT, 3u, "mine") && file_line(&A, 4u, WRITTEN_NOW),
+	      "fixture: five lines, the second stamped a year ahead");
+	CHECK(ids_are(&A, "15234"), "a line stamped a year ahead does not stand where it was filed");
+	id_of(id, 5u);
+	CHECK(fzn_messages_line_stime(&A.m, X, FZN_MESSAGE_IN, id, &at) && at > clock_ms + YEAR_MS / 2u,
+	      "the stamp of a line put where it was filed is not shown as written");
+	CHECK(fzn_messages_read_up_to(&A.m, X, id) == FZN_MESSAGES_OK && unread_on(&A, 2u),
+	      "what came after a line stamped far ahead counts as read with it");
+	CHECK(fzn_messages_said_at(&A.m, X, &at) == FZN_MESSAGES_OK && at <= clock_ms, "a contact said something in the future");
+	sync_b();
+	CHECK(ids_are(&B, "15234") && unread_on(&B, 2u), "another of the user's hosts puts it elsewhere");
+	/* A DAY AHEAD AT MOST is a clock somewhat wrong, by its stamp as ever. */
+	setup();
+	CHECK(file_line(&A, 1u, clock_ms + FZN_MESSAGE_AHEAD_MAX_MS - 5000u) && file_line(&A, 2u, WRITTEN_NOW) && ids_are(&A, "21"),
+	      "a line stamped within a day ahead is not placed by its stamp");
+}
+
+/* FILED BY BOTH, each at its own time and among other lines: the same place on both once each
+ * has the other's, whichever came first there. */
+static void test_a_far_stamp_filed_twice(void)
+{
+	uint64_t far;
+
+	setup();
+	far = clock_ms + YEAR_MS;
+	CHECK(file_line(&A, 5u, far) && file_line(&A, 1u, WRITTEN_NOW) && file_line(&A, 2u, WRITTEN_NOW) && file_line(&B, 5u, far)
+	              && file_line(&B, 3u, WRITTEN_NOW),
+	      "fixture: one line filed by both");
+	CHECK(ids_are(&B, "53"), "fixture: B alone");
+	sync_a();
+	CHECK(ids_are(&A, "5123"), "a later copy moved a line filed sooner");
+	sync_b();
+	CHECK(ids_are(&B, "5123"), "a line filed sooner by another host does not go back to there");
+	CHECK(unread_on(&A, 4u) && unread_on(&B, 4u), "a line put back is counted other than once");
+	/* THE PAGE AT EVERY OFFSET, the place it left being filled. */
+	{
+		static const uint8_t want[] = { 3u, 2u, 1u, 5u };
+		size_t i;
+		int ok = 1;
+
+		for (i = 0; i < 4u; i++)
+			ok &= list(&B, X, i, 1u) && count == 1u && page[0].id[0] == want[i];
+		CHECK(ok && list(&B, X, 4u, 1u) && count == 0u, "a line put back is listed at the wrong offset");
+	}
+}
+
+/* IN EVERY ORDER, twenty fixed seeds: lines filed by either or both, a third of them stamped
+ * days to a year ahead, the two taking each other's in at random moments. */
+static void test_far_stamps_in_every_order(void)
+{
+	uint8_t a[64], b[64];
+	uint32_t seed, r;
+	size_t n, na, nb, moved = 0;
+	int same = 1, once = 1;
+
+	for (seed = 1u; seed <= 20u; seed++) {
+		uint8_t waiting[8];
+		uint64_t stamp[8];
+		size_t w = 0;
+
+		setup();
+		r = seed * 2654435761u;
+		for (n = 1u; n <= 40u; n++) {
+			uint64_t at = WRITTEN_NOW;
+
+			r = r * 1664525u + 1013904223u;
+			if ((r >> 8) % 3u == 0u)
+				at += FZN_MESSAGE_AHEAD_MAX_MS + (r >> 10) * 1000ull;
+			if ((r >> 4) % 4u == 0u && w < 8u) {
+				/* THE OTHER'S COPY LATER, its first sent to this one alone. */
+				waiting[w] = (uint8_t)n;
+				stamp[w++] = at;
+			}
+			same &= file_line((r >> 16) % 2u ? &A : &B, (uint8_t)n, at);
+			if (w && (r >> 20) % 3u == 0u) {
+				w--;
+				same &= file_line((r >> 24) % 2u ? &A : &B, waiting[w], stamp[w]);
+				moved++;
+			}
+			if ((r >> 27) % 4u == 0u)
+				sync_a();
+			if ((r >> 28) % 5u == 0u)
+				sync_b();
+		}
+		sync_a();
+		sync_b();
+		sync_a();
+		na = ids_on(&A, a, sizeof(a));
+		nb = ids_on(&B, b, sizeof(b));
+		once &= na == 40u && nb == 40u;
+		same &= na == nb && memcmp(a, b, na) == 0;
+	}
+	CHECK(moved > 30u, "fixture: lines filed twice");
+	CHECK(once, "a line filed at either host is not listed once at both");
+	CHECK(same, "two hosts of one user list a conversation in different orders");
+}
+
+/* THE MOVE CUT AT EVERY SAVE: the line listed once, in its place, once the record is taken in
+ * again. More than one chunk of lines between. */
+static void test_a_line_put_back_and_cut(void)
+{
+	static mem_t kept;
+	uint8_t got[64];
+	uint64_t at[2];
+	size_t i, cuts = 0, n;
+	int cut = 1, wrong = 0;
+	long k;
+
+	for (k = 0; cut && k < 64; k++) {
+		setup();
+		CHECK(file_line(&A, 50u, clock_ms + YEAR_MS), "fixture");
+		for (i = 1u; i <= 20u; i++)
+			CHECK(file_line(&B, (uint8_t)i, WRITTEN_NOW), "fixture");
+		CHECK(file_line(&B, 50u, clock_ms + YEAR_MS - 1000u * 21u) && file_line(&B, 21u, WRITTEN_NOW), "fixture");
+		saves_left = k;
+		sync_b();
+		cut = saves_left == 0;
+		saves_left = -1;
+		cuts += (size_t)cut;
+		memcpy(&kept, &B.store, sizeof(kept));
+		device_up(&B, 0x22, 2u);
+		memcpy(&B.store, &kept, sizeof(kept));
+		at[0] = at[1] = 0u;
+		sync_b();
+		n = ids_on(&B, got, sizeof(got));
+		for (i = 0; i < n; i++)
+			wrong += got[i] != (i ? i : 50u);
+		wrong += n != 22u;
+	}
+	CHECK(cuts > 6u && !cut, "fixture: the move cut at each of its saves");
+	CHECK(!wrong, "a line put back where it was filed, cut part way, is listed other than once in its place");
+}
+
+/* A STORE FROM BEFORE: its lines stood by their stamps, and are put where they were filed when
+ * it is opened, a few a step, or at the first line put in among them. */
+static void test_far_stamps_from_before(void)
+{
+	uint8_t nobody[FZN_PUBKEY_LEN], row[32], was[8], now[8];
+	uint64_t left, total;
+	size_t i, j, steps, found;
+	int rebuilt, way;
+
+	for (way = 0; way < 3; way++) {
+		setup();
+		CHECK(fzn_messages_upgrade(&A.m, &rebuilt) == FZN_MESSAGES_OK, "fixture: a store at this layout");
+		CHECK(file_line(&A, 1u, WRITTEN_NOW) && file_line(&A, 2u, WRITTEN_NOW) && file_line(&A, 3u, WRITTEN_NOW)
+		              && file_line(&A, 8u, clock_ms + YEAR_MS) && file_line(&A, 9u, clock_ms + 2u * YEAR_MS),
+		      "fixture");
+		/* THE LAST TWO FILED BETWEEN 1 AND 2, which is what their rows say. */
+		for (j = 8u; j <= 9u; j++) {
+			CHECK(list(&A, X, 9u - j, 1u) && count == 1u && page[0].id[0] == j, "fixture: the line");
+			for (i = 0; i < 8u; i++) {
+				was[i] = (uint8_t)(page[0].written_at >> (56u - 8u * i));
+				now[i] = (uint8_t)((OCTOBER_2026 + 1000u + j) >> (56u - 8u * i));
+			}
+			for (i = found = 0; i < ROWS; i++) {
+				size_t at;
+
+				if (!A.store.rows[i].used || A.store.rows[i].slot != FZN_PERSIST_MESSAGE_LINE)
+					continue;
+				for (at = 0; at + 8u <= A.store.rows[i].len; at++)
+					if (memcmp(A.store.rows[i].bytes + at, was, 8u) == 0) {
+						memcpy(A.store.rows[i].bytes + at, now, 8u);
+						found++;
+						break;
+					}
+			}
+			CHECK(found == 1u, "fixture: the row's time");
+		}
+		memset(nobody, 0, sizeof(nobody));
+		CHECK(index_row_of("aheadv", nobody, row) && mem_remove(&A.store, FZN_PERSIST_MESSAGE_INDEX, row)
+		              && list(&A, X, 0u, 1u) && page[0].id[0] == 9u,
+		      "fixture: a store from before");
+		if (way == 0) {
+			for (steps = 0, left = 1u; left && steps < 50u; steps++)
+				CHECK(fzn_messages_upgrade_step(&A.m, 1u, &left, &total) == FZN_MESSAGES_OK, "a step failed");
+			CHECK(!left, "the steps never end");
+		} else if (way == 1) {
+			CHECK(fzn_messages_upgrade(&A.m, &rebuilt) == FZN_MESSAGES_OK, "the upgrade failed");
+		} else {
+			CHECK(file_line(&A, 7u, OCTOBER_2026 + 1200u) && ids_are(&A, "189723"),
+			      "a line put in among those of a store from before is not in its place");
+			continue;
+		}
+		CHECK(ids_are(&A, "18923"), "the lines of a store from before stand by their far stamps");
+		CHECK(file_line(&A, 4u, WRITTEN_NOW) && ids_are(&A, "189234") && unread_on(&A, 6u), "a line after them is not the newest");
+	}
+}
+
+/* HOW LONG LINES STAY and what a line was changed to, past one stamped far ahead. */
+static void test_far_stamps_do_not_stop_a_walk(void)
+{
+	fzn_message_term_t term;
+	size_t gone = 0, i;
+
+	setup();
+	CHECK(file_line(&A, 1u, WRITTEN_NOW) && file_line(&A, 5u, clock_ms + YEAR_MS) && file_line(&A, 2u, WRITTEN_NOW), "fixture");
+	memset(&term, 0, sizeof(term));
+	term.since = OCTOBER_2026 - 1000u;
+	term.seconds = 60u;
+	A.m.hold_ms = 1u;
+	(void)fzn_messages_fade(&A.m, X, &term, 1u, &gone);
+	clock_ms += 7200000u;
+	for (i = 0; i < 6u && gone < 3u; i++) {
+		size_t one = 0;
+
+		(void)fzn_messages_fade(&A.m, X, &term, 1u, &one);
+		gone += one;
+	}
+	CHECK(gone == 3u && ids_are(&A, ""), "a line stamped far ahead stays past its time, and those after it");
+}
+
 /* A LINE WRITTEN BEFORE EVERY ONE HELD, however many, sec 1987: placed
  * oldest, once. Before, an insertion looked back over a conversation's
  * last 64 (sec 725) and a line written before all of them was appended,
@@ -1800,22 +2081,6 @@ static void test_the_same_line_far_apart(void)
 		}
 		CHECK(total == 71u && ones == 1u, "the rebuilt index does not list the line once");
 	}
-}
-
-/* A STORE FROM BEFORE MARKS, sec 575: its lines marked once, by the
- * upgrade. Made here by taking one line's mark and the pass's own flag out
- * of a store, their rows found as the store finds them. */
-static int index_row_of(const char *what, const uint8_t key[FZN_PUBKEY_LEN], uint8_t row[32])
-{
-	static const char DOMAIN[] = "fuzznet.message.";
-	uint8_t in[sizeof(DOMAIN) - 1u + 8u + FZN_PUBKEY_LEN + 4u];
-	size_t at = sizeof(DOMAIN) - 1u;
-
-	memset(in, 0, sizeof(in));
-	memcpy(in, DOMAIN, at);
-	memcpy(in + at, what, strlen(what));
-	memcpy(in + at + 8u, key, FZN_PUBKEY_LEN);
-	return HASH.hash(HASH.ctx, row, 32u, in, sizeof(in));
 }
 
 static void test_lines_from_before_marks(void)
@@ -6605,6 +6870,12 @@ int main(void)
 	test_a_line_cut_at_every_save();
 	test_a_line_put_in_a_long_conversation();
 	test_the_written_order_window();
+	test_a_stamp_far_ahead();
+	test_a_far_stamp_filed_twice();
+	test_far_stamps_in_every_order();
+	test_a_line_put_back_and_cut();
+	test_far_stamps_from_before();
+	test_far_stamps_do_not_stop_a_walk();
 	test_a_backlog_in_its_place();
 	test_no_reindex_from_a_window();
 	test_the_newest_mark_wins();

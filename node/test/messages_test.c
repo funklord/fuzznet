@@ -786,6 +786,45 @@ static void test_the_typing_word(void)
 	CHECK(!fzn_node_messages_typing_write(1, word, 2u), "a typing word was written past its room");
 }
 
+/* ONE STAMPED A YEAR AHEAD, sec 2221: its conversation is as new as when it came, and no newer than
+ * one somebody else wrote in since. */
+static void test_a_conversation_from_a_wrong_clock(void)
+{
+	uint8_t bob[FZN_PUBKEY_LEN], id[FZN_MESSAGE_ID_LEN];
+	char row[2u * FZN_PUBKEY_LEN + 40u];
+	static fzn_message_t page[1];
+	const char *b, *c;
+	size_t count = 0;
+	uint64_t came;
+	int more = 0;
+
+	setup();
+	memset(bob, 0x62, sizeof(bob));
+	memset(id, 0x41, sizeof(id));
+	CHECK(fzn_contact_add(&A.store_ops, X, "carol", 5u, 1u) == FZN_CONTACT_OK
+	              && fzn_contact_add(&A.store_ops, bob, "bob", 3u, 1u) == FZN_CONTACT_OK,
+	      "fixture: two contacts");
+	clock_ms += 1000u;
+	came = clock_ms;
+	CHECK(fzn_messages_write(&A.nm.m, bob, FZN_MESSAGE_IN, id, came + 31536000000ull, "far", 3u) == FZN_MESSAGES_OK,
+	      "fixture: a line stamped a year ahead");
+	clock_ms += 5000u;
+	id[0] = 0x42u;
+	CHECK(fzn_messages_write(&A.nm.m, X, FZN_MESSAGE_IN, id, clock_ms, "since", 5u) == FZN_MESSAGES_OK, "fixture: a line since");
+	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, "list message newest") && (b = strstr(reply, "6262626262")) != NULL
+	              && (c = strstr(reply, ",text,since")) != NULL && c < b,
+	      "a contact whose clock is a year ahead is first in the list for a year");
+	CHECK(fzn_messages_page(&A.nm.m, bob, 0u, page, 1u, &count, &more) == FZN_MESSAGES_OK && count == 1u
+	              && page[0].stime == came + 31536000000ull && page[0].written_at < came + 5000u,
+	      "fixture: its stamp kept, and when it came");
+	came = page[0].written_at;
+	b = strstr(reply, "6262626262");
+	(void)snprintf(row, sizeof(row), ",%llu,in", (unsigned long long)came);
+	CHECK(b && (c = strstr(b, row)) != NULL && c < b + 2u * FZN_PUBKEY_LEN + 4u && bin_asked(&A, 0x80)
+	              && bin_newest(1, 0x62, 1, came, "far"),
+	      "the time of a line stamped far ahead is not when it came, in the list of conversations");
+}
+
 static void test_every_conversations_newest_line(void)
 {
 	static const char REF[] = "fzn:file/"
@@ -4842,6 +4881,7 @@ int main(void)
 	test_a_read_marks_text();
 	test_the_typing_word();
 	test_every_conversations_newest_line();
+	test_a_conversation_from_a_wrong_clock();
 	test_every_conversations_calls();
 	test_the_stickers_sent_lately();
 	test_the_lines_still_to_settle_in_binary();

@@ -3548,6 +3548,14 @@ static const char *newest_kind(fzn_node_messages_t *nm, const fzn_message_t *p, 
  * newest_rows[0..*rows). What `list message newest` pages through and the
  * binary listing streams (sec 1155) alike. 0, `*why` said, when a list did
  * not read. */
+static uint64_t newest_at(const fzn_message_t *p)
+{
+	/* WHERE IT STANDS, sec 2221: by its stamp, unless that is far ahead of when it came. */
+	const uint64_t at = fzn_message_placed(p->stime, p->written_at);
+
+	return at ? at : 1u;
+}
+
 static int newest_gather(fzn_node_messages_t *nm, size_t *rows_out, const char **why)
 {
 	static fzn_message_t newest[1];
@@ -3571,7 +3579,7 @@ static int newest_gather(fzn_node_messages_t *nm, size_t *rows_out, const char *
 			*why = "a conversation's newest line did not read";
 			return 0;
 		}
-		if (!newest_add(key, got ? (newest[0].stime ? newest[0].stime : 1u) : 0u, &rows)) {
+		if (!newest_add(key, got ? newest_at(&newest[0]) : 0u, &rows)) {
 			*why = "no room to list the conversations";
 			return 0;
 		}
@@ -3675,7 +3683,7 @@ static int newest_line_at(fzn_node_messages_t *nm, size_t r, fzn_node_newest_t *
 	    || !got)
 		return 0;
 	p = &newest[0];
-	o->stime_ms = p->stime;
+	o->stime_ms = fzn_message_placed(p->stime, p->written_at);
 	o->outgoing = p->direction == FZN_MESSAGE_OUT;
 	kind = newest_kind(nm, p, &o->text, &o->text_len);
 	o->kind = kind[0] == 's' ? (kind[1] == 'h' ? FZN_NODE_NEWEST_SHELL : FZN_NODE_NEWEST_STICKER)

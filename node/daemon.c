@@ -12545,6 +12545,36 @@ static int letgo_lost(void *ctx, const uint8_t device[FZN_PUBKEY_LEN])
 	return lost_here(device);
 }
 
+/* A LINE STAMPED FAR AHEAD OF WHEN IT WAS FILED, sec 2221: said once an hour a conversation, as
+ * whoever's clock is wrong writes many. */
+static void line_ahead(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction, uint64_t ahead_ms)
+{
+	static struct {
+		uint8_t contact[FZN_PUBKEY_LEN];
+		uint64_t at;
+	} said[16];
+	static size_t next;
+	const uint64_t now = wall_clock();
+	size_t i;
+
+	(void)ctx;
+	for (i = 0; i < 16u; i++)
+		if (said[i].at && memcmp(said[i].contact, contact, FZN_PUBKEY_LEN) == 0) {
+			if (now >= said[i].at && now - said[i].at < 3600u)
+				return;
+			break;
+		}
+	if (i == 16u)
+		i = next++ % 16u;
+	memcpy(said[i].contact, contact, FZN_PUBKEY_LEN);
+	said[i].at = now;
+	say(FZN_ENTRY_NOTE, "messages",
+	    "a line %s %02x%02x%02x%02x is stamped %llu s after it was filed, by a clock that is wrong: it stands among the "
+	    "lines filed with it, its stamp kept",
+	    direction == FZN_MESSAGE_OUT ? "to" : "from", contact[0], contact[1], contact[2], contact[3],
+	    (unsigned long long)(ahead_ms / 1000u));
+}
+
 static void messages_trim(uint64_t now)
 {
 	static fzn_retain_rule_t rules[FZN_RETAIN_RULES_MAX];
@@ -75271,6 +75301,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					node_messages.m.on_trimmed = lines_trimmed;
 					node_messages.m.on_gone = rule_gone;
 					node_messages.m.lost = letgo_lost;
+					node_messages.m.on_ahead = line_ahead;
 					node_messages.m.hold_ms = FZN_TUNE("LETGO_HOLD_MS", FZN_MESSAGES_HOLD_MS, FZN_MESSAGES_HOLD_MS);
 					node_messages.takes_over = takes_over_line;
 					node_messages.tells_read = tells_read;

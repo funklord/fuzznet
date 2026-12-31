@@ -113217,3 +113217,31 @@ offers its contacts' devices, `FZN_TUNE_OFFER_ANOTHERS`, and one by which V's na
 `group-line-host-added-for-another-passed-over`.
 
 **Left:** what a device held for the wrong contact wrote before it first spoke for itself stays filed under that contact.
+
+**A line stamped a year ahead was its conversation's newest for a year.** Lines stand by their writer's stamp (sec 725), and a
+contact with a wrong clock, or who means it, writes any. All that came after stood above it: read once it had been read, not
+counted, and the list of conversations showed the old line, first of all, for as long. **A line whose stamp is more than
+`FZN_MESSAGE_AHEAD_MAX_MS`, a day, after it was filed counts as written when it was filed** (`fzn_message_placed`), wherever
+order or age is asked: its place, the unread count, the list's newest and its time, what fades, which edit is the last. No
+line is filed before it is written, so this is sec 725's "as written" at its nearest. The stamp stays, and is shown.
+
+- **The same on each of a user's hosts, though two filed it.** The time is the signed one of the record that filed it, which each
+  of them takes in; of several the earliest, so whichever comes first the answer is one of the set of records. A line held
+  is put back when an earlier copy comes, and a cut half way leaves it twice, side by side, shown once and set right by the
+  next copy. Twenty seeds: two hosts, lines filed by either or both, taken in at random moments.
+- **A store from before** has its far-stamped lines put where they were filed, once, in steps at the start, or whole before a line
+  is put in among the others. By what its own row says: where another host filed the line first and that record is gone
+  from the journal, two hosts may go on differing about that one old line.
+- **Nothing that travels changed, nor any row.** An older program that opens the store again puts new lines in by their stamps.
+
+*Rejected:* a stamp cut to the time of filing as it is kept (what the writer said would be gone, and edits, which are matched by
+stamps, with it); the unread count and the list alone mended (the conversation still read wrong).
+
+**Left:** a user's own device with a wrong clock, whose stamp and filing agree; a filing host whose clock is a day or more behind,
+which puts a right line too early.
+
+**Tests:** `messages_test`, from "a contact's line stamped far ahead"; `node/test/messages_test`, the list. Sabotage:
+`message-far-stamp-places`, `message-far-stamp-first-filing-unheard`, `message-far-stamp-moved-not-said`,
+`message-far-stamp-cut-put-twice`, `message-far-stamp-old-store-left`, `message-far-stamp-old-store-in-between`,
+`message-far-stamp-old-store-on-top`, `message-far-stamp-stops-edits`, `message-far-stamp-leads-the-list`,
+`message-far-stamp-shown-in-the-list`.

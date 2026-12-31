@@ -238,7 +238,19 @@ typedef struct fzn_messages {
 	 * for none. */
 	int (*lost)(void *ctx, const uint8_t device[FZN_PUBKEY_LEN]);
 	void *lost_ctx;
+	/* A LINE KEPT WHERE IT WAS FILED, sec 2221, its stamp `ahead_ms` after that: so that a
+	 * host can say whose clock is wrong. NULL for nobody. */
+	void (*on_ahead)(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction, uint64_t ahead_ms);
+	void *on_ahead_ctx;
 } fzn_messages_t;
+
+/* WHEN A LINE COUNTS AS WRITTEN, sec 2221: its writer's stamp, `stime`, unless that is more than
+ * FZN_MESSAGE_AHEAD_MAX_MS after `written_at`, when a host of this user's filed it. No line is
+ * filed before it is written, so such a stamp is a clock that is wrong, and the line stands
+ * where it was filed: put by its stamp, it was the conversation's newest until that time came,
+ * every later line above it was read already, and the list showed none of them. The earliest,
+ * where more than one filed it: the same on all of them once each has the others' records. */
+uint64_t fzn_message_placed(uint64_t stime, uint64_t written_at);
 
 /* One line as a listing gives it. */
 typedef struct fzn_message {
@@ -249,7 +261,8 @@ typedef struct fzn_message {
 	uint8_t direction;
 	/* The latest mark, 0 for none: for an OUT line, still being sent. */
 	uint8_t state;
-	/* The sender's time, and when the device wrote it. */
+	/* The sender's time, and when the device wrote it: the earliest of those that did,
+	 * for a line stamped far ahead. */
 	uint64_t stime;
 	uint64_t written_at;
 	/* Where the device's stream holds its last part: with `device`, the
