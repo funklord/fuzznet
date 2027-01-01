@@ -69076,10 +69076,8 @@ serving paths:
   while she is retired, so what is left is the re-add, and it is not
   done here: a grant is an estate setting keyed by a hash of the stream
   and the grantee, so a node cannot list a contact's grants to withdraw
-  them, and the two ways forward -- withdraw the streams this node knows
-  by name when it applies a removal, or count a grant only when written
-  after the contact's newest incarnation -- each want their own piece of
-  work. In the backlog.
+  them. **Done since**: the position's with sec 1244, and every stream's
+  this host has a record of with sec 2289.
 
 **Tests:** `live_group_hosts` phase a3 -- B makes C's user a contact,
 grants it level 0 of its location, removes it, then grants the group
@@ -69639,10 +69637,10 @@ race was the sharp case: K granted in the moment J removed.
   the pull it hooked (live_group_hosts a4 kept failing until the sweep).
   The hook was taken out, not kept beside the sweep, since nothing could
   tell it apart.
-- **The position's grant alone**: a grant is keyed by a hash of the
+- **The position's grant alone**, here: a grant is keyed by a hash of the
   stream and the grantee, so a node cannot list a contact's grants by
-  stream; the position is the one that matters, and the rest would want
-  the streams store to name its streams.
+  stream. The streams store names its streams since sec 2289, and every
+  one of those goes.
 
 **Tests:** `live_location` phase f -- edda, granted by `location/share-new`,
 removed with no revoke and added back at once, holds none; `live_group_hosts`
@@ -90280,7 +90278,9 @@ holds through its own node, and the hold travels.
   again each period: a nightly backup is one hold written once, the
   monthly maintenance another. A holder that dies leaves nothing holding
   past its window, so no host has to notice that it died; one still
-  working writes its hold again (the same key takes the new window).
+  working writes its hold again (the same key takes the new window). One
+  taken out of the estate holds nothing from then on, its hold of every
+  night among it (sec 2289).
   *Rejected:* a hold that stands until let go, with leases renewed by a
   heartbeat -- a laptop closed mid-backup would keep the machine on until
   somebody noticed, and every renewal is a record carried estate-wide.
@@ -93390,7 +93390,9 @@ visitor's and changes nothing at the door; `any` is nobody's and stays.
 
 **Left:** an estate's login removed at one machine leaves what it might do at another
 one's door, as those settings are each machine's own. Its login is gone there, so it
-lets nobody in meanwhile. Sec 1862's step 3 says rights once for an estate.
+lets nobody in meanwhile. What the estate's rules give it goes, for every machine: a rule
+for it since sec 1871, and its place in each group since sec 2289, which also keeps the
+login that alone manages everything.
 
 **Tests:** `permit_test`, `live_visit` e. Sabotage: two entries.
 
@@ -115346,3 +115348,43 @@ conversation's calls still ring, as they did.
 
 **Tests:** `schema_test`, `messages_test`, `rpc_test`, `conversations_view_test`, `call_bar_test`, `live_quiet`. Sabotage:
 `quiet-*`.
+
+## 2289. What was said of somebody, or by a device, ends with them, 2027-01-01 {#ends-with-them}
+
+Status:  settled 2027-01-01
+Decides: ends-with-them
+
+Looked for after sec 2286, which was one of a kind: state kept after what it was for is gone. Each of these was shown against
+running nodes before it was mended, and each either gave something to somebody who should not have it or came back by itself
+when a name or a person did.
+
+- **What is shared with somebody by name is theirs while they are a contact.** A member of a common group asks a host too (sec
+  630), and was given by that way all that was ever shared with them by name, each note written since they were removed among it;
+  they could tick and add in a list (sec 2195). And a public file, which is every contact's (sec 493), went to every member of a
+  group, a contact or not. Notes, files, and a file sent in a conversation ask now whether they stand (`gives_by_name`). What a
+  group is given goes by who is in it, as before. The rows stay, as sec 454 has it, and count again for one added back.
+- **A login taken away leaves its groups** (sec 1892), as its rules went already: one made anew by that name was in charge
+  again. The login that alone keeps somebody managing everything, by a rule or by a group, is not taken away, and the answer
+  says why.
+- **A device out of the estate holds nothing up**: what it had asked for each night kept another machine waking for good.
+  It counts for nothing at each host as it stands, and a device in charge lets it go.
+- **A retention rule's suspension, and its being kept running, go with the last rule of that id.** An id is its words', so the
+  same rule made again was suspended as it was made. Not while this host, the estate or another of its hosts has that rule.
+- **Every stream granted to a contact is taken back with them**, where it was the position alone (sec 1244): a grant is filed
+  by a hash of its stream's name, and the names are those of the streams a host has records of (`fzn_streams_names`).
+- **What was said of their conversation ends**: put away, kept at the top, marked unread, heard through do
+  not disturb. Added back, they were out of the
+  list with nobody having said so again. **A mute stays**, and hours of its own: it is this user's choice about a person, and being removed and added
+  is no word on that. The host that writes the removal says it, once, for all.
+- **Unread lines of nobody here are in no count** (`list message unread` and its binary twin): no client shows them. They are
+  kept, and counted again for one added back.
+
+*Rejected:* deleting the rows a share is made of, as the person goes: sec 454 decided they stay, and one removed by mistake has
+back what they had. A grant of where somebody is, or a login's power, is not theirs to have back unasked.
+
+*Left:* a grant of a stream no host here has held a record of is not found. A rule on another host's command line is not
+known here, so a suspension for the estate can end while that one goes on. What another kind of rule was told, a named file
+subscribed to or a catalog pulled, stays. And a file sent in a group stays its members' (sec 2286).
+
+**Tests:** `live_no_contact`, `notes_test`, `files_test`, `records_test`, `streams_test`, `admin_test`, and node's
+`messages_test`. Sabotage: `gone-*` from `gone-notes-by-name` on, `streams-named-over`.

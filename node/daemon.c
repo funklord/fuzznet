@@ -27367,8 +27367,9 @@ static void shares_pass(int alone)
 }
 
 /* A GROUP LEFT, or a grantee gone: ended for every device, and the rows here go. */
-static void location_grant_gone(const uint8_t key[FZN_PUBKEY_LEN], const char *why);
 static void line_waits_note(const uint8_t contact[FZN_PUBKEY_LEN], int waits);
+static void stream_grants_gone(const uint8_t key[FZN_PUBKEY_LEN], const char *why);
+static void stream_names_read(void);
 
 static int shares_forget(void *ctx, const uint8_t *id)
 {
@@ -27379,7 +27380,8 @@ static int shares_forget(void *ctx, const uint8_t *id)
 	group_picture_due(id);
 	/* WHERE THIS USER IS, and the code that lets people in, sec 2286: either would count again,
 	 * with nobody saying so, were they added back. */
-	location_grant_gone(id, "a group left");
+	stream_names_read();
+	stream_grants_gone(id, "a group left");
 	(void)fzn_group_code_end(node_apply.store, id);
 	if (notes_on && fzn_notes_share_all(&node_notes.store, &rows, &room, &n) == FZN_NOTES_OK)
 		for (i = 0; i < n; i++)
@@ -29323,6 +29325,36 @@ static void away_before(int kind, const uint8_t name[48])
 	    || (kind != MARK_PIN && away_stands(o)))
 		return;
 	away_lasting(name, kind == MARK_PIN ? "kept at the top" : "muted, having come back by what was said in it");
+}
+
+/* THE CONVERSATION OF `key` IS OF NOBODY HERE ANY MORE, sec 2289: what was said of it is taken
+ * back, each by a word later than any, as a person's own would be. Not its mutes. */
+static void conversation_said_gone(const uint8_t key[FZN_PUBKEY_LEN])
+{
+	/* LET THROUGH AT NIGHT too, sec 2288; a mute and hours of its own stay. */
+	static const int KINDS[] = { MARK_PIN, MARK_UNREAD, MARK_THROUGH };
+	char hex[2u * FZN_PUBKEY_LEN + 1u];
+	const struct mark_one *m;
+	size_t i;
+
+	if (!contact_id || !node_messages.m.store || !node_settings.store)
+		return;
+	if (!away_read_all()) {
+		say(FZN_ENTRY_WARNING, "settings", "what was said of a removed contact's conversation did not read, and stays");
+		return;
+	}
+	hex_of(key, FZN_PUBKEY_LEN, hex);
+	if (away_of((const uint8_t *)hex))
+		away_lasting((const uint8_t *)hex, "no contact's any more");
+	for (i = 0; i < sizeof(KINDS) / sizeof(KINDS[0]); i++)
+		if ((m = mark_of(KINDS[i], (const uint8_t *)hex)) && m->on) {
+			const fzn_node_settings_err_t err = mark_write(KINDS[i], (const uint8_t *)hex, "off", 3u);
+
+			say(err == FZN_NODE_SETTINGS_OK ? FZN_ENTRY_DEBUG : FZN_ENTRY_WARNING, "settings",
+			    "%s of conversation %.12s is off, as it is no contact's any more: %s", MARK_PREFIX[KINDS[i]], hex,
+			    fzn_node_settings_err_str(err));
+			news_round_due = 1;
+		}
 }
 
 /* A LINE OF `contact` ABOUT TO BE LET GO, by hand or after its time, sec 2180. It may be the
@@ -40373,11 +40405,11 @@ static void contact_checked_gone(const uint8_t who[FZN_PUBKEY_LEN])
  * added back -- a position shared with somebody nobody chose again. Told
  * for a removal this host writes, and swept for one it learns, so a grant
  * made in the removal's race goes once the removal reaches its host.
- * The position's grant alone: a node cannot list the streams granted by
- * hash, and the position is the one that matters. */
-static void contact_gone(void *ctx, const uint8_t key[FZN_PUBKEY_LEN])
+ * Of every stream this host has a record of, sec 2289: a grant is filed
+ * by a hash of its stream's name, so one of a stream no host here has
+ * held anything of is not found. */
+static void contact_let_go(const uint8_t key[FZN_PUBKEY_LEN])
 {
-	(void)ctx;
 	contact_checked_gone(key);
 	picture_gone(key);
 	line_waits_note(key, 0);
@@ -40386,23 +40418,84 @@ static void contact_gone(void *ctx, const uint8_t key[FZN_PUBKEY_LEN])
 	if (fzn_contact_asked_drop(node_apply.store, key) != FZN_CONTACT_REQUEST_OK)
 		say(FZN_ENTRY_WARNING, "contact/request", "the request to %.2x%.2x%.2x%.2x, who is no contact any more, would not go: not sent, and tried again",
 		    key[0], key[1], key[2], key[3]);
-	location_grant_gone(key, "no longer a contact");
+	stream_grants_gone(key, "no longer a contact");
 }
 
-static void location_grant_gone(const uint8_t key[FZN_PUBKEY_LEN], const char *why)
+/* A REMOVAL THIS HOST WRITES: what is let go of above, at once, and what was said of the
+ * conversation, which is one of nobody now (sec 2289): kept at the top, marked unread, put away.
+ * Added back, it was still out of the list, with nobody having said so again. A MUTE STAYS: it
+ * is this user's choice about a person, who does not become one to hear by being removed.
+ * By this host alone, whose word every other takes, as the latest: each host saying so as it
+ * hears of the removal could take what was said since they were added back. */
+static void contact_gone(void *ctx, const uint8_t key[FZN_PUBKEY_LEN])
+{
+	(void)ctx;
+	stream_names_read();
+	contact_let_go(key);
+	conversation_said_gone(key);
+}
+
+#define FZND_LOCATION_STREAM "location"
+#define FZND_LOCATION_STREAM_LEN 8u
+
+/* THE STREAMS ANY RECORD IS HELD OF here, and the position, which is granted before the first. */
+static struct stream_name {
+	char name[FZN_STREAM_NAME_MAX];
+	size_t len;
+} *stream_names;
+static size_t n_stream_names, stream_names_cap;
+
+static void stream_name_add(void *ctx, const char *name, size_t len)
+{
+	(void)ctx;
+	if (n_stream_names == stream_names_cap) {
+		const size_t cap = stream_names_cap ? 2u * stream_names_cap : 8u;
+		struct stream_name *more = realloc(stream_names, cap * sizeof(*more));
+
+		if (!more) {
+			say(FZN_ENTRY_ERROR, "stream", "no memory for the names of more than %zu streams: a grant of another stays, "
+			                               "looked for again", n_stream_names);
+			return;
+		}
+		stream_names = more;
+		stream_names_cap = cap;
+	}
+	memcpy(stream_names[n_stream_names].name, name, len);
+	stream_names[n_stream_names++].len = len;
+}
+
+static void stream_names_read(void)
+{
+	n_stream_names = 0;
+	stream_name_add(NULL, FZND_LOCATION_STREAM, FZND_LOCATION_STREAM_LEN);
+	if (node_streams.store && fzn_streams_names(&node_streams, stream_name_add, NULL) != FZN_STREAMS_OK)
+		say(FZN_ENTRY_WARNING, "stream", "the streams held here did not list: only a grant of the position is taken back with a contact");
+}
+
+static void stream_grant_gone(const char *name, size_t name_len, const uint8_t key[FZN_PUBKEY_LEN], const char *why);
+
+static void stream_grants_gone(const uint8_t key[FZN_PUBKEY_LEN], const char *why)
+{
+	size_t i;
+
+	for (i = 0; i < n_stream_names; i++)
+		stream_grant_gone(stream_names[i].name, stream_names[i].len, key, why);
+}
+
+static void stream_grant_gone(const char *name, size_t name_len, const uint8_t key[FZN_PUBKEY_LEN], const char *why)
 {
 	uint8_t cell[STREAM_GRANT_KEY_LEN];
 	unsigned level = 0;
 	char hex[17];
 	int taken = 0;
 
-	if (!stream_granted("location", 8u, key, &level))
+	if (!stream_granted(name, name_len, key, &level))
 		return;
 	/* THIS HOST'S OWN SLOT, a member's grant that could not set the
 	 * estate's (sec 660), and the estate's where this host may. */
-	taken |= fzn_streams_granted(&node_streams, "location", 8u, key, &level) == FZN_STREAMS_OK
-	         && fzn_streams_grant(&node_streams, "location", 8u, key, -1) == FZN_STREAMS_OK;
-	if (node_settings.store && node_settings.estate && stream_grant_key("location", 8u, key, cell)
+	taken |= fzn_streams_granted(&node_streams, name, name_len, key, &level) == FZN_STREAMS_OK
+	         && fzn_streams_grant(&node_streams, name, name_len, key, -1) == FZN_STREAMS_OK;
+	if (node_settings.store && node_settings.estate && stream_grant_key(name, name_len, key, cell)
 	    && fzn_node_settings_write(&node_settings, FZN_SCOPE_ESTATE, node_settings.estate, cell, sizeof(cell), 0,
 	                               NULL, 0u)
 	               == FZN_NODE_SETTINGS_OK) {
@@ -40410,8 +40503,12 @@ static void location_grant_gone(const uint8_t key[FZN_PUBKEY_LEN], const char *w
 		taken = 1;
 	}
 	hex_of(key, 8u, hex);
-	if (taken)
+	if (!taken)
+		return;
+	if (name_len == FZND_LOCATION_STREAM_LEN && memcmp(name, FZND_LOCATION_STREAM, name_len) == 0)
 		say(FZN_ENTRY_INFO, "location", "%s is %s: its position grant taken back", hex, why);
+	else
+		say(FZN_ENTRY_INFO, "stream", "%s is %s: its grant of %.*s taken back", hex, why, (int)name_len, name);
 }
 
 /* AND SWEPT EVERY FZND_GONE_EVERY_S, sec 1244: every subject the roster
@@ -40430,8 +40527,9 @@ static void location_grant_gone(const uint8_t key[FZN_PUBKEY_LEN], const char *w
 #define FZND_GONE_A_TURN 256u
 static void gone_or_not(void *ctx, const uint8_t subject[FZN_PUBKEY_LEN])
 {
+	(void)ctx;
 	if (!fzn_node_admin_contact_stands(running_admin, subject))
-		contact_gone(ctx, subject);
+		contact_let_go(subject);
 }
 
 static void grants_of_the_gone(uint64_t now)
@@ -40441,8 +40539,10 @@ static void grants_of_the_gone(uint64_t now)
 
 	if (!running_admin || !node_streams.store || (!at && last && now < last + FZND_GONE_EVERY_S))
 		return;
-	if (!at)
+	if (!at) {
 		last = now;
+		stream_names_read();
+	}
 	at = fzn_node_roster_walk(&node_roster, at, FZN_TUNE("GONE_A_TURN", FZND_GONE_A_TURN, 65536u),
 	                          gone_or_not, NULL);
 }
@@ -41676,8 +41776,6 @@ static size_t device_local(fzn_origin_t origin, const fzn_request_t *request, ch
  *       no fix is left out.
  *
  * This node's own user only, as the stream verbs are. */
-#define FZND_LOCATION_STREAM "location"
-#define FZND_LOCATION_STREAM_LEN 8u
 
 /* A WORD as a whole number from `lo` to `hi`. */
 static int word_number(const uint8_t *w, size_t n, long long lo, long long hi, long long *out)
@@ -81839,6 +81937,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					node_messages.m.hold_ms = FZN_TUNE("LETGO_HOLD_MS", FZN_MESSAGES_HOLD_MS, FZN_MESSAGES_HOLD_MS);
 					node_messages.takes_over = takes_over_line;
 					node_messages.tells_read = tells_read;
+					node_messages.stands = contact_not_taken_back;
 					node_messages.user = &node_apply.root;
 					node_messages.tells_named = tells_named;
 					node_messages.quiet = quiet_conversation;

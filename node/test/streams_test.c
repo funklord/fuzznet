@@ -260,6 +260,19 @@ static void test_grants_and_levels(void)
 	      "a record with fewer levels did not give its coarsest");
 }
 
+static char names_told[64];
+static size_t n_names_told;
+
+static void name_told(void *ctx, const char *name, size_t len)
+{
+	const size_t at = strlen(names_told);
+
+	(void)ctx;
+	n_names_told++;
+	if (at + len + 2u <= sizeof(names_told))
+		(void)snprintf(names_told + at, sizeof(names_told) - at, "%.*s ", (int)len, name);
+}
+
 /* HUNDREDS, sec 704: 600 hosts' records of one stream listed -- told how
  * many into 64, all into room for them -- where 512 heads of every stream
  * were listed into a fixed table; and 300 grants, past the 256 once held. */
@@ -285,6 +298,13 @@ static void test_hundreds(void)
 	              && fzn_streams_origins(&S, "location", 8u, origins, 600u, &n) == FZN_STREAMS_OK
 	              && n == 600u,
 	      "600 hosts did not say how many into 64, or all list into room for them");
+	/* EACH NAME ONCE, sec 2289, whatever hosts keep a stream of it. */
+	memset(names_told, 0, sizeof(names_told));
+	n_names_told = 0;
+	record(&r, 1u, 1u);
+	CHECK(fzn_streams_keep(&S, "steps", 5u, who, &r) == FZN_STREAMS_OK && fzn_streams_names(&S, name_told, NULL) == FZN_STREAMS_OK
+	              && n_names_told == 2u && strstr(names_told, "location ") && strstr(names_told, "steps "),
+	      "two streams, one of 600 hosts, were not named once each");
 	for (i = 0; i < 300u && granted; i++) {
 		memset(who, 0x60, sizeof(who));
 		who[0] = (uint8_t)(i >> 8);

@@ -3317,6 +3317,27 @@ static int all_digits(const uint8_t *w, size_t w_len)
 	return w_len > 0u;
 }
 
+/* WHETHER THE CONVERSATION `key` IS OF SOMEBODY HERE, sec 2289: a contact, or a group of
+ * `held`, as `unread_held` listed them. */
+static int unread_shown(const fzn_node_messages_t *nm, const fzn_group_held_t *held, const uint8_t *key)
+{
+	size_t i;
+
+	if (!nm->stands || nm->stands(nm->stands_ctx, key))
+		return 1;
+	for (i = 0; i < held->n; i++)
+		if (memcmp(held->ids[i], key, FZN_PUBKEY_LEN) == 0)
+			return 1;
+	return 0;
+}
+
+/* THE GROUPS HELD, once for a whole list: 1, or 0 where they did not read. */
+static int unread_held(const fzn_node_messages_t *nm, fzn_group_held_t *held)
+{
+	memset(held, 0, sizeof(*held));
+	return !nm->stands || fzn_group_log_held(nm->m.store, held) == FZN_GROUP_LOG_OK;
+}
+
 /* `list message unread [FROM]`, sec 1084, fuzzypickles': `ok TOTAL FROM SHOWN
  * KEY,COUNT,MORE ...`, every conversation's unread count in one reply -- a
  * contact's key, or a group's id -- where a client asked `get message WHO unread`
@@ -3326,9 +3347,11 @@ static size_t list_unread(fzn_node_messages_t *nm, size_t from, char *reply, siz
 {
 	static char items[FZN_REPLY_MAX], detail[FZN_REPLY_MAX];
 	size_t limit = fzn_reply_ok_room(cap), n = 0, b, total = 0, shown = 0, used = 0;
+	static fzn_group_held_t held;
 	int k, full = 0;
 
-	if (!conversations_listed(nm, &n))
+	fzn_group_held_free(&held);
+	if (!conversations_listed(nm, &n) || !unread_held(nm, &held))
 		return say(reply, cap, FZN_REPLY_ERROR, "the conversations did not list");
 	for (b = 0; b < n; b++) {
 		const uint8_t *contact = buckets[b].subject;
@@ -3337,6 +3360,8 @@ static size_t list_unread(fzn_node_messages_t *nm, size_t from, char *reply, siz
 		int more = 0;
 
 		if (b > 0 && memcmp(buckets[b - 1u].subject, contact, FZN_PUBKEY_LEN) == 0)
+			continue;
+		if (!unread_shown(nm, &held, contact))
 			continue;
 		/* EVERY CONVERSATION COUNTED for TOTAL; those from FROM shown while
 		 * they fit, the rest the next page's. */
@@ -3904,16 +3929,18 @@ int fzn_node_messages_unread_each(fzn_node_messages_t *nm,
                                                size_t count, int more),
                                   void *ctx)
 {
+	static fzn_group_held_t held;
 	size_t n = 0, b;
 
-	if (!nm || !each || !conversations_listed(nm, &n))
+	fzn_group_held_free(&held);
+	if (!nm || !each || !conversations_listed(nm, &n) || !unread_held(nm, &held))
 		return 0;
 	for (b = 0; b < n; b++) {
 		const uint8_t *contact = buckets[b].subject;
 		size_t count = 0;
 		int more = 0;
 
-		if (b > 0 && memcmp(buckets[b - 1u].subject, contact, FZN_PUBKEY_LEN) == 0)
+		if ((b > 0 && memcmp(buckets[b - 1u].subject, contact, FZN_PUBKEY_LEN) == 0) || !unread_shown(nm, &held, contact))
 			continue;
 		if (fzn_messages_unread(&nm->m, contact, &count, &more) != FZN_MESSAGES_OK)
 			return 0;

@@ -485,6 +485,35 @@ static int head_walked(void *arg, const uint8_t subject[FZN_PUBKEY_LEN])
 	return 1;
 }
 
+fzn_streams_err_t fzn_streams_names(const fzn_streams_t *s, void (*fn)(void *ctx, const char *name, size_t name_len),
+                                    void *ctx)
+{
+	struct heads_walk w;
+	size_t i, k, n = 0;
+
+	if (!usable(s) || !fn)
+		return FZN_STREAMS_ERR_MALFORMED;
+	memset(&w, 0, sizeof(w));
+	w.s = s;
+	if (!fzn_persist_each(s->store, FZN_PERSIST_STREAM_HEAD, head_walked, &w) || w.failed) {
+		free(w.rows);
+		return FZN_STREAMS_ERR_BACKEND;
+	}
+	/* ONE A NAME, many hosts keeping a stream of it: the names told are kept at the front. */
+	for (i = 0; i < w.n; i++) {
+		for (k = 0; k < n; k++)
+			if (w.rows[k].name_len == w.rows[i].name_len && memcmp(w.rows[k].name, w.rows[i].name, w.rows[i].name_len) == 0)
+				break;
+		if (k < n)
+			continue;
+		w.rows[n] = w.rows[i];
+		fn(ctx, w.rows[n].name, w.rows[n].name_len);
+		n++;
+	}
+	free(w.rows);
+	return FZN_STREAMS_OK;
+}
+
 /* Whether streams rule `r` reaches `h`'s records: whose, and its text
  * within the stream's name. */
 static int rule_reaches(const fzn_retain_rule_t *r, const struct head_row *h)

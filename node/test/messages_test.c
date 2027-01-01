@@ -680,6 +680,13 @@ static int bin_put(void *ctx, const uint8_t *msg, size_t len)
 	return 1;
 }
 
+static int nobody_stands(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN])
+{
+	(void)ctx;
+	(void)contact;
+	return 0;
+}
+
 static int bin_asked(device_t *d, uint8_t op)
 {
 	const uint8_t req[2] = { 0x0a, op };
@@ -914,6 +921,12 @@ static void test_every_conversations_newest_line(void)
 	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, "list message unread") && bin_asked(&A, 0x81)
 	              && bin.n >= 1u && (size_t)atoi(reply + 3) == bin.n - 1u && bin.m[bin.n - 1u][0] == 0x13,
 	      "the unread counts in binary were not one a conversation, then an ok");
+	/* NOBODY'S ANY MORE, sec 2289: counted in neither. */
+	A.nm.stands = nobody_stands;
+	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, "list message unread") && replied("ok 0 0 0") && bin_asked(&A, 0x81) && bin.n == 1u
+	              && bin.m[0][0] == 0x13,
+	      "the lines of nobody here were counted unread");
+	A.nm.stands = NULL;
 	CHECK(bin_asked(&A, 0x99) && bin.n == 1u && bin.m[0][0] == 0x13 && bin.m[0][1] == 2,
 	      "no such listing was not malformed");
 

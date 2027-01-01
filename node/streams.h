@@ -171,6 +171,11 @@ uint64_t fzn_streams_next(const fzn_streams_t *s, const char *name, size_t name_
 fzn_streams_err_t fzn_streams_origins(const fzn_streams_t *s, const char *name, size_t name_len,
                                       uint8_t (*out)[32], size_t cap, size_t *count);
 
+/* EACH STREAM'S NAME any host's records are held of here, once, to `fn`, sec 2289. A grant is
+ * filed by a hash of its stream's name, so whoever is to take every one back asks by these. */
+fzn_streams_err_t fzn_streams_names(const fzn_streams_t *s, void (*fn)(void *ctx, const char *name, size_t name_len),
+                                    void *ctx);
+
 /* `origin`'s record `seq` in `name`. ABSENT when it is not kept, never
  * kept, or overwritten. */
 fzn_streams_err_t fzn_streams_get(const fzn_streams_t *s, const char *name, size_t name_len,

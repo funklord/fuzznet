@@ -10153,6 +10153,9 @@ endif
 	@# DO NOT DISTURB, on every device of a person's, sec 2288.
 	@$(if $(GROUPS_ON),TMPDIR=/dev/shm timeout 900 python3 tool/live_quiet.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet,echo \
 	  "livecheck: do not disturb SKIPPED -- this build has no groups")
+	@# WHAT WAS SAID OF SOMEBODY, OR BY A DEVICE, ENDS WITH THEM, sec 2289.
+	@$(if $(GROUPS_ON),TMPDIR=/dev/shm timeout 900 python3 tool/live_no_contact.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet,echo \
+	  "livecheck: what ends with somebody SKIPPED -- this build has no groups")
 	@# WHAT A GROUP'S PEOPLE CALL THEMSELVES, sec 2267.
 	@$(if $(GROUPS_ON),TMPDIR=/dev/shm timeout 900 python3 tool/live_member_name.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet,echo \
 	  "livecheck: what people call themselves SKIPPED -- this build has no groups")
