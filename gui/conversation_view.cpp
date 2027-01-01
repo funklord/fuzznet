@@ -20,6 +20,7 @@
 #include "later_when.h"
 #include "line_people.h"
 #include "poll_view.h"
+#include "line_styles.h"
 #include "line_words.h"
 #include "open_way.h"
 #include "conversation_export.h"
@@ -151,6 +152,10 @@ extern "C" {
  * that the unread begin there. */
 #define ROLE_DAY (Qt::UserRole + 45)
 #define ROLE_UNREAD (Qt::UserRole + 46)
+/* WHERE A LINE'S OWN WORDS BEGIN in its row and in its bubble, sec 2273: what emphasis is read
+ * in. Invalid for what is no words of somebody's -- a call, a file's name, a sticker. */
+#define ROLE_ROW_WORDS (Qt::UserRole + 48)
+#define ROLE_BODY_WORDS (Qt::UserRole + 49)
 
 /* A PICTURE'S SIZE AS DRAWN, sec 1767, in the view's own pixels. */
 #define ROLE_PICTURE (Qt::UserRole + 43)
@@ -206,7 +211,7 @@ public:
 		const QFontMetrics fm(option.font);
 		const QFontMetrics fs(small(option.font));
 		const QString body = index.data(ROLE_BODY).toString(), meta = index.data(ROLE_META).toString();
-		const QSize text = words_size(option.font, most > 40 ? most : 40, body);
+		const QSize text = words_size(option.font, most > 40 ? most : 40, body, styles_of(index, ROLE_BODY_WORDS, body));
 		const bool icon = !index.data(Qt::DecorationRole).isNull();
 		int w = text.width() > fs.horizontalAdvance(meta) ? text.width() : fs.horizontalAdvance(meta);
 
@@ -229,12 +234,13 @@ public:
 			QStyleOptionViewItem line = option;
 
 			line.rect.setTop(line.rect.top() + over(option, index));
-			if (!marked) {
+			const auto styles = styles_of(index, ROLE_ROW_WORDS, index.data(Qt::DisplayRole).toString());
+			if (!marked && styles.isEmpty()) {
 				QStyledItemDelegate::paint(p, line, index);
 				return;
 			}
 			initStyleOption(&line, index);
-			fzn_paint_found(p, line, looked_for, 0);
+			fzn_paint_found(p, line, marked ? looked_for : QString(), 0, styles);
 			return;
 		}
 		const QRect b = bubble(option, index);
@@ -261,6 +267,7 @@ public:
 		p->setPen(colours.ink);
 		{
 			QTextLayout words(index.data(ROLE_BODY).toString(), option.font);
+			words.setFormats(styles_of(index, ROLE_BODY_WORDS, words.text()));
 			(void)lay_out(words, at.width());
 			words.draw(p, at.topLeft(), marked ? fzn_found_in(words.text(), looked_for, colours.ink, colours.fill)
 			                                   : QVector<QTextLayout::FormatRange>());
@@ -276,7 +283,7 @@ public:
 		const int above = over(option, index);
 
 		if (!narrow)
-			return QStyledItemDelegate::sizeHint(option, index) + QSize(0, above);
+			return QStyledItemDelegate::sizeHint(option, index) + QSize(0, above + taller(option, index));
 		return QSize(across_now(option), bubble(option, index).height() + GAP + above);
 	}
 
@@ -290,6 +297,32 @@ protected:
 	}
 
 private:
+	static QVector<QTextLayout::FormatRange> styles_of(const QModelIndex &index, int role, const QString &text)
+	{
+		const QVariant from = index.data(role);
+
+		return from.isValid() ? fzn_line_styles(text, from.toInt()) : QVector<QTextLayout::FormatRange>();
+	}
+	/* HOW MUCH TALLER A DESKTOP'S ROW IS for the emphasis in it, sec 2273: bold words are wider
+	 * and wrap sooner than the style, which knows of none, measures. */
+	int taller(const QStyleOptionViewItem &option, const QModelIndex &index) const
+	{
+		QString text = index.data(Qt::DisplayRole).toString();
+		const auto styles = styles_of(index, ROLE_ROW_WORDS, text);
+
+		if (styles.isEmpty())
+			return 0;
+		QStyleOptionViewItem opt = option;
+		initStyleOption(&opt, index);
+		opt.rect = QRect(0, 0, across_now(option), QWIDGETSIZE_MAX);
+		const QStyle *style = opt.widget ? opt.widget->style() : QApplication::style();
+		const int margin = style->pixelMetric(QStyle::PM_FocusFrameHMargin, nullptr, opt.widget) + 1;
+		const int room = style->subElementRect(QStyle::SE_ItemViewItemText, &opt, opt.widget).width() - 2 * margin;
+		QTextLayout words(text.replace(QLatin1Char('\n'), QChar::LineSeparator), opt.font);
+		const qreal plain = fzn_lay_row(words, opt, room, {});
+
+		return qMax(0, qCeil(fzn_lay_row(words, opt, room, styles) - plain));
+	}
 	/* THE WORDS LAID OUT within `width`, at their word boundaries -- and a
 	 * word wider than the bubble broken anywhere (sec 2015): a pasted card
 	 * or a link is one word, Qt::TextWordWrap let it run past the bubble,
@@ -326,27 +359,31 @@ private:
 	mutable QHash<QString, QSize> m_measured;
 	mutable QFont m_measured_font;
 	mutable int m_measured_width = -1;
-	QSize words_size(const QFont &font, int width, const QString &body) const
+	QSize words_size(const QFont &font, int width, const QString &body,
+	                 const QVector<QTextLayout::FormatRange> &styles) const
 	{
 		if (width != m_measured_width || font != m_measured_font) {
 			m_measured.clear();
 			m_measured_font = font;
 			m_measured_width = width;
 		}
-		const auto had = m_measured.constFind(body);
+		const QString key = styles.isEmpty() ? body : body + QChar::Null;
+		const auto had = m_measured.constFind(key);
 		if (had != m_measured.constEnd())
 			return *had;
-		const QSize is = measure(font, width, body);
-		m_measured.insert(body, is);
+		const QSize is = measure(font, width, body, styles);
+		m_measured.insert(key, is);
 		return is;
 	}
-	static QSize measure(const QFont &font, int width, const QString &body)
+	static QSize measure(const QFont &font, int width, const QString &body,
+	                     const QVector<QTextLayout::FormatRange> &styles)
 	{
 		/* NO WORDS, A LINE'S HEIGHT, as Qt::TextWordWrap measured them: a
 		 * sticker's bubble keeps its room for the time beneath. */
 		if (body.isEmpty())
 			return QSize(0, QFontMetrics(font).height());
 		QTextLayout words(body, font);
+		words.setFormats(styles);
 		const QSizeF is = lay_out(words, width);
 		return QSize(qCeil(is.width()), qCeil(is.height()));
 	}
@@ -1048,6 +1085,21 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 		typing_edited();
 		m_names->look();
 	});
+	/* EMPHASIS BY THE KEYS other programs have for it, sec 2273: its marks put round what is
+	 * chosen, or taken away again. */
+	const struct {
+		const char *keys;
+		char mark;
+	} marks[] = { { "Ctrl+B", '*' }, { "Ctrl+I", '_' }, { "Ctrl+Shift+X", '~' }, { "Ctrl+E", '`' } };
+	for (const auto &m : marks) {
+		auto *key = new QShortcut(QKeySequence(QLatin1String(m.keys)), m_text, nullptr, nullptr, Qt::WidgetShortcut);
+		const QChar mark = QLatin1Char(m.mark);
+
+		connect(key, &QShortcut::activated, this, [this, mark]() {
+			fzn_style_put(m_text->textCursor(), mark, [this](const QTextCursor &at) { m_text->setTextCursor(at); });
+		});
+	}
+	m_text->setToolTip(tr("*bold* (Ctrl+B), _italic_ (Ctrl+I), ~struck out~ (Ctrl+Shift+X), `as typed` (Ctrl+E)"));
 	m_names = new fzn_name_list(this, m_text);
 	m_names->on_people([this]() -> const QVector<fzn_rpc_person_t> & { return people(m_names->isHidden()); });
 	qtkit_choose_by_screen_reader(m_names, [this](const QModelIndex &at) { (void)m_names->take(at.row()); });
@@ -1161,7 +1213,7 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	m_typing = fzn_plain_label(this);
 	m_typing->hide();
 	col->addWidget(m_typing);
-	col->addWidget(m_named);
+	col->addWidget(m_named, 0, Qt::AlignHCenter);
 	col->addWidget(m_below, 0, Qt::AlignRight);
 	col->addWidget(m_notice);
 	col->addWidget(m_picker);
@@ -1983,6 +2035,10 @@ QListWidgetItem *fzn_conversation_view::line_item(const fzn_rpc_group_line_t &h,
 	item->setData(ROLE_IN, !l->outgoing);
 	item->setData(ROLE_BODY, l->outgoing || !about.group ? said : QStringLiteral("%1\n%2").arg(writer, said));
 	item->setData(ROLE_META, when_words(now, l->stime) + state);
+	if (item->data(ROLE_FILE).toByteArray().isEmpty() && item->data(ROLE_STICKER).toByteArray().isEmpty()) {
+		item->setData(ROLE_ROW_WORDS, (int)(item->text().size() - state.size() - said.size()));
+		item->setData(ROLE_BODY_WORDS, (int)(item->data(ROLE_BODY).toString().size() - said.size()));
+	}
 	return item;
 }
 
@@ -4641,7 +4697,8 @@ bool fzn_conversation_view::show_older()
 			continue;
 		QListWidgetItem *again = line_item(m_held->lines[*one], about, now);
 		item->setText(again->text());
-		item->setData(ROLE_BODY, again->data(ROLE_BODY));
+		for (const int role : { ROLE_BODY, ROLE_ROW_WORDS, ROLE_BODY_WORDS })
+			item->setData(role, again->data(role));
 		delete again;
 	}
 	/* THE PAGE'S ROWS, oldest at the top, above what is shown. */

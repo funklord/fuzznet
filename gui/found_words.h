@@ -85,10 +85,32 @@ inline QVector<QTextLayout::FormatRange> fzn_found_in(const QString &text, const
 	return out;
 }
 
+/* THE WORDS OF AN ITEM VIEW'S ROW LAID OUT in `room`, as the style wraps them, `styles` in
+ * them; how tall they are. */
+inline qreal fzn_lay_row(QTextLayout &layout, const QStyleOptionViewItem &opt, int room,
+                         const QVector<QTextLayout::FormatRange> &styles)
+{
+	QTextOption how(Qt::AlignLeft | Qt::AlignTop);
+	qreal y = 0;
+
+	how.setWrapMode(opt.features & QStyleOptionViewItem::WrapText ? QTextOption::WordWrap : QTextOption::ManualWrap);
+	layout.setTextOption(how);
+	layout.setFormats(styles);
+	layout.beginLayout();
+	for (QTextLine line = layout.createLine(); line.isValid(); line = layout.createLine()) {
+		line.setLineWidth(room);
+		line.setPosition(QPointF(0, y));
+		y += line.height();
+	}
+	layout.endLayout();
+	return y;
+}
+
 /* AN ITEM VIEW'S ROW as the style draws it, `opt` filled, with what was looked
- * for marked from its `from`th character on. The style draws all but the words,
- * which keep their room; they are drawn over it as it lays them out. */
-inline void fzn_paint_found(QPainter *p, const QStyleOptionViewItem &opt, const QString &looked_for, int from)
+ * for marked from its `from`th character on, and `styles` in its words (sec 2273). The style
+ * draws all but the words, which keep their room; they are drawn over it as it lays them out. */
+inline void fzn_paint_found(QPainter *p, const QStyleOptionViewItem &opt, const QString &looked_for, int from,
+                            const QVector<QTextLayout::FormatRange> &styles = {})
 {
 	const QWidget *w = opt.widget;
 	const QStyle *style = w ? w->style() : QApplication::style();
@@ -100,7 +122,7 @@ inline void fzn_paint_found(QPainter *p, const QStyleOptionViewItem &opt, const 
 	             ground = opt.palette.color(group, chosen ? QPalette::Highlight : QPalette::Base);
 	QVector<QTextLayout::FormatRange> marked = fzn_found_in(opt.text.mid(from), looked_for, ink, ground);
 
-	if (marked.isEmpty()) {
+	if (marked.isEmpty() && styles.isEmpty()) {
 		style->drawControl(QStyle::CE_ItemViewItem, &opt, p, w);
 		return;
 	}
@@ -114,20 +136,9 @@ inline void fzn_paint_found(QPainter *p, const QStyleOptionViewItem &opt, const 
 
 	const int margin = style->pixelMetric(QStyle::PM_FocusFrameHMargin, nullptr, w) + 1;
 	const QRect room = style->subElementRect(QStyle::SE_ItemViewItemText, &opt, w).adjusted(margin, 0, -margin, 0);
-	QTextOption how(Qt::AlignLeft | Qt::AlignTop);
 	QString text = opt.text;
 	QTextLayout layout(text.replace(QLatin1Char('\n'), QChar::LineSeparator), opt.font);
-	qreal y = 0;
-
-	how.setWrapMode(opt.features & QStyleOptionViewItem::WrapText ? QTextOption::WordWrap : QTextOption::ManualWrap);
-	layout.setTextOption(how);
-	layout.beginLayout();
-	for (QTextLine line = layout.createLine(); line.isValid(); line = layout.createLine()) {
-		line.setLineWidth(room.width());
-		line.setPosition(QPointF(0, y));
-		y += line.height();
-	}
-	layout.endLayout();
+	const qreal y = fzn_lay_row(layout, opt, room.width(), styles);
 	p->save();
 	p->setClipRect(opt.rect);
 	p->setPen(ink);

@@ -22,6 +22,7 @@
 #include "../line_people.h"
 #include "../poll_view.h"
 #include "../found_words.h"
+#include "../line_styles.h"
 #include "../day_words.h"
 #include "../allow_way.h"
 #include "../open_way.h"
@@ -53,6 +54,7 @@
 #include <QClipboard>
 #include <QInputMethodQueryEvent>
 #include <QPlainTextEdit>
+#include <QShortcut>
 #include <QThread>
 #include <QApplication>
 #include <QVBoxLayout>
@@ -903,6 +905,13 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		                        BOB ",@crew:anna," ID1 ",in,-,1700005600000,1700005600000,1,hello\n");
 	if (crew_on == 4 && !strcmp(line, "list message @crew 0"))
 		return (size_t)snprintf(reply, cap, "ok 0 1 0 " BOB ",@crew:anna," ID3 ",in,-,1700005800000,1700005800000,1,ask\n");
+	/* EMPHASIS, sec 2273: anna's line, and the same without. */
+	if (crew_on == 9 && !strcmp(line, "list message @crew 0"))
+		return (size_t)snprintf(reply, cap,
+		                        "ok 0 2 0 " BOB ",@crew," ID2 ",out,delivered,1700005900000,1700005900000,1,"
+		                        "so%%20_just_%%20`make%%20*all*`%%20and%%20~no~%%20more "
+		                        BOB ",@crew:anna," ID1 ",in,-,1700005600000,1700005600000,1,"
+		                        "Bring%%20*warm%%20woollen%%20mittens%%20and%%20many%%20more*%%20tomorrow\n");
 	/* POLLS, sec 2272: anna's of one answer each, which bob and she have voted in, she twice,
 	 * and which she says again in other words; and one of this user's of several. At 6 this
 	 * user has voted; at 7 bob has said it over, which is not his to say; at 8 anna has,
@@ -3596,6 +3605,7 @@ int main(int argc, char **argv)
 		f.resize(320, 480);
 		f.show();
 		CHECK(f.open("pia") && pictures_until([&f]() { return f.pictured(0) && bmp_reads > 0; }), "a picture here was not drawn on its line");
+		CHECK(!f.findChild<QListWidget *>()->item(0)->data(Qt::UserRole + 48).isValid(), "emphasis was read in a file's name");
 		CHECK(!f.pictured(1) && bmp_reads == 1, "what is no picture was drawn, or read past its start");
 		CHECK(pictures_fetched == "c" && !f.pictured(2) && !f.pictured(3),
 		      "what was fetched unasked is not the one picture small enough");
@@ -4944,6 +4954,156 @@ int main(int argc, char **argv)
 		CHECK(found("Vi ses p\xc3\xa5 \xc3\x85land \xf0\x9f\x91\x8b", "\xc3\xa5land") == QStringList({ "\xc3\x85land" }), "a word past ASCII was not marked");
 		CHECK(found("don't stop", "don't") == QStringList({ "don't" }) && found("nothing here", "way").isEmpty() && found("way", "").isEmpty(),
 		      "an apostrophe split a word, or what was not looked for was marked");
+	}
+	/* EMPHASIS, sec 2273: what is, and what only has such a mark in it. */
+	{
+		const auto said = [](const char *text, int from = 0) {
+			QStringList out;
+			const QString t = QString::fromUtf8(text);
+
+			for (const auto &r : fzn_line_styles(t, from))
+				out << (r.format.fontWeight() == QFont::Bold ? "b:"
+				        : r.format.fontItalic()             ? "i:"
+				        : r.format.fontStrikeOut()          ? "s:"
+				        : r.format.fontFixedPitch()         ? "t:"
+				                                            : "?:")
+				                + t.mid(r.start, r.length);
+			return out.join('|');
+		};
+		const struct {
+			const char *text, *is;
+		} each[] = {
+			{ "*now* and _then_, ~not~ `x`", "t:`x`|b:*now*|i:_then_|s:~not~" },
+			{ "(*now*) \"_then_\" *why*?", "b:*now*|b:*why*|i:_then_" },
+			{ "_*both*_", "b:*both*|i:_*both*_" },
+			{ "*two words* here", "b:*two words*" },
+			{ "2*3*4 and a_b_c and ~/x and */5", "" },
+			{ "* a * b *", "" },
+			{ "** and __init__ and ```", "" },
+			{ "*over\nlines*", "" },
+			{ "`*as* _typed_` *b*", "t:`*as* _typed_`|b:*b*" },
+			{ "```\na *b*\nc\n```", "t:```\na *b*\nc\n```" },
+			{ "`one\ntwo`", "" },
+			{ "https://x.se/a_b_ *.c *.h", "" },
+			{ "*", "" },
+			{ "", "" },
+		};
+
+		for (const auto &e : each)
+			CHECK(said(e.text) == QString::fromUtf8(e.is), qPrintable(QString("the emphasis in %1 was read as %2").arg(e.text, said(e.text))));
+		CHECK(said("*Ann*: *hey*", 7) == "b:*hey*", "emphasis was read in what stands before the words");
+	}
+	{
+		fzn_conversation_view n(node, nullptr);
+		auto *shown = n.findChild<QListWidget *>();
+		const auto box = [&n]() {
+			for (QPlainTextEdit *e : n.findChildren<QPlainTextEdit *>())
+				if (e->accessibleName() == "A line to send")
+					return e;
+			return static_cast<QPlainTextEdit *>(nullptr);
+		}();
+		const auto plain = [shown](int row, const std::function<void()> &then) {
+			const QVariant a = shown->item(row)->data(Qt::UserRole + 48), b = shown->item(row)->data(Qt::UserRole + 49);
+			shown->item(row)->setData(Qt::UserRole + 48, QVariant());
+			shown->item(row)->setData(Qt::UserRole + 49, QVariant());
+			then();
+			shown->item(row)->setData(Qt::UserRole + 48, a);
+			shown->item(row)->setData(Qt::UserRole + 49, b);
+		};
+
+		n.set_now(NOW);
+		n.show();
+		crew_on = 9;
+		CHECK(n.open("@crew") && n.lines().size() == 2 && n.lines().value(0).contains("*warm woollen mittens and many more*")
+		              && n.line_words(0) == "Bring *warm woollen mittens and many more* tomorrow",
+		      "a line with emphasis was shown or copied in other words than it was written in");
+		for (const bool phone : { true, false }) {
+			int taller = 0, shorter = 0;
+
+			n.set_touch(phone);
+			for (int across = 260; across <= 700; across += 20) {
+				int is = 0;
+
+				n.resize(across, 460);
+				QApplication::processEvents();
+				const int styled = shown->sizeHintForRow(0);
+				plain(0, [&] { is = shown->sizeHintForRow(0); });
+				taller += styled > is;
+				shorter += styled < is;
+			}
+			CHECK(taller && !shorter, qPrintable(QStringLiteral("bold words that wrap sooner were given no more room: %1, %2, phone %3").arg(taller).arg(shorter).arg(phone)));
+			n.resize(phone ? 320 : 700, 460);
+			QApplication::processEvents();
+			for (int row = 0; row < 2; row++) {
+				shown->scrollToItem(shown->item(row));
+				QApplication::processEvents();
+				const QRect at = shown->visualItemRect(shown->item(row));
+				const QImage with = shown->viewport()->grab(at).toImage();
+				QImage without;
+
+				plain(row, [&] { without = shown->viewport()->grab(at).toImage(); });
+				CHECK(with != without, "emphasis was not drawn");
+			}
+			/* STRUCK OUT, which no word is wider for: nothing else of the row differs. */
+			{
+				QListWidgetItem *one = shown->item(0);
+				const QVariant was = one->data(Qt::UserRole + 3), row_was = one->data(Qt::DisplayRole);
+
+				one->setData(Qt::UserRole + 3, QStringLiteral("~struck~"));
+				one->setData(Qt::DisplayRole, QStringLiteral("~struck~"));
+				one->setData(Qt::UserRole + 48, 0);
+				shown->scrollToItem(one);
+				QApplication::processEvents();
+				const QRect at = shown->visualItemRect(one);
+				const QImage with = shown->viewport()->grab(at).toImage();
+
+				plain(0, [&] {
+					CHECK(shown->visualItemRect(one) == at && with != shown->viewport()->grab(at).toImage(),
+					      qPrintable(QStringLiteral("words struck out were not drawn so, phone %1").arg(phone)));
+				});
+				one->setData(Qt::UserRole + 3, was);
+				one->setData(Qt::DisplayRole, row_was);
+				(void)n.refresh();
+				QApplication::processEvents();
+			}
+			if (phone && qEnvironmentVariableIsSet("FZN_SHOT_DIR"))
+				(void)n.grab().save(qEnvironmentVariable("FZN_SHOT_DIR") + "/conversation_view_styles-320.png");
+			else if (!phone)
+				fzn_test_shot(&n, "conversation_view_styles");
+		}
+		/* BY THE KEYS: put, and taken away again; nothing chosen, and several lines. */
+		const auto press = [box](const char *keys) {
+			for (QShortcut *s : box->findChildren<QShortcut *>())
+				if (s->key() == QKeySequence(QString::fromLatin1(keys)))
+					(void)QMetaObject::invokeMethod(s, "activated");
+		};
+		const auto choose = [box](int from, int to) {
+			QTextCursor c = box->textCursor();
+			c.setPosition(from);
+			c.setPosition(to, QTextCursor::KeepAnchor);
+			box->setTextCursor(c);
+		};
+		n.set_text("come now please");
+		choose(5, 9);
+		press("Ctrl+B");
+		CHECK(box->toPlainText() == "come *now* please" && box->textCursor().selectedText() == "*now* ",
+		      qPrintable("bold made it " + box->toPlainText()));
+		press("Ctrl+B");
+		CHECK(box->toPlainText() == "come now please", qPrintable("bold again made it " + box->toPlainText()));
+		n.set_text("a\n\nb");
+		choose(0, 4);
+		press("Ctrl+I");
+		CHECK(box->toPlainText() == "_a_\n\n_b_", qPrintable("italic over lines made it " + box->toPlainText()));
+		n.set_text("a\nb");
+		choose(0, 3);
+		press("Ctrl+E");
+		CHECK(box->toPlainText() == "```a\nb```", qPrintable("as typed over lines made it " + box->toPlainText()));
+		n.set_text("");
+		press("Ctrl+Shift+X");
+		CHECK(box->toPlainText() == "~~" && box->textCursor().position() == 1, "nothing chosen was not given its marks with the cursor between");
+		n.set_text("");
+		n.hide();
+		crew_on = crew_asked = 0;
 	}
 	{
 		const QDate today(2023, 11, 14);

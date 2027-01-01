@@ -114856,3 +114856,27 @@ writer's by the name the lines give a member, as a reaction is.
 
 **Tests:** `reply_test`, `messages_test`, node `messages_test`, `conversation_view_test`, `conversations_view_test`,
 `live_group_reading` p. Sabotage: `poll-*`, `gui-poll-*`.
+
+## 2273. Emphasis in a line: *bold*, _italic_, ~struck out~ and `as typed`, 2027-01-01 {#emphasis-in-a-line}
+
+Status:  settled 2027-01-01
+Decides: emphasis-in-a-line
+
+**What is written between two of the marks people already write is shown so, the marks staying where they are**, as
+Thunderbird and the mail and news programs before it have it, and not as WhatsApp does, which takes them away. Nothing of it
+is on the wire or kept: a line is the text somebody wrote, and an older client, the command line, a notice and a quote show
+that text.
+
+- **The marks stay** because a mark taken away for emphasis that was not meant changes what somebody wrote -- a file's
+  pattern, a sum, a command -- and the reader cannot tell. Shown, a wrong guess costs nothing but a slant.
+- **What counts** is in `gui/line_styles.h`: a mark that begins a word and the same that ends one, on one line, not doubled.
+  Between backticks nothing else is read; three of them hold several lines.
+- **Only a person's words**: a file's name, a sticker, a call and the writer's name before the words are left alone.
+- **The room is measured with the emphasis in it**, in a bubble and in a desktop's row alike, since bold words wrap sooner.
+- **By the keys** Ctrl+B, Ctrl+I, Ctrl+Shift+X and Ctrl+E, which put the marks round what is chosen or take them away; the
+  box's tooltip says so.
+
+*Left:* a phone has no button for it, and its tooltip is not seen there; the list of conversations, a search's hits, a pinned
+or kept line and a notice show the text plain.
+
+**Tests:** `conversation_view_test`. Sabotage: `gui-style-*`.
