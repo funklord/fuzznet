@@ -94779,7 +94779,8 @@ on and said already that it carries for others. *Rejected:* on only where turned
 leaves the two apart for want of a setting on a third person's machine that says nothing to them.
 *Rejected:* asking each friend by the key itself, which tells every friend whom one speaks to.
 
-**Asked again after 30 s, doubling to ten minutes** (fuzzypickles, 20261220T2237Z). Asked once in ten
+**Asked again after 30 s, doubling to ten minutes** -- since 2287 after 5 s, each round at the seldomest while a line
+waits, and from anew when somebody is back (fuzzypickles, 20261220T2237Z). Asked once in ten
 minutes, the one question went before the friend had heard from the one meant, was answered no,
 and the two waited the ten out in their scenario; the live test had shortened the wait and never
 met it.
@@ -115270,3 +115271,35 @@ known there no more.
 *Left:* a file sent in a conversation of the group stays its members' to fetch, as the line that names it is.
 
 **Tests:** `live_left_behind`, `files_test`, `contact_request_test`. Sabotage: `left-*`.
+
+## 2287. Whoever is back is sent what waits for them at once, 2027-01-01 {#back-at-once}
+
+Status:  settled 2027-01-01
+Decides: back-at-once
+
+**A line waited out a wait that began while somebody was gone, though they were back.** Four of them, each begun for a host
+that gives no answer and none ended by hearing from it, measured with the waits as shipped:
+
+| What came back | The line came before | Now |
+|---|---|---|
+| a friend's machine that carries between two others, off 20 s / 460 s | 69 s / 499 s after | 6.5 s |
+| the contact, who is reached through that friend, off 460 s | 495 s | a round, 60 s at most |
+| the contact, reached directly, off 50 to 110 s | 0.3 to 36 s | 1 s |
+| another friend who carries too, where the one that did went off | 634 s | 9 to 25 s |
+| this device, on a network that lets no UDP out, after 13 minutes without any | 194 s, and up to 32 min | 6 s |
+
+- **A contact's host heard again after it was gone** -- asked something in vain since, or unheard two minutes -- has what waits
+  sent now, with the quick tries after it once more; those who cannot be reached are asked for again, since it may be one that
+  carries; and it is said hello to, as one started again carries to nobody before it has heard from them.
+- **Who was asked counts, and not that one meant to**: with every friend off, each empty try doubled the next wait.
+- **While a line waits the friends are asked each round**, one small question to each, where sec 1905 let it grow to ten minutes.
+  That the one meant is back is heard by the friend alone, so nothing here can end that wait.
+- **A relay that does not say it sent the line on is itself gone**, and another friend is asked. Its silence was taken for that
+  of the one the line was for. *Rejected:* giving a friend up whenever a carried line goes unanswered: the one meant may be off,
+  the friend would say yes again, and each yes begins a round.
+- **TCP is tried from anew on another network, or awake again.** Without a network each round counted as the far host being off.
+
+*Left:* an introduced address gone dead is held for its ten minutes (sec 698), and a list shared with one is asked for at most
+a minute late (sec 2195).
+
+**Tests:** `live_back_at_once`, `live_tcp_moved`, `tcp_way_test`. Sabotage: `back-*`, `tcp-way-moved-rests`.

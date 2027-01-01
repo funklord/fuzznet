@@ -14259,11 +14259,18 @@ static void quiet_missed(const uint8_t key[FZN_PUBKEY_LEN])
 	q->missed_ms = mono_ms();
 }
 
+/* ONE UNHEARD THIS LONG was gone, whether anything was asked of it meanwhile or not. */
+#define FZND_GONE_HEARD_MS 120000u
+static void contact_back(const uint8_t sender[FZN_PUBKEY_LEN]);
+
 static void frame_heard(void *ctx, const uint8_t sender[FZN_PUBKEY_LEN])
 {
 	const uint64_t now = wall_ms();
 	struct away_host *const away = n_away_hosts ? away_host_of(sender) : NULL;
 	size_t k;
+
+	/* ASKED IN VAIN SINCE IT WAS LAST HEARD: it was gone. */
+	const int gone = n_quiet_hosts && quiet_host_of(sender) != NULL;
 
 	(void)ctx;
 	if (away)
@@ -14273,10 +14280,13 @@ static void frame_heard(void *ctx, const uint8_t sender[FZN_PUBKEY_LEN])
 		if (memcmp(frames_heard[k].key, sender, FZN_PUBKEY_LEN) == 0) {
 			if (now - frames_heard[k].at_ms >= FZND_FIRST_HEARD_MS)
 				heard_again(sender);
+			if (gone || now - frames_heard[k].at_ms >= FZND_GONE_HEARD_MS)
+				contact_back(sender);
 			frames_heard[k].at_ms = now;
 			return;
 		}
 	heard_again(sender);
+	contact_back(sender);
 	/* BOUNDED AS THE RELAY'S SEEN TABLE IS, since any sender whose frame
 	 * opens adds a row: past it, the one heard longest ago goes. */
 	if (n_frames_heard >= FZND_RELAY_SEEN) {
@@ -22014,9 +22024,14 @@ static void look_end(void)
 }
 
 /* THIS HOST ON ANOTHER NETWORK: whoever is silent may be on it. */
+static void friends_ask_anew(void);
+static void tcp_ask_anew(void);
+
 static void look_again(void)
 {
 	n_looked_for = 0;
+	friends_ask_anew();
+	tcp_ask_anew();
 }
 
 static void contact_targets_anew(void);
@@ -49044,8 +49059,9 @@ static int relay_send(struct pull_target *target, struct pull_target *relay,
 /* ASKED AGAIN after 30 s, then 60, 120 and on to ten minutes: asked once in ten minutes, a
  * question that came before the one meant had said hello to the friend was answered no, and
  * the two waited the ten out (fuzzypickles, 20261220T2237Z). */
-#define FZND_FRIEND_AGAIN_S 30u
+#define FZND_FRIEND_AGAIN_S 5u
 #define FZND_FRIEND_AGAIN_MAX_S 600u
+#define FZND_FRIEND_WAITED_MAX_S 55u /* with a line waiting: each round */
 #define FZND_FRIENDS_ASKED 16u
 static struct friend_way {
 	uint8_t target[FZN_PUBKEY_LEN], friend[FZN_PUBKEY_LEN];
@@ -49088,7 +49104,9 @@ static struct pull_target *friend_of(const uint8_t target[FZN_PUBKEY_LEN])
 	const struct friend_way *w = friend_way_of(target, 0);
 	size_t i;
 
-	if (!w || w->until <= wall_clock())
+	/* AND THAT FRIEND IS THERE, sec 2287: one that went off as it carried was gone by for the rest
+	 * of its ten minutes, and no other asked. */
+	if (!w || w->until <= wall_clock() || quiet_host_of(w->friend))
 		return NULL;
 	for (i = 0; i < ncontact_targets; i++)
 		if (!contact_targets[i].down && contact_targets[i].pt.fd >= 0
@@ -49105,7 +49123,7 @@ static void friend_answered(void *ctx, const uint8_t *reply, size_t len)
 	if (!a->live)
 		return;
 	a->live = 0;
-	if (!reply || !status_is(reply, len, FZN_STATUS_OK) || !(w = friend_way_of(a->target, 1)) || w->until > wall_clock())
+	if (!reply || !status_is(reply, len, FZN_STATUS_OK) || !(w = friend_way_of(a->target, 1)) || friend_of(a->target))
 		return;
 	memcpy(w->friend, a->friend, FZN_PUBKEY_LEN);
 	w->until = wall_clock() + FZND_FRIEND_S;
@@ -49117,6 +49135,18 @@ static void friend_answered(void *ctx, const uint8_t *reply, size_t len)
 	news_round_due = 1;
 }
 
+/* WHO WAS ASKED FOR IN VAIN asked for again from now: this host is on another network, or a
+ * friend is back who may carry. */
+static void friends_ask_anew(void)
+{
+	size_t i;
+
+	for (i = 0; i < n_friend_ways; i++)
+		friend_ways[i].asked = friend_ways[i].again = 0;
+}
+
+static int line_waits_for(const uint8_t contact[FZN_PUBKEY_LEN]);
+
 /* EACH FRIEND WHO ANSWERS ASKED about contact host `t`, which does not: at most one host a
  * friend, and as many as there are slots for. */
 static void friends_asked_for(size_t t, uint64_t now)
@@ -49126,30 +49156,31 @@ static void friends_asked_for(size_t t, uint64_t now)
 	struct friend_way *w;
 	size_t i, k, asked = 0;
 
-	if (here_flag("relay/by-friends") == 0 || !contact_rng_ops || !contact_hash_ops || !(w = friend_way_of(target, 1)) || w->until > now)
+	if (here_flag("relay/by-friends") == 0 || !contact_rng_ops || !contact_hash_ops || !(w = friend_way_of(target, 1)) || friend_of(target))
 		return;
 	{
 		uint64_t wait = FZN_TUNE("FRIEND_AGAIN_S", FZND_FRIEND_AGAIN_S, 86400u);
+		/* THAT THE ONE MEANT IS BACK only the friend hears, so with a line waiting for them
+		 * each round asks. */
+		const uint64_t most = line_waits_for(contact_targets[t].contact) ? FZND_FRIEND_WAITED_MAX_S : FZND_FRIEND_AGAIN_MAX_S;
 		unsigned doubled;
 
-		for (doubled = 0; doubled < w->again && wait < FZND_FRIEND_AGAIN_MAX_S; doubled++)
+		for (doubled = 0; doubled < w->again && wait < most; doubled++)
 			wait *= 2u;
-		if (wait > FZND_FRIEND_AGAIN_MAX_S)
-			wait = FZND_FRIEND_AGAIN_MAX_S;
+		if (wait > most && w->again)
+			wait = most;
 		if (w->asked && now < w->asked + wait)
 			return;
 	}
-	w->asked = now;
-	w->again++;
 	request[0] = FZN_CMD_REACH;
 	request[1] = FZN_SUBCMD_REACH_CARRIES;
 	for (k = 0; k < ncontact_targets; k++) {
 		struct contact_target *f = &contact_targets[k];
 
-		if (f->down || f->pt.fd < 0 || !memcmp(f->contact, contact_targets[t].contact, FZN_PUBKEY_LEN))
+		if (f->down || f->pt.fd < 0 || host_quiet_now(&f->pt) || !memcmp(f->contact, contact_targets[t].contact, FZN_PUBKEY_LEN))
 			continue;
 		/* THE FIRST OF EACH FRIEND'S that is up. */
-		for (i = 0; i < k && (contact_targets[i].down || memcmp(contact_targets[i].contact, f->contact, FZN_PUBKEY_LEN) != 0); i++)
+		for (i = 0; i < k && (contact_targets[i].down || host_quiet_now(&contact_targets[i].pt) || memcmp(contact_targets[i].contact, f->contact, FZN_PUBKEY_LEN) != 0); i++)
 			;
 		if (i < k)
 			continue;
@@ -49166,9 +49197,14 @@ static void friends_asked_for(size_t t, uint64_t now)
 		else
 			friend_asks[i].live = 0;
 	}
-	if (asked)
-		say(FZN_ENTRY_DEBUG, "node/relay", "%zu friend(s) asked whether they carry to %02x%02x%02x%02x, which does not answer", asked,
-		    target[0], target[1], target[2], target[3]);
+	if (!asked)
+		return;
+	/* COUNTED WHERE ONE WAS ASKED: with every friend off, each time nobody was there to ask
+	 * put the next twice as far off. */
+	w->asked = now;
+	w->again++;
+	say(FZN_ENTRY_DEBUG, "node/relay", "%zu friend(s) asked whether they carry to %02x%02x%02x%02x, which does not answer", asked, target[0],
+	    target[1], target[2], target[3]);
 }
 
 /* THE QUESTION ANSWERED: yes where this host relays, between contacts too, and the one meant
@@ -72371,8 +72407,9 @@ static void ways_clock_moved(int64_t step_s)
 			relayed[i].until += (uint64_t)step_s;
 }
 
-/* `key` SAYS HELLO from `at`: reached there, unless that is where it went unanswered. */
-static void relayed_heard(const uint8_t key[FZN_PUBKEY_LEN], const fzn_udp_addr_t *at)
+/* `key` SAYS HELLO from `at`: reached there, unless that is where it went unanswered -- and there
+ * too where it was `unheard` a while and is now heard: it was off, and not out of reach. */
+static void relayed_heard(const uint8_t key[FZN_PUBKEY_LEN], const fzn_udp_addr_t *at, int was_gone)
 {
 	char host[FZN_UDP_HOST_MAX];
 	uint16_t port = 0;
@@ -72382,7 +72419,7 @@ static void relayed_heard(const uint8_t key[FZN_PUBKEY_LEN], const fzn_udp_addr_
 		if (!relayed[i].until || memcmp(relayed[i].key, key, FZN_PUBKEY_LEN) != 0)
 			continue;
 		if (fzn_udp_addr_text(at, host, &port) == FZN_UDP_OK
-		    && ((long)port != relayed[i].port || strcmp(host, relayed[i].host) != 0))
+		    && (was_gone || (long)port != relayed[i].port || strcmp(host, relayed[i].host) != 0))
 			relayed[i].until = 0;
 		return;
 	}
@@ -72561,8 +72598,66 @@ static struct {
 	uint64_t at_ms;
 } deliver_again;
 
+/* WHOM A LINE WAITS FOR, by what the last try to give them theirs came to. */
+static uint8_t (*line_waits)[FZN_PUBKEY_LEN];
+static size_t n_line_waits, line_waits_cap;
+
+static int line_waits_for(const uint8_t contact[FZN_PUBKEY_LEN])
+{
+	size_t i;
+
+	for (i = 0; i < n_line_waits && memcmp(line_waits[i], contact, FZN_PUBKEY_LEN) != 0; i++)
+		;
+	return i < n_line_waits;
+}
+
+static void line_waits_note(const uint8_t contact[FZN_PUBKEY_LEN], int waits)
+{
+	size_t i;
+
+	for (i = 0; i < n_line_waits && memcmp(line_waits[i], contact, FZN_PUBKEY_LEN) != 0; i++)
+		;
+	if (!waits && i < n_line_waits)
+		memmove(line_waits[i], line_waits[--n_line_waits], FZN_PUBKEY_LEN);
+	else if (waits && i == n_line_waits && heap_room((void **)&line_waits, &line_waits_cap, i + 1u, sizeof(*line_waits)))
+		memcpy(line_waits[n_line_waits++], contact, FZN_PUBKEY_LEN);
+}
+
+/* ONE TRY NOW for what nobody took, and the quick ones after it again. */
+static void deliver_now(void)
+{
+	deliver_again.left = 1;
+	deliver_again.at_ms = 0;
+	deliver_again.tries = 0;
+}
+
+/* A HOST OF A CONTACT'S IS BACK, sec 2287. What waits for them goes now and not at the next timed
+ * round; and as they may carry for others, those who cannot be reached are asked for again. */
+static void contact_back(const uint8_t sender[FZN_PUBKEY_LEN])
+{
+	size_t t;
+
+	for (t = 0; t < ncontact_targets && memcmp(contact_targets[t].pt.pairing.node, sender, FZN_PUBKEY_LEN) != 0; t++)
+		;
+	if (t == ncontact_targets)
+		return;
+	contact_targets[t].down = 0;
+	/* AND A HELLO BACK: one started again knows of nobody until each has said hello, and as a
+	 * relay carries to none before. Heard there for the first time, it says one too, and this
+	 * host then does not. */
+	if (contact_targets[t].pt.fd >= 0 && node_udp_fd >= 0)
+		(void)fzn_caller_hello(&contact_targets[t].pt.caller, node_udp_fd, wall_clock() + 60u);
+	friends_ask_anew();
+	if (!n_line_waits)
+		return;
+	say(FZN_ENTRY_DEBUG, "messages/deliver", "%02x%02x%02x%02x is heard again: what waits for %zu contact(s) is tried now", sender[0], sender[1],
+	    sender[2], sender[3], n_line_waits);
+	deliver_now();
+}
+
 static void deliver_over(struct deliver_talk *dt)
 {
+	line_waits_note(dt->contact, dt->err == FZN_MESSAGES_OK && dt->d.tally.unanswered && !dt->d.tally.delivered);
 	if (dt->err == FZN_MESSAGES_OK && dt->d.tally.unanswered && !dt->d.tally.delivered) {
 		deliver_again.left = 1;
 		deliver_again.at_ms = mono_ms();
@@ -72887,6 +72982,18 @@ static void deliver_answered(void *ctx, const uint8_t *reply, size_t reply_len)
 			    dt->hosts[dt->at].name, status_said(reply, reply_len, said, sizeof(said)));
 			reply = NULL;
 			reply_len = 0;
+		} else if (!reply && !dt->oks) {
+			/* NOT ITS WORD THAT IT SENT IT ON EITHER, sec 2287: the relay is what is gone, and
+			 * another is asked for. Taken for the target's silence, a friend's machine switched
+			 * off was sent every line for the ten minutes it had said yes for. */
+			const char *name = NULL;
+			const struct pull_target *const relay = deliver_relay_pt(dt, &name);
+
+			if (relay) {
+				quiet_missed(relay->pairing.node);
+				if (dt->hosts[dt->at].target >= 0)
+					friends_asked_for((size_t)dt->hosts[dt->at].target, dt->now);
+			}
 		}
 	}
 	dt->err = fzn_node_messages_deliver_step(&dt->d, reply, reply_len, dt->request,
@@ -78197,6 +78304,17 @@ static struct tcp_host {
 } *tcp_hosts;
 static size_t n_tcp_hosts, tcp_hosts_room;
 
+/* THIS HOST ON ANOTHER NETWORK, or awake: a way by TCP that gave no answer where it was is worth
+ * asking here, sec 2287. Without a network each round counted as the far host being off, and the
+ * rest it got reached half an hour. */
+static void tcp_ask_anew(void)
+{
+	size_t i;
+
+	for (i = 0; i < n_tcp_hosts; i++)
+		fzn_tcp_way_moved(&tcp_hosts[i].way);
+}
+
 /* A CHILD'S OWN: nothing of the node's but `a` and `b` and the end it watches. */
 static void tcp_child_keeps(int a, int b)
 {
@@ -78443,15 +78561,16 @@ static void hello_noted(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], const fzn_
 {
 	uint64_t silent_s = 0;
 	size_t i;
+	int began;
 
 	(void)ctx;
 	if (!reach_ready())
 		return;
 	reach_learn(key, FZN_REACH_SERVING, at, FZN_REACH_HELLO, now);
 	last_way_note(key, at, 0);
-	if (fzn_reach_begun(&reach_table, key, at, now, &silent_s))
+	if ((began = fzn_reach_begun(&reach_table, key, at, now, &silent_s)) != 0)
 		leg_heard_again(key, at, silent_s);
-	relayed_heard(key, at);
+	relayed_heard(key, at, began);
 	for (i = 0; loop_pulls && loop_npulls && i < *loop_npulls; i++)
 		if (memcmp(loop_pulls[i].pairing.node, key, FZN_PUBKEY_LEN) == 0 && !same_way(&loop_pulls[i].caller.node, at))
 			relay_tables.moved = 1;

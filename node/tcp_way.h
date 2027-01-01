@@ -39,4 +39,8 @@ int fzn_tcp_way_now(fzn_tcp_way_t *w, uint64_t now_ms);
  * the way now chosen, rather than at the next round. */
 int fzn_tcp_way_round(fzn_tcp_way_t *w, int answered, uint64_t now_ms);
 
+/* THIS HOST IS ON ANOTHER NETWORK, or had none, sec 2287: what was asked from where it was says
+ * nothing of the far host, and TCP is tried from now. */
+void fzn_tcp_way_moved(fzn_tcp_way_t *w);
+
 #endif /* FZN_NODE_TCP_WAY_H */

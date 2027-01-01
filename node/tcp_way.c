@@ -59,3 +59,9 @@ int fzn_tcp_way_round(fzn_tcp_way_t *w, int answered, uint64_t now_ms)
 	w->tcp_at = now_ms + w->tcp_gap;
 	return w->answered;
 }
+
+void fzn_tcp_way_moved(fzn_tcp_way_t *w)
+{
+	w->tcp_at = 0;
+	w->tcp_gap = 0;
+}
