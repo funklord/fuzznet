@@ -1490,6 +1490,115 @@ static inline situ_err_t fzn_group_code_record_fzn_group_ask_edit_decode(const s
 	return SITU_OK;
 }
 
+/* `fzn_group_ask_first`, decoded into storage you own.
+ *
+ * Call `backing` for how many bytes the variable members need, then
+ * `decode` with that much storage. Both take the length you have,
+ * because this struct's extent is decided by its own bytes. The
+ * message may go afterwards;
+ * the backing is yours and outlives it, which is the whole trade.
+ */
+typedef struct {
+	uint8_t version;
+	uint8_t tag;
+	uint8_t target[32u];
+	uint8_t group[32u];
+	uint8_t secret[16u];
+	uint8_t nonce[16u];
+	uint64_t expires_at;
+	uint16_t card_len;
+	const uint8_t *card;	/* into your backing */
+	uint32_t card_span;
+	uint8_t sig[64u];
+} fzn_group_code_record_fzn_group_ask_first_edit_t;
+
+/* How much backing a whole one needs, from the bytes. */
+static inline situ_err_t fzn_group_code_record_fzn_group_ask_first_edit_backing(const situ_msg_t *msg,
+                                        uint32_t len, uint32_t *need)
+{
+	situ_view_t view;
+	const situ_err_t err = fzn_group_code_record_fzn_group_ask_first_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	*need = 0u;
+	*need += fzn_group_code_record_fzn_group_ask_first_card_len(view);
+	return SITU_OK;
+}
+
+/* Copy into your backing. SITU_ERR_BOUNDS where it does not fit,
+ * which `backing` above answers before you have to guess. */
+static inline situ_err_t fzn_group_code_record_fzn_group_ask_first_edit_decode(const situ_msg_t *msg,
+                                       uint32_t len,
+                                       uint8_t *backing, uint32_t cap,
+                                       fzn_group_code_record_fzn_group_ask_first_edit_t *out)
+{
+	situ_view_t view;
+	situ_err_t err = fzn_group_code_record_fzn_group_ask_first_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	uint32_t need = 0u;
+	err = fzn_group_code_record_fzn_group_ask_first_edit_backing(msg, len, &need);
+	if (err != SITU_OK) {
+		return err;
+	}
+	if (need > cap) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	uint32_t at = 0u;
+	out->version = (uint8_t)fzn_group_code_record_fzn_group_ask_first_version_get(view);
+	out->tag = (uint8_t)fzn_group_code_record_fzn_group_ask_first_tag_get(view);
+	{
+		const uint8_t *from = fzn_group_code_record_fzn_group_ask_first_target_ptr(view);
+
+		for (uint32_t i = 0u; i < 32u; i++) {
+			out->target[i] = (uint8_t)(from == NULL ? 0u : from[i]);
+		}
+	}
+	{
+		const uint8_t *from = fzn_group_code_record_fzn_group_ask_first_group_ptr(view);
+
+		for (uint32_t i = 0u; i < 32u; i++) {
+			out->group[i] = (uint8_t)(from == NULL ? 0u : from[i]);
+		}
+	}
+	{
+		const uint8_t *from = fzn_group_code_record_fzn_group_ask_first_secret_ptr(view);
+
+		for (uint32_t i = 0u; i < 16u; i++) {
+			out->secret[i] = (uint8_t)(from == NULL ? 0u : from[i]);
+		}
+	}
+	{
+		const uint8_t *from = fzn_group_code_record_fzn_group_ask_first_nonce_ptr(view);
+
+		for (uint32_t i = 0u; i < 16u; i++) {
+			out->nonce[i] = (uint8_t)(from == NULL ? 0u : from[i]);
+		}
+	}
+	out->expires_at = (uint64_t)fzn_group_code_record_fzn_group_ask_first_expires_at_get(view);
+	out->card_len = (uint16_t)fzn_group_code_record_fzn_group_ask_first_card_len_get(view);
+	out->card_span = fzn_group_code_record_fzn_group_ask_first_card_len(view);
+	out->card     = backing + at;
+	for (uint32_t i = 0u; i < out->card_span; i++) {
+		backing[at + i] = fzn_group_code_record_fzn_group_ask_first_card_ptr(view)[i];
+	}
+	at += out->card_span;
+	{
+		const uint8_t *from = fzn_group_code_record_fzn_group_ask_first_sig_ptr(view);
+
+		for (uint32_t i = 0u; i < 64u; i++) {
+			out->sig[i] = (uint8_t)(from == NULL ? 0u : from[i]);
+		}
+	}
+	(void)at;
+	return SITU_OK;
+}
+
 /* `fzn_group_answer`, decoded into storage you own.
  *
  * Call `backing` for how many bytes the variable members need, then

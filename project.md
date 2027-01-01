@@ -115439,3 +115439,27 @@ know of it until they are. A program that lists a group's lines itself sees the 
 
 **Tests:** `schema_test`, `rpc_test`, `contacts_view_test`, `group_view_test`, `conversation_view_test`, `live_member_contact` g
 and h. Sabotage: `blocked-*`.
+
+## 2296. An ask to join by a code is read in both forms it was shipped in, 2027-01-01 {#group-ask-forms}
+
+Status:  settled 2027-01-01
+Decides: group-ask-forms
+
+The ask to join a group by its code (sec 2270) gained the time its person asked (sec 2275) with its version left at 1, on the word
+that the form before had never left this tree. It had: fuzzypickles 0.10-018 was made from 32cb9bc9. Between it and a later build a
+code let nobody in, either way, and the one who asked read `asking` for a week (measured by fuzzypickles on loopback).
+
+- **Both forms are read**, told apart by which of them the whole length fits; the signature is over the bytes as they came. The
+  first form says no time: its end is taken as a week after it was asked.
+- **Every third ask goes in the first form**, so that a device of then lets a newer one in; its end is set a week after the
+  asking, and so a device of now reads from either the same.
+- **One that does not read is said**: a warning once an hour where it arrives, that somebody asks in a form this program cannot
+  read, a later version among them; and a note at the one who asks, a minute without an answer, with what may be the matter.
+- **A code open in a store from before is over** when a later build opens it, as its row has no count of who was taken out.
+
+*Rejected:* a second version number for today's form now: 34ec27d8, shipped too, reads only 1. From here on a layout that has
+been on origin/master has been shipped, whoever is known to have taken it, and a change of it is a new version.
+
+*Left:* somebody on the first build who had left the group since a week ago, and uses a code again, is told to use it again.
+
+**Tests:** `group_code_test`. Sabotage: `group-code-ask-first-form-unread`, `group-code-ask-later-form-unsaid`.

@@ -76,8 +76,15 @@ int fzn_group_code_kind(const uint8_t *plain, size_t len);
 
 /* SIGNED as its card's host, into `out`: its length, or 0. */
 size_t fzn_group_ask_make(fzn_group_ask_t *a, const fzn_sign_ops_t *sign, uint8_t *out, size_t cap);
+/* THE SAME AS FIRST SHIPPED, sec 2296, for a device of then, which reads no other. It has no
+ * place for when its person asked, which goes as an end FZN_GROUP_ASK_FIRST_LIFE later: `a`'s
+ * own `expires_at` is set to that. */
+#define FZN_GROUP_ASK_FIRST_LIFE (7u * 86400u)
+size_t fzn_group_ask_make_first(fzn_group_ask_t *a, const fzn_sign_ops_t *sign, uint8_t *out, size_t cap);
+/* AN ASK NO VERSION KNOWN HERE READS, by its first bytes: from a later program, or none. */
+int fzn_group_ask_unknown(const uint8_t *plain, size_t len);
 /* READ AND HELD AGAINST `self` at `now` (seconds): for this device, signed by its card's host, the
- * card holding on its own word (sec 1995), and neither over nor too far ahead. */
+ * card holding on its own word (sec 1995), and neither over nor too far ahead. Either layout. */
 int fzn_group_ask_read(const uint8_t *bytes, size_t len, const fzn_sign_ops_t *sign, const fzn_cap_id_t *member,
                        const uint8_t self[FZN_PUBKEY_LEN], uint64_t now, fzn_group_ask_t *out);
 

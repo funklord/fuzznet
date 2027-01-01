@@ -331,6 +331,18 @@ struct fzn_group_ask size=180..65715 mutate=Shifting address=Unstable repr=Value
   fzn_group_ask.card                     offset=AbsoluteStatic(0x74) size=Bounded(0, 65535) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
   fzn_group_ask.sig                      offset=Dynamic size=Fixed(64) align=Unaligned repr=MemoryIdentical atomic=NonAtomic address=Unstable
 
+struct fzn_group_ask_first size=172..65707 mutate=Shifting address=Unstable repr=ValueConverted atomic=NonAtomic
+  fzn_group_ask_first.version            offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_group_ask_first.tag                offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  fzn_group_ask_first.target             offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  fzn_group_ask_first.group              offset=AbsoluteStatic(0x22) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  fzn_group_ask_first.secret             offset=AbsoluteStatic(0x42) size=Fixed(16) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  fzn_group_ask_first.nonce              offset=AbsoluteStatic(0x52) size=Fixed(16) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  fzn_group_ask_first.expires_at         offset=AbsoluteStatic(0x62) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  fzn_group_ask_first.card_len           offset=AbsoluteStatic(0x6A) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
+  fzn_group_ask_first.card               offset=AbsoluteStatic(0x6C) size=Bounded(0, 65535) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+  fzn_group_ask_first.sig                offset=Dynamic size=Fixed(64) align=Unaligned repr=MemoryIdentical atomic=NonAtomic address=Unstable
+
 struct fzn_group_code size=60..65627 mutate=Shifting address=Unstable repr=ValueConverted atomic=NonAtomic
   fzn_group_code.version                 offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
   fzn_group_code.group                   offset=AbsoluteStatic(0x01) size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic

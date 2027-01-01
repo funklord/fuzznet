@@ -51467,6 +51467,17 @@ static void code_asked(const uint8_t *plain, size_t len, const fzn_udp_addr_t *f
 	const char *why;
 	size_t n;
 
+	if (fzn_group_ask_unknown(plain, len)) {
+		static uint64_t said_ms;
+
+		/* SAID AT BOTH ENDS, sec 2296: whoever asks hears nothing, as what reads not says not
+		 * where to answer. */
+		if (!said_ms || mono_ms() - said_ms >= 3600000u)
+			say(FZN_ENTRY_WARNING, "node/groups", "somebody asks to join a group by its code in a form this program cannot "
+			    "read: theirs is likely newer, and this one has to be updated to let them in");
+		said_ms = mono_ms() | 1u;
+		return;
+	}
 	if (!fzn_group_ask_read(plain, len, contact_id->sign, node_apply.capability, contact_id->pubkey, wall_clock(), &a)) {
 		say(FZN_ENTRY_DEBUG, "node/groups", "an ask by a group's code that is not for this host, or does not hold, is not answered");
 		return;
@@ -51549,6 +51560,7 @@ static void group_code_box(const uint8_t *plain, size_t len, const fzn_udp_addr_
 struct joins_tick {
 	int waiting; /* some are not over */
 	int over;    /* `at` is: in it, or unanswered */
+	int first;   /* asked as first shipped, sec 2296 */
 	fzn_group_join_t at;
 	fzn_group_t *g;
 	fzn_contact_device_t own;
@@ -51593,7 +51605,8 @@ static int join_tick_one(void *ctx, const fzn_group_join_t *j)
 	 * way the ask went, and it asks for the log itself. */
 	if (!own_card(&a.card, (const uint8_t *)j->self, j->self_len, FZN_UDP_DATAGRAM_MAX - FZN_BOX_OVERHEAD - FZN_GROUP_ASK_FIXED - 64u, 1,
 	              card_bytes, &n)
-	    || !(len = fzn_group_ask_make(&a, contact_id->sign, bytes, sizeof(bytes)))) {
+	    || !(len = t->first ? fzn_group_ask_make_first(&a, contact_id->sign, bytes, sizeof(bytes))
+	                        : fzn_group_ask_make(&a, contact_id->sign, bytes, sizeof(bytes)))) {
 		say(FZN_ENTRY_WARNING, "node/groups", "no ask by a group's code could be made: this host is in no estate yet");
 		return 1;
 	}
@@ -51621,11 +51634,23 @@ static void group_code_tick(void)
 	/* 7 MiB: allocated at the first call, not static (sec 1826). */
 	static fzn_group_t *g_room;
 	static struct joins_tick t;
+	static unsigned turn;
+	static int unanswered_said;
 	const uint64_t now = mono_ms();
 
 	if (now < join_next_ms || !contact_id || !node_apply.store || !node_groups.log.store || !contact_rng_ops)
 		return;
 	join_next_ms = now + JOIN_ASK_MS;
+	/* EACH THIRD TIME AS FIRST SHIPPED, sec 2296: a device of then reads no other. */
+	t.first = ++turn % 3u == 0u;
+	/* AND SAID ONCE, a minute into it: the other end may not be able to. */
+	if (join_asks == JOIN_ASK_SOON_N && !unanswered_said) {
+		unanswered_said = 1;
+		say(FZN_ENTRY_NOTE, "node/groups", "a group's code asked by for a minute, and no answer: the device that made it is off, "
+		    "not to be reached, or its program is too old to read the ask");
+	}
+	if (join_asks < JOIN_ASK_SOON_N)
+		unanswered_said = 0;
 	do {
 		t.waiting = t.over = 0;
 		if (!(t.g = group_room(&g_room)) || !fzn_group_join_each(node_apply.store, join_tick_one, &t))

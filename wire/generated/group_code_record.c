@@ -149,6 +149,73 @@ situ_err_t fzn_group_code_record_fzn_group_ask_validate(situ_view_t view)
 	return fzn_group_code_record_fzn_group_ask_check(view, NULL);
 }
 
+situ_err_t fzn_group_code_record_fzn_group_ask_first_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_GROUP_CODE_RECORD_FZN_GROUP_ASK_FIRST_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_group_ask_first.version [must_eq = 1] */
+	if (fzn_group_code_record_fzn_group_ask_first_version_get(view) != 1) {
+		*which = FZN_GROUP_CODE_RECORD_FZN_GROUP_ASK_FIRST_VERSION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_group_ask_first.tag [must_eq = 158] */
+	if (fzn_group_code_record_fzn_group_ask_first_tag_get(view) != 158) {
+		*which = FZN_GROUP_CODE_RECORD_FZN_GROUP_ASK_FIRST_TAG_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* fzn_group_ask_first.card: the length the message declares has to fit
+	 * the frame it is in. The accessor clamps; this is where a
+	 * message that does not fit is called malformed. */
+	if (situ_remaining_u32(view.limit, 108u) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 106u))))) {
+		*which = FZN_GROUP_CODE_RECORD_FZN_GROUP_ASK_FIRST_CARD_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	/* fzn_group_ask_first.card holds a `fzn_contact_card` -- its own constraints */
+	{
+		situ_view_t nested;
+		situ_err_t err = fzn_group_code_record_fzn_group_ask_first_card_view(view, &nested);
+
+		if (err != SITU_OK) {
+			*which = FZN_GROUP_CODE_RECORD_FZN_GROUP_ASK_FIRST_CARD_CHECK;
+			return err;
+		}
+		err = fzn_group_code_record_fzn_contact_card_validate(nested);
+		if (err != SITU_OK) {
+			*which = FZN_GROUP_CODE_RECORD_FZN_GROUP_ASK_FIRST_CARD_CHECK;
+			return err;
+		}
+	}
+	/* fzn_group_ask_first.sig: its offset is a sum of lengths the message
+	 * chose, so the frame is not known to contain it. The accessor
+	 * answers safely; this is where the message is called malformed. */
+	if (!situ_in_bounds(view, fzn_group_code_record_fzn_group_ask_first_sig_offset(view), 64u)) {
+		*which = FZN_GROUP_CODE_RECORD_FZN_GROUP_ASK_FIRST_SIG_CHECK;
+		return SITU_ERR_BOUNDS;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_group_code_record_fzn_group_ask_first_validate(situ_view_t view)
+{
+	return fzn_group_code_record_fzn_group_ask_first_check(view, NULL);
+}
+
 situ_err_t fzn_group_code_record_fzn_group_answer_check(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller

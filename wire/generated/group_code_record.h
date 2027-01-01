@@ -9985,6 +9985,252 @@ situ_err_t fzn_group_code_record_fzn_group_ask_check(situ_view_t view, uint32_t 
 #define FZN_GROUP_CODE_RECORD_FZN_GROUP_ASK_CARD_CHECK 2u
 #define FZN_GROUP_CODE_RECORD_FZN_GROUP_ASK_SIG_CHECK 3u
 
+/* ---- struct fzn_group_ask_first ---- */
+
+#define FZN_GROUP_CODE_RECORD_FZN_GROUP_ASK_FIRST_SIZE_MIN   172u
+#define FZN_GROUP_CODE_RECORD_FZN_GROUP_ASK_FIRST_SIZE_MAX   65707u
+
+/* INVALIDATION: a fzn_group_ask_first view, and every view derived from
+ * it, is invalidated by writing `card_len` -- those decide where the
+ * members after them start. Use the setters at the end of this
+ * struct's section, which bump the message generation; a stale view
+ * is then caught on use in a SITU_CHECKED build.
+ *
+ * Re-acquire the view after any such write.
+ */
+/** Acquire a view. This struct is a frame: its extent depends on the
+ * data, so the caller supplies the length they have and the bounds
+ * check is made against that. The fields at a static offset are then
+ * constant offsets from the base; the rest resolve through their own
+ * offset functions below.
+ */
+static inline situ_err_t fzn_group_code_record_fzn_group_ask_first_view(const situ_msg_t *msg, uint32_t offset, uint32_t length,
+		situ_view_t *out)
+{
+	if (length < FZN_GROUP_CODE_RECORD_FZN_GROUP_ASK_FIRST_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_at(msg, offset, length, out);
+}
+
+#define FZN_GROUP_CODE_RECORD_FZN_GROUP_ASK_FIRST_VERSION_VALUE_MIN 1u
+#define FZN_GROUP_CODE_RECORD_FZN_GROUP_ASK_FIRST_VERSION_VALUE_MAX 1u
+
+/** fzn_group_ask_first.version : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_group_code_record_fzn_group_ask_first_version_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_group_code_record_fzn_group_ask_first_version_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+static inline void fzn_group_code_record_fzn_group_ask_first_version_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+#define FZN_GROUP_CODE_RECORD_FZN_GROUP_ASK_FIRST_TAG_VALUE_MIN 158u
+#define FZN_GROUP_CODE_RECORD_FZN_GROUP_ASK_FIRST_TAG_VALUE_MAX 158u
+
+/** fzn_group_ask_first.tag : u8  at AbsoluteStatic(0x01)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_group_code_record_fzn_group_ask_first_tag_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[1u]);
+}
+static inline uint8_t *fzn_group_code_record_fzn_group_ask_first_tag_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 1u);
+}
+static inline void fzn_group_code_record_fzn_group_ask_first_tag_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[1u] = (uint8_t)value;
+}
+
+/** fzn_group_ask_first.target : u8  at AbsoluteStatic(0x02)
+ * size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_GROUP_CODE_RECORD_FZN_GROUP_ASK_FIRST_TARGET_COUNT 32u
+static inline uint8_t *fzn_group_code_record_fzn_group_ask_first_target_ptr(situ_view_t view)
+{
+	return situ_base(view) + 2u;
+}
+
+/** fzn_group_ask_first.group : u8  at AbsoluteStatic(0x22)
+ * size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_GROUP_CODE_RECORD_FZN_GROUP_ASK_FIRST_GROUP_COUNT 32u
+static inline uint8_t *fzn_group_code_record_fzn_group_ask_first_group_ptr(situ_view_t view)
+{
+	return situ_base(view) + 34u;
+}
+
+/** fzn_group_ask_first.secret : u8  at AbsoluteStatic(0x42)
+ * size=Fixed(16) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_GROUP_CODE_RECORD_FZN_GROUP_ASK_FIRST_SECRET_COUNT 16u
+static inline uint8_t *fzn_group_code_record_fzn_group_ask_first_secret_ptr(situ_view_t view)
+{
+	return situ_base(view) + 66u;
+}
+
+/** fzn_group_ask_first.nonce : u8  at AbsoluteStatic(0x52)
+ * size=Fixed(16) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_GROUP_CODE_RECORD_FZN_GROUP_ASK_FIRST_NONCE_COUNT 16u
+static inline uint8_t *fzn_group_code_record_fzn_group_ask_first_nonce_ptr(situ_view_t view)
+{
+	return situ_base(view) + 82u;
+}
+
+/** fzn_group_ask_first.expires_at : u64  at AbsoluteStatic(0x62)
+ * size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_group_code_record_fzn_group_ask_first_expires_at_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 98u));
+}
+static inline void fzn_group_code_record_fzn_group_ask_first_expires_at_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 98u, (uint64_t)value);
+}
+
+/** fzn_group_ask_first.card_len : u16  at AbsoluteStatic(0x6A)
+ * size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint16_t fzn_group_code_record_fzn_group_ask_first_card_len_get(situ_view_t view)
+{
+	return (uint16_t)(situ_get_be16(situ_base(view) + 106u));
+}
+/* No plain setter: `card_len` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_group_code_record_fzn_group_ask_first_card_len_set(),
+ * which takes the message and bumps its generation. */
+
+/** fzn_group_ask_first.card : u8  at AbsoluteStatic(0x6C)
+ * size=Bounded(0, 65535) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+ */
+static inline uint32_t fzn_group_code_record_fzn_group_ask_first_card_len(situ_view_t view)
+{
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 106u))),
+		situ_remaining_u32(view.limit, 108u));
+}
+static inline uint8_t *fzn_group_code_record_fzn_group_ask_first_card_ptr(situ_view_t view)
+{
+	return situ_base(view) + 108u;
+}
+
+/** fzn_group_ask_first.card holds a `fzn_contact_card`: a view of exactly these
+ * bytes, so `[remaining]` inside it ends where they do.
+ */
+static inline situ_err_t fzn_group_code_record_fzn_group_ask_first_card_view(situ_view_t view, situ_view_t *out)
+{
+	return situ_view_sub(view, 108u, fzn_group_code_record_fzn_group_ask_first_card_len(view), out);
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member whose length comes from an earlier field
+ *              writing a different length moves every member after this one
+ *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
+ */
+
+/** fzn_group_ask_first.sig : u8  at Dynamic
+ * size=Fixed(64) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_group_code_record_fzn_group_ask_first_sig_offset(situ_view_t view)
+{
+	uint32_t offset = 108u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 106u)))), view.limit);
+
+	return offset;
+}
+#define FZN_GROUP_CODE_RECORD_FZN_GROUP_ASK_FIRST_SIG_COUNT 64u
+/* The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor. */
+/** NULL where the member does not fit the view: its offset is a sum
+ * of lengths the message chose, so the frame is not known to hold
+ * it. `validate` reports such a message as malformed (26.27).
+ */
+static inline uint8_t *fzn_group_code_record_fzn_group_ask_first_sig_ptr(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_group_code_record_fzn_group_ask_first_sig_offset(view), 64u)
+		? situ_base(view) + fzn_group_code_record_fzn_group_ask_first_sig_offset(view)
+		: NULL;
+}
+
+/** How many bytes a whole `fzn_group_ask_first` needs, given `have` of them.
+ *
+ * SITU_OK            a complete one is present; *need is its length
+ * SITU_ERR_TRUNCATED not yet; *need is a lower bound on the total
+ *
+ * For framing a stream: read, ask, read the difference, ask again. The
+ * length fields are read only once the bytes holding them have arrived,
+ * which is the case every hand-written version of this gets wrong.
+ */
+static inline situ_err_t fzn_group_code_record_fzn_group_ask_first_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	uint32_t at = 172u;
+	situ_view_t view;
+
+	/* A view over what has arrived, so every length expression below
+	 * reads through the same bounds the accessors do. */
+	view.base       = (uint8_t *)(uintptr_t)(const void *)data;
+	view.limit      = have;
+	view.generation = 0u;
+	view.owner      = NULL;
+
+	/* fzn_group_ask_first.card: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < 108u) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64(situ_get_be16(situ_base(view) + 106u)));
+
+		at = situ_need_u32(at, len);
+	}
+
+	*need = at;
+	return have >= at ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Writing any of these changes where later members start, so each
+ * one bumps the message generation and invalidates outstanding
+ * views. In a SITU_CHECKED build a stale view is then caught on
+ * use; in a release build the check compiles out.
+ */
+static inline void fzn_group_code_record_fzn_group_ask_first_card_len_set(situ_msg_t *msg, situ_view_t view, uint16_t value)
+{
+	situ_put_be16(situ_base(view) + 106u, (uint16_t)value);
+	situ_msg_touch(msg);
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_group_code_record_fzn_group_ask_first_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_group_code_record_fzn_group_ask_first_check(situ_view_t view, uint32_t *which);
+#define FZN_GROUP_CODE_RECORD_FZN_GROUP_ASK_FIRST_VERSION_CHECK 0u
+#define FZN_GROUP_CODE_RECORD_FZN_GROUP_ASK_FIRST_TAG_CHECK 1u
+#define FZN_GROUP_CODE_RECORD_FZN_GROUP_ASK_FIRST_CARD_CHECK 2u
+#define FZN_GROUP_CODE_RECORD_FZN_GROUP_ASK_FIRST_SIG_CHECK 3u
+
 /* ---- struct fzn_group_answer ---- */
 
 #define FZN_GROUP_CODE_RECORD_FZN_GROUP_ANSWER_SIZE_MIN   148u

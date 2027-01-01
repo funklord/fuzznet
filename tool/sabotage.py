@@ -36720,8 +36720,8 @@ SABOTAGES = [
 	(
 		"group-code-ask-any-device",
 		"node/group_code.c",
-		"\treturn memcmp(out->target, self, FZN_PUBKEY_LEN) == 0 && out->expires_at",
-		"\treturn out->expires_at",
+		"\t       && memcmp(out->target, self, FZN_PUBKEY_LEN) == 0 && out->expires_at >= now",
+		"\t       && out->expires_at >= now",
 		"an ask made to one device is good at every other: group_code_test -- sec 2270",
 	),
 	(
@@ -36734,8 +36734,8 @@ SABOTAGES = [
 	(
 		"group-code-asked-from-home",
 		"node/group_code.c",
-		"fzn_contact_card_decode_carried(fzn_group_code_record_fzn_group_ask_card_ptr(v)",
-		"fzn_contact_card_decode(fzn_group_code_record_fzn_group_ask_card_ptr(v)",
+		"fzn_contact_card_decode_carried(card, card_len, &out->card)",
+		"fzn_contact_card_decode(card, card_len, &out->card)",
 		"a phone that is reached nowhere cannot join: group_code_test, live_group_code a -- sec 2270",
 	),
 	(
@@ -36744,6 +36744,20 @@ SABOTAGES = [
 		"\tif (!open || !a || !fzn_ct_memeq(open->secret, a->secret, FZN_GROUP_CODE_SECRET_LEN))",
 		"\tif (!open || !a)",
 		"whoever knows a group's id comes in while a code is open: group_code_test -- sec 2270",
+	),
+	(
+		"group-code-ask-first-form-unread",
+		"node/group_code.c",
+		"\tif (fzn_group_code_record_fzn_group_ask_first_required(bytes, (uint32_t)len, &need) != SITU_OK || need != len\n",
+		"\tif (1 || fzn_group_code_record_fzn_group_ask_first_required(bytes, (uint32_t)len, &need) != SITU_OK || need != len\n",
+		"somebody on the first build that had codes asks for a week and is never answered: group_code_test -- sec 2296",
+	),
+	(
+		"group-code-ask-later-form-unsaid",
+		"node/group_code.c",
+		"\t       && (plain[0] != 1u\n",
+		"\t       && (0\n",
+		"an ask of a later program is passed over in silence: group_code_test -- sec 2296",
 	),
 	(
 		"group-code-past-its-end",

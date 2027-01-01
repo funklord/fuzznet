@@ -4125,6 +4125,145 @@ static inline situ_err_t fzn_group_code_record_fzn_group_ask_build(
 	return SITU_OK;
 }
 
+/** Build a fzn_group_ask_first into `situ_out`, one member at a time in
+ *  schema order, and validate the result before reporting it.
+ *
+ * `*situ_wrote` is set only on success. A size field is computed
+ * from the run it measures rather than supplied, so a message
+ * cannot disagree with its own schema.
+ *
+ * SITU_OK             built; the first `*situ_wrote` bytes are a
+ *                     complete fzn_group_ask_first
+ * SITU_ERR_BOUNDS     `situ_cap` is short of what the members need
+ * SITU_ERR_CONSTRAINT a run is longer than its size field can say,
+ *                     or the result does not satisfy the schema
+ */
+static inline situ_err_t fzn_group_code_record_fzn_group_ask_first_build(
+		uint8_t *situ_out,
+		uint32_t situ_cap,
+		uint8_t version,
+		uint8_t tag,
+		const uint8_t *target,
+		const uint8_t *group,
+		const uint8_t *secret,
+		const uint8_t *nonce,
+		uint64_t expires_at,
+		const uint8_t *card_,
+		uint32_t card__len,
+		const uint8_t *sig,
+		uint32_t *situ_wrote)
+{
+	situ_msg_t  situ_msg;
+	situ_view_t situ_view;
+	situ_err_t  situ_err;
+	uint32_t    situ_at = 0;
+
+	if (situ_out == NULL || situ_wrote == NULL) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	if (situ_cap - situ_at < 1u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_out[situ_at] = (uint8_t)version;
+	situ_at += 1u;
+
+	if (situ_cap - situ_at < 1u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_out[situ_at] = (uint8_t)tag;
+	situ_at += 1u;
+
+	if (target == NULL) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (situ_cap - situ_at < 32u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put(situ_out + situ_at, target, 32u);
+	situ_at += 32u;
+
+	if (group == NULL) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (situ_cap - situ_at < 32u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put(situ_out + situ_at, group, 32u);
+	situ_at += 32u;
+
+	if (secret == NULL) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (situ_cap - situ_at < 16u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put(situ_out + situ_at, secret, 16u);
+	situ_at += 16u;
+
+	if (nonce == NULL) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (situ_cap - situ_at < 16u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put(situ_out + situ_at, nonce, 16u);
+	situ_at += 16u;
+
+	if (situ_cap - situ_at < 8u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put_be64(situ_out + situ_at,
+	              (uint64_t)expires_at);
+	situ_at += 8u;
+
+	/* card_len: the length of `card_`, which the schema states. */
+	if (card__len > 65535u) {
+		return SITU_ERR_CONSTRAINT;
+	}
+	if (situ_cap - situ_at < 2u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put_be16(situ_out + situ_at,
+	              (uint16_t)card__len);
+	situ_at += 2u;
+
+	if (situ_cap - situ_at < card__len) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (card__len != 0u) {
+		if (card_ == NULL) {
+			return SITU_ERR_BOUNDS;
+		}
+		situ_put(situ_out + situ_at, card_, card__len);
+	}
+	situ_at += card__len;
+
+	if (sig == NULL) {
+		return SITU_ERR_BOUNDS;
+	}
+	if (situ_cap - situ_at < 64u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put(situ_out + situ_at, sig, 64u);
+	situ_at += 64u;
+
+	/* Constraints are the view's to state and this reuses them
+	 * rather than restating them: two checks of one schema is how
+	 * they come to disagree. */
+	situ_msg_init(&situ_msg, situ_out, situ_at);
+	if (fzn_group_code_record_fzn_group_ask_first_view(&situ_msg, 0, situ_at, &situ_view) != SITU_OK) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_err = fzn_group_code_record_fzn_group_ask_first_validate(situ_view);
+	if (situ_err != SITU_OK) {
+		return situ_err;
+	}
+
+	*situ_wrote = situ_at;
+	return SITU_OK;
+}
+
 /** Build a fzn_group_answer into `situ_out`, one member at a time in
  *  schema order, and validate the result before reporting it.
  *

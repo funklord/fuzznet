@@ -45,6 +45,23 @@ struct fzn_group_ask {
 	u8   sig[64];                           // by the card's host
 }
 
+// THE SAME AS FIRST SHIPPED (32cb9bc9, 2027-01-01), sec 2296: `asked_at` came into the one
+// above with the version left as it was. Told apart by which length its card gives the whole,
+// read still, and sent by turns to a device that does not answer. A layout that has left this
+// tree changes its version from now on.
+struct fzn_group_ask_first {
+	u8   version [must_eq = 1];
+	u8   tag [must_eq = 158];
+	u8   target[32];
+	u8   group[32];
+	u8   secret[16];
+	u8   nonce[16];
+	u64  expires_at;
+	u16  card_len;
+	u8   card[card_len] [holds = fzn_contact_card];
+	u8   sig[64];
+}
+
 enum group_verdict : u8 {
 	in      = 1,                            // a member now: the group's log is given
 	refused = 2,

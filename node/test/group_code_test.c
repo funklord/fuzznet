@@ -225,6 +225,23 @@ static void test_the_ask(void)
 	              && back.asked_at == 1500u && memcmp(back.group, group, 32u) == 0 && memcmp(back.secret, a.secret, 16u) == 0
 	              && memcmp(back.nonce, a.nonce, 16u) == 0 && back.card.host.owner[0] == 0x61u && back.card.name_len == 3u,
 	      "an ask does not hold at the device it is for");
+	CHECK(!fzn_group_ask_unknown(bytes, n), "an ask of today is one of an unknown form");
+	bytes[0] = 2u;
+	CHECK(fzn_group_code_kind(bytes, n) == 1 && fzn_group_ask_unknown(bytes, n)
+	              && !fzn_group_ask_read(bytes, n, &SIGN, &member, here, 2000u, &back),
+	      "an ask of a later version is not told from nothing at all");
+	/* AS FIRST SHIPPED, sec 2296: eight bytes shorter, when it was asked told by its end. */
+	ask_of(&a, 0x61);
+	k = n;
+	n = fzn_group_ask_make_first(&a, &SIGN, bytes, FZN_GROUP_ASK_MAX);
+	CHECK(n == k - 8u && fzn_group_code_kind(bytes, n) == 1 && !fzn_group_ask_unknown(bytes, n)
+	              && fzn_group_ask_read(bytes, n, &SIGN, &member, here, 2000u, &back) && back.asked_at == 1500u
+	              && back.expires_at == 1500u + FZN_GROUP_ASK_FIRST_LIFE && memcmp(back.nonce, a.nonce, 16u) == 0
+	              && back.card.host.owner[0] == 0x61u,
+	      "an ask as first shipped does not hold");
+	bytes[90] ^= 0x01u;
+	CHECK(!fzn_group_ask_read(bytes, n, &SIGN, &member, here, 2000u, &back), "an ask as first shipped and changed held");
+	CHECK(fzn_group_ask_unknown(bytes, n - 1u), "half an ask is of a known form");
 	/* A PHONE AT HOME, which says nowhere that it is reached. */
 	ask_of(&a, 0x61);
 	a.card.host.port = 0;

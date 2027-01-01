@@ -122,52 +122,107 @@ static size_t ask_encode(const fzn_group_ask_t *a, uint8_t *out, size_t cap)
 
 int fzn_group_code_kind(const uint8_t *plain, size_t len)
 {
-	if (!plain || len < 2u || plain[0] != 1u)
+	/* AN ASK OF A LATER VERSION is one still, to be said and not passed over in silence. */
+	if (!plain || len < 2u || !plain[0] || (plain[0] != 1u && plain[1] != FZN_OBJECT_GROUP_ASK))
 		return 0;
 	return plain[1] == FZN_OBJECT_GROUP_ASK ? 1 : plain[1] == FZN_OBJECT_GROUP_ANSWER ? 2 : 0;
 }
 
-size_t fzn_group_ask_make(fzn_group_ask_t *a, const fzn_sign_ops_t *sign, uint8_t *out, size_t cap)
+/* SIGNED over all before the signature, which ends the `n` bytes of `out`. */
+static size_t ask_signed(fzn_group_ask_t *a, const fzn_sign_ops_t *sign, uint8_t *out, size_t n)
 {
-	size_t n;
-
-	if (!a || !sign || !sign->sign)
-		return 0;
-	memset(a->sig, 0, sizeof(a->sig));
-	n = ask_encode(a, out, cap);
 	if (!n || !sign->sign(sign->ctx, a->sig, out, n - FZN_SIG_LEN))
 		return 0;
 	memcpy(out + n - FZN_SIG_LEN, a->sig, FZN_SIG_LEN);
 	return n;
 }
 
-int fzn_group_ask_read(const uint8_t *bytes, size_t len, const fzn_sign_ops_t *sign, const fzn_cap_id_t *member,
-                       const uint8_t self[FZN_PUBKEY_LEN], uint64_t now, fzn_group_ask_t *out)
+size_t fzn_group_ask_make(fzn_group_ask_t *a, const fzn_sign_ops_t *sign, uint8_t *out, size_t cap)
+{
+	if (!a || !sign || !sign->sign)
+		return 0;
+	memset(a->sig, 0, sizeof(a->sig));
+	return ask_signed(a, sign, out, ask_encode(a, out, cap));
+}
+
+size_t fzn_group_ask_make_first(fzn_group_ask_t *a, const fzn_sign_ops_t *sign, uint8_t *out, size_t cap)
+{
+	static uint8_t card[FZN_CONTACT_CARD_MAX];
+	uint32_t wrote = 0;
+	size_t n;
+
+	if (!a || !sign || !sign->sign || !out || cap > UINT32_MAX || !(n = card_bytes(&a->card, card)))
+		return 0;
+	memset(a->sig, 0, sizeof(a->sig));
+	a->expires_at = a->asked_at + FZN_GROUP_ASK_FIRST_LIFE;
+	if (fzn_group_code_record_fzn_group_ask_first_build(out, (uint32_t)cap, 1u, (uint8_t)FZN_OBJECT_GROUP_ASK, a->target, a->group,
+	                                                    a->secret, a->nonce, a->expires_at, card, (uint32_t)n, a->sig, &wrote)
+	    != SITU_OK)
+		return 0;
+	return ask_signed(a, sign, out, wrote);
+}
+
+int fzn_group_ask_unknown(const uint8_t *plain, size_t len)
+{
+	uint32_t need = 0;
+
+	return plain && len >= 2u && len <= UINT32_MAX && plain[1] == FZN_OBJECT_GROUP_ASK
+	       && (plain[0] != 1u
+	           || ((fzn_group_code_record_fzn_group_ask_required(plain, (uint32_t)len, &need) != SITU_OK || need != len)
+	               && (fzn_group_code_record_fzn_group_ask_first_required(plain, (uint32_t)len, &need) != SITU_OK || need != len)));
+}
+
+/* THE FIELDS of either layout, and where its card is: 0 for neither. Its length tells which. */
+static int ask_fields(const uint8_t *bytes, size_t len, fzn_group_ask_t *out, const uint8_t **card, size_t *card_len)
 {
 	situ_msg_t m;
 	situ_view_t v;
 	uint32_t need = 0;
 
-	if (!bytes || !sign || !sign->verify || !member || !self || !out || len > FZN_GROUP_ASK_MAX
-	    || fzn_group_code_record_fzn_group_ask_required(bytes, (uint32_t)len, &need) != SITU_OK || need != len)
-		return 0;
 	situ_msg_init(&m, (uint8_t *)(uintptr_t)bytes, (uint32_t)len);
-	if (fzn_group_code_record_fzn_group_ask_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
-	    || fzn_group_code_record_fzn_group_ask_validate(v) != SITU_OK)
+	if (fzn_group_code_record_fzn_group_ask_required(bytes, (uint32_t)len, &need) == SITU_OK && need == len
+	    && fzn_group_code_record_fzn_group_ask_view(&m, 0u, (uint32_t)len, &v) == SITU_OK
+	    && fzn_group_code_record_fzn_group_ask_validate(v) == SITU_OK) {
+		memcpy(out->target, fzn_group_code_record_fzn_group_ask_target_ptr(v), FZN_PUBKEY_LEN);
+		memcpy(out->group, fzn_group_code_record_fzn_group_ask_group_ptr(v), FZN_GROUP_ID_LEN);
+		memcpy(out->secret, fzn_group_code_record_fzn_group_ask_secret_ptr(v), FZN_GROUP_CODE_SECRET_LEN);
+		memcpy(out->nonce, fzn_group_code_record_fzn_group_ask_nonce_ptr(v), FZN_GROUP_CODE_NONCE_LEN);
+		out->asked_at = fzn_group_code_record_fzn_group_ask_asked_at_get(v);
+		out->expires_at = fzn_group_code_record_fzn_group_ask_expires_at_get(v);
+		memcpy(out->sig, fzn_group_code_record_fzn_group_ask_sig_ptr(v), FZN_SIG_LEN);
+		*card = fzn_group_code_record_fzn_group_ask_card_ptr(v);
+		*card_len = fzn_group_code_record_fzn_group_ask_card_len_get(v);
+		return 1;
+	}
+	if (fzn_group_code_record_fzn_group_ask_first_required(bytes, (uint32_t)len, &need) != SITU_OK || need != len
+	    || fzn_group_code_record_fzn_group_ask_first_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_group_code_record_fzn_group_ask_first_validate(v) != SITU_OK)
+		return 0;
+	memcpy(out->target, fzn_group_code_record_fzn_group_ask_first_target_ptr(v), FZN_PUBKEY_LEN);
+	memcpy(out->group, fzn_group_code_record_fzn_group_ask_first_group_ptr(v), FZN_GROUP_ID_LEN);
+	memcpy(out->secret, fzn_group_code_record_fzn_group_ask_first_secret_ptr(v), FZN_GROUP_CODE_SECRET_LEN);
+	memcpy(out->nonce, fzn_group_code_record_fzn_group_ask_first_nonce_ptr(v), FZN_GROUP_CODE_NONCE_LEN);
+	out->expires_at = fzn_group_code_record_fzn_group_ask_first_expires_at_get(v);
+	out->asked_at = out->expires_at > FZN_GROUP_ASK_FIRST_LIFE ? out->expires_at - FZN_GROUP_ASK_FIRST_LIFE : 0u;
+	memcpy(out->sig, fzn_group_code_record_fzn_group_ask_first_sig_ptr(v), FZN_SIG_LEN);
+	*card = fzn_group_code_record_fzn_group_ask_first_card_ptr(v);
+	*card_len = fzn_group_code_record_fzn_group_ask_first_card_len_get(v);
+	return 1;
+}
+
+int fzn_group_ask_read(const uint8_t *bytes, size_t len, const fzn_sign_ops_t *sign, const fzn_cap_id_t *member,
+                       const uint8_t self[FZN_PUBKEY_LEN], uint64_t now, fzn_group_ask_t *out)
+{
+	const uint8_t *card;
+	size_t card_len;
+
+	if (!bytes || !sign || !sign->verify || !member || !self || !out || len > FZN_GROUP_ASK_MAX)
 		return 0;
 	memset(out, 0, sizeof(*out));
-	memcpy(out->target, fzn_group_code_record_fzn_group_ask_target_ptr(v), FZN_PUBKEY_LEN);
-	memcpy(out->group, fzn_group_code_record_fzn_group_ask_group_ptr(v), FZN_GROUP_ID_LEN);
-	memcpy(out->secret, fzn_group_code_record_fzn_group_ask_secret_ptr(v), FZN_GROUP_CODE_SECRET_LEN);
-	memcpy(out->nonce, fzn_group_code_record_fzn_group_ask_nonce_ptr(v), FZN_GROUP_CODE_NONCE_LEN);
-	out->asked_at = fzn_group_code_record_fzn_group_ask_asked_at_get(v);
-	out->expires_at = fzn_group_code_record_fzn_group_ask_expires_at_get(v);
-	memcpy(out->sig, fzn_group_code_record_fzn_group_ask_sig_ptr(v), FZN_SIG_LEN);
-	return memcmp(out->target, self, FZN_PUBKEY_LEN) == 0 && out->expires_at >= now && out->expires_at - now <= FZN_GROUP_ASK_LIFE_MAX
+	return ask_fields(bytes, len, out, &card, &card_len)
+	       && memcmp(out->target, self, FZN_PUBKEY_LEN) == 0 && out->expires_at >= now && out->expires_at - now <= FZN_GROUP_ASK_LIFE_MAX
 	       /* A PHONE AT HOME says nowhere that it is reached. */
-	       && fzn_contact_card_decode_carried(fzn_group_code_record_fzn_group_ask_card_ptr(v),
-	                                          fzn_group_code_record_fzn_group_ask_card_len_get(v), &out->card)
-	                  == FZN_CONTACT_CARD_OK
+	       && fzn_contact_card_decode_carried(card, card_len, &out->card) == FZN_CONTACT_CARD_OK
 	       /* THE CARD BEFORE THE ASK'S OWN SIGNATURE: it says whose that is. */
 	       && fzn_contact_card_verify_worded(&out->card, sign, member, now) == FZN_CONTACT_CARD_OK
 	       && sign->verify(sign->ctx, fzn_contact_device_key(&out->card.host), bytes, len - FZN_SIG_LEN, out->sig);
