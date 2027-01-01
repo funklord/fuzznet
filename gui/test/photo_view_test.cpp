@@ -573,17 +573,22 @@ int main(int argc, char **argv)
 		v.hide();
 	}
 	/* A LARGE ONE BESIDE THE WINDOW, sec 2196, and what is a phone's own kind, or
-	 * not whole, said for what it is. */
+	 * not whole, said for what it is: in a view that has asked for none, as the word that one
+	 * asked for has not come is said in the same line while a large one is being drawn. */
 	{
+		fzn_photo_view w(node, nullptr);
+
+		w.answer_binary(node_binary, nullptr);
+		CHECK(w.refresh(), "a view for the large ones was not filled");
 		const QByteArray was = jpeg;
-		const auto shown = [&v](const QByteArray &as) {
+		const auto shown = [&w](const QByteArray &as) {
 			QElapsedTimer t;
 
 			jpeg = as;
-			v.select(0);
-			v.select(5);
-			const bool at_once = v.status() != "Reading it...";
-			for (t.start(); v.status() == "Reading it..." && t.elapsed() < 60000;)
+			w.select(0);
+			w.select(5);
+			const bool at_once = w.status() != "Reading it...";
+			for (t.start(); w.status() == "Reading it..." && t.elapsed() < 60000;)
 				QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
 			return at_once;
 		};
@@ -592,17 +597,17 @@ int main(int argc, char **argv)
 		large.fill(Qt::blue);
 		tall.fill(Qt::white);
 		const QByteArray large_whole = fzn_test_saved(large, "JPG", true);
-		CHECK(!shown(large_whole) && v.shown_picture().width() > 100 && v.status().isEmpty(),
+		CHECK(!shown(large_whole) && w.shown_picture().width() > 100 && w.status().isEmpty(),
 		      "a photograph of 24 million pixels was decoded on the window's thread, or not shown");
 		(void)shown(fzn_test_saved(tall, "PNG"));
-		CHECK(v.shown_picture().height() > 100 && v.status().isEmpty(), "a tall screenshot was not shown");
+		CHECK(w.shown_picture().height() > 100 && w.status().isEmpty(), "a tall screenshot was not shown");
 		(void)shown(large_whole.left(large_whole.size() / 2));
-		CHECK(v.status().contains("damaged"), "a photograph cut short was not said to be damaged");
+		CHECK(w.status().contains("damaged"), "a photograph cut short was not said to be damaged");
 		(void)shown(QByteArray("\0\0\0\x18" "ftypheic", 12) + QByteArray(100, '\0'));
 		/* WHERE THE DESKTOP READS THEM, as kimageformats does, one of nothing but its
 		 * name is one that cannot be read. */
-		CHECK(v.shown_picture().isNull()
-		              && v.status().contains(QImageReader::supportedImageFormats().contains("heic") ? "could not be shown" : "HEIC"),
+		CHECK(w.shown_picture().isNull()
+		              && w.status().contains(QImageReader::supportedImageFormats().contains("heic") ? "could not be shown" : "HEIC"),
 		      "a HEIC was not said to be one");
 		jpeg = was;
 	}
