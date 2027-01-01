@@ -229,13 +229,16 @@ def main(argv):
 			does("a2", "set setting host message/hours/%s 00:00-00:00 mtwtfss" % bea)
 			until("i: A2's hours never came to A1", lambda: "127" in said("a1", bea), 90.0)
 			does("a2", "set setting host message/muteall/%s off" % bea)
+			# A1'S OWN WORD STANDS before A2's, which comes after it and is of years to come.
+			cli("quiet", "--for", "30m")
+			until("i: A1 was not kept quiet, and it says %s" % said("a1"), lambda: said("a1")[0] == "hand", 20.0)
 			does("a2", "set setting host message/muteall/%s off" % nobody)
 			for name in (bea, nobody):
 				until("i: A2's no never came to A1", lambda: ask(socks["a1"], "get setting host=%s message/muteall/%s" % (key("a2", 1), name)).strip().endswith(" off"), 90.0)
 			said("a1", bea)
 			quiet("a1")
-			cli("quiet", "--for", "30m")
-			until("i: A1 kept quiet since, and it says %s" % said("a1"), lambda: said("a1")[0] == "hand", 20.0)
+			if said("a1")[0] != "hand":
+				raise failed("i: A2's no, of years to come, stands before what A1 said: %s" % said("a1"))
 			until("i: and A2 says %s" % said("a2"), lambda: said("a2")[0] == "hand")
 			print("livecheck: i: a device whose every word is years ahead ends nobody and decides nothing")
 			print("livecheck: do not disturb, on every device of a person's: passed")

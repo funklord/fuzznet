@@ -299,7 +299,12 @@ def main(argv):
 			if "blocked no more" not in out:
 				raise failed("h: dan could not be let ask again: %r" % out)
 			until("h: her phone has dan blocked still", lambda: blocked("carol") == {keys["bob"]: "bob"}, 60.0)
-			time.sleep(1.1)
+			# WHAT HE ASKED WHILE BLOCKED is over, and not shown now that he is not.
+			ends = time.monotonic() + 3.0
+			while time.monotonic() < ends:
+				if requests("tablet") or requests("carol"):
+					raise failed("h: what dan asked while he was blocked is shown once he is not")
+				time.sleep(0.3)
 			code, why = member_ask(socks["dan"], group, keys["carol"], "carol", "Dan")
 			if code:
 				raise failed("h: dan could not ask again: %s" % why)

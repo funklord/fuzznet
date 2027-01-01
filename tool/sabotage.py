@@ -36379,7 +36379,7 @@ SABOTAGES = [
 		"node/daemon.c",
 		"\tif (blocked_is(r->card.host.owner)) {\n",
 		"\tif (0 && blocked_is(r->card.host.owner)) {\n",
-		"somebody blocked asks, and is shown; live_member_contact g -- sec 2293",
+		"what somebody asked while blocked is shown once they are not; live_member_contact h -- sec 2293",
 	),
 	(
 		"blocked-here-alone",
