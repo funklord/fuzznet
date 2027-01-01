@@ -340,7 +340,7 @@ static bool place_of(const QTreeWidget *tree, QTreeWidgetItem *item, bool flat, 
 
 fzn_conversations_view::fzn_conversations_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
                                                QWidget *parent)
-    : QWidget(parent), m_rpc(new fzn_gui_rpc), m_blocked(new fzn_blocked_people),
+    : QWidget(parent), m_blocked(new fzn_blocked_people), m_rpc(new fzn_gui_rpc),
       m_faces(new fzn_faces(this, ask, ask_ctx, [this]() { draw_faces(); })), m_now(0)
 {
 	/* TOLD WHEN A HOST PINS THE LAYOUT, sec 1580. */

@@ -983,13 +983,13 @@ static QString choice_key(const QListWidgetItem *item);
 
 fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
                                              QWidget *parent)
-    : QWidget(parent), m_rpc(new fzn_gui_rpc), m_art(new art), m_now(0),
+    : QWidget(parent), m_rpc(new fzn_gui_rpc), m_blocked(new fzn_blocked_people), m_art(new art), m_now(0),
       m_faces(new fzn_faces(this, ask, ask_ctx, [this]() {
 	      draw_face();
 	      draw_names();
 	      if (m_face_changed)
 		      m_face_changed();
-      })), m_held(new held), m_blocked(new fzn_blocked_people)
+      })), m_held(new held)
 {
 	/* TOLD WHEN A HOST PINS THE LAYOUT, sec 1580. */
 	fzn_phone_layout_watch(this);

@@ -4178,8 +4178,8 @@ static void test_a_line_settles_once_every_keeping_device_holds_it(void)
  * writer is to offer it no more. */
 static unsigned asked_of_b;
 
-static int a_clients_meanwhile(void *ctx, const uint8_t *request, size_t request_len, uint8_t *reply,
-                               size_t reply_cap, size_t *reply_len)
+static int a_clients_meanwhile(void *ctx, const uint8_t *request, size_t request_len, uint8_t *answer,
+                               size_t answer_cap, size_t *answer_len)
 {
 	uint8_t first[FZN_PUBKEY_LEN], id[FZN_MESSAGE_ID_LEN];
 	char line[160], from[2u * FZN_PUBKEY_LEN + 1u];
@@ -4200,7 +4200,7 @@ static int a_clients_meanwhile(void *ctx, const uint8_t *request, size_t request
 		(void)verb(&A, FZN_ORIGIN_SAME_USER, line);
 		CHECK(replied("ok"), "fixture: the client lets the line go");
 	}
-	return over(ctx, request, request_len, reply, reply_cap, reply_len);
+	return over(ctx, request, request_len, answer, answer_cap, answer_len);
 }
 
 static void test_settling_while_a_client_is_answered(void)

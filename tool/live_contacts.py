@@ -290,7 +290,8 @@ def main(argv):
 				raise failed("b: R2's offers were %r, none refused by S%s"
 				             % (offers(r2), said(r2, s, s2)))
 			filed = lines(socks["s2"], "s2", keys["r"])
-			if filed.get(LINE_2) != ("in", "-", "again"):
+			# SETTLED ALREADY where S2 told of it before it was asked here.
+			if filed.get(LINE_2) not in (("in", "-", "again"), ("in", "settled", "again")):
 				raise failed("b: S2 holds %r under R's root" % (filed,))
 			print("livecheck: b: S, keeping none, refused; S2, next by metric, held the line")
 
