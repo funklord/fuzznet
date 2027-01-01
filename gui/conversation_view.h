@@ -126,6 +126,12 @@ public:
 	QStringList staged();
 	QString staged_said() const;
 	void unstage();
+	/* A PICTURE STAGED CHANGED BEFORE IT GOES, sec 2302: cut, turned or covered on a page in the
+	 * lines' place, opened by its path. What goes instead is a new file of what is left of it.
+	 * While the page is open Send sends nothing. False for a path that is not staged. */
+	bool edit_staged(const QString &path);
+	class fzn_picture_edit *picture_page() const { return m_picture_edit; }
+	class fzn_staged_bar *staged_row() const { return m_staged_bar; }
 	/* THE CALLS A HOST'S WINDOW MAKES, sec 1529 (fuzzypickles' Files page
 	 * and share-in): a line or a file sent to any conversation, NAME or
 	 * @GROUP, open here or not -- in reply only to the open one's reply;
@@ -633,6 +639,18 @@ private:
 	QHash<QString, QPair<QByteArray, QString>> m_captions;
 	class fzn_staged_bar *m_staged_bar = nullptr;
 	QByteArray m_change_file; /* the file whose words are being changed */
+	class fzn_picture_edit *m_picture_edit = nullptr;
+	/* WHAT A CHANGED PICTURE WAS MADE OF, by its own path: the picture as it was chosen, and the
+	 * steps, so that it can be opened again with them still to be undone (sec 2302). */
+	struct changed_picture {
+		QString from;
+		QVector<struct fzn_picture_steps> steps;
+	};
+	QHash<QString, changed_picture> m_changed;
+	QString m_editing; /* the one staged whose page is open */
+	QString m_edit_first; /* what Send answered while it was, which goes with the page */
+	void picture_changed(const QVector<struct fzn_picture_steps> &steps, struct fzn_picture_made *made);
+	void close_picture_edit();
 	void show_staged();
 	bool stage_for(const QByteArray &who, const QString &named, const QStringList &paths);
 	bool send_staged();

@@ -24,6 +24,7 @@
 #include "meet_view.h"
 #include "poll_view.h"
 #include "line_styles.h"
+#include "picture_edit.h"
 #include "send_on.h"
 #include "several_lines.h"
 #include "staged_bar.h"
@@ -1288,6 +1289,21 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 			m_lines->setFocus();
 	});
 	m_send_on->on_send([this](const QVector<fzn_send_place> &to) { send_on(to); });
+	/* A PICTURE CHANGED BEFORE IT IS SENT, sec 2302, there as well. What is said of the files
+	 * staged gives its room to it. */
+	m_picture_edit = new fzn_picture_edit(this);
+	m_picture_edit->on_open([this](bool on) {
+		m_several->setEnabled(!on);
+		m_lines->setVisible(!on);
+		show_staged();
+		if (!on && !m_edit_first.isEmpty() && m_notice->text() == m_edit_first)
+			m_notice->clear();
+		m_edit_first.clear();
+		if (!on)
+			m_text->setFocus(Qt::OtherFocusReason); /* keyboard-not: the page closed, not to type */
+	});
+	m_picture_edit->on_done([this](const QVector<fzn_picture_steps> &steps, fzn_picture_made *made) { picture_changed(steps, made); });
+	m_picture_edit->on_failed([this](const QString &why) { m_notice->say(why); });
 	m_meet_pick->on_introduce([this](const QByteArray &text) { return ask_poll(text); });
 	m_meet_ask->on_ask([this](const QByteArray &line, const QByteArray &who, const QString &name, const QString &self) {
 		return meet(line, who, name, self);
@@ -1309,6 +1325,7 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	col->insertWidget(7, m_meet_pick, 1);
 	col->insertWidget(8, m_meet_ask, 1);
 	col->insertWidget(9, m_send_on, 1);
+	col->insertWidget(10, m_picture_edit, 1);
 	col->addWidget(m_later->strip());
 	/* THE LINE BEING WRITTEN LAST, sec 1253: on a phone the window ends at
 	 * the keyboard, so what is last sits right above it -- the notice and
@@ -1338,6 +1355,7 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	m_reply_row->hide();
 	m_staged_bar = new fzn_staged_bar(this);
 	connect(m_staged_bar->button(), &QPushButton::clicked, [this]() { unstage(); });
+	m_staged_bar->on_edit([this](const QString &path) { (void)edit_staged(path); });
 	connect(m_reply_cancel, &QPushButton::clicked, [this]() { reply_to(QByteArray()); });
 	col->addWidget(m_reply_row);
 	/* WHAT GOES WITH WHAT IS WRITTEN, next to it (sec 2290). */
@@ -1693,6 +1711,7 @@ bool fzn_conversation_view::open(const QString &contact)
 		m_older->setEnabled(false);
 		m_notice->clear();
 		close_picture();
+		close_picture_edit();
 		m_pictures->reading.cancel();
 		m_pictures->wanted.clear();
 		m_pictures->asked.clear();
@@ -3125,6 +3144,14 @@ bool fzn_conversation_view::send()
 {
 	if (m_voice->recording())
 		return send_voice();
+	/* A PICTURE STILL BEING CHANGED IS NOT SENT AS IT WAS, sec 2302: what was to be cut off or
+	 * covered would go with it. */
+	if (m_picture_edit->opened()) {
+		m_edit_first = m_picture_edit->making() ? tr("The changed picture is still being made. Nothing was sent yet.")
+		                                        : tr("The picture is still being edited. Press Done or Cancel first.");
+		m_notice->say(m_edit_first);
+		return false;
+	}
 	if (!same_person())
 		return false;
 	/* THE LINE IS A STICKER'S WORDS (sec 1536): the sticker sent with
@@ -3227,7 +3254,7 @@ void fzn_conversation_view::show_staged()
 {
 	if (!m_staged_bar)
 		return;
-	m_staged_bar->say(m_contact.isEmpty() || !m_edit_of.isEmpty() || !m_later_id.isEmpty() || !m_words_pack.isEmpty()
+	m_staged_bar->say(m_contact.isEmpty() || m_picture_edit->opened() || !m_edit_of.isEmpty() || !m_later_id.isEmpty() || !m_words_pack.isEmpty()
 	                          ? QStringList()
 	                          : staged());
 }
@@ -3260,8 +3287,59 @@ bool fzn_conversation_view::stage_files(const QStringList &paths)
 	return !m_contact.isEmpty() && stage_for(open_who(), m_contact, paths);
 }
 
+/* THE PAGE PUT AWAY FOR SOMETHING ELSE, and what was done on it with it, which is said: the
+ * picture is staged as it was. */
+void fzn_conversation_view::close_picture_edit()
+{
+	const bool lost = m_picture_edit->changed();
+
+	m_picture_edit->close_it();
+	if (lost)
+		m_notice->say(tr("The changes to %1 were not kept.").arg(fzn_attachment_name_shown(qtkit_picked_name(m_editing))));
+}
+
+bool fzn_conversation_view::edit_staged(const QString &path)
+{
+	if (!staged().contains(path))
+		return false;
+	close_pages();
+	close_picture();
+	/* ONE CHANGED BEFORE IS CHANGED FROM WHAT IT WAS, so that what was cut off or covered can be
+	 * had back until it goes; where that is gone, from what there is. */
+	const changed_picture was = m_changed.value(path);
+	m_editing = path;
+	m_notice->clear();
+	if ((!was.from.isEmpty() && m_picture_edit->open(was.from, was.steps)) || m_picture_edit->open(path))
+		return true;
+	m_notice->say(tr("%1 could not be read.").arg(fzn_attachment_name_shown(qtkit_picked_name(path))));
+	return false;
+}
+
+/* THE NEW FILE STAGED IN THE OLD ONE'S PLACE; none, and the picture is as it was chosen. */
+void fzn_conversation_view::picture_changed(const QVector<fzn_picture_steps> &steps, fzn_picture_made *made)
+{
+	const QString from = m_changed.contains(m_editing) ? m_changed.value(m_editing).from : m_editing;
+	QStringList now = staged();
+	const qsizetype at = now.indexOf(m_editing);
+
+	if (at < 0)
+		return;
+	/* ONE MADE BEFORE is let go of, and not what it was made of. */
+	if (m_editing != from) {
+		m_changed.remove(m_editing);
+		delete m_kept.take(m_editing);
+	}
+	now[at] = made ? made->path : from;
+	if (made) {
+		m_changed.insert(made->path, { from, steps });
+		m_kept.insert(made->path, made->dir.release());
+	}
+	m_staged.insert(open_who(), now);
+}
+
 void fzn_conversation_view::unstage()
 {
+	close_picture_edit();
 	/* WHAT THIS VIEW MADE, a picture pasted, goes with it. */
 	for (const QString &p : m_staged.take(open_who()))
 		let_go(p);
@@ -5246,6 +5324,7 @@ void fzn_conversation_view::close_pages()
 	m_meet_pick->close_it();
 	m_meet_ask->close_it();
 	m_send_on->close_it();
+	close_picture_edit();
 }
 
 /* THE POLL THAT IS OPEN, as it stands by what is held: closed where its line is gone. */
@@ -6184,6 +6263,11 @@ QString fzn_conversation_view::keep_file(const QString &name)
  * the person's own file, is left where it is. */
 void fzn_conversation_view::let_go(const QString &path)
 {
+	/* AND THE ONE IT WAS MADE OF, sec 2302, where this view had made that too. */
+	const changed_picture was = m_changed.take(path);
+
+	if (!was.from.isEmpty())
+		delete m_kept.take(was.from);
 	delete m_kept.take(path);
 }
 
@@ -7257,7 +7341,8 @@ void fzn_conversation_view::apply_touch()
 	m_meet_ask->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	m_later->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	m_later_when->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
-	m_staged_bar->button()->setMinimumHeight(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
+	m_staged_bar->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
+	m_picture_edit->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	m_named->setMinimumHeight(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	m_names->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	/* A FINGER ON SEND LEAVES THE LINE ITS FOCUS, sec 1751: taking it shut

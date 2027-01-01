@@ -115428,7 +115428,7 @@ message's record: each reader of a line's text, twelve of them, would need a sec
 the file and never say that words are missing. Words of up to 512 bytes by leaving the line's limit for these: every store and
 frame that carries a line is sized by it.
 
-*Left:* the row over the box has no picture of what is staged; a file shared from another app still goes as its own line beside
+*Left:* a file shared from another app still goes as its own line beside
 the words (`gui/share_view.h`); a search result gives the file's name and its words as one run.
 
 **Tests:** `attachment_test`, `attachment_fuzz`, `names_test`, `reply_test`, `messages_test`, `rpc_test`, `conversation_view_test`,
@@ -115654,6 +115654,7 @@ where the ask for keys says as much and is sealed.
 
 **Tests:** `live_typing` g. Sabotage: `session-held-past-a-start`.
 
+<<<<<<< HEAD
 ## 2300. Copies turned or mirrored, blank pictures, crops, and what may be removed unasked, 2027-01-01 {#picture-parts}
 
 Status:  settled 2027-01-01
@@ -115713,6 +115714,50 @@ the pictures it holds; that wants a design of its own.
 **Tests:** `picture_part_test`, `picture_print_test`, `duplicates_test`, `live_duplicates` g2, `live_duplicates_in` k.
 Sabotage: `duplicates-unsure-removed`, `duplicates-sure-of-any`, `duplicates-never-turned`, `duplicates-turned-as-near`,
 `duplicates-blank-alike`, `picture-print-even-unheard`, `picture-part-*`.
+
+## 2302. A picture is changed before it is sent, 2027-01-01 {#picture-before-sending}
+
+Status:  settled 2027-01-01
+Decides: picture-before-sending
+
+**A photograph went as it was or not at all.** One chosen, dropped, pasted or taken was a name in a row over the box (sec 2290),
+with no picture of which it was, and nothing to take a face or a card's number out of it. Sending more than was meant is a privacy
+fault.
+
+- **The row shows each picture small**, in the order they go, and "Edit" under it. One that moves, is damaged or holds more pixels
+  than Qt does at once (64 million) is shown, where it can be, and not offered. They are read one after another, beside the
+  window.
+- **The page stands in the lines' place** (`gui/picture_edit.h`): a frame to drag by its corners, edges or middle, a quarter turn,
+  and covers drawn with a finger. To cut, the whole is shown; to cover, what will be sent, and larger for it. Undo takes back a
+  step at a time. Arrows move the frame or the last cover, Shift sizes it, Control goes by one pixel, Space adds a cover, and
+  where it came to is told to a screen reader.
+- **A cover is solid black, and there is no blur.** What is blurred or made of squares can be worked back: each of ten digits
+  blurs to its own smear, and somebody tries them all. People reach for it because it looks gentler, so it is not offered beside
+  the one that holds. The black is drawn into the pixels before they are written.
+- **What is sent is a new file of the pixels left and nothing else.** A photograph carries a small copy of itself, which shows
+  what was cut off; where it was taken; and how it was held. So nothing is copied from the old file, nor stripped from it as in
+  sec 1773: the pixels are written by a writer that is given nothing but them. It stands upright by itself, its colours are turned
+  into ordinary ones (sRGB) as the profile that said otherwise stays behind, and colours kept under what is clear go. A photograph
+  is a JPEG of quality 90, a screenshot, or what has clear parts, a PNG. Its name is the file's own.
+- **Send sends nothing while the page is open**, by button or Return, and says why: what was to be covered would have gone.
+  Another conversation or page opened closes it, and that the changes were not kept is said.
+- **The steps are kept, not their pixels**, in the pixels of the picture as it was chosen, and done once, at Done, on a thread.
+  The page shows one of 2048 a side. Only the part left is unpacked where the reader can (a JPEG's), and it is changed where it
+  lies: twice in memory only while it is turned. One of 50 million pixels is opened in 0.3 s here and made in 1.1, in 210 MB,
+  turned in 400. Opened again, a picture has its steps still to be undone, and is made from the first one, so that a JPEG is not
+  drawn again and again.
+- **The new file is this view's**, as one pasted is (sec 2036): read by nobody else, gone with its directory once sent, taken
+  back, made anew or when the view closes; and a pasted one it was made of with it. The person's own file is only read.
+
+*Rejected:* a dialog, which a phone shows as a second window over the first. Cutting a JPEG without unpacking it, which keeps its
+quality and goes only by its blocks: up to 15 pixels of what was cut off would stay. A cover as a layer over the picture, which
+whoever gets it can lift. Drawing and words on a picture, which hide nothing, and are another thing to build.
+
+*Left:* one file of several cannot be taken out of the row by itself. What another app shares (`gui/share_view.h`) goes by its own
+page, without this. A photograph of more than 64 million pixels is not offered. The page does not zoom: what is small is cut to
+first.
+
+**Tests:** `picture_edit_test`, `conversation_view_test`. Sabotage: `picture-edit-*`.
 
 ## 2303. A device put back says what it has, not what it had, 2027-01-01 {#claims-after-a-restore}
 

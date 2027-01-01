@@ -26,7 +26,9 @@
 #include "../line_styles.h"
 #include "../pin_bar.h"
 #include "../several_lines.h"
+#include "../picture_edit.h"
 #include "../send_on.h"
+#include "../staged_bar.h"
 #include "../day_words.h"
 #include "../allow_way.h"
 #include "../open_way.h"
@@ -4688,6 +4690,230 @@ int main(int argc, char **argv)
 		fzn_menu_set_exec(nullptr);
 		CHECK(f.staged() == QStringList({ us, two }) && !f.working(), "a file chosen by the button, or a photo taken, was not staged for words");
 		sends_to_look_at = 0;
+	}
+
+	/* A PICTURE CHANGED BEFORE IT IS SENT, sec 2302: shown small in the row, opened from there, and
+	 * what goes is the new one alone. */
+	{
+		QTemporaryDir dir;
+		QStringList made;
+		const QString card = dir.filePath("card.png"), beach = dir.filePath("beach.jpg"), words = dir.filePath("list.txt");
+		const QByteArray small = fixture("photo.jpg");
+		const int at = (int)small.indexOf("\xff\xe1"), n = ((uint8_t)small.at(at + 2) << 8 | (uint8_t)small.at(at + 3)) + 2;
+		QImage scene(1200, 900, QImage::Format_RGB32);
+		QByteArray jpeg;
+		{
+			QPainter p(&scene);
+			QLinearGradient sky(0, 0, 0, 900);
+
+			sky.setColorAt(0, QColor(120, 170, 230));
+			sky.setColorAt(1, QColor(240, 220, 170));
+			p.fillRect(scene.rect(), sky);
+			p.setBrush(QColor(230, 180, 150));
+			p.drawEllipse(QPoint(400, 380), 110, 140);
+			p.setBrush(QColor(60, 90, 140));
+			p.drawRect(280, 520, 240, 380);
+			p.fillRect(760, 560, 330, 190, QColor(40, 110, 90));
+			p.setPen(Qt::white);
+			p.setFont(QFont(p.font().family(), 22));
+			p.drawText(780, 680, "4539 1488 0343");
+			QBuffer buf(&jpeg);
+			buf.open(QIODevice::WriteOnly);
+			CHECK(scene.save(card) && scene.save(&buf, "JPG", 95), "fixture: two pictures");
+			QFile out(beach), text(words);
+			jpeg.insert(2, small.mid(at, n));
+			CHECK(out.open(QIODevice::WriteOnly) && out.write(jpeg) == jpeg.size() && text.open(QIODevice::WriteOnly) && text.write("no picture at all") > 0,
+			      "fixture: two files");
+		}
+		{
+			fzn_conversation_view f(node, nullptr);
+			fzn_picture_edit *page = f.picture_page();
+			fzn_staged_bar *row = f.staged_row();
+			QListWidget *const lines = f.findChild<QListWidget *>();
+			const auto press = [page](int which) { page->buttons()[which]->click(); };
+			const auto cut = [page](const QRect &to) {
+				/* THE FRAME BY ITS TWO CORNERS, as a hand takes them. */
+				fzn_picture_canvas *c = page->canvas();
+				for (const bool first : { true, false }) {
+					const QRectF was = c->on_screen(c->held()), is = c->on_screen(to);
+					const QPointF from = first ? was.topLeft() : was.bottomRight(), there = first ? is.topLeft() : is.bottomRight();
+					QMouseEvent down(QEvent::MouseButtonPress, from, c->mapToGlobal(from), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier),
+					        move(QEvent::MouseMove, there, c->mapToGlobal(there), Qt::NoButton, Qt::LeftButton, Qt::NoModifier),
+					        up(QEvent::MouseButtonRelease, there, c->mapToGlobal(there), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+					QApplication::sendEvent(c, &down);
+					QApplication::sendEvent(c, &move);
+					QApplication::sendEvent(c, &up);
+				}
+				return c->steps().frame;
+			};
+			const auto went = [&f](bool begun) { return settled(f, begun); };
+			const auto shots = [&f](const char *name) {
+				const QString to = qEnvironmentVariable("FZN_SHOT_DIR");
+
+				for (const QSize &size : { QSize(320, 560), QSize(360, 640), QSize(640, 360), QSize(800, 600) }) {
+					if (to.isEmpty())
+						return;
+					f.resize(size);
+					QCoreApplication::processEvents();
+					(void)f.grab().save(QStringLiteral("%1/%2-%3.png").arg(to, QLatin1String(name)).arg(size.width()));
+				}
+				f.resize(360, 640);
+				QCoreApplication::processEvents();
+			};
+
+			f.resize(360, 640);
+			f.show();
+			sends_to_look_at = 1;
+			CHECK(f.open("bob") && f.stage_files({ words, card, beach }), "fixture: three files staged");
+			CHECK(pictures_until([&]() { return row->edit_button(beach); }) && row->edit_button(card) && !row->edit_button(words) && row->picture(words).isNull()
+			              && !row->picture(card).isNull() && row->edit_button(beach)->accessibleName() == "Edit the picture beach.jpg",
+			      "the pictures staged are not shown, or a list of words is");
+			CHECK(row->picture(card).width() > row->picture(card).height() && row->edit_button(card)->x() < row->edit_button(beach)->x(),
+			      "a small picture is not the picture, or stands in another's place");
+			shots("picture_staged");
+
+			/* NOTHING GOES WHILE ONE IS OPEN, by Return as by Send. */
+			row->edit_button(card)->click();
+			CHECK(page->opened() && lines->isHidden() && f.staged_said().isEmpty(), "a picture pressed was not opened in the lines' place");
+			sent_names.clear();
+			f.set_text("my card");
+			CHECK(!f.send() && sent_names.isEmpty() && f.status() == "The picture is still being edited. Press Done or Cancel first." && f.staged().size() == 3
+			              && f.text() == "my card",
+			      "the picture was sent as it was, while it was being changed");
+			CHECK(pictures_until([&]() { return page->ready(); }), "a picture was not opened");
+			QCoreApplication::processEvents();
+			const QRect left = cut(QRect(700, 500, 440, 300));
+			CHECK(QRect(690, 490, 460, 320).contains(left) && left.contains(760, 560) && left.contains(1080, 740), "the frame is not where it was dragged");
+			shots("picture_crop");
+			press(1);
+			press(2);
+			{
+				fzn_test_touch finger;
+				f.set_touch(true);
+				QCoreApplication::processEvents();
+				CHECK(page->buttons()[5]->height() >= FZN_NOTICE_LINE_TOUCH_PX && page->canvas()->height() >= 120, "a finger has no room on the page");
+				f.resize(320, 560);
+				QCoreApplication::processEvents();
+				CHECK(page->buttons()[6]->geometry().bottom() < page->height(), "on a small phone Cancel is under the box");
+				f.resize(360, 640);
+				shots("picture_touch");
+				f.set_touch(-1);
+			}
+			const QRect black = page->canvas()->held();
+			shots("picture_cover");
+			press(5);
+			CHECK(!f.send() && sent_names.isEmpty() && pictures_until([&]() { return !page->opened(); }) && !lines->isHidden() && f.status().isEmpty(),
+			      "the changed picture was not made, or it is still said to be");
+			const QString changed = f.staged().value(1);
+			made << changed;
+			CHECK(f.staged().size() == 3 && changed != card && changed.endsWith("/card.png") && f.kept_files() == QStringList({ changed }) && f.text() == "my card"
+			              && f.staged_said().startsWith("3 file(s)"),
+			      "the changed picture is not in the place of the one it was");
+			CHECK(pictures_until([&]() { return row->edit_button(changed); }) && !row->edit_button(card), "the row shows the picture as it was");
+
+			/* THE ONE SENT. */
+			f.unstage();
+			CHECK(!QFile::exists(changed) && f.kept_files().isEmpty() && QImage(card) == scene, "a changed picture taken back is still on the disk, or the person's own is changed");
+			(void)f.stage_files({ card });
+			CHECK(f.edit_staged(card) && pictures_until([&]() { return page->ready(); }), "a picture was not opened a second time");
+			QCoreApplication::processEvents();
+			CHECK(cut(QRect(700, 500, 440, 300)) == left, "fixture: cut as before");
+			press(1);
+			press(2);
+			press(5);
+			CHECK(pictures_until([&]() { return !page->opened(); }), "no second picture was made");
+			made << f.staged().value(0);
+			sent_names.clear();
+			f.set_text("my card");
+			CHECK(went(f.send()) && sent_names == "card.png " && strstr(last_add, " card.png words my%20card"), "the changed picture did not go under its name");
+			{
+				const QImage got = QImage::fromData(sent_bytes).convertToFormat(QImage::Format_RGB32);
+				QImage want = scene.copy(left);
+				QPainter p(&want);
+
+				p.fillRect(black.translated(-left.topLeft()), Qt::black);
+				p.end();
+				CHECK(got == want, "what was sent is not what was left of the picture");
+			}
+			CHECK(f.kept_files().isEmpty() && !QFile::exists(made.last()), "the changed picture was kept after it was sent");
+
+			/* A PHOTOGRAPH OF A CAMERA, which says where, and has a small one of itself. */
+			(void)f.stage_files({ beach });
+			CHECK(f.edit_staged(beach) && pictures_until([&]() { return page->ready(); }), "a photograph was not opened");
+			press(3);
+			press(5);
+			CHECK(pictures_until([&]() { return !page->opened(); }) && says_where(jpeg), "a photograph was not turned");
+			made << f.staged().value(0);
+			CHECK(went(f.send()) && !sent_bytes.contains("Exif") && !says_where(sent_bytes) && sent_bytes.startsWith("\xff\xd8\xff")
+			              && !QImage::fromData(sent_bytes).isNull(),
+			      "a photograph changed was sent with what the camera wrote");
+
+			/* OPENED AGAIN, and everything taken back: the picture as it was. */
+			(void)f.stage_files({ card });
+			(void)f.edit_staged(card);
+			(void)pictures_until([&]() { return page->ready(); });
+			press(3);
+			press(5);
+			(void)pictures_until([&]() { return !page->opened(); });
+			const QString turned = f.staged().value(0);
+			CHECK(turned != card && f.edit_staged(turned) && pictures_until([&]() { return page->ready(); }) && page->canvas()->steps().turns == 1,
+			      "a changed picture was opened as though nothing had been done to it");
+			press(3);
+			press(5);
+			(void)pictures_until([&]() { return !page->opened(); });
+			CHECK(!QFile::exists(turned) && f.staged().value(0) != card && f.kept_files().size() == 1, "a picture made before is still on the disk");
+			(void)f.edit_staged(f.staged().value(0));
+			(void)pictures_until([&]() { return page->ready(); });
+			press(4);
+			press(4);
+			press(5);
+			CHECK(!page->opened() && f.staged() == QStringList({ card }) && f.kept_files().isEmpty(), "with every step taken back, the picture is not the one chosen");
+
+			/* CANCEL: the original goes. */
+			(void)f.edit_staged(card);
+			(void)pictures_until([&]() { return page->ready(); });
+			press(3);
+			press(6);
+			QFile own(card);
+			CHECK(!page->opened() && went(f.send()) && own.open(QIODevice::ReadOnly) && sent_bytes == own.readAll(), "Cancel did not leave the picture as it was");
+
+			/* ANOTHER CONVERSATION OPENED MEANWHILE: what was done is let go of, and said. */
+			(void)f.stage_files({ card });
+			(void)f.edit_staged(card);
+			(void)pictures_until([&]() { return page->ready(); });
+			press(3);
+			CHECK(f.open("bea") && !page->opened() && f.status() == "The changes to card.png were not kept." && !lines->isHidden(),
+			      "changes to a picture were lost, and nobody told");
+			CHECK(f.open("bob") && f.staged() == QStringList({ card }), "the picture was not left as it was");
+			f.unstage();
+
+			/* ONE PASTED, which this view made: it and the one made of it go together. */
+			QMimeData pasted;
+			pasted.setImageData(scene);
+			CHECK(f.offer_dropped(&pasted) && f.staged().size() == 1, "fixture: a picture pasted");
+			const QString first = f.staged().value(0);
+			(void)f.edit_staged(first);
+			(void)pictures_until([&]() { return page->ready(); });
+			press(3);
+			press(5);
+			(void)pictures_until([&]() { return !page->opened(); });
+			made << first << f.staged().value(0);
+			CHECK(f.kept_files().size() == 2 && went(f.send()) && f.kept_files().isEmpty() && !QFile::exists(first) && !QFile::exists(made.last()),
+			      "a picture pasted is still on the disk, uncut, after what was made of it was sent");
+
+			/* AND WITH THE VIEW, not sent. */
+			(void)f.stage_files({ card });
+			(void)f.edit_staged(card);
+			(void)pictures_until([&]() { return page->ready(); });
+			press(3);
+			press(5);
+			(void)pictures_until([&]() { return !page->opened(); });
+			made << f.staged().value(0);
+			CHECK(QFile::exists(made.last()), "fixture: one not sent");
+			sends_to_look_at = 0;
+		}
+		for (const QString &path : made)
+			CHECK(!QFile::exists(path) && !QFileInfo::exists(QFileInfo(path).path()), "a changed picture is on the disk after its view");
 	}
 
 	/* SEVERAL LINES AND LONG ONES, sec 1775. */

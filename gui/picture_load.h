@@ -68,6 +68,7 @@ enum fzn_picture_said {
 
 struct fzn_picture_got {
 	QImage image; /* null where nothing could be drawn */
+	QSize size;   /* the whole picture's, upright, where its file says one */
 	int said = FZN_PICTURE_NONE;
 	bool moves = false; /* more than one frame: a GIF's or a WebP's */
 	bool still = false; /* it moves, and is too large to play */
@@ -97,6 +98,21 @@ static inline bool fzn_picture_phones_named(const QString &name)
 	return false;
 }
 
+/* THE FEW FORMATS MORE that are read of a picture this user chose, where Qt has a reader
+ * of them: null for none of those. */
+static inline const char *fzn_picture_own_format(const QByteArray &bytes)
+{
+	QByteArray head = QByteArray::fromRawData(bytes.constData(), bytes.size());
+	QBuffer look(&head);
+
+	look.open(QIODevice::ReadOnly);
+	const QByteArray is = QImageReader::imageFormat(&look);
+	for (const char *of : { "heic", "heif", "avif", "tiff", "tif", "bmp" })
+		if (is == of)
+			return of;
+	return nullptr;
+}
+
 /* `bytes` decoded to fit `box`, never enlarged, and what they came to.
  * TOO LARGE is said of one with more than FZN_PICTURE_SIDE_MAX a side, or more
  * pixels than Qt will hold at once, where its decoder cannot scale as it reads;
@@ -115,14 +131,8 @@ static inline fzn_picture_got fzn_picture_read(const QByteArray &bytes, const QS
 	QByteArray other;
 
 	if (!format && own) {
-		QByteArray head = QByteArray::fromRawData(bytes.constData(), bytes.size());
-		QBuffer look(&head);
-
-		look.open(QIODevice::ReadOnly);
-		other = QImageReader::imageFormat(&look);
-		for (const char *of : { "heic", "heif", "avif", "tiff", "tif", "bmp" })
-			if (other == of)
-				format = of;
+		format = fzn_picture_own_format(bytes);
+		other = format;
 	}
 	if (!format) {
 		got.said = fzn_picture_phones(bytes) ? FZN_PICTURE_PHONES : FZN_PICTURE_NONE;
@@ -154,6 +164,7 @@ static inline fzn_picture_got fzn_picture_read(const QByteArray &bytes, const QS
 	if (!size.isValid() || size.isEmpty())
 		return got;
 	const bool scales = reader.supportsOption(QImageIOHandler::ScaledSize);
+	got.size = reader.transformation() & QImageIOHandler::TransformationRotate90 ? size.transposed() : size;
 	const quint64 pixels = (quint64)size.width() * (quint64)size.height();
 	/* A PNG OF 16 BITS a colour is twice as large while it is read: said to be
 	 * damaged past 32 million pixels (sec 2196). */
@@ -277,29 +288,22 @@ private:
 	fzn_long_work m_work;
 };
 
-/* A PICTURE READ AND DRAWN ONE AT A TIME: a small one at once, a large one on a
- * thread of the program's pool, which ends before the program does, so that the
- * window goes on answering for the second it takes (sec 2196). */
-class fzn_picture_job {
+/* ONE PIECE OF WORK AT A TIME ON A THREAD of the program's pool, which ends before the
+ * program does, and what came of it given to `done` on this one. */
+template <class T> class fzn_pool_job {
 public:
-	/* `done` with what `bytes` came to, on this thread; before this returns, for a
-	 * small one. False while one is being drawn. */
-	bool start(const QByteArray &bytes, const QSize &box, bool own, std::function<void(const fzn_picture_got &)> done)
+	/* False while one is under way. */
+	bool start(std::function<T()> work, std::function<void(T &)> done)
 	{
-		if (m_waiting.running())
-			return false;
-		const fzn_picture_got soon = fzn_picture_read(bytes, box, FZN_PICTURE_AT_ONCE, own);
-		if (soon.said != FZN_PICTURE_LATER) {
-			done(soon);
-			return true;
-		}
-		struct work {
-			fzn_picture_got got;
+		struct one {
+			T got;
 			std::atomic<bool> done{ false };
 		};
-		auto w = std::make_shared<work>();
-		QThreadPool::globalInstance()->start([w, bytes, box, own]() {
-			w->got = fzn_picture_read(bytes, box, 0, own);
+		if (m_waiting.running())
+			return false;
+		auto w = std::make_shared<one>();
+		QThreadPool::globalInstance()->start([w, work]() {
+			w->got = work();
 			w->done.store(true);
 		});
 		return m_waiting.start([this, w, done]() {
@@ -315,12 +319,38 @@ public:
 			return (int)FZN_WORK_WAIT;
 		});
 	}
-	/* LET GO: it is drawn to its end, and nobody told. */
+	/* LET GO: it is done to its end, nobody told, and what it made goes with it. */
 	void cancel() { m_waiting.cancel(); }
 	bool running() const { return m_waiting.running(); }
 
 private:
 	fzn_long_work m_waiting;
+};
+
+/* A PICTURE READ AND DRAWN ONE AT A TIME: a small one at once, a large one beside the
+ * window, which goes on answering for the second it takes (sec 2196). */
+class fzn_picture_job {
+public:
+	/* `done` with what `bytes` came to, on this thread; before this returns, for a
+	 * small one. False while one is being drawn. */
+	bool start(const QByteArray &bytes, const QSize &box, bool own, std::function<void(const fzn_picture_got &)> done)
+	{
+		if (m_job.running())
+			return false;
+		const fzn_picture_got soon = fzn_picture_read(bytes, box, FZN_PICTURE_AT_ONCE, own);
+		if (soon.said != FZN_PICTURE_LATER) {
+			done(soon);
+			return true;
+		}
+		return m_job.start([bytes, box, own]() { return fzn_picture_read(bytes, box, 0, own); },
+		                   [done](fzn_picture_got &got) { done(got); });
+	}
+	/* LET GO: it is drawn to its end, and nobody told. */
+	void cancel() { m_job.cancel(); }
+	bool running() const { return m_job.running(); }
+
+private:
+	fzn_pool_job<fzn_picture_got> m_job;
 };
 
 class fzn_picture_load {
