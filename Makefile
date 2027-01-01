@@ -10079,6 +10079,7 @@ else
 	@timeout 1330 python3 tool/live_identity.py $(FUZZNETD)
 	@# AND ITS NOTES, CATALOGUE AND LINES BESIDE A THIRD HOST, sec 2184.
 	@FZN_TUNE_CATCH_UP_S=15 TMPDIR=/dev/shm timeout 1130 python3 tool/live_restored_third.py $(BUILD_DIR)/faults/fuzznetd
+	@TMPDIR=/dev/shm timeout 860 python3 tool/live_started_again.py $(FUZZNETD)
 	@# NUMBERS USED TWICE BY A RESTORED HOST lose no line on either, sec 2184.
 	@TMPDIR=/dev/shm timeout 430 python3 tool/live_numbers.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 600 python3 tool/live_relay.py $(BUILD_DIR)/faults/fuzznetd

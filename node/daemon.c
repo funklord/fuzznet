@@ -43235,6 +43235,19 @@ static void index_catalog(void)
 {
 }
 
+static void claims_start(void)
+{
+}
+
+static void claims_tick(void)
+{
+}
+
+static int claims_pressing(void)
+{
+	return 0;
+}
+
 static size_t catalog_local(fzn_origin_t origin, const fzn_request_t *request, char *reply,
                             size_t cap)
 {
@@ -43256,6 +43269,8 @@ static size_t catalog_local(fzn_origin_t origin, const fzn_request_t *request, c
 static fzn_library_log_t library_changes;
 
 static int own_device_out(const uint8_t key[FZN_PUBKEY_LEN]);
+static void claim_noted(const uint8_t root[FZN_BLOB_HASH_LEN], uint64_t seq);
+static void claims_start(void);
 
 static struct holder_seen {
 	uint8_t key[FZN_PUBKEY_LEN];
@@ -43382,6 +43397,9 @@ static void index_catalog(void)
 				if (err == FZN_NODE_CATALOG_OK)
 					catalog_full = 0;
 				taken += err == FZN_NODE_CATALOG_OK;
+				if (err == FZN_NODE_CATALOG_OK && contact_id && fzn_record_kind(rec) == FZN_CATALOG_ATTRIBUTE_KIND
+				    && !memcmp(fzn_record_issuer(rec), contact_id->pubkey, FZN_PUBKEY_LEN))
+					claim_noted(fzn_record_subject(rec), fzn_record_seq(rec));
 			}
 		}
 	}
@@ -43841,8 +43859,209 @@ static size_t catalog_adopt(const uint8_t root[FZN_BLOB_HASH_LEN])
 		catalog_hushed = 0;
 		journal_pushed = 1;
 	}
+	claim_noted(root, UINT64_MAX);
 	return taken;
 }
+
+/* ---- what this host says it holds, against what it holds, sec 2303 ----------------
+ *
+ * A DEVICE PUT BACK FROM A BACKUP is given by its person's others all it ever said, and with
+ * it that it holds files it took after the backup. Nothing set that beside the files: two
+ * devices were said to hold a song that was on one, and it was let go of there. A disk that
+ * lost files says the same. So each claim of this host's own, as the catalogue takes it in --
+ * every one at a start, and those others teach it -- is looked at once against the files'
+ * listing, and made to say what is so.
+ *
+ * NOT WHILE ITS OWN WORDS STILL COME, for what it writes among them parts its history in two
+ * (sec 1764), nor while it is catching up, when it writes nothing at all. */
+#if defined(FZN_FILES_ON) && defined(FZN_SPOOL_FILE_ON)
+#define CLAIMS_SETTLE_MS 2000u
+#define CLAIMS_SLICE_MS 5u
+
+static struct claims_noted {
+	uint8_t (*roots)[FZN_BLOB_HASH_LEN];
+	size_t n, cap, at;
+	uint64_t noted_ms; /* mono, when the last was noted */
+	int listed;        /* the files listed since the looking began */
+	size_t gone, here;
+} claims;
+
+/* NOT ONE FILE AS IT STARTED, and it was not put back: as likely a disk that is not there yet
+ * as files that are gone, and its word of a whole library would be taken back for a cable.
+ * What it said before this start is left as it is then; what others teach it since, it lost
+ * with its store. */
+static uint64_t claims_before;
+static int claims_left;
+
+static void claims_start(void)
+{
+	size_t held = 0;
+
+	if (!files_on || !journal_on || !contact_id || restored_fresh
+	    || !(claims_before = fzn_node_journal_received(&node_journal, contact_id->pubkey, FZN_CATALOG_STREAM)))
+		return;
+	claims_left = fzn_node_files_list(&files, NULL, 0u, &held) != FZN_NODE_FILES_OK || !held;
+	if (claims_left)
+		say(FZN_ENTRY_NOTE, "catalog", "no file here as this host starts: what it said before of holding any is left as it is, "
+		    "for their disk may not be there");
+}
+
+static void claim_noted(const uint8_t root[FZN_BLOB_HASH_LEN], uint64_t seq)
+{
+	if (claims_left && seq <= claims_before)
+		return;
+	claims.noted_ms = mono_ms();
+	/* A FILE'S CLAIMS STAND TOGETHER, its name, its kind and its tags: noted once. */
+	if (claims.n > claims.at && !memcmp(claims.roots[claims.n - 1u], root, FZN_BLOB_HASH_LEN))
+		return;
+	if (!heap_room((void **)&claims.roots, &claims.cap, claims.n + 1u, sizeof(*claims.roots))) {
+		say(FZN_ENTRY_WARNING, "catalog", "no memory to look whether a file this host claims is here: others may take its "
+		    "word for one it has not");
+		return;
+	}
+	memcpy(claims.roots[claims.n++], root, FZN_BLOB_HASH_LEN);
+}
+
+/* THIS HOST'S CLAIMS OF `root` made to say whether it is `held` here. One it lacks: taken
+ * back, where another device names the file too; where none does, what it is called stays
+ * and that it is here does not, as the word of a device taken out does (sec 2205), or a
+ * file whose copy may yet be found would be gone from every list. One that is here after
+ * all: said so again. How many were written. */
+static size_t claims_put_right(const uint8_t root[FZN_BLOB_HASH_LEN], int held)
+{
+	static uint8_t body[FZN_RECORD_MAX_LEN];
+	fzn_catalog_assertion_t *set;
+	size_t n, i, len, written = 0;
+	int others = 0;
+
+	if (!(n = fzn_node_catalog_count_of(&node_catalog, root)) || !(set = calloc(n, sizeof(*set))))
+		return 0;
+	n = fzn_node_catalog_assertions(&node_catalog, root, set, n);
+	for (i = 0; i < n && !others; i++)
+		others = set[i].live && set[i].issuer_len == FZN_PUBKEY_LEN && set[i].name_len == 4u
+		         && !memcmp(set[i].name, "name", 4u) && set[i].capability == FZN_CATALOG_CAP_HOLDER
+		         && memcmp(set[i].issuer, contact_id->pubkey, FZN_PUBKEY_LEN) != 0;
+	for (i = 0; i < n; i++) {
+		fzn_catalog_assertion_t a = set[i];
+		int ok;
+
+		/* A PERSON'S WORD and the one copy kept are no claims to hold it. */
+		if (!a.live || a.issuer_len != FZN_PUBKEY_LEN || memcmp(a.issuer, contact_id->pubkey, FZN_PUBKEY_LEN) != 0
+		    || a.capability != (held ? FZN_CATALOG_CAP_NONE : FZN_CATALOG_CAP_HOLDER) || (a.name_len > 5u && !memcmp(a.name, "said/", 5u))
+		    || (a.name_len == 4u && !memcmp(a.name, "kept", 4u)))
+			continue;
+		if (!held && others) {
+			ok = fzn_node_journal_append_on(&node_journal, contact_id->pubkey, FZN_CATALOG_STREAM, contact_id->sign,
+			                                FZN_CATALOG_RETRACT_KIND, root, a.name, a.name_len, wall_ms(), NULL)
+			     == FZN_NODE_JOURNAL_OK;
+		} else {
+			a.capability = held ? FZN_CATALOG_CAP_HOLDER : FZN_CATALOG_CAP_NONE;
+			len = 0;
+			ok = fzn_catalog_attribute_encode(&a, body, sizeof(body), &len) == FZN_CATALOG_OK
+			     && fzn_node_journal_append_on(&node_journal, contact_id->pubkey, FZN_CATALOG_STREAM, contact_id->sign,
+			                                   FZN_CATALOG_ATTRIBUTE_KIND, root, body, len, wall_ms(), NULL)
+			                == FZN_NODE_JOURNAL_OK;
+		}
+		if (!ok)
+			say(FZN_ENTRY_WARNING, "catalog", "%02x%02x%02x%02x...: its claim `%.*s` stays wrong until the next start: "
+			    "the journal took no word of it", root[0], root[1], root[2], root[3], (int)a.name_len, (const char *)a.name);
+		written += ok != 0;
+	}
+	free(set);
+	return written;
+}
+
+/* WHETHER THERE ARE CLAIMS TO LOOK AT NOW, so that the loop does not sleep. */
+static int claims_pressing(void)
+{
+	return claims.at < claims.n && files_on && journal_on && contact_id && !node_journal.catching_up
+	       && !node_journal.leaving
+	       && mono_ms() - claims.noted_ms >= FZN_TUNE("CLAIMS_SETTLE_MS", CLAIMS_SETTLE_MS, 600000u);
+}
+
+static void claims_tick(void)
+{
+	const uint64_t from = mono_ms();
+	size_t written = 0, looked = 0;
+	uint64_t length;
+
+	if (!claims_pressing())
+		return;
+	if (!claims.listed) {
+		size_t held = 0;
+
+		/* THE FILES DID NOT READ: nothing is known of them, and nothing said. */
+		if (fzn_node_files_list(&files, NULL, 0u, &held) != FZN_NODE_FILES_OK) {
+			say(FZN_ENTRY_WARNING, "catalog", "the files here did not list: %zu claim(s) not looked at yet",
+			    claims.n - claims.at);
+			claims.noted_ms = mono_ms();
+			return;
+		}
+		claims.listed = 1;
+		claims.gone = claims.here = 0;
+	}
+	for (; claims.at < claims.n; claims.at++) {
+		const uint8_t *const root = claims.roots[claims.at];
+		int held;
+		size_t n;
+
+		if ((++looked & 63u) == 0u && mono_ms() - from >= CLAIMS_SLICE_MS)
+			break;
+		/* THE LISTING SAYS IT IS THERE, or else the file itself is asked: one that came since. */
+		held = fzn_node_files_listed(&files, root, &length)
+		       || fzn_node_files_held(&files, root, &length) == FZN_NODE_FILES_OK;
+		if (!(n = claims_put_right(root, held)))
+			continue;
+		written += n;
+		claims.gone += !held;
+		claims.here += held != 0;
+		if (claims.gone + claims.here <= 5u)
+			say(FZN_ENTRY_NOTE, "catalog", "%02x%02x%02x%02x...: %s, %zu claim(s) put right", root[0], root[1], root[2], root[3],
+			    held ? "here, and said not to be" : "said to be here, and is not", n);
+	}
+	if (written) {
+		const size_t at = claims.at, n = claims.n;
+
+		catalog_hushed = 1;
+		index_catalog();
+		catalog_hushed = 0;
+		publish("catalog", NULL);
+		journal_pushed = 1;
+		/* THE OTHERS HEAR AT ONCE what may be the last copy of a file. */
+		news_round_due = 1;
+		/* WHAT WAS JUST WRITTEN is not looked at again. */
+		claims.at = at;
+		claims.n = n;
+		claims.noted_ms = from - CLAIMS_SETTLE_MS;
+	}
+	if (claims.at < claims.n)
+		return;
+	if (claims.gone || claims.here)
+		say(FZN_ENTRY_NOTE, "catalog", "this host's claims looked at: %zu file(s) it said it had and has not, %zu it has and "
+		    "had not said", claims.gone, claims.here);
+	free(claims.roots);
+	memset(&claims, 0, sizeof(claims));
+}
+#else
+static void claims_start(void)
+{
+}
+
+static void claim_noted(const uint8_t root[FZN_BLOB_HASH_LEN], uint64_t seq)
+{
+	(void)root;
+	(void)seq;
+}
+
+static void claims_tick(void)
+{
+}
+
+static int claims_pressing(void)
+{
+	return 0;
+}
+#endif
 #endif /* FZN_CATALOG_ON */
 
 /* ---- what a stored file says of itself, sec 1447 ---------------------------------
@@ -83274,6 +83493,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			return 1;
 		}
 		load_contact_targets();
+		claims_start();
 		/* THE ROUND'S CONVERSATIONS, awaited by the loop. sec 636. */
 		fzn_node_asks_init(&round_asks, round_reply, sizeof(round_reply), round_clock_ms);
 		/* WHAT A ROUND'S OPENING ANSWERED is not asked again, sec 2174. */
@@ -84166,6 +84386,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			LOOP_TIMED("sound_tick", sound_tick());
 			/* A COPY KEPT WHERE library/keep SAYS, sec 1473. */
 			LOOP_TIMED("keep_tick", keep_tick());
+			LOOP_TIMED("claims_tick", claims_tick());
 			/* A FILE TAKEN IN A STEP AT A TIME, sec 1707. */
 			LOOP_TIMED("put_tick", put_tick());
 			LOOP_TIMED("export_tick", export_tick());
@@ -84243,7 +84464,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			(void)fzn_node_run_once(&state, visit_calls_wait(tick_wait((apply_more || (round_step && !round_pending && !step_held))
 			                                                                     || logs_verifying() || tending.on
 			                                                                     || log_packing_on()
-			                                                                     || put_running() || keep_pressing() || duplicates_behind() || duplicates_letting()
+			                                                                     || put_running() || keep_pressing() || claims_pressing() || duplicates_behind() || duplicates_letting()
 			                                                                     || export_running() || again_running() || letting_go
 			                                                                     || fetch_tree_on()
 			                                                                     || messages_order_pending() || messages_letgo_pending()

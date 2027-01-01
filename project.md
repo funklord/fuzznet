@@ -115713,3 +115713,43 @@ the pictures it holds; that wants a design of its own.
 **Tests:** `picture_part_test`, `picture_print_test`, `duplicates_test`, `live_duplicates` g2, `live_duplicates_in` k.
 Sabotage: `duplicates-unsure-removed`, `duplicates-sure-of-any`, `duplicates-never-turned`, `duplicates-turned-as-near`,
 `duplicates-blank-alike`, `picture-print-even-unheard`, `picture-part-*`.
+
+## 2303. A device put back says what it has, not what it had, 2027-01-01 {#claims-after-a-restore}
+
+Status:  settled 2027-01-01
+Decides: claims-after-a-restore
+
+**The last copy of a file could be let go of on the word of one that had none.** P took a file, and was put back to a copy from
+before it did. Its person's other device gave P back all P had ever written (sec 1764), and with it that P holds the file. At once
+both devices said two held it, while P's own check said `not all here`, and so for the 130 s it was watched; `remove file` at D
+was answered `ok`, one device then held it by both, and its bytes were nowhere. Nothing set a host's claims beside its files, so a
+disk that lost some says the same, and is believed by everything that asks how many copies there are (secs 2205, 2214, 2216).
+
+- **Each of this host's own claims is looked at once** as the catalogue takes it in: every one at a start, those others teach it,
+  and its own new ones. It is set beside the files' listing, and only for one that is not there is the file itself asked, so
+  nothing is hashed. 5 ms of each pass of the loop, and a claim that is right writes nothing.
+- **Two seconds after the last of its own words came**, and never while it is catching up: what it writes among them would part
+  its history in two (sec 1764).
+- **A claim of a file that is not here is taken back where another device holds it.** Where none does, it stays and says no more
+  that it is here, as the word of a device taken out does (sec 2205): `get catalog` counts nobody, and what the file was called is
+  still known, for its copy may yet turn up. The others are told in a round at once.
+- **Fetched again by what wants it.** `library/keep` counts copies by the claims, so a kept file of its is taken as any other
+  (sec 1473); a fetch a person had asked for is in the store and goes on. Anything else is just no longer claimed.
+- **One that is here and was said not to be is said so again.**
+- **Not one file here as it starts, and it was not put back: what it had said before that start is left**, and an entry says so.
+  That is a files' disk that is not there yet as likely as files that are gone, and the word of a whole library would go for a
+  cable. What others teach it after is looked at all the same: its store is older than its word.
+
+Measured: 2.1 to 2.2 s after P served again it said that it has not got them, and D knew within 1.1 s more.
+
+*Rejected:* looking while a claim is written, which was true then. Hashing each file, hours for a library, where `get file ROOT
+check` does it for one. A word that says "I was put back, believe nothing of mine": one put back by copying a folder does not know
+it, and the others would need a new layout to hear it.
+
+*Left:* between its coming back and the look, some seconds, the others believe it; nothing tells them in time, for it says nothing
+of itself that is wrong but what they have themselves. While it is off they do as well, where only sec 2216 asks who answers. Files
+put back later under a host that was running are claimed again at its next start, not before. A host whose files are truly
+all gone, and nothing else of it, goes on being believed: it says so in its log alone.
+
+**Tests:** `live_started_again` a. Sabotage: `claims-never-looked-at`, `claims-of-a-file-here-taken-back`, `claims-name-lost`,
+`claims-of-a-disk-not-there`.

@@ -52323,6 +52323,34 @@ SABOTAGES = [
 		"const int px = fontMetrics().height() * 2;",
 		"over a whole ringing screen who calls is two lines tall; call_bar_test -- sec 2225",
 	),
+	(
+		"claims-never-looked-at",
+		"node/daemon.c",
+		"\t\t\t\tif (err == FZN_NODE_CATALOG_OK && contact_id && fzn_record_kind(rec) == FZN_CATALOG_ATTRIBUTE_KIND\n",
+		"\t\t\t\tif (0 && err == FZN_NODE_CATALOG_OK && contact_id && fzn_record_kind(rec) == FZN_CATALOG_ATTRIBUTE_KIND\n",
+		"a device put back is said to hold files it has not, and the last copy is let go elsewhere; live_started_again a -- sec 2303",
+	),
+	(
+		"claims-of-a-file-here-taken-back",
+		"node/daemon.c",
+		"\t\theld = fzn_node_files_listed(&files, root, &length)\n\t\t       || fzn_node_files_held(&files, root, &length) == FZN_NODE_FILES_OK;\n",
+		"\t\theld = 0;\n",
+		"a host started again says it has none of its files; live_started_again a -- sec 2303",
+	),
+	(
+		"claims-name-lost",
+		"node/daemon.c",
+		"\t\tif (!held && others) {\n",
+		"\t\tif (!held) {\n",
+		"what a file that is nowhere was called is forgotten with it; live_started_again a -- sec 2303",
+	),
+	(
+		"claims-of-a-disk-not-there",
+		"node/daemon.c",
+		"\tclaims_left = fzn_node_files_list(&files, NULL, 0u, &held) != FZN_NODE_FILES_OK || !held;\n",
+		"\tclaims_left = 0;\n",
+		"a host started without its files' disk takes back its word of every file; live_started_again a -- sec 2303",
+	),
 ]
 
 
