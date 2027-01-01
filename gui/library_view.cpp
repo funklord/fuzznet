@@ -9,6 +9,7 @@
 #include <functional>
 #include <memory>
 #include "duplicates_page.h"
+#include "space_view.h"
 #include "span_words.h"
 #include "plain_label.h"
 #include "menu_exec.h"
@@ -180,6 +181,8 @@ fzn_library_view::fzn_library_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 			weigh_keep();
 	});
 	m_duplicates->hide();
+	m_space = new fzn_space_view(m_rpc, this);
+	m_space->hide();
 
 	auto *row = new QHBoxLayout;
 	row->addWidget(m_play_button);
@@ -205,6 +208,7 @@ fzn_library_view::fzn_library_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	col->addLayout(find);
 	col->addWidget(m_table, 1);
 	col->addWidget(m_duplicates, 1);
+	col->addWidget(m_space, 1);
 	col->addLayout(row);
 	col->addLayout(more);
 	col->addLayout(care);
@@ -601,6 +605,8 @@ static QString kind_words(const QString &kind)
 		return fzn_library_view::tr("On that device alone");
 	if (kind == QLatin1String("duplicates:"))
 		return fzn_library_view::tr("Duplicates");
+	if (kind == QLatin1String("space:"))
+		return fzn_library_view::tr("What takes space here");
 	if (!kind.endsWith(QLatin1String("/*")))
 		return kind;
 	const QString f = kind.chopped(2);
@@ -839,8 +845,11 @@ void fzn_library_view::fill_kinds()
 				return true;
 		return false;
 	};
-	if (!has(chosen))
+	if (!has(chosen) && chosen != QLatin1String("space:"))
 		add_kind(kind_words(chosen), chosen);
+	/* NOT OF THE LIBRARY ALONE, sec 2301, so last: all this device keeps, and the files of
+	 * conversations let go of. */
+	add_kind(kind_words(QStringLiteral("space:")), QStringLiteral("space:"));
 	(void)qtkit_fill_combo(m_kind, kinds);
 }
 
@@ -892,18 +901,26 @@ void fzn_library_view::read_sole(const QString &chosen)
  * how many, or that none matches. */
 /* THE PAGE IN THE TABLE'S PLACE: the file's own acts and the find box
  * give way, the kind chooser stays to go back. */
-void fzn_library_view::show_duplicates(bool shown)
+void fzn_library_view::show_page(QWidget *page)
 {
 	const std::initializer_list<QWidget *> acts = { m_table, m_find,   m_play_button, m_fetch,  m_add,
 		                                        m_share, m_save,   m_verify,      m_remove, m_detail,
-		                                        m_keeps, m_all };
+		                                        m_keeps, m_all,    m_open };
+	const bool shown = page == m_duplicates, was = !m_duplicates->isHidden() || !m_space->isHidden();
 
-	if (shown == m_duplicates->isHidden()) {
+	if (was != (page != nullptr)) {
 		for (QWidget *w : acts)
-			w->setVisible(!shown);
+			w->setVisible(!page);
 	}
 	m_duplicates->setVisible(shown);
-	m_keep_panel->setVisible(!shown && m_keeps->isChecked());
+	/* COUNTED AS IT IS OPENED, sec 2301, and by its own button after: every refresh of the
+	 * library comes here too, and would take the conversation opened from under a person. */
+	const bool counted = !m_space->isHidden();
+	m_space->setVisible(page == m_space);
+	m_refresh->setVisible(page != m_space);
+	if (page == m_space && !counted)
+		m_space->refresh();
+	m_keep_panel->setVisible(!page && m_keeps->isChecked());
 	/* THE NOTICE BESIDE WHAT RAISED IT, sec 1705: under the page and its
 	 * buttons while it is shown, under the file's acts otherwise. */
 	m_col->removeWidget(m_confirm);
@@ -925,9 +942,9 @@ void fzn_library_view::apply_filter(const QList<int> *only)
 	const QString kind = m_kind->currentData().toString();
 	int shown = 0, r;
 
-	show_duplicates(kind == QLatin1String("duplicates:"));
+	show_page(kind == QLatin1String("duplicates:") ? (QWidget *)m_duplicates : kind == QLatin1String("space:") ? m_space : nullptr);
 	/* THE PAGE SAYS ITS OWN: no count of files shown under it. */
-	if (kind == QLatin1String("duplicates:")) {
+	if (kind == QLatin1String("duplicates:") || kind == QLatin1String("space:")) {
 		if (!m_filter_said.isEmpty() && m_status->text() == m_filter_said)
 			m_status->clear();
 		m_filter_said.clear();

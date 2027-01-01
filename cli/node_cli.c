@@ -371,6 +371,12 @@ static const char *const usage_pieces[] = {
 	      "                 with 1 where there is one)\n"
 	      "  library-copies --host MACHINE                (what is on that machine alone, and\n"
 	      "                 would be lost with it: a disk that is failing, a laptop sold)\n"
+	      "  space [--to NAME | --to-group NAME] [--ids]  (what this host keeps and the room it\n"
+	      "                 takes, by kind and by conversation; or one conversation's files,\n"
+	      "                 the largest first, and which are on this device alone)\n"
+	      "  space-free --to NAME|--to-group NAME --root HEX... [--force]  (let go of files sent\n"
+	      "                 there, on this device and no other; they can be fetched again.\n"
+	      "                 One no other device of yours has goes only with --force)\n"
 	      "  job-list [--host MACHINE]                    (what this host, or another of\n"
 	      "                 yours, is busy with that may take long, and how far it is)\n"
 	      "  library-show --root HEX                      (one file: what it is, whether this\n"
@@ -6646,6 +6652,185 @@ static int do_blob_share(const cli_opts_t *o, int share) {
 	return 0;
 }
 
+/* ---- what takes space, sec 2301 ---- */
+
+static const char *room_words(uint64_t n, char out[24]) {
+	if (n < 1024ull * 1024 * 1024) return size_words(n, out, 24);
+	snprintf(out, 24, "%.1f GiB", (double)n / (1024.0 * 1024.0 * 1024.0));
+	return out;
+}
+
+/* COUNTED IN STEPS by the node, and waited for here, which a person may stop. */
+#define SPACE_WAIT_MS 100
+static void space_wait(void) {
+	const struct timespec t = { 0, SPACE_WAIT_MS * 1000000L };
+	(void)nanosleep(&t, NULL);
+}
+
+static int space_counted(int anew, fzn_rpc_space_t *v) {
+	int rc;
+	while ((rc = fzn_rpc_space(&g_call, anew, v)) == FZN_RPC_OK && !v->counted) space_wait();
+	return rc;
+}
+
+/* THE CONVERSATION MEANT by --to or --to-group among those with files here: 1, or 0 with why not
+ * said and `*rc` what to exit with. */
+static int space_talk(const char *cmd, const cli_opts_t *o, const fzn_rpc_space_t *v, uint8_t key[32], int *rc) {
+	const char *who = o->to_group ? o->to_group : o->to;
+	size_t found = 0;
+	cli_safe_t n;
+	*rc = 1;
+	if (strlen(who) == 64 && hex_decode(who, key, 32) == 0) return 1;
+	for (size_t i = 0; i < v->count; i++)
+		if (v->talks[i].group == (o->to_group != NULL) && strcmp(v->talks[i].name, who) == 0 && !found++)
+			memcpy(key, v->talks[i].key, 32);
+	if (found == 1) return 1;
+	if (!found) {
+		say("%s: nothing sent with %s is kept here (space lists who there is)\n", cmd, cli_safe(who, &n));
+		return 0;
+	}
+	say("%s: more than one of them is called %s: give the key, which space --ids prints\n", cmd, cli_safe(who, &n));
+	return 0;
+}
+
+static int space_files(const cli_opts_t *o, const fzn_rpc_space_t *v) {
+	fzn_rpc_space_files_t f = { 0, 0, 0, 0, 0, NULL, 0, 0 };
+	uint8_t key[32];
+	uint64_t sum = 0;
+	size_t only = 0;
+	char size[24];
+	int rc;
+	if (!space_talk("space", o, v, key, &rc)) return rc;
+	for (;;) {
+		if ((rc = fzn_rpc_space_files(&g_call, key, &f)) != FZN_RPC_OK) {
+			fzn_rpc_space_files_release(&f);
+			return call_failed(rc);
+		}
+		if (!f.counted) space_wait();
+		else if (!f.more) break;
+	}
+	for (size_t i = 0; i < f.count; i++) {
+		const fzn_rpc_space_file_t *e = &f.files[i];
+		cli_safe_t n, w;
+		printf("%10s  %-32s  ", size_words(e->bytes, size, sizeof size), e->name[0] ? cli_safe(e->name, &n) : "(unnamed)");
+		print_timestamp(e->sent_ms / 1000u);
+		printf("  %s", e->outgoing ? "you" : e->sender[0] ? cli_safe(e->sender, &w) : "-");
+		/* WHAT LETTING GO OF IT WOULD COST, or why it would be refused. */
+		if (!e->others) printf("  only on this device");
+		else if (!e->heard) printf("  on %u more, none heard from for a month", e->others);
+		else printf("  on %u more", e->others);
+		if (e->pinned) printf(", kept here by a rule");
+		if (e->used) printf(", in a note or a sticker pack");
+		if (e->kept) printf(", in a line you keep");
+		if (e->library) printf(", in the library");
+		if (e->talks > 1) printf(", sent in %u conversations", e->talks);
+		printf("\n            ");
+		print_hex(e->root, sizeof e->root);
+		printf("\n");
+		sum += e->bytes;
+		only += !e->others;
+	}
+	if (!f.count) printf("no file sent there is kept here\n");
+	else printf("%zu file(s), %s; %zu only on this device\n", f.count, room_words(sum, size), only);
+	fzn_rpc_space_files_release(&f);
+	return 0;
+}
+
+/* WHAT THIS HOST KEEPS and the room it takes, or one conversation's files, the largest first. */
+static int do_space(const cli_opts_t *o) {
+	static const struct {
+		fzn_rpc_space_kind_t kind;
+		const char *name, *counted;
+	} kinds[] = {
+		{ FZN_RPC_SPACE_TALKS, "files of conversations", "file(s)" }, { FZN_RPC_SPACE_LIBRARY, "library", "file(s)" },
+		{ FZN_RPC_SPACE_BACKUPS, "versions kept of files", NULL },    { FZN_RPC_SPACE_STICKERS, "stickers", "pack(s)" },
+		{ FZN_RPC_SPACE_MESSAGES, "messages", NULL },                 { FZN_RPC_SPACE_NOTES, "notes", NULL },
+		{ FZN_RPC_SPACE_LOGS, "logs", NULL },                         { FZN_RPC_SPACE_REST, "the rest", NULL },
+	};
+	fzn_rpc_space_t v;
+	char size[24], disk[24];
+	uint64_t sum = 0;
+	memset(&v, 0, sizeof v);
+	int rc = space_counted(0, &v);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (o->to || o->to_group) {
+		rc = space_files(o, &v);
+		fzn_rpc_space_release(&v);
+		return rc;
+	}
+	for (size_t i = 0; i < sizeof kinds / sizeof kinds[0]; i++) {
+		sum += v.bytes[kinds[i].kind];
+		printf("%10s  %s", room_words(v.bytes[kinds[i].kind], size), kinds[i].name);
+		if (kinds[i].counted && v.number[kinds[i].kind]) printf(", %llu %s", (unsigned long long)v.number[kinds[i].kind], kinds[i].counted);
+		printf("\n");
+	}
+	printf("%10s  in all", room_words(sum, size));
+	if (v.disk) printf("; %s of %s are free", room_words(v.room, size), room_words(v.disk, disk));
+	printf("\n");
+	if (v.count) printf("files by conversation:\n");
+	for (size_t i = 0; i < v.count; i++) {
+		cli_safe_t n;
+		printf("%10s  %s%s, %llu file(s)", room_words(v.talks[i].bytes, size), v.talks[i].group ? "@" : "",
+		       v.talks[i].name[0] ? cli_safe(v.talks[i].name, &n) : "(no contact)", (unsigned long long)v.talks[i].files);
+		if (o->ids || !v.talks[i].name[0]) {
+			printf("  ");
+			print_hex(v.talks[i].key, 32);
+		}
+		printf("\n");
+	}
+	fzn_rpc_space_release(&v);
+	return 0;
+}
+
+static int do_space_free(const cli_opts_t *o) {
+	static const char *const why[] = {
+		"let go of", "only this device has it: let go of here, it is gone. Give --force to do it",
+		"no other device of yours that has it was heard from within a month. Give --force to let go of it here",
+		"a line you keep has it. Give --force to let go of it here", "a rule keeps it here", "a note or a saved sticker pack has it",
+		"it cannot be let go of now", "it is not here", "it was not sent there"
+	};
+	fzn_rpc_space_t v;
+	uint8_t key[32], root[32];
+	uint64_t freed = 0;
+	size_t left = 0;
+	char size[24];
+	int rc;
+	if ((!o->to && !o->to_group) || !o->import_count) {
+		say("space-free requires --to NAME or --to-group NAME, and --root HEX (64 hex chars) for each file\n");
+		return 2;
+	}
+	/* EVERY ONE READ before any goes. */
+	for (int i = 0; i < (int)o->import_count; i++)
+		if (hex_decode(o->import_paths[i], root, sizeof root) != 0) {
+			cli_safe_t n;
+			say("space-free: %s is not a file's root of 64 hex chars, which space --to prints\n", cli_safe(o->import_paths[i], &n));
+			return 2;
+		}
+	memset(&v, 0, sizeof v);
+	if ((rc = space_counted(0, &v)) != FZN_RPC_OK) return call_failed(rc);
+	const int known = space_talk("space-free", o, &v, key, &rc);
+	fzn_rpc_space_release(&v);
+	if (!known) return rc;
+	for (int i = 0; i < (int)o->import_count; i++) {
+		fzn_rpc_space_went_t w;
+		cli_safe_t n;
+		(void)hex_decode(o->import_paths[i], root, sizeof root);
+		while ((rc = fzn_rpc_space_free(&g_call, key, root, o->force, &w)) == FZN_RPC_OK && !w.counted) space_wait();
+		if (rc != FZN_RPC_OK) return call_failed(rc);
+		printf("%.16s  %s", o->import_paths[i], (size_t)w.came < sizeof why / sizeof why[0] ? why[w.came] : "it was not let go of");
+		if (w.came == FZN_RPC_SPACE_GONE) {
+			printf(", %s", size_words(w.bytes, size, sizeof size));
+			freed += w.bytes;
+		} else {
+			left++;
+			if (w.words[0]) printf(": %s", cli_safe(w.words, &n));
+		}
+		printf("\n");
+	}
+	printf("%s freed on this device%s\n", room_words(freed, size), left ? "; the rest are here still" : "");
+	return left ? 1 : 0;
+}
+
 static int do_blob_remove(const cli_opts_t *o) {
 	uint8_t root[FZN_RPC_BLOB_HASH_LEN];
 	if (!o->root || hex_decode(o->root, root, sizeof(root)) != 0) {
@@ -10701,8 +10886,14 @@ static int parse_options(int argc, char **argv, const char *cmd, cli_opts_t *o) 
 		{"--altitude", &o->altitude},
 	};
 	const int importing = strcmp(cmd, "sticker-import") == 0;
+	/* ANY NUMBER OF FILES, sec 2301: --root said again, or the words after one. */
+	const int freeing = strcmp(cmd, "space-free") == 0;
 	for (int i = 2; i < argc; i++) {
 		int taken = 0;
+		if (freeing && i + 1 < argc && (strcmp(argv[i], "--root") == 0 || strcmp(argv[i], "--id") == 0)) {
+			o->import_paths[o->import_count++] = argv[++i];
+			continue;
+		}
 		for (size_t f = 0; f < sizeof valued / sizeof valued[0] && !taken; f++)
 			if (strcmp(argv[i], valued[f].flag) == 0 && i + 1 < argc) {
 				*valued[f].value = argv[++i];
@@ -10779,7 +10970,7 @@ static int parse_options(int argc, char **argv, const char *cmd, cli_opts_t *o) 
 			/* sticker-import takes any number: --file repeated, the paths a
 			 * shell glob after --file expands to, or a quoted pattern. */
 			if (importing) o->import_paths[o->import_count++] = o->file;
-		} else if (importing && o->import_count > 0 && argv[i][0] != '-') {
+		} else if ((importing || freeing) && o->import_count > 0 && argv[i][0] != '-') {
 			o->import_paths[o->import_count++] = argv[i];
 		} else if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
 			o->help = 1;
@@ -11859,6 +12050,8 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "library-add") == 0) return do_library_add(o);
 	if (strcmp(cmd, "library-list") == 0) return do_library_list(o->kind);
 	if (strcmp(cmd, "library-copies") == 0) return do_library_copies(o->host);
+	if (strcmp(cmd, "space") == 0) return do_space(o);
+	if (strcmp(cmd, "space-free") == 0) return do_space_free(o);
 	if (strcmp(cmd, "job-list") == 0) return do_job_list(o->host);
 	if (strcmp(cmd, "music-list") == 0) return do_music_list(o->root);
 	if (strcmp(cmd, "photo-list") == 0) return do_photo_list();

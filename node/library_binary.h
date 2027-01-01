@@ -109,8 +109,12 @@ typedef struct fzn_node_file_here {
 	char why[120];
 } fzn_node_file_here_t;
 
+/* WHY ONE IS NOT HERE, where its user let go of it on this host (sec 2301). */
+#define FZN_NODE_FILE_LET_GO "let go of here"
+
 /* `root` here: 1 with `out` filled, 0 when this host neither holds it nor
- * is fetching it, -1 when it could not say. */
+ * is fetching it -- `why` alone set then, where there is a reason to say --
+ * and -1 when it could not say. */
 typedef int (*fzn_node_file_here_get_t)(void *ctx, const uint8_t root[32], fzn_node_file_here_t *out);
 
 /* Answers MSG, a FZN_CMD_FILES `file` request, through `put`: a `file_row`

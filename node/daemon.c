@@ -1081,6 +1081,8 @@ static size_t sound_local(fzn_origin_t origin, const fzn_request_t *request, cha
 /* `list duplicates [FROM]`, sec 1704; and, with `library/duplicates`
  * remove, this host's trumped copies removed, and none fetched. */
 static size_t duplicates_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
+/* `list space`, sec 2301: what this host keeps and the room it takes; and a file let go of here alone. */
+static size_t space_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static void duplicates_tick(void);
 static inline int duplicates_trumped(const uint8_t root[FZN_PUBKEY_LEN]);
 /* The duplicates not kept up with what the catalogue says, sec 2206, and those not found once yet. */
@@ -1483,6 +1485,8 @@ static size_t local_handle(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_t 
 		n = sound_local(origin, request, reply, reply_cap);
 	if (!n)
 		n = duplicates_local(origin, request, reply, reply_cap);
+	if (!n)
+		n = space_local(origin, request, reply, reply_cap);
 	if (!n)
 		n = calls_local(origin, request, reply, reply_cap);
 	if (n) {
@@ -27974,7 +27978,9 @@ static fzn_node_catalog_t node_catalog;
 static size_t catalog_retract_own(const uint8_t root[FZN_BLOB_HASH_LEN]);
 #endif
 
-static int held_by_catalog_or_pack(const uint8_t root[32])
+/* IN THE LIBRARY BY SOMEBODY'S WORD, whoever of this user's hosts said it, and
+ * not by having come in a conversation. */
+static int held_by_catalog(const uint8_t root[32])
 {
 	(void)root;
 #ifdef FZN_CATALOG_ON
@@ -28011,6 +28017,13 @@ static int held_by_catalog_or_pack(const uint8_t root[32])
 		}
 	}
 #endif
+	return 0;
+}
+
+static int held_by_catalog_or_pack(const uint8_t root[32])
+{
+	if (held_by_catalog(root))
+		return 1;
 #ifdef FZND_STICKERS
 	{
 		fzn_node_file_ref_t ref;
@@ -47405,12 +47418,10 @@ static size_t unkept_at(const uint8_t root[FZN_PUBKEY_LEN])
 	return SIZE_MAX;
 }
 
-/* REMOVED BY ITS USER: where this host keeps its class, not fetched back. */
-static void keep_let_go(const uint8_t root[FZN_PUBKEY_LEN])
+/* LET GO OF BY HAND, and remembered till it is asked for again. */
+static void unkept_add(const uint8_t root[FZN_PUBKEY_LEN])
 {
-	const unsigned classes = keep_classes();
-
-	if (!classes || !((classes & KEEP_ALL) || (keep_class_of(root) & classes)) || unkept_at(root) != SIZE_MAX)
+	if (unkept_at(root) != SIZE_MAX)
 		return;
 	if (!heap_room((void **)&let_go_roots, &unkept_cap, n_unkept + 1u, sizeof(*let_go_roots))) {
 		say(FZN_ENTRY_WARNING, "library", "no memory to remember a file let go by hand: it will be fetched back");
@@ -47418,7 +47429,16 @@ static void keep_let_go(const uint8_t root[FZN_PUBKEY_LEN])
 	}
 	memcpy(let_go_roots[n_unkept++], root, FZN_PUBKEY_LEN);
 	unkept_save();
-	say(FZN_ENTRY_INFO, "library", "a kept file let go by hand; not fetched back until asked for");
+	say(FZN_ENTRY_INFO, "library", "a file let go by hand; not fetched back until asked for");
+}
+
+/* REMOVED BY ITS USER: where this host keeps its class, not fetched back. */
+static void keep_let_go(const uint8_t root[FZN_PUBKEY_LEN])
+{
+	const unsigned classes = keep_classes();
+
+	if (classes && ((classes & KEEP_ALL) || (keep_class_of(root) & classes)))
+		unkept_add(root);
 }
 
 /* ASKED FOR AGAIN, by a plain fetch: kept as its class says. */
@@ -52968,8 +52988,12 @@ static int file_here(void *ctx, const uint8_t root[32], fzn_node_file_here_t *ou
 	const fzn_node_files_err_t err = fzn_node_files_status(&files, root, &st);
 
 	(void)ctx;
-	if (err == FZN_NODE_FILES_ERR_ABSENT)
+	if (err == FZN_NODE_FILES_ERR_ABSENT) {
+		/* LET GO OF BY HAND, sec 2301: said, so that no view fetches it back by itself. */
+		if (unkept_at(root) != SIZE_MAX)
+			(void)snprintf(out->why, sizeof(out->why), "%s", FZN_NODE_FILE_LET_GO);
 		return 0;
+	}
 	if (err != FZN_NODE_FILES_OK)
 		return -1;
 	out->held = st.held;
@@ -53553,6 +53577,8 @@ static int local_library_since(int fd, struct library_files *lf, const uint8_t *
 	return 0;
 }
 
+static int local_space(int fd, const uint8_t *msg, size_t len);
+
 static int local_library(int fd, fzn_origin_t origin, const uint8_t *msg, size_t len)
 {
 	static struct library_files lf;
@@ -53585,6 +53611,9 @@ static int local_library(int fd, fzn_origin_t origin, const uint8_t *msg, size_t
 			return local_binary_status(fd, FZN_STATUS_UNSUPPORTED, "this node keeps no files"), 0;
 		return local_files_lists(fd, msg, len);
 	}
+	/* WHAT TAKES SPACE, sec 2301: files or none, a catalogue or not. */
+	if (len >= 2u && msg[1] >= FZN_FILES_LOCAL_OP_SPACE && msg[1] <= FZN_FILES_LOCAL_OP_SPACE_WENT)
+		return local_space(fd, msg, len);
 	/* WHO HOLDS A FILE, AND THE DUPLICATES, sec 1973: the catalogue's. */
 	if (len >= 2u && msg[1] >= FZN_FILES_LOCAL_OP_HOLDERS && msg[1] <= FZN_FILES_LOCAL_OP_DUP_COPY_ROW)
 		return local_files_lists(fd, msg, len);
@@ -76414,6 +76443,628 @@ static size_t file_catalog_remote(void *ctx, const uint8_t *sender, const uint8_
 }
 #endif
 
+/* ---- what takes space, sec 2301 ------------------------------------------
+ *
+ * Asked by a person whose phone is full: what this host keeps by kind and by
+ * conversation, and one conversation's files the largest first. Counted in
+ * steps by the loop (`node/space.h`) when somebody asks, and never by itself;
+ * kept a minute for who asks again and let go of when nobody has for five.
+ *
+ * LET GO OF HERE ALONE is `remove file ROOT` (sec 1009) asked with care: it
+ * withdraws this host's own claim and no other's, leaves the line and its
+ * reference, marks the file so `library/keep` does not bring it back, and a
+ * plain fetch does. What this adds is what is asked first: a rule that keeps
+ * the file here, a note or a sticker pack that has it, and whether any other
+ * device of this user's does. */
+#ifdef FZND_LIBRARY
+#include "space.h"
+
+static fzn_space_t space_now;
+static struct {
+	uint64_t asked_ms, counted_ms, began_ms;
+	fzn_messages_place_t place;
+	int tell;
+} space_asked;
+
+#define SPACE_KEPT_MS 60000u
+#define SPACE_FORGOTTEN_MS 300000u
+#define SPACE_ANEW_MS 2000u
+#define SPACE_STEP_MS 5u
+#define SPACE_ASKED_STEP_MS 20u
+#define SPACE_LINES 64u
+#define SPACE_FILES_A_PAGE 256u
+/* A DEVICE SILENT FOR A MONTH is none to count a copy on, as sec 2216 has it of a
+ * person's own asking. */
+#define SPACE_HEARD_MS (30u * 86400000ull)
+
+/* A conversation's word for a kind, as the text says it. */
+static const char *const SPACE_WHATS[FZN_SPACE_WHATS] = { "conversation", "conversations", "library", "backups", "stickers",
+	                                                  "messages", "notes", "logs", "rest" };
+
+static int space_counting(void) { return fzn_space_busy(&space_now); }
+
+static fzn_space_what_t space_what_of(void *ctx, const uint8_t root[32])
+{
+#ifdef FZND_STICKERS
+	fzn_node_file_ref_t ref;
+
+	if (fzn_node_stickers_saved(&node_stickers, root, &ref))
+		return FZN_SPACE_STICKERS;
+#endif
+	(void)ctx;
+	if (notes_on && fzn_node_notes_names_file(&node_notes, root, NULL))
+		return FZN_SPACE_NOTES;
+	return held_by_catalog(root) ? FZN_SPACE_LIBRARY : FZN_SPACE_REST;
+}
+
+static void space_line(void *ctx, const fzn_node_line_t *l)
+{
+	fzn_attachment_t a;
+	size_t own_len = 0;
+	const char *own = l->readable ? fzn_message_own_text(l->text, l->text_len, &own_len) : NULL;
+
+	if (own && fzn_attachment_parse(own, own_len, &a))
+		fzn_space_line(ctx, a.root, l->stime_ms, l->outgoing, l->outgoing ? NULL : l->sender, l->outgoing ? 0u : l->sender_len,
+		               a.name, a.name_len);
+}
+
+static int space_lines(void *ctx, const uint8_t key[32], int first, fzn_space_t *s)
+{
+	int more = 0;
+
+	(void)ctx;
+	if (first)
+		memset(&space_asked.place, 0, sizeof(space_asked.place));
+	return node_messages.m.store
+	       && fzn_node_messages_lines_after(&node_messages, key, &space_asked.place, SPACE_LINES, space_line, s, &more) == 1 && more;
+}
+
+static void space_tick(void)
+{
+	const int counted = space_now.counted;
+
+	if (!space_now.stage)
+		return;
+	if (mono_ms() - space_asked.asked_ms > SPACE_FORGOTTEN_MS) {
+		fzn_space_forget(&space_now);
+		say(FZN_ENTRY_DEBUG, "files/space", "what takes space is asked by nobody any more: the count is let go of");
+		return;
+	}
+	(void)fzn_space_step(&space_now, SPACE_STEP_MS);
+	if (!counted && space_now.counted) {
+		space_asked.counted_ms = mono_ms();
+		say(FZN_ENTRY_INFO, "files/space", "what takes space counted in %llu ms: %llu thing(s) looked at, %llu file(s) of %zu "
+		    "conversation(s) in %llu bytes", (unsigned long long)(mono_ms() - space_asked.began_ms), (unsigned long long)space_now.done,
+		    (unsigned long long)space_now.number[FZN_SPACE_TALKS], space_now.n_talks, (unsigned long long)space_now.bytes[FZN_SPACE_TALKS]);
+	}
+}
+
+/* COUNTED OF LATE, or begun: 1 once it is, 0 while it is not, -1 where it cannot be. */
+static int space_ready(uint64_t kept_ms)
+{
+	fzn_space_dir_t dirs[FZN_SPACE_DIRS_MAX];
+	const fzn_space_ops_t ops = { NULL, space_what_of, space_lines, mono_ms };
+	static char archive[4200], copies[4200];
+	size_t n = 0, i;
+
+	space_asked.asked_ms = mono_ms();
+	if (space_now.failed) {
+		fzn_space_forget(&space_now);
+		say(FZN_ENTRY_WARNING, "files/space", "no memory to count what takes space");
+		return -1;
+	}
+	if (space_now.counted && mono_ms() - space_asked.counted_ms <= kept_ms)
+		return 1;
+	if (space_now.counted || !space_counting()) {
+		const char *data = getenv("XDG_DATA_HOME"), *home = getenv("HOME");
+
+		dirs[n].path = state_core_dir;
+		dirs[n++].what = FZN_SPACE_REST;
+		dirs[n].path = state_bulk_dir;
+		dirs[n++].what = FZN_SPACE_REST;
+#ifdef FZN_LOG_FILE_ON
+		dirs[n].path = dlog.logger.dir;
+		dirs[n++].what = FZN_SPACE_LOGS;
+#endif
+#ifdef FZN_LOG_PACK_ON
+		archive_where(archive, sizeof(archive));
+		dirs[n].path = archive;
+		dirs[n++].what = FZN_SPACE_LOGS;
+#else
+		(void)archive;
+#endif
+		/* THE VERSIONS KEPT OF FILES: where the program for them puts them
+		 * unless told (cli/catalog_cli.c), and where this host was told of any. */
+		if (data && data[0] == '/')
+			(void)snprintf(copies, sizeof(copies), "%s/fuzznet/catalog", data);
+		else
+			(void)snprintf(copies, sizeof(copies), "%s/.local/share/fuzznet/catalog", home && home[0] == '/' ? home : "/nowhere");
+		dirs[n].path = copies;
+		dirs[n++].what = FZN_SPACE_BACKUPS;
+		if (file_catalog_grants_read())
+			for (i = 0; i < file_catalog_grants.n && n < FZN_SPACE_DIRS_MAX; i++) {
+				dirs[n].path = file_catalog_grants.list[i].store;
+				dirs[n++].what = FZN_SPACE_BACKUPS;
+			}
+#ifdef FZN_CATALOG_ON
+		if (journal_on)
+			index_catalog();
+#endif
+		if (!fzn_space_begin(&space_now, node_attachments.store ? &node_attachments : NULL, dirs, n, &ops, wall_ms()))
+			return -1;
+		space_asked.began_ms = mono_ms();
+		say(FZN_ENTRY_DEBUG, "files/space", "counting what takes space, in %zu director(ies)", n);
+	}
+	/* A SMALL STORE is counted before the answer. */
+	(void)fzn_space_step(&space_now, SPACE_ASKED_STEP_MS);
+	if (space_now.counted)
+		space_asked.counted_ms = mono_ms();
+	return space_now.counted;
+}
+
+/* COUNTED FOR ONE FILE TO GO: by what was counted before, and anew where that has it not,
+ * as one come since would not be in it. */
+static int space_ready_for(const uint8_t key[32], const uint8_t root[32])
+{
+	const int ready = space_ready(SPACE_FORGOTTEN_MS);
+
+	return ready > 0 && (!fzn_space_file(&space_now, root) || !fzn_space_sent_in(&space_now, key, root)) ? space_ready(SPACE_ANEW_MS) : ready;
+}
+
+/* THE RULES ON THE FILES OF CONVERSATIONS, weighed into what was counted. */
+static int space_pinned(void)
+{
+	static fzn_retain_rule_t all[FZN_RETAIN_RULES_MAX], rules[FZN_RETAIN_RULES_MAX];
+	const size_t n = gather_rules(all);
+
+	return fzn_space_pins(&space_now, rules, fzn_retain_select_attachments(all, n, dlog.has_host ? dlog.host : NULL, here_machine(), rules),
+	                      wall_ms());
+}
+
+/* HOW MANY OTHER DEVICES of this user's hold `root`, and how many of them were heard from
+ * within a month. */
+static size_t space_others(const uint8_t root[32], size_t *heard)
+{
+	const fzn_catalog_issuer_t *who = NULL;
+	const uint64_t now = wall_ms(), within = FZN_TUNE("SPACE_HEARD_MS", SPACE_HEARD_MS, SPACE_HEARD_MS);
+	size_t i, count = 0, n = 0;
+
+	*heard = 0;
+	if (!journal_on || !contact_id || catalog_holders_of(root, &who, &count))
+		return 0;
+	for (i = 0; i < count; i++) {
+		uint64_t at;
+
+		if (who[i].issuer_len != FZN_PUBKEY_LEN || !memcmp(who[i].issuer, contact_id->pubkey, FZN_PUBKEY_LEN))
+			continue;
+		n++;
+		at = peer_heard_ms(who[i].issuer);
+		*heard += at && at <= now + FZN_NODE_CLOCK_WRONG_MS && (now <= at || now - at <= within);
+	}
+	return n;
+}
+
+/* A LINE KEPT BY HAND (sec 2185) has it: more hold the file than sent it. */
+static int space_kept(const fzn_space_held_t *h)
+{
+	static const uint8_t LEGACY[FZN_FILE_HOLD_ID_LEN];
+	const fzn_file_holds_t holds = { node_attachments.store, node_attachments.hash };
+	uint64_t count = 0;
+
+	return holds.store && fzn_file_hold_count(&holds, h->root, &count) && count > h->sent
+	       && !fzn_file_hold_has(&holds, h->root, FZN_FILE_HOLD_LEGACY, LEGACY);
+}
+
+static int space_used(const uint8_t root[32])
+{
+#ifdef FZND_STICKERS
+	fzn_node_file_ref_t ref;
+
+	if (fzn_node_stickers_saved(&node_stickers, root, &ref))
+		return 1;
+#endif
+	return notes_on && fzn_node_notes_names_file(&node_notes, root, NULL);
+}
+
+/* WHOSE A CONVERSATION IS, by the name this user has for it: 1 a group's. */
+static int space_called(const uint8_t key[32], char name[FZN_CONTACT_NAME_MAX + 1u], size_t *len)
+{
+	fzn_contact_t c;
+
+	*len = 0;
+	if (!node_apply.store)
+		return 0;
+	if (fzn_contact_get(node_apply.store, key, &c) == FZN_CONTACT_OK) {
+		memcpy(name, c.name, c.name_len);
+		*len = c.name_len;
+		return 0;
+	}
+	return fzn_node_group_name(node_apply.store, key, name, len) == FZN_CONTACT_OK;
+}
+
+/* WHAT BECAME OF A FILE, as files_local.situ's space_went numbers it. */
+enum { SPACE_GONE, SPACE_ONLY_HERE, SPACE_NOT_HEARD, SPACE_KEPT, SPACE_PINNED, SPACE_USED, SPACE_BUSY, SPACE_NOT_HERE, SPACE_NOT_SENT };
+
+/* `root` OF `key`'S CONVERSATION LET GO OF HERE, counted already. What it was refused for in
+ * `words`, where that says more than the number does. */
+static int space_let_go(const uint8_t key[32], const uint8_t root[32], int anyway, uint64_t *bytes, char *words, size_t cap)
+{
+	const fzn_space_held_t *h = fzn_space_file(&space_now, root);
+	char line[8u + 2u * FZN_PUBKEY_LEN + 1u], hex[2u * FZN_PUBKEY_LEN + 1u], reply[FZN_REPLY_MAX + 1u];
+	size_t others, heard = 0, n;
+	fzn_request_t req;
+	int came = SPACE_GONE;
+
+	words[0] = '\0';
+	*bytes = h ? h->bytes : 0u;
+	if (!fzn_space_sent_in(&space_now, key, root))
+		return SPACE_NOT_SENT;
+	if (!h)
+		return SPACE_NOT_HERE;
+	hex_of(root, FZN_PUBKEY_LEN, hex);
+	others = space_others(root, &heard);
+	/* NOT ON A GUESS: rules that could not be weighed keep everything. */
+	if (!space_pinned()) {
+		(void)snprintf(words, cap, "the rules could not be read");
+		came = SPACE_PINNED;
+	} else if (h->pin) {
+		(void)fzn_retain_text(&space_now.rules[h->pin - 1u], words, cap, &n);
+		came = SPACE_PINNED;
+	} else if (space_used(root)) {
+		came = SPACE_USED;
+	} else if (!anyway) {
+		came = !others ? SPACE_ONLY_HERE : !heard ? SPACE_NOT_HEARD : space_kept(h) ? SPACE_KEPT : SPACE_GONE;
+	}
+	if (came != SPACE_GONE) {
+		say(FZN_ENTRY_DEBUG, "files/space", "%.16s... is not let go of: %s%s", hex,
+		    came == SPACE_PINNED ? "a rule keeps it here, " : came == SPACE_USED ? "a note or a saved sticker pack has it"
+		    : came == SPACE_ONLY_HERE ? "no other device of this user's has it, and that was not said to be all right"
+		    : came == SPACE_NOT_HEARD ? "no other device that has it was heard from within a month, and that was not said to be all right"
+		                              : "a line kept by hand has it, and that was not said to be all right", words);
+		return came;
+	}
+	memset(&req, 0, sizeof(req));
+	req.parsed = FZN_VERB_REMOVE;
+	req.arg = (const uint8_t *)line;
+	req.arg_len = (size_t)snprintf(line, sizeof(line), "file %s", hex);
+	n = files_local_refs(&files, FZN_ORIGIN_SAME_USER, &req, reply, sizeof(reply) - 1u);
+	if (n < 2u || memcmp(reply, "ok", 2u) != 0) {
+		while (n && reply[n - 1u] == '\n')
+			n--;
+		(void)snprintf(words, cap, "%.*s", n > 6u && !memcmp(reply, "error ", 6u) ? (int)(n - 6u) : (int)n,
+		               n > 6u && !memcmp(reply, "error ", 6u) ? reply + 6 : reply);
+		say(FZN_ENTRY_WARNING, "files/space", "%.16s... could not be let go of: %s", hex, words);
+		return SPACE_BUSY;
+	}
+	say(FZN_ENTRY_INFO, "files/space", "%.16s... of a conversation let go of here by hand, %llu bytes; %zu other device(s) of this "
+	    "user's have it", hex, (unsigned long long)*bytes, others);
+	/* WHATEVER ITS CLASS: no rule keeps it, and a conversation's window would fetch it. */
+	unkept_add(root);
+	fzn_space_gone(&space_now, root);
+	publish("file", hex);
+	return SPACE_GONE;
+}
+
+/* THE ROOM LEFT on the disk the files are on, and its size. */
+static void space_room(uint64_t *left, uint64_t *disk)
+{
+	struct statvfs v;
+
+	*left = *disk = 0;
+	if (state_bulk_dir || state_core_dir)
+		if (statvfs(state_bulk_dir ? state_bulk_dir : state_core_dir, &v) == 0) {
+			*left = (uint64_t)v.f_bavail * v.f_frsize;
+			*disk = (uint64_t)v.f_blocks * v.f_frsize;
+		}
+}
+
+static int space_put(int fd, const uint8_t *body, uint32_t body_len,
+                     situ_err_t (*build)(uint8_t *, uint32_t, uint8_t, const uint8_t *, uint32_t, uint32_t *))
+{
+	static uint8_t out[FZN_LOCAL_BINARY_MAX];
+	uint32_t n = 0;
+
+	return build(out, sizeof(out), (uint8_t)FZN_CMD_FILES, body, body_len, &n) == SITU_OK && local_put(&fd, out, n);
+}
+
+static int space_state_put(int fd, int counted)
+{
+	uint8_t row[64];
+	uint64_t left, disk;
+	uint32_t n = 0;
+
+	space_room(&left, &disk);
+	return fzn_files_local_space_state_build(row, sizeof(row), (uint8_t)counted, space_now.when, space_now.done, space_now.total, left, disk, &n)
+	               == SITU_OK
+	       && space_put(fd, row, n, fzn_files_local_message_build_space_state);
+}
+
+/* ONE FILE OF THE LIST as it is told: what is looked up for a page alone. */
+struct space_told {
+	const fzn_space_held_t *h;
+	const fzn_space_row_t *r;
+	const char *name, *sender;
+	size_t name_len, others, heard;
+	int library, used, kept;
+	char named[FZN_ATTACHMENT_NAME_MAX + 1u];
+};
+
+static void space_told_of(size_t i, struct space_told *t)
+{
+	uint8_t whose[32];
+
+	t->r = &space_now.rows[i];
+	t->h = &space_now.held[t->r->held];
+	t->name = space_now.words + t->r->name;
+	t->name_len = t->r->name_len;
+	t->sender = space_now.words + t->r->sender;
+	/* NO LINE SAID ONE that is still here: the name it first came by. */
+	if (!t->name_len && fzn_attachments_received(&node_attachments, t->h->root, whose, t->named, &t->name_len))
+		t->name = t->named;
+	t->others = space_others(t->h->root, &t->heard);
+	t->library = held_by_catalog(t->h->root);
+	t->used = space_used(t->h->root);
+	t->kept = space_kept(t->h);
+}
+
+static int local_space(int fd, const uint8_t *msg, size_t len)
+{
+	uint8_t row[1200];
+	uint32_t n = 0;
+	situ_msg_t m;
+	situ_view_t v, b;
+	size_t i;
+	unsigned op;
+	int ready;
+
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (len > UINT32_MAX || fzn_files_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_files_local_message_validate(v) != SITU_OK)
+		return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a files request"), 0;
+	op = fzn_files_local_message_op_get(v);
+	if (op == FZN_FILES_LOCAL_OP_SPACE && fzn_files_local_message_body_space_view(v, &b) == SITU_OK) {
+		ready = space_ready(fzn_files_local_space_ask_anew_get(b) ? SPACE_ANEW_MS : SPACE_KEPT_MS);
+		if (ready < 0)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "what takes space could not be counted"), 0;
+		if (!space_state_put(fd, ready))
+			return 0;
+		for (i = FZN_SPACE_TALKS; ready && i < FZN_SPACE_WHATS; i++) {
+			static const uint8_t NOBODY[32];
+
+			if (fzn_files_local_space_row_build(row, sizeof(row), (uint8_t)i, NOBODY, 0u, space_now.number[i], space_now.bytes[i], NULL, 0u, &n)
+			            != SITU_OK
+			    || !space_put(fd, row, n, fzn_files_local_message_build_space_row))
+				return 0;
+		}
+		for (i = 0; ready && i < space_now.n_talks; i++) {
+			const fzn_space_talk_t *t = &space_now.talks[i];
+			char name[FZN_CONTACT_NAME_MAX + 1u];
+			size_t name_len;
+			int group;
+
+			if (!t->files)
+				continue;
+			group = space_called(t->key, name, &name_len);
+			if (fzn_files_local_space_row_build(row, sizeof(row), FZN_SPACE_TALK, t->key, (uint8_t)group, t->files, t->bytes,
+			                                    (const uint8_t *)name, (uint32_t)name_len, &n)
+			            != SITU_OK
+			    || !space_put(fd, row, n, fzn_files_local_message_build_space_row))
+				return 0;
+		}
+		return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+	}
+	if (op == FZN_FILES_LOCAL_OP_SPACE_FILES && fzn_files_local_message_body_space_files_view(v, &b) == SITU_OK) {
+		const uint8_t *key = fzn_files_local_space_files_key_ptr(b);
+		const size_t from = fzn_files_local_space_files_from_get(b);
+
+		ready = space_ready(SPACE_FORGOTTEN_MS);
+		if (ready > 0 && (ready = fzn_space_list(&space_now, key)) == 0) {
+			(void)fzn_space_step(&space_now, SPACE_ASKED_STEP_MS);
+			ready = space_now.listed;
+		} else if (ready < 0 && space_now.counted) {
+			/* NOTHING OF THEIRS HERE is an answer, and an empty one. */
+			if (space_state_put(fd, 1))
+				(void)local_binary_status(fd, FZN_STATUS_OK, NULL);
+			return 0;
+		}
+		if (ready < 0 || (ready && !space_pinned()))
+			return local_binary_status(fd, FZN_STATUS_ERROR, "what takes space could not be counted"), 0;
+		if (!space_state_put(fd, ready))
+			return 0;
+		for (i = from; ready && i < space_now.n_rows && i - from < SPACE_FILES_A_PAGE; i++) {
+			struct space_told t;
+
+			space_told_of(i, &t);
+			if (fzn_files_local_space_file_build(row, sizeof(row), t.h->root, t.h->bytes, t.r->sent_ms, (uint8_t)(t.r->outgoing != 0),
+			                                     (uint32_t)t.others, (uint32_t)t.heard, t.h->talks, (uint8_t)t.library,
+			                                     (uint8_t)(t.h->pin != 0u), (uint8_t)t.used, (uint8_t)t.kept,
+			                                     (const uint8_t *)t.sender, t.r->sender_len > 256u ? 256u : t.r->sender_len,
+			                                     (const uint8_t *)t.name, (uint32_t)t.name_len, &n)
+			            != SITU_OK
+			    || !space_put(fd, row, n, fzn_files_local_message_build_space_file))
+				return 0;
+		}
+		return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+	}
+	if (op == FZN_FILES_LOCAL_OP_SPACE_FREE && fzn_files_local_message_body_space_free_view(v, &b) == SITU_OK) {
+		const uint8_t *key = fzn_files_local_space_free_key_ptr(b), *root = fzn_files_local_space_free_root_ptr(b);
+		char words[512];
+		uint64_t bytes = 0;
+		int came;
+
+		ready = space_ready_for(key, root);
+		if (ready < 0)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "what takes space could not be counted"), 0;
+		if (!ready) {
+			if (space_state_put(fd, 0))
+				(void)local_binary_status(fd, FZN_STATUS_OK, NULL);
+			return 0;
+		}
+		came = space_let_go(key, root, fzn_files_local_space_free_anyway_get(b), &bytes, words, sizeof(words));
+		if (fzn_files_local_space_went_build(row, sizeof(row), root, (uint8_t)came, bytes, (const uint8_t *)words,
+		                                     (uint32_t)strlen(words), &n)
+		            != SITU_OK
+		    || !space_put(fd, row, n, fzn_files_local_message_build_space_went))
+			return 0;
+		return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+	}
+	return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a files request"), 0;
+}
+
+/* `list space [anew] [from N]`, `list space WHO [from N]` AND `remove space WHO ROOT [anyway]`:
+ * the same counting, as many rows as a line holds. Rows are words, each parted by commas:
+ * WHAT,NUMBER,BYTES, or KEY,NUMBER,BYTES,NAME for a conversation; and of a conversation's
+ * files ROOT,BYTES,SENT,in|out,OTHERS,HEARD,FLAGS,NAME -- FLAGS of l the library, p pinned
+ * by a rule, u used by a note or pack and k kept by hand, `-` for none. */
+static size_t space_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
+{
+	const uint8_t *at = request->arg, *w;
+	size_t left = request->arg_len, w_len, from = 0, n, i, k, all, shown = 0;
+	uint8_t key[FZN_PUBKEY_LEN], root[FZN_PUBKEY_LEN];
+	char hex[2u * FZN_PUBKEY_LEN + 1u], word[3u * 128u + 1u], row[1024];
+	uint64_t room_left, disk, bytes = 0;
+	int ready, whose = 0, anew = 0;
+
+	if (!at || !fzn_next_word(&at, &left, &w, &w_len) || w_len != 5u || memcmp(w, "space", 5u) != 0
+	    || (request->parsed != FZN_VERB_LIST && request->parsed != FZN_VERB_REMOVE))
+		return 0;
+	if (origin != FZN_ORIGIN_SAME_USER)
+		return (size_t)snprintf(reply, cap, "denied what takes space needs this node's own user\n");
+	if (left && fzn_next_word(&at, &left, &w, &w_len)) {
+		if (request->parsed == FZN_VERB_LIST && w_len == 4u && !memcmp(w, "anew", 4u)) {
+			anew = 1;
+			w_len = 0;
+		} else if (!(w_len == 4u && !memcmp(w, "from", 4u))) {
+			char name[FZN_CONTACT_NAME_MAX + 1u];
+			size_t name_len = 0;
+			const int group = w_len > 1u && w[0] == '@';
+
+			name[0] = '@';
+			if (!unhex_n(w, w_len, key, sizeof(key))
+			    && (!fzn_contact_name_word(w + group, w_len - (size_t)group, word, &name_len)
+			        || name_len + (size_t)group >= sizeof(name)
+			        || (memcpy(name + group, word, name_len), !fzn_node_messages_who(&node_messages, name, name_len + (size_t)group, key))))
+				return (size_t)snprintf(reply, cap, "error no such contact or group\n");
+			whose = 1;
+			w_len = 0;
+		}
+		if (!w_len && left && !fzn_next_word(&at, &left, &w, &w_len))
+			w_len = 0;
+	} else {
+		w_len = 0;
+	}
+	if (request->parsed == FZN_VERB_REMOVE) {
+		static const char *const SAID[] = {
+			"", "only this device has it: say `anyway` to let go of it all the same",
+			"no other device that has it was heard from within a month: say `anyway` to let go of it all the same",
+			"a line you keep has it: say `anyway` to let go of it all the same", "a retention rule keeps it here: ",
+			"a note or a saved sticker pack has it", "it cannot be let go of now: ", "it is not here", "it was not sent in that conversation"
+		};
+		char words[512];
+		int anyway = 0, came;
+
+		if (whose && w_len && unhex_n(w, w_len, root, sizeof(root)) && left)
+			anyway = fzn_next_word(&at, &left, &w, &w_len) && w_len == 6u && !memcmp(w, "anyway", 6u) ? 1 : -1;
+		else if (!whose || !w_len || !unhex_n(w, w_len, root, sizeof(root)))
+			anyway = -1;
+		if (anyway < 0 || left)
+			return (size_t)snprintf(reply, cap, "malformed remove space WHO ROOT [anyway]\n");
+		ready = space_ready_for(key, root);
+		if (ready <= 0)
+			return (size_t)snprintf(reply, cap, ready ? "error what takes space could not be counted\n"
+			                                          : "error what takes space is being counted: say it again in a moment\n");
+		came = space_let_go(key, root, anyway, &bytes, words, sizeof(words));
+		return came == SPACE_GONE ? (size_t)snprintf(reply, cap, "ok gone %llu\n", (unsigned long long)bytes)
+		                          : (size_t)snprintf(reply, cap, "error %s%.600s\n", SAID[came], words);
+	}
+	if (w_len && (w_len != 4u || memcmp(w, "from", 4u) != 0 || !fzn_next_word(&at, &left, &w, &w_len) || !catalog_from(w, w_len, &from)))
+		left = 1;
+	if (left)
+		return (size_t)snprintf(reply, cap, "malformed list space [WHO|anew] [from N]\n");
+	ready = space_ready(anew ? SPACE_ANEW_MS : whose ? SPACE_FORGOTTEN_MS : SPACE_KEPT_MS);
+	if (ready > 0 && whose) {
+		ready = fzn_space_list(&space_now, key);
+		if (ready == 0) {
+			(void)fzn_space_step(&space_now, SPACE_ASKED_STEP_MS);
+			ready = space_now.listed;
+		} else if (ready < 0) {
+			return (size_t)snprintf(reply, cap, "ok counted %llu 0 0 0 0\n", (unsigned long long)space_now.when);
+		}
+	}
+	if (ready < 0 || (ready && whose && !space_pinned()))
+		return (size_t)snprintf(reply, cap, "error what takes space could not be counted\n");
+	if (!ready)
+		return (size_t)snprintf(reply, cap, "ok counting %llu %llu\n", (unsigned long long)space_now.done, (unsigned long long)space_now.total);
+	space_room(&room_left, &disk);
+	for (i = all = 0; !whose && i < space_now.n_talks; i++)
+		all += space_now.talks[i].files != 0u;
+	all = whose ? space_now.n_rows : FZN_SPACE_WHATS - 1u + all;
+	if (from > all)
+		return (size_t)snprintf(reply, cap, "malformed past the last\n");
+	n = (size_t)snprintf(reply, cap, "ok counted %llu %llu %llu %zu %zu", (unsigned long long)space_now.when, (unsigned long long)room_left,
+	                     (unsigned long long)disk, all, from);
+	for (i = from; i < all && n < cap; i++) {
+		int r;
+
+		if (whose) {
+			struct space_told t;
+
+			space_told_of(i, &t);
+			hex_of(t.h->root, FZN_PUBKEY_LEN, hex);
+			k = t.name_len ? fzn_contact_name_escape(t.name, t.name_len, word, sizeof(word)) : 0u;
+			r = snprintf(row, sizeof(row), " %s,%llu,%llu,%s,%zu,%zu,%s%s%s%s%s,%.*s", hex, (unsigned long long)t.h->bytes,
+			             (unsigned long long)t.r->sent_ms, t.r->outgoing ? "out" : "in", t.others, t.heard, t.library ? "l" : "",
+			             t.h->pin ? "p" : "", t.used ? "u" : "", t.kept ? "k" : "",
+			             t.library || t.h->pin || t.used || t.kept ? "" : "-", (int)k, word);
+		} else if (i < FZN_SPACE_WHATS - 1u) {
+			r = snprintf(row, sizeof(row), " %s,%llu,%llu", SPACE_WHATS[i + 1u], (unsigned long long)space_now.number[i + 1u],
+			             (unsigned long long)space_now.bytes[i + 1u]);
+		} else {
+			/* THE CONVERSATIONS WITH A FILE HERE, which come first but for those
+			 * let go of since. */
+			char name[FZN_CONTACT_NAME_MAX + 1u];
+			size_t name_len, t, nth = i - (FZN_SPACE_WHATS - 1u);
+
+			for (t = 0; !space_now.talks[t].files || nth--; t++)
+				;
+			hex_of(space_now.talks[t].key, FZN_PUBKEY_LEN, hex);
+			(void)space_called(space_now.talks[t].key, name, &name_len);
+			k = name_len ? fzn_contact_name_escape(name, name_len, word, sizeof(word)) : 0u;
+			r = snprintf(row, sizeof(row), " %s,%llu,%llu,%.*s", hex, (unsigned long long)space_now.talks[t].files,
+			             (unsigned long long)space_now.talks[t].bytes, (int)k, word);
+		}
+		if (r < 0 || (size_t)r >= sizeof(row) || n + (size_t)r + 2u > cap)
+			break;
+		memcpy(reply + n, row, (size_t)r);
+		n += (size_t)r;
+		shown++;
+	}
+	if (n + 2u > cap || (!shown && from < all))
+		return (size_t)snprintf(reply, cap, "error the reply is too small\n");
+	reply[n++] = '\n';
+	reply[n] = '\0';
+	return n;
+}
+#else
+static int space_counting(void)
+{
+	return 0;
+}
+
+static void space_tick(void)
+{
+}
+
+static size_t space_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
+{
+	(void)origin;
+	(void)request;
+	(void)reply;
+	(void)cap;
+	return 0;
+}
+#endif
+
 /* THE PULL'S SOURCE among the hosts the loop reaches, or NULL. */
 static struct pull_target *file_catalog_source(void)
 {
@@ -84615,6 +85266,8 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			LOOP_TIMED("messages_fade_tick", messages_fade_tick());
 			/* A COPY ANOTHER TRUMPS, removed where the estate says, sec 1704. */
 			LOOP_TIMED("duplicates_tick", duplicates_tick());
+			/* WHAT TAKES SPACE, counted a step at a time, sec 2301. */
+			LOOP_TIMED("space_tick", space_tick());
 			if (catalog_untold)
 				publish("catalog", NULL);
 			/* A MEMBER'S HOLDING MOVED, its window passed, sec 2010. */
@@ -84675,6 +85328,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			                                                                     || logs_verifying() || tending.on
 			                                                                     || log_packing_on()
 			                                                                     || put_running() || keep_pressing() || claims_pressing() || duplicates_behind() || duplicates_letting()
+			                                                                     || space_counting()
 			                                                                     || export_running() || again_running() || letting_go
 			                                                                     || fetch_tree_on()
 			                                                                     || messages_order_pending() || messages_letgo_pending()

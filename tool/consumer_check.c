@@ -240,6 +240,7 @@
 #include <fuzznet/node/streams.h>
 #include <fuzznet/node/catalog.h>
 #include <fuzznet/node/library_binary.h>
+#include <fuzznet/node/space.h>
 #include <fuzznet/node/file_refs.h>
 #include <fuzznet/node/asks.h>
 #include <fuzznet/node/talk.h>
@@ -612,6 +613,7 @@
 #include "node/streams.h"
 #include "node/catalog.h"
 #include "node/library_binary.h"
+#include "node/space.h"
 #include "node/file_refs.h"
 #include "node/asks.h"
 #include "node/talk.h"

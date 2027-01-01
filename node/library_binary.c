@@ -733,10 +733,10 @@ int fzn_node_file_binary(fzn_node_file_here_get_t get, void *get_ctx, const uint
 	found = get(get_ctx, fzn_files_local_file_root_ptr(body), &here);
 	if (found < 0)
 		return status(put, put_ctx, FZN_STATUS_ERROR, "the file's state would not read");
-	/* NOT HERE IS AN ANSWER, not a failure: no row, then ok. */
-	if (!found)
-		return status(put, put_ctx, FZN_STATUS_OK, NULL);
 	here.why[sizeof(here.why) - 1u] = '\0';
+	/* NOT HERE IS AN ANSWER, not a failure: no row, then ok, and why where that is known. */
+	if (!found)
+		return status(put, put_ctx, FZN_STATUS_OK, here.why[0] ? here.why : NULL);
 	if (fzn_files_local_file_row_build(row, sizeof(row), here.held, here.total, here.length, here.state,
 	                                   here.to_everyone, here.shares, here.busy, (const uint8_t *)here.why,
 	                                   (uint32_t)strlen(here.why), &row_len)

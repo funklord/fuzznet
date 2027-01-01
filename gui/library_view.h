@@ -221,7 +221,8 @@ private:
 	/* THE DUPLICATES PAGE, sec 1704, shown in the table's place while
 	 * "Duplicates" is the kind chosen. */
 	class fzn_duplicates_page *m_duplicates;
-	void show_duplicates(bool shown);
+	class fzn_space_view *m_space;
+	void show_page(QWidget *page);
 	/* WHAT THIS DEVICE KEEPS A COPY OF, sec 1473's `library/keep`, as
 	 * ticks under one that opens them (sec 1705: a setting a person might
 	 * change gets a control where its feature lives). */
@@ -251,6 +252,8 @@ public:
 	                   void *ctx);
 	/* The duplicates page, for a test and a host that drives it. */
 	class fzn_duplicates_page *duplicates_page() const { return m_duplicates; }
+	/* What takes space on this device, sec 2301, chosen as the kind "space:". */
+	class fzn_space_view *space_page() const { return m_space; }
 
 private:
 	QTableWidget *m_table;

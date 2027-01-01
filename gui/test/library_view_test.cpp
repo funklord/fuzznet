@@ -25,6 +25,7 @@ extern "C" {
 #include "shot.h"
 #include "sole_node.h"
 #include "../duplicates_page.h"
+#include "../space_view.h"
 #include "../menu_exec.h"
 #include "../rpc_ask.h"
 #include "../open_way.h"
@@ -565,7 +566,7 @@ int main(int argc, char **argv)
 
 	/* FINDING A FILE, sec 1207: by a word of its name or kind, any case, and
 	 * by kind; kept across a refresh; a file hidden is not acted on. */
-	CHECK(v.kinds() == QStringList({ "On one device or none (2)", "Every audio kind", "Every video kind", "audio/ogg", "video/webm" }),
+	CHECK(v.kinds() == QStringList({ "On one device or none (2)", "Every audio kind", "Every video kind", "audio/ogg", "video/webm", "What takes space here" }),
 	      "the kinds offered were not the files' own, after every kind of each family");
 	/* EVERY AUDIO KIND, sec 1493: the family's prefix, not one kind. */
 	v.set_kind("audio/*");
@@ -706,7 +707,19 @@ int main(int argc, char **argv)
 		song_alone = 0;
 		(void)v.refresh();
 		snprintf(shares, sizeof shares, "%s", shares_were.constData());
+	}	/* ALL THIS DEVICE KEEPS, sec 2301, in the files' place, and not asked again by a refresh. */
+	{
+		v.set_kind("space:");
+		QListWidget *kept = v.space_page()->findChild<QListWidget *>();
+		CHECK(!v.space_page()->isHidden() && kept && !kept->isHidden() && v.findChild<QTableWidget *>()->isHidden(),
+		      "what takes space is not shown in the files' place");
+		for (int i = 0; i < 50 && v.space_page()->busy(); i++)
+			QApplication::processEvents(QEventLoop::AllEvents, 20);
+		CHECK(v.refresh() && !v.space_page()->isHidden() && !v.space_page()->busy(), "a refresh of the library counted what takes space again");
+		v.set_kind("");
+		CHECK(v.space_page()->isHidden() && !v.findChild<QTableWidget *>()->isHidden(), "the files did not come back");
 	}
+
 
 	/* THE LIBRARY'S DUPLICATES, sec 1704: offered as a kind where there are
 	 * any, showing the copies alone; each says which copy trumps. */

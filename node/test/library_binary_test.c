@@ -437,6 +437,8 @@ static int state_found;
 static int state_of(void *ctx, const uint8_t root[32], fzn_node_file_here_t *out)
 {
 	(void)ctx;
+	if (root[0] == 0x22)
+		(void)snprintf(out->why, sizeof(out->why), "%s", FZN_NODE_FILE_LET_GO);
 	if (root[0] != 0x6d)
 		return 0;
 	if (state_found < 0)
@@ -488,6 +490,13 @@ static void test_one_files_state(void)
 	CHECK(fzn_node_file_binary(state_of, NULL, ask, sizeof(ask), put, NULL) && n_said == 1u
 	              && fzn_status_read(said[0], said_len[0], &code, &why, &why_len) && code == FZN_STATUS_OK,
 	      "a file not here was not a STATUS ok alone");
+	CHECK(!why_len, "a file not here was said to be let go of");
+	memset(ask + 2, 0x22, 32u);
+	n_said = 0;
+	CHECK(fzn_node_file_binary(state_of, NULL, ask, sizeof(ask), put, NULL) && n_said == 1u
+	              && fzn_status_read(said[0], said_len[0], &code, &why, &why_len) && code == FZN_STATUS_OK
+	              && why_len == strlen(FZN_NODE_FILE_LET_GO) && !memcmp(why, FZN_NODE_FILE_LET_GO, why_len),
+	      "a file let go of here was not said to be");
 	memset(ask + 2, 0x6d, 32u);
 	state_found = -1;
 	n_said = 0;

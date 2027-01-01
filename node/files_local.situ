@@ -63,6 +63,13 @@ enum op : u8 {
 	library_state = 182, // an answer: how far this one goes, for the next asking
 	library_sole  = 183, // the files one device alone has, and which (sec 2215)
 	library_sole_row = 184, // an answer: one such file
+	space       = 185, // what this host keeps and the room it takes, as `list space` (sec 2301)
+	space_state = 186, // an answer: how far the counting is, and the room left
+	space_row   = 187, // an answer: one kind of thing, or one conversation's files
+	space_files = 188, // a conversation's files held here, the largest first, as `list space WHO [FROM]`
+	space_file  = 189, // an answer: one file
+	space_free  = 190, // one file let go of here alone, as `remove space WHO ROOT [anyway]`
+	space_went  = 191, // an answer: what came of it
 	default     = error,
 }
 
@@ -78,7 +85,8 @@ struct library_file {
 }
 
 // ROOT the file asked after, catalogued or not: a file_row, then a STATUS
-// ok; a STATUS ok alone when this host neither holds it nor is fetching it.
+// ok; a STATUS ok alone when this host neither holds it nor is fetching it,
+// with words where its user let go of it here (sec 2301).
 struct file {
 	u8   root[32];
 }
@@ -472,6 +480,96 @@ struct library_sole_row {
 	u8   host[8];
 }
 
+// WHAT TAKES SPACE, sec 2301. ANEW 1 has it counted again though a count made
+// of late is kept. The answer is a space_state; once COUNTED, a space_row a
+// kind of thing and then one a conversation with files here; then ok.
+struct space_ask {
+	u8   anew [max = 1];
+}
+
+// COUNTED 0 while it is being counted, a step at a time: DONE of TOTAL things
+// looked at, TOTAL 0 where that is not known. WHEN is that count's, ms since
+// 1970: a page of a list whose count is another's than the page before is of
+// another list, and the list is asked for from its start. ROOM and DISK are
+// what is free of the disk the files are on, and its size; 0 and 0 unknown.
+struct space_state {
+	u8   counted [max = 1];
+	u64  when;
+	u64  done;
+	u64  total;
+	u64  room;
+	u64  disk;
+}
+
+// WHAT 0 a conversation's files, KEY whose -- a contact's key, or a group's id
+// with GROUP 1 -- and NAME theirs, empty where they are no contact; else
+// zeros, and WHAT 1 files of conversations, 2 the library's files, 3 file
+// backups, 4 stickers, 5 messages, 6 notes, 7 logs, 8 the rest. NUMBER of
+// files or conversations where that says something, else 0; BYTES on disk. A
+// file sent in two conversations is in the sum of each, and once in kind 1.
+struct space_row {
+	u8   what [max = 8];
+	u8   key[32];
+	u8   group [max = 1];
+	u64  number;
+	u64  bytes;
+	u16  name_len [max = 256];
+	u8   name[name_len];
+}
+
+// KEY's files from the FROMth, 0 the largest. The answer is a space_state,
+// a space_file each once counted, at most 256 of them, then ok.
+struct space_files {
+	u8   key[32];
+	u32  from;
+}
+
+// One file: BYTES it takes here, SENT ms since 1970 or 0 unknown, OUTGOING 1
+// where this user sent it. OTHERS of their own devices hold it too, HEARD of
+// those heard from within a month. TALKS conversations it was sent in.
+// LIBRARY 1 where it was put in the library besides, PINNED 1 where a
+// retention rule keeps it here, USED 1 where a note or a saved sticker pack
+// has it, KEPT 1 where a line kept by hand does. SENDER empty where unknown,
+// NAME where no line said one.
+struct space_file {
+	u8   root[32];
+	u64  bytes;
+	u64  sent;
+	u8   outgoing [max = 1];
+	u32  others;
+	u32  heard;
+	u32  talks;
+	u8   library [max = 1];
+	u8   pinned [max = 1];
+	u8   used [max = 1];
+	u8   kept [max = 1];
+	u16  sender_len [max = 256];
+	u8   sender[sender_len];
+	u16  name_len [max = 256];
+	u8   name[name_len];
+}
+
+// ROOT, a file of KEY's, let go of on this host and no other. ANYWAY 1 where
+// no other device of this user's has it, and the person was told.
+struct space_free {
+	u8   key[32];
+	u8   root[32];
+	u8   anyway [max = 1];
+}
+
+// CAME 0 let go; 1 only this device has it, so it is asked about first; 2
+// others have it and none was heard from within a month, likewise; 3 a line
+// kept by hand has it, likewise; 4 a retention rule keeps it here, WORDS
+// saying which; 5 a note or a saved sticker pack has it; 6 it is on its way
+// to somebody or being read; 7 not here; 8 not sent in that conversation.
+struct space_went {
+	u8   root[32];
+	u8   came [max = 8];
+	u64  bytes;
+	u16  words_len [max = 512];
+	u8   words[words_len];
+}
+
 struct message {
 	u8   cmd [must_eq = 1];
 	op   op;
@@ -527,6 +625,13 @@ struct message {
 		case op.library_state: library_state library_state;
 		case op.library_sole:  nothing       library_sole;
 		case op.library_sole_row: library_sole_row library_sole_row;
+		case op.space:         space_ask     space;
+		case op.space_state:   space_state   space_state;
+		case op.space_row:     space_row     space_row;
+		case op.space_files:   space_files   space_files;
+		case op.space_file:    space_file    space_file;
+		case op.space_free:    space_free    space_free;
+		case op.space_went:    space_went    space_went;
 		default: error;
 	}
 }

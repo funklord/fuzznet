@@ -377,6 +377,52 @@ struct message size=2..2138 mutate=Shifting address=Unstable repr=ValueConverted
   message.body.library_sole_row          offset=AbsoluteStatic(0x02) size=Fixed(40) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.library_sole_row.root     offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.library_sole_row.host     offset=AbsoluteStatic(0x22) size=Fixed(8) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.space                     offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.space.anew                offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  message.body.space_state               offset=AbsoluteStatic(0x02) size=Fixed(41) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.space_state.counted       offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  message.body.space_state.when          offset=AbsoluteStatic(0x03) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  message.body.space_state.done          offset=AbsoluteStatic(0x0B) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  message.body.space_state.total         offset=AbsoluteStatic(0x13) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  message.body.space_state.room          offset=AbsoluteStatic(0x1B) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  message.body.space_state.disk          offset=AbsoluteStatic(0x23) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  message.body.space_row                 offset=AbsoluteStatic(0x02) size=Bounded(52, 308) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting
+  message.body.space_row.what            offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  message.body.space_row.key             offset=AbsoluteStatic(0x03) size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
+  message.body.space_row.group           offset=AbsoluteStatic(0x23) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  message.body.space_row.number          offset=AbsoluteStatic(0x24) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
+  message.body.space_row.bytes           offset=AbsoluteStatic(0x2C) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
+  message.body.space_row.name_len        offset=AbsoluteStatic(0x34) size=Fixed(2) align=Aligned(4) repr=ValueConverted atomic=AtomicWord
+  message.body.space_row.name            offset=AbsoluteStatic(0x36) size=Bounded(0, 256) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+  message.body.space_files               offset=AbsoluteStatic(0x02) size=Fixed(36) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.space_files.key           offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.space_files.from          offset=AbsoluteStatic(0x22) size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.space_file                offset=AbsoluteStatic(0x02) size=Bounded(69, 581) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting address=Unstable
+  message.body.space_file.root           offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.space_file.bytes          offset=AbsoluteStatic(0x22) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.space_file.sent           offset=AbsoluteStatic(0x2A) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.space_file.outgoing       offset=AbsoluteStatic(0x32) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  message.body.space_file.others         offset=AbsoluteStatic(0x33) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  message.body.space_file.heard          offset=AbsoluteStatic(0x37) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  message.body.space_file.talks          offset=AbsoluteStatic(0x3B) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  message.body.space_file.library        offset=AbsoluteStatic(0x3F) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  message.body.space_file.pinned         offset=AbsoluteStatic(0x40) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  message.body.space_file.used           offset=AbsoluteStatic(0x41) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  message.body.space_file.kept           offset=AbsoluteStatic(0x42) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  message.body.space_file.sender_len     offset=AbsoluteStatic(0x43) size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  message.body.space_file.sender         offset=AbsoluteStatic(0x45) size=Bounded(0, 256) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+  message.body.space_file.name_len       offset=Dynamic size=Fixed(2) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
+  message.body.space_file.name           offset=Dynamic size=Bounded(0, 256) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=Shifting address=Unstable
+  message.body.space_free                offset=AbsoluteStatic(0x02) size=Fixed(65) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.space_free.key            offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.space_free.root           offset=AbsoluteStatic(0x22) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.space_free.anyway         offset=AbsoluteStatic(0x42) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  message.body.space_went                offset=AbsoluteStatic(0x02) size=Bounded(43, 555) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting
+  message.body.space_went.root           offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.space_went.came           offset=AbsoluteStatic(0x22) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  message.body.space_went.bytes          offset=AbsoluteStatic(0x23) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  message.body.space_went.words_len      offset=AbsoluteStatic(0x2B) size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  message.body.space_went.words          offset=AbsoluteStatic(0x2D) size=Bounded(0, 512) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
 
 struct music_row size=71..2136 mutate=Shifting address=Unstable repr=ValueConverted atomic=NonAtomic
   music_row.root                         offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
@@ -512,6 +558,59 @@ struct sound_done size=16 repr=ValueConverted
   sound_done.total                       offset=AbsoluteStatic(0x04) size=Fixed(4) align=Aligned(4) repr=ValueConverted atomic=AtomicWord
   sound_done.queued                      offset=AbsoluteStatic(0x08) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
   sound_done.waiting                     offset=AbsoluteStatic(0x0C) size=Fixed(4) align=Aligned(4) repr=ValueConverted atomic=AtomicWord
+
+struct space_ask size=1
+  space_ask.anew                         offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+
+struct space_file size=69..581 mutate=Shifting address=Unstable repr=ValueConverted atomic=NonAtomic
+  space_file.root                        offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+  space_file.bytes                       offset=AbsoluteStatic(0x20) size=Fixed(8) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  space_file.sent                        offset=AbsoluteStatic(0x28) size=Fixed(8) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  space_file.outgoing                    offset=AbsoluteStatic(0x30) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  space_file.others                      offset=AbsoluteStatic(0x31) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  space_file.heard                       offset=AbsoluteStatic(0x35) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  space_file.talks                       offset=AbsoluteStatic(0x39) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  space_file.library                     offset=AbsoluteStatic(0x3D) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  space_file.pinned                      offset=AbsoluteStatic(0x3E) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  space_file.used                        offset=AbsoluteStatic(0x3F) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  space_file.kept                        offset=AbsoluteStatic(0x40) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  space_file.sender_len                  offset=AbsoluteStatic(0x41) size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  space_file.sender                      offset=AbsoluteStatic(0x43) size=Bounded(0, 256) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+  space_file.name_len                    offset=Dynamic size=Fixed(2) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
+  space_file.name                        offset=Dynamic size=Bounded(0, 256) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=Shifting address=Unstable
+
+struct space_files size=36 repr=ValueConverted atomic=NonAtomic
+  space_files.key                        offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+  space_files.from                       offset=AbsoluteStatic(0x20) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+
+struct space_free size=65 atomic=NonAtomic
+  space_free.key                         offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+  space_free.root                        offset=AbsoluteStatic(0x20) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+  space_free.anyway                      offset=AbsoluteStatic(0x40) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+
+struct space_row size=52..308 mutate=Shifting repr=ValueConverted atomic=NonAtomic
+  space_row.what                         offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  space_row.key                          offset=AbsoluteStatic(0x01) size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
+  space_row.group                        offset=AbsoluteStatic(0x21) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  space_row.number                       offset=AbsoluteStatic(0x22) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  space_row.bytes                        offset=AbsoluteStatic(0x2A) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  space_row.name_len                     offset=AbsoluteStatic(0x32) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
+  space_row.name                         offset=AbsoluteStatic(0x34) size=Bounded(0, 256) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+
+struct space_state size=41 repr=ValueConverted atomic=NonAtomic
+  space_state.counted                    offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  space_state.when                       offset=AbsoluteStatic(0x01) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  space_state.done                       offset=AbsoluteStatic(0x09) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  space_state.total                      offset=AbsoluteStatic(0x11) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  space_state.room                       offset=AbsoluteStatic(0x19) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  space_state.disk                       offset=AbsoluteStatic(0x21) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+
+struct space_went size=43..555 mutate=Shifting repr=ValueConverted atomic=NonAtomic
+  space_went.root                        offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+  space_went.came                        offset=AbsoluteStatic(0x20) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  space_went.bytes                       offset=AbsoluteStatic(0x21) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  space_went.words_len                   offset=AbsoluteStatic(0x29) size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  space_went.words                       offset=AbsoluteStatic(0x2B) size=Bounded(0, 512) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
 
 struct tags_done size=12 repr=ValueConverted
   tags_done.next                         offset=AbsoluteStatic(0x00) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord

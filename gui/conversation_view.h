@@ -291,6 +291,9 @@ public:
 	/* THE PAGE WHERE THEY ARE CHOSEN, sec 2291, which "Forward" opens of one line or of all
 	 * ticked: several conversations at once, and what came of each said. */
 	class fzn_send_on *send_on_page() const { return m_send_on; }
+	/* THE FILES OF THE OPEN CONVERSATION that are kept here, and let go of here, sec 2301. */
+	void show_space();
+	class fzn_space_view *space_page() const { return m_space; }
 	bool sending_on() const;
 	bool forward(int row, const QString &conversation, const QByteArray &key = QByteArray());
 	QString line_link(int row) const;
@@ -708,11 +711,13 @@ private:
 	/* LINES BEING SENT ON, sec 2291: each by what it is, and which has gone where. */
 	class fzn_long_work *m_sending_on = nullptr;
 	class fzn_send_on *m_send_on = nullptr;
+	class fzn_space_view *m_space = nullptr;
 	QStringList m_on_lines;
 	QSet<QString> m_on_went;
 	QVector<struct fzn_send_place> send_places();
 	bool ask_send_on(const QStringList &lines);
 	void send_on(const QVector<struct fzn_send_place> &to);
+	void close_space();
 	void ask_delete_several();
 	class QGridLayout *m_write = nullptr;
 	void lay_write(bool narrow);

@@ -1318,6 +1318,84 @@ int fzn_rpc_photo_since(fzn_rpc_t *c, fzn_rpc_since_t *at, fzn_rpc_photo_list_t 
 int fzn_rpc_library_sole(fzn_rpc_t *c, fzn_rpc_library_sole_t *out);
 /* HOW MANY FILES THE DEVICE `host` ALONE HAS, to say before it goes: 0 where that could not be read. */
 size_t fzn_rpc_library_sole_of(fzn_rpc_t *c, const uint8_t host[32]);
+/* WHAT TAKES SPACE, sec 2301: what this host keeps by kind, and each conversation with files here, the
+ * one with most first. Counted in steps, so the first asking may find it under way: `counted` 0 then,
+ * `done` of `total` things looked at (0 unknown), and it is asked again in a moment. `anew` counts
+ * again though a count made within the minute is kept. `room` and `disk` are what is free of the disk
+ * the files are on, and its size; 0 unknown. A file sent in two conversations is in the sum of each
+ * and once in FZN_RPC_SPACE_TALKS. A node from before answers FZN_RPC_ERR_UNKNOWN_MSG_TYPE to all of
+ * these. */
+typedef enum {
+	FZN_RPC_SPACE_TALKS = 1, /* files sent in conversations */
+	FZN_RPC_SPACE_LIBRARY = 2,
+	FZN_RPC_SPACE_BACKUPS = 3, /* versions kept of files */
+	FZN_RPC_SPACE_STICKERS = 4,
+	FZN_RPC_SPACE_MESSAGES = 5,
+	FZN_RPC_SPACE_NOTES = 6,
+	FZN_RPC_SPACE_LOGS = 7,
+	FZN_RPC_SPACE_REST = 8,
+	FZN_RPC_SPACE_KINDS = 9
+} fzn_rpc_space_kind_t;
+typedef struct {
+	uint8_t key[32]; /* a contact's key, or a group's id where `group` */
+	int group;
+	uint64_t files, bytes;
+	char name[FZN_RPC_PEER_NAME_MAX + 1]; /* empty for one who is no contact */
+} fzn_rpc_space_talk_t;
+typedef struct {
+	int counted;
+	uint64_t when, done, total, room, disk;
+	uint64_t number[FZN_RPC_SPACE_KINDS], bytes[FZN_RPC_SPACE_KINDS];
+	fzn_rpc_space_talk_t *talks;
+	size_t count, talks_room;
+} fzn_rpc_space_t;
+int fzn_rpc_space(fzn_rpc_t *c, int anew, fzn_rpc_space_t *out);
+void fzn_rpc_space_release(fzn_rpc_space_t *v);
+
+/* ONE CONVERSATION'S FILES HERE, the largest first: a page more into `out`, zeroed before the first,
+ * and `more` 1 while another follows. `counted` 0 as above, with nothing read. One counted again
+ * between two pages is read from its start. `others` of this user's own devices have the file too,
+ * `heard` of those heard from within a month; `talks` conversations it was sent in; `library` where it
+ * was put in the library besides. `pinned`, `used` and `kept` are what fzn_rpc_space_free would say. */
+typedef struct {
+	uint8_t root[FZN_RPC_BLOB_HASH_LEN];
+	uint64_t bytes, sent_ms;
+	int outgoing, library, pinned, used, kept;
+	uint32_t others, heard, talks;
+	char sender[FZN_RPC_PEER_NAME_MAX + 1];
+	char name[FZN_ATTACHMENT_NAME_MAX + 1];
+} fzn_rpc_space_file_t;
+typedef struct {
+	int counted, more;
+	uint64_t when, done, total;
+	fzn_rpc_space_file_t *files;
+	size_t count, files_room;
+} fzn_rpc_space_files_t;
+int fzn_rpc_space_files(fzn_rpc_t *c, const uint8_t key[32], fzn_rpc_space_files_t *out);
+void fzn_rpc_space_files_release(fzn_rpc_space_files_t *v);
+
+/* ONE OF THEM LET GO OF ON THIS DEVICE ALONE: the line stays, no other device hears of it, and it can
+ * be fetched again. `anyway` after the person was told what FZN_RPC_SPACE_ONLY_HERE, _NOT_HEARD or
+ * _KEPT says. `counted` 0 as above: nothing done yet, ask again. */
+typedef enum {
+	FZN_RPC_SPACE_GONE = 0,
+	FZN_RPC_SPACE_ONLY_HERE = 1, /* no other device of this user's has it */
+	FZN_RPC_SPACE_NOT_HEARD = 2, /* others have it, none heard from within a month */
+	FZN_RPC_SPACE_KEPT = 3,      /* a line they keep has it */
+	FZN_RPC_SPACE_PINNED = 4,    /* a retention rule keeps it here, `words` the rule */
+	FZN_RPC_SPACE_USED = 5,      /* a note or a saved sticker pack has it */
+	FZN_RPC_SPACE_BUSY = 6,      /* not now, `words` why */
+	FZN_RPC_SPACE_NOT_HERE = 7,
+	FZN_RPC_SPACE_NOT_SENT = 8 /* not in that conversation */
+} fzn_rpc_space_came_t;
+typedef struct {
+	int counted;
+	fzn_rpc_space_came_t came;
+	uint64_t bytes;
+	char words[513];
+} fzn_rpc_space_went_t;
+int fzn_rpc_space_free(fzn_rpc_t *c, const uint8_t key[32], const uint8_t root[FZN_RPC_BLOB_HASH_LEN], int anyway,
+                       fzn_rpc_space_went_t *out);
 int fzn_rpc_transfer_list(fzn_rpc_t *c, fzn_rpc_transfer_list_resp_t *out);
 int fzn_rpc_delivery_list(fzn_rpc_t *c, fzn_rpc_delivery_list_resp_t *out);
 /* `instance` and `expected` NULL or empty where there is none.

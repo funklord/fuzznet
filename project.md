@@ -115655,6 +115655,7 @@ where the ask for keys says as much and is sealed.
 **Tests:** `live_typing` g. Sabotage: `session-held-past-a-start`.
 
 <<<<<<< HEAD
+<<<<<<< HEAD
 ## 2300. Copies turned or mirrored, blank pictures, crops, and what may be removed unasked, 2027-01-01 {#picture-parts}
 
 Status:  settled 2027-01-01
@@ -115714,6 +115715,47 @@ the pictures it holds; that wants a design of its own.
 **Tests:** `picture_part_test`, `picture_print_test`, `duplicates_test`, `live_duplicates` g2, `live_duplicates_in` k.
 Sabotage: `duplicates-unsure-removed`, `duplicates-sure-of-any`, `duplicates-never-turned`, `duplicates-turned-as-near`,
 `duplicates-blank-alike`, `picture-print-even-unheard`, `picture-part-*`.
+
+## 2301. What takes space, and files let go of on one device, 2027-01-01 {#what-takes-space}
+
+Status:  settled 2027-01-01
+Decides: what-takes-space
+
+**A phone filled up and nothing said with what.** Files sent in conversations are kept, and no page said how much each
+conversation, the library, notes or logs take, nor let any of it go by conversation.
+
+Letting go was there under another name: `remove file ROOT` takes this host's copy and its own claim alone, `unkept` keeps a rule
+from fetching it back (sec 1476), and a plain fetch ends that. What was missing is the counting, the list, and what is asked first.
+
+- **What is kept is counted on asking**, by kind -- files of conversations, the library, versions kept of files, stickers,
+  messages, notes, logs, the rest -- and by conversation. Room on the disk is what is counted, in blocks, so a store of many small
+  rows is not made light of. A file is of one kind: a conversation's where it was sent in one, though it is in the library too. One
+  sent in two conversations is in the sum of each and once in the whole, as either would list it.
+- **In steps** (sec 2209): 20 ms in the asking, 5 ms a turn of the loop after, so a small store is answered at once and a large one
+  says how far it has got. A count is kept a minute and forgotten after five nobody asked in.
+- **A conversation's files, the largest first**: name, size, when, whose, and on how many other devices of this person's, and how
+  many of those were heard from within a month.
+- **Let go of here alone.** The line stays, no other device hears of it, and the file is fetched again when asked for. Refused, and
+  the reason said, unless the person says so all the same: one no other device has, one only devices silent for a month have, one a
+  kept line has (sec 2185). Refused whatever is said: one a retention rule keeps here, as the next pass of that rule is what the
+  person asked for first, and one a note or a saved sticker pack needs.
+- **A picture let go of stayed gone until its conversation was opened**, as `message/pictures` fetches what is not here. So the
+  answer about a file not here says where it was let go of by hand, in the STATUS's words, and the window leaves it.
+- **Where**: `space`, `space --to NAME` and `space-free --to NAME --root HEX... [--force]`; the library's list of kinds, *What takes
+  space here*; and *Files kept here...* under *Attach* in a conversation. In the page those left are still ticked, what each would
+  cost is said, and a button of its own lets them go.
+
+*Rejected:* a size for each conversation's messages -- a line's row is shared out by month, not by conversation, and words take
+little. Letting go on every device at once, which is a rule's (`prune attachments`). A bar of the whole disk: what other programs
+take is not ours to say, so the room left is given in words.
+
+*Left:* whether another device has a file is what that device claims, so one whose claim has not come yet counts as having none,
+which errs on the side of asking. A picture already drawn in an open conversation stands until it is next opened.
+
+**Tests:** `space_test`, `rpc_test`, `library_binary_test`, `space_view_test`, `library_view_test`, `conversation_view_test`,
+`live_space` a to g. Sabotage: `space-only-copy-goes`, `space-silent-device-trusted`, `space-rule-unheeded`, `space-let-go-unsaid`,
+`space-twice-sent-twice-summed`, `space-pages-of-two-counts`, `space-picture-back-by-itself`, `space-forced-at-the-first`,
+`space-recounted-by-a-refresh`.
 
 ## 2302. A picture is changed before it is sent, 2027-01-01 {#picture-before-sending}
 

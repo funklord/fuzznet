@@ -124,6 +124,25 @@ static int conversation_at(const fzn_attachments_t *a, uint64_t i, uint8_t conta
 	       && len == 32u;
 }
 
+int fzn_attachments_conversation(const fzn_attachments_t *a, uint64_t i, uint8_t contact[32])
+{
+	return ready(a) && contact && i < number(a, "convs", NOBODY) && conversation_at(a, i, contact);
+}
+
+int fzn_attachments_entry(const fzn_attachments_t *a, const uint8_t contact[32], uint64_t i,
+                          fzn_attachments_entry_t *out)
+{
+	uint8_t e[E_LEN];
+
+	if (!ready(a) || !contact || !out || !entry_load(a, contact, i, e))
+		return 0;
+	memcpy(out->root, e + E_ROOT, 32u);
+	out->size = fzn_get_be64(e + E_SIZE);
+	out->epoch = fzn_get_be32(e + E_EPOCH);
+	out->released = e[E_RELEASED] != 0u;
+	return 1;
+}
+
 /* `contact` among them, once: its place, then the count, then the mark
  * that says it is listed, so a crash part way lists it again at worst --
  * and a conversation listed twice is trimmed twice, which changes
@@ -329,11 +348,8 @@ static void sums_newer(const sums_t *s, uint32_t epoch, uint64_t *bytes, uint64_
 		}
 }
 
-/* Whether an attachment of month `epoch`, with `counted` attachments and
- * `bytes` before it, is within `r` at `now_us`; every contact's together
- * from `s`. A month is within when any of it is, as a message's. */
-static int within(const fzn_retain_rule_t *r, uint32_t epoch, uint64_t counted, uint64_t bytes,
-                  const sums_t *s, uint64_t now_us)
+int fzn_attachments_within(const fzn_retain_rule_t *r, uint32_t epoch, uint64_t counted, uint64_t bytes,
+                           uint64_t now_us)
 {
 	uint64_t end_us;
 
@@ -341,12 +357,21 @@ static int within(const fzn_retain_rule_t *r, uint32_t epoch, uint64_t counted, 
 		end_us = fzn_message_epoch_start(epoch + 1u) * 1000u;
 		return end_us >= now_us || now_us - end_us <= r->value;
 	}
-	if (r->all_contacts) {
+	return r->limit == FZN_RETAIN_SIZE ? bytes < r->value : counted < r->value;
+}
+
+/* Whether an attachment of month `epoch`, with `counted` attachments and
+ * `bytes` before it, is within `r` at `now_us`; every contact's together
+ * from `s`. A month is within when any of it is, as a message's. */
+static int within(const fzn_retain_rule_t *r, uint32_t epoch, uint64_t counted, uint64_t bytes,
+                  const sums_t *s, uint64_t now_us)
+{
+	if (r->limit != FZN_RETAIN_AGE && r->all_contacts) {
 		if (!s->m)
 			return 1;
 		sums_newer(s, epoch, &bytes, &counted);
 	}
-	return r->limit == FZN_RETAIN_SIZE ? bytes < r->value : counted < r->value;
+	return fzn_attachments_within(r, epoch, counted, bytes, now_us);
 }
 
 /* A conversation's months, and whether each stays. */

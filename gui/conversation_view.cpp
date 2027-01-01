@@ -26,6 +26,7 @@
 #include "line_styles.h"
 #include "picture_edit.h"
 #include "send_on.h"
+#include "space_view.h"
 #include "several_lines.h"
 #include "staged_bar.h"
 #include "line_words.h"
@@ -1304,6 +1305,10 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	});
 	m_picture_edit->on_done([this](const QVector<fzn_picture_steps> &steps, fzn_picture_made *made) { picture_changed(steps, made); });
 	m_picture_edit->on_failed([this](const QString &why) { m_notice->say(why); });
+	/* ITS FILES HERE, sec 2301, there as well. */
+	m_space = new fzn_space_view(m_rpc, this);
+	m_space->hide();
+	m_space->on_close([this]() { close_space(); });
 	m_meet_pick->on_introduce([this](const QByteArray &text) { return ask_poll(text); });
 	m_meet_ask->on_ask([this](const QByteArray &line, const QByteArray &who, const QString &name, const QString &self) {
 		return meet(line, who, name, self);
@@ -1326,6 +1331,7 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	col->insertWidget(8, m_meet_ask, 1);
 	col->insertWidget(9, m_send_on, 1);
 	col->insertWidget(10, m_picture_edit, 1);
+	col->insertWidget(11, m_space, 1);
 	col->addWidget(m_later->strip());
 	/* THE LINE BEING WRITTEN LAST, sec 1253: on a phone the window ends at
 	 * the keyboard, so what is last sits right above it -- the notice and
@@ -1588,6 +1594,8 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 		QAction *poll = menu.addAction(tr("Ask in a poll"));
 		QAction *introduce = m_contact.startsWith(QLatin1Char('@')) ? nullptr : menu.addAction(tr("Introduce a contact..."));
 		QAction *when = offer_later ? menu.addAction(tr("Send later...")) : nullptr;
+		menu.addSeparator();
+		QAction *space = menu.addAction(tr("Files kept here..."));
 		const QByteArray in = open_who();
 		QAction *chosen = fzn_menu_exec(&menu, m_send_file, m_send_file->mapToGlobal(QPoint(0, m_send_file->height())));
 		if (!chosen || in != open_who())
@@ -1600,6 +1608,8 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 			write_poll();
 		else if (chosen == introduce)
 			write_introduction();
+		else if (chosen == space)
+			show_space();
 		else
 			choose_files();
 	});
@@ -1707,6 +1717,7 @@ bool fzn_conversation_view::open(const QString &contact)
 		m_meet_pick->close_it();
 		m_meet_ask->close_it();
 		m_send_on->close_it();
+		close_space();
 		m_later->let_go();
 		m_older->setEnabled(false);
 		m_notice->clear();
@@ -5325,6 +5336,35 @@ void fzn_conversation_view::close_pages()
 	m_meet_ask->close_it();
 	m_send_on->close_it();
 	close_picture_edit();
+	close_space();
+}
+
+void fzn_conversation_view::show_space()
+{
+	const QByteArray key = typing_key();
+
+	if (key.size() != 32) {
+		m_notice->say(tr("The node did not say whose conversation this is."));
+		return;
+	}
+	close_pages();
+	m_lines->hide();
+	m_space->show();
+	m_space->open_only(key, m_contact);
+	m_space->setFocus();
+}
+
+void fzn_conversation_view::close_space()
+{
+	if (m_space->isHidden())
+		return;
+	m_space->hide();
+	m_lines->show();
+	m_lines->setFocus();
+	/* ASKED AGAIN what is here: some of it may have been let go of. A picture drawn already
+	 * stands until the conversation is next opened. */
+	m_pictures->here.clear();
+	draw_pictures();
 }
 
 /* THE POLL THAT IS OPEN, as it stands by what is held: closed where its line is gone. */
@@ -6972,6 +7012,9 @@ void fzn_conversation_view::draw_pictures()
 				m_pictures->wanted << root;
 			continue;
 		}
+		/* LET GO OF HERE BY HAND, sec 2301: not fetched back for being looked at. */
+		if (!st.known && st.why[0])
+			continue;
 		/* THIS USER'S OWN TOO, sec 2208: one sent from another device of theirs is not
 		 * here either, and stood as a bare file's line. */
 		if (m_pictures->asked.contains(root) || file_size(ref) > FZN_PICTURE_FETCH_MAX)
@@ -7337,6 +7380,7 @@ void fzn_conversation_view::apply_touch()
 		b->setMinimumHeight(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	m_poll_ask->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	m_send_on->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
+	m_space->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	m_meet_pick->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	m_meet_ask->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	m_later->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);

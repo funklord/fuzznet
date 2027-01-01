@@ -352,7 +352,7 @@ SRCS      := constant_time/constant_time.c session/commitment.c \
              node/node.c node/local.c node/remote.c node/serve.c node/sessions.c node/fresh.c node/live.c node/reach.c node/rate.c node/metric.c node/guard.c node/replies.c \
              node/provision.c node/identity.c node/pair.c node/admin.c \
              node/revoke.c node/roots.c node/trusted.c node/spare.c node/secret.c node/client.c node/rule.c node/contact_check.c node/power.c node/way.c node/tcp_way.c node/roster.c node/succession.c node/notes.c \
-             node/journal.c node/journal_place.c node/journal_lost.c node/message_keys.c node/opjournal.c node/apply.c node/settings.c node/siblings.c node/heard.c node/last_way.c node/person_picture.c node/person_name.c node/asker_room.c node/group_code.c node/contact_meet.c node/events.c node/routing.c node/contact_devices.c node/contact_card.c node/contact_request.c node/group_act.c node/group_log.c node/scratch.c node/group_line.c node/group_lines.c node/groups.c node/streams.c node/catalog.c node/catalog_search.c node/library_binary.c node/library_log.c node/file_refs.c node/asks.c node/talk.c node/state_dir.c node/apart.c node/relay.c node/holdings.c node/buckets.c node/reconcile.c node/handover.c \
+             node/journal.c node/journal_place.c node/journal_lost.c node/message_keys.c node/opjournal.c node/apply.c node/settings.c node/siblings.c node/heard.c node/last_way.c node/person_picture.c node/person_name.c node/asker_room.c node/group_code.c node/contact_meet.c node/events.c node/routing.c node/contact_devices.c node/contact_card.c node/contact_request.c node/group_act.c node/group_log.c node/scratch.c node/group_line.c node/group_lines.c node/groups.c node/streams.c node/catalog.c node/catalog_search.c node/library_binary.c node/space.c node/library_log.c node/file_refs.c node/asks.c node/talk.c node/state_dir.c node/apart.c node/relay.c node/holdings.c node/buckets.c node/reconcile.c node/handover.c \
              messages/line.c messages/attachment.c messages/reply.c messages/names.c messages/messages.c node/messages.c node/search.c node/search_binary.c node/messages_binary.c node/contacts_binary.c node/groups_binary.c \
              node/file_holds.c node/attachments.c node/records.c node/objects.c node/objects_binary.c node/task.c node/tasks.c node/tasks_binary.c node/hostup.c node/hostup_user.c node/machine_load.c node/nvidia_load.c node/load_watch.c node/ring.c node/wake.c node/login1.c node/alarms.c node/named.c node/rrpc_binary.c node/decisions.c node/decisions_binary.c node/invite.c node/visit.c node/offer.c node/presets.c node/votes.c local/client_config.c node/responsible.c \
              contact/contact.c \
@@ -459,7 +459,7 @@ HDRS      := constant_time/constant_time.h session/commitment.h \
              node/node.h node/local.h node/remote.h node/serve.h node/sessions.h node/fresh.h node/live.h node/reach.h node/rate.h node/metric.h node/guard.h node/replies.h \
              node/provision.h node/identity.h node/pair.h node/admin.h \
              node/revoke.h node/roots.h node/trusted.h node/spare.h node/secret.h node/client.h node/rule.h node/contact_check.h node/power.h node/way.h node/roster.h node/succession.h node/notes.h \
-             node/journal.h node/journal_place.h node/journal_lost.h node/message_keys.h node/opjournal.h node/apply.h node/settings.h node/siblings.h node/heard.h node/last_way.h node/person_picture.h node/person_name.h node/asker_room.h node/group_code.h node/contact_meet.h node/events.h node/routing.h node/contact_devices.h node/contact_card.h node/contact_request.h node/group_act.h node/group_log.h node/scratch.h node/group_line.h node/group_lines.h node/groups.h node/streams.h node/catalog.h node/catalog_search.h node/library_binary.h node/library_log.h node/file_refs.h node/asks.h node/talk.h node/state_dir.h node/apart.h node/relay.h node/holdings.h node/buckets.h node/reconcile.h node/handover.h \
+             node/journal.h node/journal_place.h node/journal_lost.h node/message_keys.h node/opjournal.h node/apply.h node/settings.h node/siblings.h node/heard.h node/last_way.h node/person_picture.h node/person_name.h node/asker_room.h node/group_code.h node/contact_meet.h node/events.h node/routing.h node/contact_devices.h node/contact_card.h node/contact_request.h node/group_act.h node/group_log.h node/scratch.h node/group_line.h node/group_lines.h node/groups.h node/streams.h node/catalog.h node/catalog_search.h node/library_binary.h node/space.h node/library_log.h node/file_refs.h node/asks.h node/talk.h node/state_dir.h node/apart.h node/relay.h node/holdings.h node/buckets.h node/reconcile.h node/handover.h \
              messages/line.h messages/attachment.h messages/reply.h messages/names.h messages/messages.h node/messages.h node/search.h node/search_binary.h node/messages_binary.h node/contacts_binary.h node/groups_binary.h node/asked.h node/round_parts.h \
              node/file_holds.h node/attachments.h node/records.h node/duplicates.h node/objects.h node/objects_binary.h node/task.h node/tasks.h node/tasks_binary.h node/hostup.h node/hostup_user.h node/machine_load.h node/nvidia_load.h node/load_watch.h node/ring.h node/ring_held.h node/wake.h node/wake_words.h node/login1.h node/alarms.h node/named.h node/rrpc_binary.h node/decisions.h node/decisions_binary.h node/invite.h node/visit.h node/offer.h node/presets.h node/votes.h local/client_config.h node/responsible.h node/sibling_turn.h node/word.h \
              contact/contact.h \
@@ -617,7 +617,7 @@ TEST_SRCS := chain/test/chain_test.c chain/test/revocation_test.c \
              term/test/term_gfx_test.c \
              sticker/test/sticker_fuzz.c node/test/records_test.c node/test/tasks_test.c cli/test/task_cli_test.c node/test/duplicates_test.c node/test/decisions_test.c node/test/invite_test.c node/test/offer_test.c net/test/ports_test.c node/test/presets_test.c node/test/votes_test.c local/test/client_config_test.c node/test/responsible_test.c \
              node/test/group_fuzz.c \
-             node/test/attachments_test.c \
+             node/test/attachments_test.c node/test/space_test.c \
              node/test/peer_persist_test.c \
              node/test/identity_test.c node/test/heard_test.c node/test/last_way_test.c node/test/person_picture_test.c node/test/person_name_test.c node/test/asker_room_test.c node/test/group_code_test.c node/test/contact_meet_test.c node/test/scratch_test.c node/test/events_test.c \
              node/test/routing_test.c node/test/contact_devices_test.c \
@@ -797,6 +797,7 @@ TEST_BINS := $(BUILD_DIR)/chain/test/chain_test \
              $(BUILD_DIR)/term/test/term_gfx_test \
              $(BUILD_DIR)/search/test/remote_test \
              $(BUILD_DIR)/node/test/attachments_test \
+             $(BUILD_DIR)/node/test/space_test \
              $(BUILD_DIR)/node/test/peer_persist_test \
              $(BUILD_DIR)/node/test/identity_test \
              $(BUILD_DIR)/node/test/heard_test \
@@ -1665,7 +1666,7 @@ VENDOR_SHIM_HDRS := gui/thorvg/config.h
 
 GUI_HDRS := gui/trust_view.h gui/qr_view.h gui/notebook_view.h \
             gui/retention_view.h gui/governance_view.h gui/objects_view.h gui/rpc_ask.h gui/ask_aside.h gui/face.h gui/asked.h \
-            gui/settings_view.h gui/contacts_view.h gui/check_view.h gui/location_view.h gui/devices_view.h gui/pair_view.h gui/hosts_view.h gui/power_view.h gui/conversation_view.h gui/send_on.h gui/staged_bar.h gui/picture_edit.h gui/forks_view.h gui/logins_view.h gui/library_view.h gui/duplicates_page.h gui/work_view.h gui/music_view.h gui/photo_view.h gui/traffic_view.h gui/reach_view.h gui/load_view.h gui/load_feed.h gui/alarms_view.h gui/connect_view.h gui/visitors_view.h gui/rules_view.h gui/apart_view.h gui/catalog_facts.h gui/catalog_rows.h gui/catalog_view.h gui/clients_view.h gui/estate_tree.h gui/agenda_view.h gui/tasks_view.h gui/delegated_view.h gui/people_view.h gui/mail_view.h gui/calendar_view.h gui/conversations_view.h gui/sticker_picker_view.h gui/sticker_editor_view.h gui/text_box_canvas.h gui/call_view.h gui/call_bar.h gui/ring_here.h gui/call_screen.h gui/screen_feed.h gui/screen_view.h gui/group_view.h gui/group_code_view.h gui/group_join_view.h gui/share_view.h gui/sticker_render.h gui/camera_feed.h gui/compass_rose.h gui/heading_feed.h gui/keep_place.h gui/size_words.h gui/count_words.h gui/clock_words.h gui/span_words.h gui/answer_near.h gui/plain_label.h gui/clock_notice.h gui/new_group_view.h gui/menu_exec.h gui/press_again.h gui/qr_frame.h gui/staged_file.h gui/notice_line.h gui/phone_layout.h gui/compact.h gui/host_names.h gui/fetch_watch.h gui/contrast.h gui/draft_keeper.h gui/find_lines.h gui/found_words.h gui/day_words.h gui/name_list.h gui/line_people.h gui/pin_bar.h gui/quiet_page.h gui/blocked_people.h gui/meet_view.h gui/poll_view.h gui/poll_words.h gui/call_audio.h gui/call_opus.h gui/call_video.h gui/search_view.h gui/combo.h gui/open_on_tap.h gui/long_work.h gui/picture_load.h gui/line_pieces.h gui/sent_copy.h gui/voice_message.h gui/voice_words.h gui/fade_words.h gui/conversation_name.h gui/allow_way.h gui/open_way.h gui/conversation_export.h gui/audio_device.h gui/file_steps.h gui/hidden_file_words.h gui/picture_plain.h gui/ring_words.h gui/map_link.h gui/kept_view.h gui/line_words.h gui/line_styles.h gui/several_lines.h gui/later_when.h gui/later_lines.h gui/type_here.h gui/place_notice.h gui/own_address_row.h gui/media_ready.h \
+            gui/settings_view.h gui/space_view.h gui/contacts_view.h gui/check_view.h gui/location_view.h gui/devices_view.h gui/pair_view.h gui/hosts_view.h gui/power_view.h gui/conversation_view.h gui/send_on.h gui/staged_bar.h gui/picture_edit.h gui/forks_view.h gui/logins_view.h gui/library_view.h gui/duplicates_page.h gui/work_view.h gui/music_view.h gui/photo_view.h gui/traffic_view.h gui/reach_view.h gui/load_view.h gui/load_feed.h gui/alarms_view.h gui/connect_view.h gui/visitors_view.h gui/rules_view.h gui/apart_view.h gui/catalog_facts.h gui/catalog_rows.h gui/catalog_view.h gui/clients_view.h gui/estate_tree.h gui/agenda_view.h gui/tasks_view.h gui/delegated_view.h gui/people_view.h gui/mail_view.h gui/calendar_view.h gui/conversations_view.h gui/sticker_picker_view.h gui/sticker_editor_view.h gui/text_box_canvas.h gui/call_view.h gui/call_bar.h gui/ring_here.h gui/call_screen.h gui/screen_feed.h gui/screen_view.h gui/group_view.h gui/group_code_view.h gui/group_join_view.h gui/share_view.h gui/sticker_render.h gui/camera_feed.h gui/compass_rose.h gui/heading_feed.h gui/keep_place.h gui/size_words.h gui/count_words.h gui/clock_words.h gui/span_words.h gui/answer_near.h gui/plain_label.h gui/clock_notice.h gui/new_group_view.h gui/menu_exec.h gui/press_again.h gui/qr_frame.h gui/staged_file.h gui/notice_line.h gui/phone_layout.h gui/compact.h gui/host_names.h gui/fetch_watch.h gui/contrast.h gui/draft_keeper.h gui/find_lines.h gui/found_words.h gui/day_words.h gui/name_list.h gui/line_people.h gui/pin_bar.h gui/quiet_page.h gui/blocked_people.h gui/meet_view.h gui/poll_view.h gui/poll_words.h gui/call_audio.h gui/call_opus.h gui/call_video.h gui/search_view.h gui/combo.h gui/open_on_tap.h gui/long_work.h gui/picture_load.h gui/line_pieces.h gui/sent_copy.h gui/voice_message.h gui/voice_words.h gui/fade_words.h gui/conversation_name.h gui/allow_way.h gui/open_way.h gui/conversation_export.h gui/audio_device.h gui/file_steps.h gui/hidden_file_words.h gui/picture_plain.h gui/ring_words.h gui/map_link.h gui/kept_view.h gui/line_words.h gui/line_styles.h gui/several_lines.h gui/later_when.h gui/later_lines.h gui/type_here.h gui/place_notice.h gui/own_address_row.h gui/media_ready.h \
             gui/share_reach.h \
             $(if $(LOG_FILE_ON),gui/entries_view.h)
 GUI_TSRC := gui/test/trust_view_test.cpp gui/test/qr_view_test.cpp \
@@ -1674,7 +1675,7 @@ GUI_TSRC := gui/test/trust_view_test.cpp gui/test/qr_view_test.cpp \
             gui/test/settings_view_test.cpp gui/test/contacts_view_test.cpp gui/test/check_view_test.cpp gui/test/devices_view_test.cpp gui/test/pair_view_test.cpp gui/test/hosts_view_test.cpp gui/test/power_view_test.cpp \
             gui/test/conversation_view_test.cpp gui/test/forks_view_test.cpp gui/test/logins_view_test.cpp \
             gui/test/library_view_test.cpp gui/test/work_view_test.cpp gui/test/music_view_test.cpp gui/test/photo_view_test.cpp gui/test/reach_view_test.cpp gui/test/load_view_test.cpp gui/test/alarms_view_test.cpp gui/test/connect_view_test.cpp gui/test/visitors_view_test.cpp gui/test/rules_view_test.cpp gui/test/apart_view_test.cpp gui/test/catalog_view_test.cpp gui/test/clients_view_test.cpp gui/test/estate_tree_test.cpp gui/test/agenda_view_test.cpp gui/test/tasks_view_test.cpp gui/test/delegated_view_test.cpp gui/test/people_view_test.cpp gui/test/mail_view_test.cpp gui/test/calendar_view_test.cpp gui/test/rpc_ask_test.cpp \
-            gui/test/traffic_view_test.cpp gui/test/search_view_test.cpp gui/test/kept_view_test.cpp \
+            gui/test/traffic_view_test.cpp gui/test/search_view_test.cpp gui/test/kept_view_test.cpp gui/test/space_view_test.cpp \
             gui/test/conversations_view_test.cpp gui/test/sticker_picker_view_test.cpp \
             gui/test/sticker_editor_view_test.cpp \
             gui/test/call_view_test.cpp gui/test/call_audio_test.cpp gui/test/call_video_test.cpp gui/test/screen_feed_test.cpp gui/test/call_screen_test.cpp gui/test/picture_load_test.cpp gui/test/picture_edit_test.cpp gui/test/face_test.cpp \
@@ -1838,6 +1839,7 @@ TEST_BINS  += $(BUILD_DIR)/gui/test/trust_view_test \
               $(BUILD_DIR)/gui/test/photo_view_test \
               $(BUILD_DIR)/gui/test/search_view_test \
               $(BUILD_DIR)/gui/test/kept_view_test \
+              $(BUILD_DIR)/gui/test/space_view_test \
               $(BUILD_DIR)/gui/test/rpc_ask_test \
               $(BUILD_DIR)/gui/test/traffic_view_test \
               $(BUILD_DIR)/gui/test/reach_view_test \
@@ -4769,6 +4771,10 @@ $(BUILD_DIR)/gui/test/kept_view_test: $(BUILD_DIR)/gui/test/kept_view_test.o \
                                    $(BUILD_DIR)/gui/kept_view.o $(QTKIT_OBJS) $(RPC_LINK_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
+# WHAT TAKES SPACE, sec 2301; the page is a header.
+$(BUILD_DIR)/gui/test/space_view_test: $(BUILD_DIR)/gui/test/space_view_test.o $(QTKIT_OBJS) $(RPC_LINK_OBJS)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 # WHAT THIS NODE HAS MOVED, BY FAMILY AND BY HOST, sec 1182.
 $(BUILD_DIR)/gui/test/traffic_view_test: $(BUILD_DIR)/gui/test/traffic_view_test.o \
                                       $(BUILD_DIR)/gui/traffic_view.o $(RPC_LINK_OBJS) $(QTKIT_OBJS)
@@ -7260,7 +7266,7 @@ FUZZNETD_LINK = $(BUILD_DIR)/node/daemon.o $(BUILD_DIR)/node/contact_check.o $(B
               $(BUILD_DIR)/contact/contact.o \
               $(BUILD_DIR)/node/groups.o $(BUILD_DIR)/node/group_log.o $(BUILD_DIR)/node/scratch.o $(BUILD_DIR)/node/group_act.o \
               $(BUILD_DIR)/node/streams.o $(if $(CATALOG_ON),$(BUILD_DIR)/node/catalog.o $(BUILD_DIR)/node/catalog_search.o) \
-              $(if $(CATALOG_ON),$(BUILD_DIR)/node/library_binary.o $(BUILD_DIR)/node/library_log.o) \
+              $(if $(CATALOG_ON),$(BUILD_DIR)/node/library_binary.o $(BUILD_DIR)/node/library_log.o $(BUILD_DIR)/node/space.o) \
               $(BUILD_DIR)/node/stage.o \
               $(BUILD_DIR)/node/file_refs.o \
               $(if $(CATALOG_ON),$(BUILD_DIR)/catalog/catalog.o $(BUILD_DIR)/wire/generated/attribute_row.o) \
@@ -7625,6 +7631,18 @@ $(BUILD_DIR)/node/test/attachments_test: $(BUILD_DIR)/node/test/attachments_test
                                          $(BUILD_DIR)/messages/line.o $(BUILD_DIR)/wire/generated/line_record.o $(BUILD_DIR)/log/retain.o \
                                          $(BUILD_DIR)/log/entry.o $(BUILD_DIR)/wire/generated/entry_record.o $(BUILD_DIR)/wire/generated/situ.o $(BUILD_DIR)/log/capture.o \
                                          $(BUILD_DIR)/session/hash_monocypher.o $(BUILD_DIR)/monocypher.o
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $^ -o $@
+
+# What takes space: a store in a directory of its own counted in steps, sec 2301.
+$(BUILD_DIR)/node/test/space_test: $(BUILD_DIR)/node/test/space_test.o \
+                                   $(BUILD_DIR)/node/space.o \
+                                   $(BUILD_DIR)/node/attachments.o \
+                                   $(BUILD_DIR)/node/file_holds.o \
+                                   $(BUILD_DIR)/messages/attachment.o \
+                                   $(BUILD_DIR)/messages/line.o $(BUILD_DIR)/wire/generated/line_record.o $(BUILD_DIR)/log/retain.o \
+                                   $(BUILD_DIR)/log/entry.o $(BUILD_DIR)/wire/generated/entry_record.o $(BUILD_DIR)/wire/generated/situ.o $(BUILD_DIR)/log/capture.o \
+                                   $(BUILD_DIR)/session/hash_monocypher.o $(BUILD_DIR)/monocypher.o
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ -o $@
 
@@ -10060,6 +10078,8 @@ else
 	@TMPDIR=/dev/shm timeout 330 python3 tool/live_local_waits.py $(BUILD_DIR)/faults/fuzznetd
 	@# LINES KEPT past a clear, a rule and a device, sec 2185.
 	@TMPDIR=/dev/shm timeout 420 python3 tool/live_kept.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
+	@# WHAT TAKES SPACE, and files let go of on one device alone, sec 2301.
+	@TMPDIR=/dev/shm timeout 300 python3 tool/live_space.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@TMPDIR=/dev/shm timeout 960 python3 tool/live_later.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# A HOST OFF, ASLEEP OR CUT OFF hears the others before it acts, sec 2214.
 	@TMPDIR=/dev/shm timeout 1140 python3 tool/live_away.py $(BUILD_DIR)/faults/fuzznetd

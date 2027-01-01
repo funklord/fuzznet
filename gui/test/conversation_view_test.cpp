@@ -28,6 +28,7 @@
 #include "../several_lines.h"
 #include "../picture_edit.h"
 #include "../send_on.h"
+#include "../space_view.h"
 #include "../staged_bar.h"
 #include "../day_words.h"
 #include "../allow_way.h"
@@ -39,6 +40,7 @@
 #include "shot.h"
 #include "picture_node.h"
 extern "C" {
+#include "../../wire/generated/files_local.h"
 #include "../../wire/generated/messages_local.h"
 #include "../../wire/generated/messages_local_build.h"
 }
@@ -1305,6 +1307,22 @@ static void wait_ms(int ms)
 
 	QTimer::singleShot(ms, &loop, &QEventLoop::quit);
 	loop.exec();
+}
+
+/* A NODE WHOSE USER LET GO of every file here, sec 2301, and that says no more in binary. */
+static int let_go_node(void *, const uint8_t *msg, size_t len, uint8_t *reply, size_t cap, size_t *reply_len)
+{
+	const bool file = len == 34u && msg[0] == FZN_CMD_FILES && msg[1] == FZN_FILES_LOCAL_OP_FILE;
+	uint8_t s[FZN_STATUS_LEN_MAX];
+	const size_t n = fzn_status_write(s, sizeof s, file ? FZN_STATUS_OK : FZN_STATUS_MALFORMED, file ? "let go of here" : "not here");
+
+	if (cap < n + 2u)
+		return -1;
+	reply[0] = (uint8_t)(n >> 8);
+	reply[1] = (uint8_t)n;
+	memcpy(reply + 2, s, n);
+	*reply_len = n + 2u;
+	return 0;
 }
 
 int main(int argc, char **argv)
@@ -3843,6 +3861,36 @@ int main(int argc, char **argv)
 			      "a picture this user sent from another device was not fetched, or one too large was");
 			picture_arrived = 1;
 			CHECK(pictures_until([&other]() { return other.pictured(0); }), "a picture this user sent was not drawn once here");
+		}
+		/* LET GO OF HERE, sec 2301: not fetched back for its conversation being looked at. */
+		pictures_fetched.clear();
+		picture_arrived = 0;
+		{
+			fzn_conversation_view gone(node, nullptr);
+			gone.answer_binary_here(let_go_node, nullptr);
+			CHECK(gone.open("mia") && gone.lines().size() == 2 && pictures_fetched.isEmpty(),
+			      "a picture let go of here was fetched back by its conversation being opened");
+			/* ITS FILES, from the button a file is sent by, in the lines' place. */
+			typing_contacts = 1;
+			CHECK(gone.open("bob"), "fixture: a contact whose key is known");
+			fzn_menu_set_exec([](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
+				for (QAction *a : menu->actions())
+					if (a->text() == "Files kept here...")
+						return a;
+				return nullptr;
+			});
+			for (QPushButton *b : gone.findChildren<QPushButton *>())
+				if (b->text() == "Attach")
+					b->click();
+			fzn_menu_set_exec(nullptr);
+			fzn_space_view *page = gone.space_page();
+			QListWidget *lines = gone.findChild<QListWidget *>();
+			CHECK(!page->isHidden() && lines && lines->isHidden(), "a conversation's files kept here were not shown in the lines' place");
+			page->back();
+			CHECK(page->isHidden() && !lines->isHidden(), "the lines did not come back from the files kept here");
+			gone.show_space();
+			CHECK(!page->isHidden() && gone.open("mia") && page->isHidden(), "the files of one conversation stood over another");
+			typing_contacts = 0;
 		}
 		pictures_fetched.clear();
 		picture_arrived = 0;

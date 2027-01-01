@@ -9415,6 +9415,8 @@ static int file_status_binary(fzn_rpc_t *c, const uint8_t root[32], fzn_rpc_blob
 		return fail(c, a.code == FZN_STATUS_DENIED ? FZN_RPC_ERR_NOT_AUTHORIZED : FZN_RPC_ERR_STORAGE_IO,
 		            a.why[0] ? a.why : "the node refused it");
 	}
+	/* NOT HERE, AND WHY: this user let go of it on that host (sec 2301). */
+	if (!out->known) snprintf(out->why, sizeof out->why, "%.*s", (int)sizeof out->why - 1, a.why);
 	return FZN_RPC_OK;
 }
 
@@ -27592,6 +27594,196 @@ int fzn_rpc_library_sole(fzn_rpc_t *c, fzn_rpc_library_sole_t *out) {
 	if (text) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "the host is older: it cannot say which device alone has a file");
 	if (rc != FZN_RPC_OK) out->count = 0;
 	return rc;
+}
+
+/* ---- what takes space, sec 2301 ---- */
+
+/* A FILES ROW, its op and its body's view; -1 for anything else. */
+static int space_row(const uint8_t *msg, size_t len, situ_view_t *b) {
+	situ_msg_t m;
+	situ_view_t v;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (fzn_files_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_files_local_message_validate(v) != SITU_OK)
+		return -1;
+	const int op = fzn_files_local_message_op_get(v);
+	switch (op) {
+	case FZN_FILES_LOCAL_OP_SPACE_STATE: return fzn_files_local_message_body_space_state_view(v, b) == SITU_OK ? op : -1;
+	case FZN_FILES_LOCAL_OP_SPACE_ROW: return fzn_files_local_message_body_space_row_view(v, b) == SITU_OK ? op : -1;
+	case FZN_FILES_LOCAL_OP_SPACE_FILE: return fzn_files_local_message_body_space_file_view(v, b) == SITU_OK ? op : -1;
+	case FZN_FILES_LOCAL_OP_SPACE_WENT: return fzn_files_local_message_body_space_went_view(v, b) == SITU_OK ? op : -1;
+	default: return -1;
+	}
+}
+
+static int space_old(fzn_rpc_t *c) {
+	return node_unasked(c, FZN_RPC_ERR_UNKNOWN_MSG_TYPE, "this fuzznet is too old to say what takes space");
+}
+
+static void space_word(char *out, size_t cap, const uint8_t *w, size_t len) {
+	snprintf(out, cap, "%.*s", (int)len, w ? (const char *)w : "");
+}
+
+struct space_take {
+	fzn_rpc_t *c;
+	fzn_rpc_space_t *out;
+	fzn_rpc_space_files_t *files;
+	size_t page;
+	int again, no_room;
+};
+
+static int space_take(void *ctx, const uint8_t *msg, size_t len) {
+	struct space_take *t = ctx;
+	fzn_rpc_space_t *o = t->out;
+	situ_view_t b;
+	const int op = space_row(msg, len, &b);
+	if (op == FZN_FILES_LOCAL_OP_SPACE_STATE) {
+		o->counted = fzn_files_local_space_state_counted_get(b);
+		o->when = fzn_files_local_space_state_when_get(b);
+		o->done = fzn_files_local_space_state_done_get(b);
+		o->total = fzn_files_local_space_state_total_get(b);
+		o->room = fzn_files_local_space_state_room_get(b);
+		o->disk = fzn_files_local_space_state_disk_get(b);
+		return 1;
+	}
+	if (op != FZN_FILES_LOCAL_OP_SPACE_ROW) return 0;
+	const unsigned what = fzn_files_local_space_row_what_get(b);
+	if (what) {
+		o->number[what] = fzn_files_local_space_row_number_get(b);
+		o->bytes[what] = fzn_files_local_space_row_bytes_get(b);
+		return 1;
+	}
+	if (room_for(t->c, (void **)&o->talks, &o->talks_room, o->count + 1, sizeof *o->talks) != FZN_RPC_OK) {
+		t->no_room = 1;
+		return 1;
+	}
+	fzn_rpc_space_talk_t *r = &o->talks[o->count++];
+	memcpy(r->key, fzn_files_local_space_row_key_ptr(b), 32);
+	r->group = fzn_files_local_space_row_group_get(b);
+	r->files = fzn_files_local_space_row_number_get(b);
+	r->bytes = fzn_files_local_space_row_bytes_get(b);
+	space_word(r->name, sizeof r->name, fzn_files_local_space_row_name_ptr(b), fzn_files_local_space_row_name_len_get(b));
+	return 1;
+}
+
+int fzn_rpc_space(fzn_rpc_t *c, int anew, fzn_rpc_space_t *out) {
+	const uint8_t ask[3] = { FZN_CMD_FILES, FZN_FILES_LOCAL_OP_SPACE, (uint8_t)(anew ? 1 : 0) };
+	struct space_take t = { c, out, NULL, 0, 0, 0 };
+	int text = 0;
+	if (!out) return encode_failed(c);
+	out->counted = 0;
+	out->count = 0;
+	memset(out->number, 0, sizeof out->number);
+	memset(out->bytes, 0, sizeof out->bytes);
+	const int rc = rest_ask(c, ask, sizeof ask, space_take, &t, &text);
+	if (text) return space_old(c);
+	if (rc == FZN_RPC_OK && t.no_room) return fail(c, FZN_RPC_ERR_STORAGE_IO, "out of memory for that list");
+	return rc;
+}
+
+void fzn_rpc_space_release(fzn_rpc_space_t *v) {
+	free(v->talks);
+	memset(v, 0, sizeof *v);
+}
+
+static int space_files_take(void *ctx, const uint8_t *msg, size_t len) {
+	struct space_take *t = ctx;
+	fzn_rpc_space_files_t *o = t->files;
+	situ_view_t b;
+	const int op = space_row(msg, len, &b);
+	if (op == FZN_FILES_LOCAL_OP_SPACE_STATE) {
+		const uint64_t when = fzn_files_local_space_state_when_get(b);
+		o->counted = fzn_files_local_space_state_counted_get(b);
+		o->done = fzn_files_local_space_state_done_get(b);
+		o->total = fzn_files_local_space_state_total_get(b);
+		/* ANOTHER COUNT'S LIST than the pages before are of. */
+		t->again = o->counted && o->count && when != o->when;
+		if (o->counted) o->when = when;
+		return 1;
+	}
+	if (op != FZN_FILES_LOCAL_OP_SPACE_FILE) return 0;
+	if (t->again) return 1;
+	if (room_for(t->c, (void **)&o->files, &o->files_room, o->count + 1, sizeof *o->files) != FZN_RPC_OK) {
+		t->no_room = 1;
+		return 1;
+	}
+	fzn_rpc_space_file_t *r = &o->files[o->count++];
+	t->page++;
+	memcpy(r->root, fzn_files_local_space_file_root_ptr(b), FZN_RPC_BLOB_HASH_LEN);
+	r->bytes = fzn_files_local_space_file_bytes_get(b);
+	r->sent_ms = fzn_files_local_space_file_sent_get(b);
+	r->outgoing = fzn_files_local_space_file_outgoing_get(b);
+	r->others = fzn_files_local_space_file_others_get(b);
+	r->heard = fzn_files_local_space_file_heard_get(b);
+	r->talks = fzn_files_local_space_file_talks_get(b);
+	r->library = fzn_files_local_space_file_library_get(b);
+	r->pinned = fzn_files_local_space_file_pinned_get(b);
+	r->used = fzn_files_local_space_file_used_get(b);
+	r->kept = fzn_files_local_space_file_kept_get(b);
+	space_word(r->sender, sizeof r->sender, fzn_files_local_space_file_sender_ptr(b), fzn_files_local_space_file_sender_len_get(b));
+	space_word(r->name, sizeof r->name, fzn_files_local_space_file_name_ptr(b), fzn_files_local_space_file_name_len_get(b));
+	return 1;
+}
+
+/* A PAGE HOLDS SO MANY, as the schema says. */
+#define SPACE_PAGE 256u
+
+int fzn_rpc_space_files(fzn_rpc_t *c, const uint8_t key[32], fzn_rpc_space_files_t *out) {
+	uint8_t ask[2 + 32 + 4] = { FZN_CMD_FILES, FZN_FILES_LOCAL_OP_SPACE_FILES };
+	int rc = FZN_RPC_OK;
+	if (!key || !out) return encode_failed(c);
+	memcpy(ask + 2, key, 32);
+	/* COUNTED AGAIN BETWEEN TWO PAGES: from the start, and once in an asking, so that no
+	 * host makes this go on for good. */
+	for (int turn = 0; turn < 2; turn++) {
+		struct space_take t = { c, NULL, out, 0, 0, 0 };
+		int text = 0;
+		ask[34] = (uint8_t)(out->count >> 24);
+		ask[35] = (uint8_t)(out->count >> 16);
+		ask[36] = (uint8_t)(out->count >> 8);
+		ask[37] = (uint8_t)out->count;
+		out->counted = out->more = 0;
+		rc = rest_ask(c, ask, sizeof ask, space_files_take, &t, &text);
+		if (text) return space_old(c);
+		if (rc != FZN_RPC_OK) return rc;
+		if (t.no_room) return fail(c, FZN_RPC_ERR_STORAGE_IO, "out of memory for that list");
+		out->more = t.again || t.page == SPACE_PAGE;
+		if (!t.again) break;
+		out->count = 0;
+	}
+	return rc;
+}
+
+void fzn_rpc_space_files_release(fzn_rpc_space_files_t *v) {
+	free(v->files);
+	memset(v, 0, sizeof *v);
+}
+
+static int space_went_take(void *ctx, const uint8_t *msg, size_t len) {
+	fzn_rpc_space_went_t *o = ctx;
+	situ_view_t b;
+	const int op = space_row(msg, len, &b);
+	/* NOTHING DONE, as it is being counted. */
+	if (op == FZN_FILES_LOCAL_OP_SPACE_STATE) return 1;
+	if (op != FZN_FILES_LOCAL_OP_SPACE_WENT) return 0;
+	o->counted = 1;
+	o->came = (fzn_rpc_space_came_t)fzn_files_local_space_went_came_get(b);
+	o->bytes = fzn_files_local_space_went_bytes_get(b);
+	space_word(o->words, sizeof o->words, fzn_files_local_space_went_words_ptr(b), fzn_files_local_space_went_words_len_get(b));
+	return 1;
+}
+
+int fzn_rpc_space_free(fzn_rpc_t *c, const uint8_t key[32], const uint8_t root[FZN_RPC_BLOB_HASH_LEN], int anyway,
+                       fzn_rpc_space_went_t *out) {
+	uint8_t ask[2 + 32 + 32 + 1] = { FZN_CMD_FILES, FZN_FILES_LOCAL_OP_SPACE_FREE };
+	int text = 0;
+	if (!key || !root || !out) return encode_failed(c);
+	memcpy(ask + 2, key, 32);
+	memcpy(ask + 34, root, 32);
+	ask[66] = anyway ? 1 : 0;
+	memset(out, 0, sizeof *out);
+	const int rc = rest_ask(c, ask, sizeof ask, space_went_take, out, &text);
+	return text ? space_old(c) : rc;
 }
 
 size_t fzn_rpc_library_sole_of(fzn_rpc_t *c, const uint8_t host[32]) {

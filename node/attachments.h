@@ -66,6 +66,24 @@ int fzn_attachments_in(const fzn_attachments_t *a, const uint8_t contact[32], co
 /* How many attachments `contact`'s conversation has noted. */
 uint64_t fzn_attachments_count(const fzn_attachments_t *a, const uint8_t contact[32]);
 
+/* THE INDEX READ A PIECE AT A TIME, sec 2301: the `i`-th conversation noted, 0
+ * past the last; and of `contact`'s the `i`-th file, in the order noted. 0 where it
+ * does not read. */
+typedef struct fzn_attachments_entry {
+	uint8_t root[32];
+	uint64_t size;
+	uint32_t epoch;
+	int released;
+} fzn_attachments_entry_t;
+int fzn_attachments_conversation(const fzn_attachments_t *a, uint64_t i, uint8_t contact[32]);
+int fzn_attachments_entry(const fzn_attachments_t *a, const uint8_t contact[32], uint64_t i,
+                          fzn_attachments_entry_t *out);
+
+/* WHETHER A FILE OF MONTH `epoch`, `counted` of them and `bytes` newer than it,
+ * is within rule `r` at `now_us`, as the trim weighs it. */
+int fzn_attachments_within(const fzn_retain_rule_t *r, uint32_t epoch, uint64_t counted, uint64_t bytes,
+                           uint64_t now_us);
+
 /* THE LINES KEPT BEFORE THIS INDEX, sec 796: the caller tells every line
  * kept to `fzn_attachments_take` once, then ends it here. Each file a line
  * then holds lets go of the hold it had from before the record of holds

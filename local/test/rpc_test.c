@@ -2046,6 +2046,137 @@ static void test_marks(void)
 	      "a mark was not set and let go by its verb of a node of before");
 }
 
+/* WHAT TAKES SPACE (fuzznet sec 2301): asked while it is counted, read once it is, a conversation's
+ * files by pages and from the start where they were counted again between two, one let go of, and a
+ * node of before. */
+static void space_state8(struct bscript8 *b, size_t i, int counted, uint64_t when)
+{
+	uint8_t row[64], m[80];
+	uint32_t row_len = 0, n = 0;
+
+	(void)fzn_files_local_space_state_build(row, sizeof(row), (uint8_t)counted, when, 7u, 9u, 1000u, 5000u, &row_len);
+	(void)fzn_files_local_message_build_space_state(m, sizeof(m), (uint8_t)FZN_CMD_FILES, row, row_len, &n);
+	framed8(b, i, m, n);
+}
+
+static void space_row8(struct bscript8 *b, size_t i, uint8_t what, uint8_t key_byte, uint64_t number, uint64_t bytes, const char *name)
+{
+	uint8_t row[400], m[420], key[32];
+	uint32_t row_len = 0, n = 0;
+
+	memset(key, key_byte, sizeof(key));
+	(void)fzn_files_local_space_row_build(row, sizeof(row), what, key, (uint8_t)(name[0] == 'g'), number, bytes, (const uint8_t *)name,
+	                                      (uint32_t)strlen(name), &row_len);
+	(void)fzn_files_local_message_build_space_row(m, sizeof(m), (uint8_t)FZN_CMD_FILES, row, row_len, &n);
+	framed8(b, i, m, n);
+}
+
+static void space_file8(struct bscript8 *b, size_t i, uint8_t root_byte, uint64_t bytes)
+{
+	uint8_t row[700], m[720], root[32];
+	uint32_t row_len = 0, n = 0;
+
+	memset(root, root_byte, sizeof(root));
+	(void)fzn_files_local_space_file_build(row, sizeof(row), root, bytes, 1234u, 0u, 2u, 1u, 3u, 1u, 0u, 1u, 0u, (const uint8_t *)"bob", 3u,
+	                                       (const uint8_t *)"a.bin", 5u, &row_len);
+	(void)fzn_files_local_message_build_space_file(m, sizeof(m), (uint8_t)FZN_CMD_FILES, row, row_len, &n);
+	framed8(b, i, m, n);
+}
+
+static void test_space(void)
+{
+	static struct bscript8 b;
+	fzn_rpc_space_t v;
+	fzn_rpc_space_files_t f;
+	fzn_rpc_space_went_t w;
+	uint8_t key[32], root[32], row[200], m[220];
+	uint32_t row_len = 0, n = 0;
+	size_t i;
+
+	memset(&v, 0, sizeof(v));
+	memset(&f, 0, sizeof(f));
+	memset(key, 0x77, sizeof(key));
+	memset(root, 0x42, sizeof(root));
+	memset(&b, 0, sizeof(b));
+	space_state8(&b, 0, 0, 0u);
+	status8(&b, 0, FZN_STATUS_OK, NULL);
+	space_state8(&b, 1, 1, 50u);
+	space_row8(&b, 1, 1u, 0u, 4u, 900u, "");
+	space_row8(&b, 1, 7u, 0u, 0u, 30u, "");
+	space_row8(&b, 1, 0u, 0xa1, 3u, 800u, "bob");
+	space_row8(&b, 1, 0u, 0xb2, 1u, 100u, "gang");
+	status8(&b, 1, FZN_STATUS_OK, NULL);
+	bon8(&c, &b);
+	CHECK(fzn_rpc_space(&c, 1, &v) == FZN_RPC_OK && !v.counted && v.done == 7u && v.total == 9u && !v.count && b.asked_len[0] == 3u
+	              && b.asked[0][1] == FZN_FILES_LOCAL_OP_SPACE && b.asked[0][2] == 1u,
+	      "what takes space, while it is counted, was not said to be");
+	CHECK(fzn_rpc_space(&c, 0, &v) == FZN_RPC_OK && v.counted && v.when == 50u && v.room == 1000u && v.disk == 5000u
+	              && v.bytes[FZN_RPC_SPACE_TALKS] == 900u && v.number[FZN_RPC_SPACE_TALKS] == 4u && v.bytes[FZN_RPC_SPACE_LOGS] == 30u
+	              && v.count == 2u && v.talks[0].key[31] == 0xa1 && !v.talks[0].group && v.talks[0].files == 3u && v.talks[1].group
+	              && !strcmp(v.talks[1].name, "gang") && v.talks[1].bytes == 100u && !b.asked[1][2],
+	      "what takes space was not read by kind and by conversation");
+	fzn_rpc_space_release(&v);
+
+	/* ONE OF ANOTHER COUNT is not added to the page before it. */
+	memset(&b, 0, sizeof(b));
+	space_state8(&b, 0, 1, 50u);
+	for (i = 0; i < 64u; i++)
+		space_file8(&b, 0, (uint8_t)i, 1000u - i);
+	status8(&b, 0, FZN_STATUS_OK, NULL);
+	space_state8(&b, 1, 1, 51u);
+	space_file8(&b, 1, 0x42, 500u);
+	status8(&b, 1, FZN_STATUS_OK, NULL);
+	space_state8(&b, 2, 1, 51u);
+	space_file8(&b, 2, 0x42, 500u);
+	space_file8(&b, 2, 0x43, 400u);
+	status8(&b, 2, FZN_STATUS_OK, NULL);
+	bon8(&c, &b);
+	CHECK(fzn_rpc_space_files(&c, key, &f) == FZN_RPC_OK && f.counted && !f.more && f.count == 64u && f.files[63].bytes == 937u
+	              && b.asked_len[0] == 38u && b.asked[0][1] == FZN_FILES_LOCAL_OP_SPACE_FILES && b.asked[0][2] == 0x77 && !b.asked[0][37],
+	      "a conversation's files were not read");
+	CHECK(fzn_rpc_space_files(&c, key, &f) == FZN_RPC_OK && b.at == 3u && b.asked[1][37] == 64u && !b.asked[2][37] && f.count == 2u && !f.more
+	              && f.files[0].root[0] == 0x42 && f.files[1].root[0] == 0x43,
+	      "files counted again between two pages were not read from the start");
+	CHECK(f.files[0].sent_ms == 1234u && !f.files[0].outgoing && f.files[0].others == 2u && f.files[0].heard == 1u && f.files[0].talks == 3u
+	              && f.files[0].library && !f.files[0].pinned && f.files[0].used && !f.files[0].kept && !strcmp(f.files[0].sender, "bob")
+	              && !strcmp(f.files[0].name, "a.bin"),
+	      "what is said of a file was not read");
+	fzn_rpc_space_files_release(&f);
+
+	memset(&b, 0, sizeof(b));
+	space_state8(&b, 0, 0, 51u);
+	status8(&b, 0, FZN_STATUS_OK, NULL);
+	(void)fzn_files_local_space_went_build(row, sizeof(row), root, 4u, 500u, (const uint8_t *)"keep attachments", 16u, &row_len);
+	(void)fzn_files_local_message_build_space_went(m, sizeof(m), (uint8_t)FZN_CMD_FILES, row, row_len, &n);
+	framed8(&b, 1, m, n);
+	status8(&b, 1, FZN_STATUS_OK, NULL);
+	for (i = 2u; i < 5u; i++)
+		status8(&b, i, FZN_STATUS_MALFORMED, "not a files request");
+	bon8(&c, &b);
+	CHECK(fzn_rpc_space_free(&c, key, root, 1, &w) == FZN_RPC_OK && !w.counted && b.asked_len[0] == 67u && b.asked[0][2] == 0x77
+	              && b.asked[0][34] == 0x42 && b.asked[0][66] == 1u,
+	      "a file let go of while they are counted was not left for a moment");
+	CHECK(fzn_rpc_space_free(&c, key, root, 0, &w) == FZN_RPC_OK && w.counted && w.came == FZN_RPC_SPACE_PINNED && w.bytes == 500u
+	              && !strcmp(w.words, "keep attachments") && !b.asked[1][66],
+	      "why a file was not let go of was not read");
+	CHECK(fzn_rpc_space(&c, 0, &v) == FZN_RPC_ERR_UNKNOWN_MSG_TYPE && fzn_rpc_space_files(&c, key, &f) == FZN_RPC_ERR_UNKNOWN_MSG_TYPE
+	              && fzn_rpc_space_free(&c, key, root, 0, &w) == FZN_RPC_ERR_UNKNOWN_MSG_TYPE,
+	      "a node of before was not said to be too old");
+
+	/* LET GO OF, AND SAID SO of a file not here: a view does not fetch it back by itself. */
+	{
+		fzn_rpc_blob_status_resp_t st;
+
+		memset(&b, 0, sizeof(b));
+		status8(&b, 0, FZN_STATUS_OK, "let go of here");
+		status8(&b, 1, FZN_STATUS_OK, NULL);
+		bon8(&c, &b);
+		CHECK(fzn_rpc_blob_status(&c, root, &st) == FZN_RPC_OK && !st.known && !strcmp(st.why, "let go of here")
+		              && fzn_rpc_blob_status(&c, root, &st) == FZN_RPC_OK && !st.known && !st.why[0],
+		      "a file let go of here was not told from one not here");
+	}
+}
+
 /* LINES THAT WAIT FOR THEIR TIME (fuzznet sec 2186): what is sent goes later while the client
  * says so, in binary and by the verb; those that wait read either way; one of them moved. */
 static void test_lines_for_later(void)
@@ -10471,6 +10602,7 @@ int main(void)
 	test_moved_more_in_binary();
 	test_rest_messages_in_binary();
 	test_marks();
+	test_space();
 	test_lines_kept();
 	test_lines_for_later();
 	test_names();
