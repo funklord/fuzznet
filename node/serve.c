@@ -313,6 +313,11 @@ static void send_reply(fzn_node_state_t *state, const fzn_node_peer_t *peer,
 		                  from);
 }
 
+static int may_again(const fzn_node_state_t *state, const uint8_t *sender, size_t len)
+{
+	return !state->on_again || state->on_again(state->on_again_ctx, sender, len);
+}
+
 /* A KEPT REPLY'S MISSING PIECES, ASKED AGAIN, sec 1214: `opened` names a
  * reply this node sent its sender and the runs of pieces missing; those
  * alone go again, sealed under the reply's own number so they join the
@@ -345,7 +350,7 @@ static int serve_want(fzn_node_state_t *state, const fzn_node_peer_t *peer,
 	msg = fzn_want_pieces_msg_get(b);
 	kept = fzn_node_replies_find_wanted(state->replies, opened->sender, msg, now, &kept_len);
 	if (!kept || !fzn_node_replies_answers(state->replies, kept, from->storage, from->len)
-	    || fzn_split_plan(kept_len, FZN_SPLIT_MAX_PAYLOAD, &plan) != FZN_SPLIT_OK)
+	    || fzn_split_plan(kept_len, FZN_SPLIT_MAX_PAYLOAD, &plan) != FZN_SPLIT_OK || !may_again(state, opened->sender, kept_len))
 		return 1;
 	n = fzn_want_pieces_n_get(b);
 	for (k = 0; k < n && sent < plan.chunks; k++) {
@@ -399,7 +404,7 @@ static void serve_reply(fzn_node_state_t *state, const fzn_node_peer_t *peer,
 	                                     opened->payload, opened->payload_len, now,
 	                                     &reply_len))
 	               != NULL) {
-		if (fzn_node_replies_answers(state->replies, kept, from->storage, from->len))
+		if (fzn_node_replies_answers(state->replies, kept, from->storage, from->len) && may_again(state, opened->sender, reply_len))
 			send_reply(state, peer, from, opened, kept, reply_len, 1);
 		return;
 	}
@@ -940,7 +945,8 @@ static void serve_ready_datagram(fzn_node_state_t *state)
 			                                           now, &kept_len))
 			               != NULL) {
 				if (opened.index == 0u
-				    && fzn_node_replies_answers(state->replies, kept, from.storage, from.len))
+				    && fzn_node_replies_answers(state->replies, kept, from.storage, from.len)
+				    && may_again(state, opened.sender, kept_len))
 					send_reply(state, peer, &from, &opened, kept, kept_len, 1);
 				return;
 			}

@@ -115119,6 +115119,7 @@ rows that do not match, and those are read from their own files. Every entry has
   for a second at most. Written 20 ms at a time.
 - **No secret of this device's own is in it**, nor a key to what somebody wrote: the kinds it may hold are a list
   (`START_KINDS`). **What changes or is let go is blanked in it at once**, so that nothing stays there longer than in the store.
+  What another program changed is blanked as the next start finds it, and a file that cannot be read to its end is removed.
 
 **Measured** with the store of the first device of 600 hosts, 11,609 files scattered over a disk nothing of which was in
 memory: **66.7 and 66.8 s** to the first answer with each read from its own file, **14.0 and 13.1 s** with the one file. What is
@@ -115162,11 +115163,13 @@ those let in, a group's members are the only ones this user never chose (secs 63
 
 **So a member who is no contact is answered a megabyte at once, and 64 KB a second after** (`node/asker_room.h`), counted by
 person, whichever of their hosts asks, and for answers of more than a kilobyte. One who asks for more is told to ask again,
-as by a host that takes turns, and has the rest later. A group's log and a year of its lines come within that.
+as by a host that takes turns, and has the rest later. A group's log and a year of its lines come within that. **An answer
+kept and sent again** (secs 737, 1214) **counts as the first did**: the same asking sent over and over had it without end.
 
 *Rejected:* an address believed only once something came back from it. It would take a round trip before the first long
 answer to every host, contacts and one's own too, for a fault that needs somebody in a group who means harm.
 
-*Left:* a contact, whom this user chose, may still do it.
+*Left:* a contact, whom this user chose, may still do it. That the daemon counts an answer sent again is read in the code;
+that it is asked about each is pinned.
 
-**Tests:** `asker_room_test`, `live_group_picture` e. Sabotage: `asker-room-*`.
+**Tests:** `asker_room_test`, `pair_test`, `live_group_picture` e. Sabotage: `asker-room-*`, `reply-again-unasked`.

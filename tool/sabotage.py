@@ -37308,8 +37308,8 @@ SABOTAGES = [
 	(
 		"start-rows-left-as-they-were",
 		"persist/start_rows.c",
-		"\t\tif (r->fd >= 0 && !blank(r->fd, at->at, at)) {",
-		"\t\tif (r->fd < 0 && !blank(r->fd, at->at, at)) {",
+		"\t\tr->held--;\n\t\tblanked(r, at);\n",
+		"\t\tr->held--;\n",
 		"what a row was stays in the file when it is changed or let go; start_rows_test -- sec 2281",
 	),
 	(
@@ -37388,6 +37388,41 @@ SABOTAGES = [
 		"\t    && !fzn_asker_room_has(&asker_room, owner, now)) {",
 		"\t    && !fzn_asker_room_has(&asker_room, owner, now) && !now) {",
 		"a stranger in a group is answered without end at any address; live_group_picture -- sec 2283",
+	),
+	(
+		"reply-again-unasked",
+		"node/serve.c",
+		"\treturn !state->on_again || state->on_again(",
+		"\treturn 1 || !state->on_again || state->on_again(",
+		"the same asking sent over and over has its answer without end at any address; pair_test -- sec 2283",
+	),
+	(
+		"cursor-held-where-it-was",
+		"node/messages.c",
+		"\tif (moved || count != was)\n",
+		"\tif (moved && count == was)\n",
+		"a device that came back is taken in from where it was, and its new lines are never kept; messages_test -- sec 2278",
+	),
+	(
+		"start-rows-gone-left-in-it",
+		"persist/start_rows.c",
+		"\t\t\tblanked(r, row);\n\t\t\tcontinue;",
+		"\t\t\tcontinue;",
+		"what another program let go of stays in the start file; start_rows_test -- sec 2281",
+	),
+	(
+		"start-rows-changed-left-in-it",
+		"persist/start_rows.c",
+		"\t\t\tblanked(r, row);\n\t\t\trow->state = NAMED;",
+		"\t\t\trow->state = NAMED;",
+		"what another program changed stays in the start file as it was; start_rows_test -- sec 2281",
+	),
+	(
+		"start-rows-torn-kept",
+		"persist/start_rows.c",
+		"\tif (!(all = read_whole(r)) || all < 0) {",
+		"\tif (!(all = read_whole(r))) {",
+		"what follows a torn entry stays there when the store lets go of it; start_rows_test -- sec 2281",
 	),
 	(
 		"machine-named-a-minute-late",

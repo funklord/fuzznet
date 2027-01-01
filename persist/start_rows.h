@@ -53,6 +53,7 @@ typedef struct fzn_start_rows {
 	int fd;         /* and open, to blank what changes */
 	int starting;
 	int gathering; /* set by the caller round what reads a gathered kind's rows */
+	int lost;              /* the file is gone from under the rows it holds, and is to be written */
 	size_t held, short_of; /* rows the file has as they are, and rows it ought to have */
 	size_t served;         /* given from it in this run */
 	FILE *out;             /* the next one, being written */

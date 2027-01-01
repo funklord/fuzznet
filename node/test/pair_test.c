@@ -559,6 +559,18 @@ static const uint8_t PING[] = { 'p', 'i', 'n', 'g' };
 static const uint8_t PONG[] = { 'p', 'o', 'n', 'g' };
 static int handler_granted;
 /* How many times `answer` answered: a resend run twice shows here. */
+static int again_asked;
+static size_t again_len;
+
+static int again_refused(void *ctx, const uint8_t *sender, size_t len)
+{
+	(void)ctx;
+	(void)sender;
+	again_asked++;
+	again_len = len;
+	return 0;
+}
+
 static int handler_runs;
 static int handler_denied;
 
@@ -1932,6 +1944,19 @@ static void test_paired_stores_talk(struct node *node, struct node *device,
 			              && reply_len == sizeof(PONG) && memcmp(reply, PONG, sizeof(PONG)) == 0,
 			      "a resent request was not answered with its kept reply");
 			CHECK(handler_runs == 1, "a resent request ran its handler again");
+			/* WHOEVER BOUNDS WHAT A SENDER IS ANSWERED is asked of each, sec 2283. */
+			state.on_again = again_refused;
+			again_asked = 0;
+			again_len = 0;
+			caller.next_msg = m;
+			CHECK(fzn_caller_send(&caller, PING, sizeof(PING), 3500u, &m) == FZN_CALLER_OK
+			              && fzn_node_run_once(&state, 1000) == 1
+			              && fzn_caller_recv(&caller, m, reply, sizeof(reply), &reply_len, 300u)
+			                         != FZN_CALLER_OK,
+			      "a kept reply went again though it was refused");
+			CHECK(again_asked == 1 && again_len == sizeof(PONG) && handler_runs == 1,
+			      "a kept reply's sending again was not asked about, with its length");
+			state.on_again = NULL;
 			caller.next_msg = again;
 			/* A NEW MESSAGE IS NOT A RESEND, though its bytes are the same. */
 			CHECK(fzn_caller_send(&caller, PING, sizeof(PING), 3500u, &m) == FZN_CALLER_OK

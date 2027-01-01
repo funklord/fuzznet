@@ -367,6 +367,8 @@ size_t fzn_node_messages_devices(fzn_node_messages_t *nm, const uint8_t (*keys)[
                                  size_t n)
 {
 	size_t i, j, count = 0;
+	const size_t was = nm ? nm->m.device_count : 0u;
+	int moved = 0;
 
 	if (!nm || (!keys && n))
 		return 0;
@@ -383,9 +385,15 @@ size_t fzn_node_messages_devices(fzn_node_messages_t *nm, const uint8_t (*keys)[
 		    || fzn_node_journal_follow_stream(nm->m.journal, key, FZN_MESSAGE_STREAM, NULL)
 		               != FZN_NODE_JOURNAL_OK)
 			continue;
+		moved = moved || count >= was || !same_key(nm->devices[count], key);
 		memcpy(nm->devices[count++], key, FZN_PUBKEY_LEN);
 	}
 	nm->m.device_count = count;
+	/* HOW FAR EACH IS TAKEN IN is held by its place here (`cursor_of`), and a place a device had
+	 * before another came or went would say what has been changed since at the other. */
+	if (moved || count != was)
+		for (i = 0; nm->m.work && i < nm->m.work_cap; i++)
+			nm->m.work[i].known = 0;
 	return count;
 }
 

@@ -332,12 +332,20 @@ static void test_a_file_that_is_broken(void)
 	start(&r);
 	CHECK(r.rows.held == ROWS - 1u, "all but the last are held");
 	CHECK(walk(&r, 1u) == ROWS, "and every row reads");
+	/* WHAT COULD NOT BE READ OF IT could not be blanked either. */
+	CHECK(!file_says("row 3 as") && r.rows.lost, "a file not read to its end is there still, and not to be written anew");
+	a_tick();
+	fzn_start_rows_over(&r.rows);
+	CHECK(write_all(&r) && r.rows.held == ROWS && !r.rows.lost && file_says("row 3 as"), "and it was not written anew");
 	stop(&r);
 	CHECK(file_cut(0, 20000), "a byte of it is another");
 	start(&r);
 	held = r.rows.held;
 	CHECK(held > 50u && held < ROWS - 10u, "what comes before it is held, and nothing after");
 	CHECK(walk(&r, 1u) == ROWS, "and every row reads");
+	a_tick();
+	fzn_start_rows_over(&r.rows);
+	CHECK(write_all(&r), "written for the next");
 	stop(&r);
 	CHECK(file_cut(0, 0), "another version's");
 	start(&r);
@@ -348,6 +356,27 @@ static void test_a_file_that_is_broken(void)
 	stop(&r);
 	start(&r);
 	CHECK(r.rows.held == ROWS, "for the next start");
+	stop(&r);
+}
+
+/* A ROW LET GO, or changed, by a program that knows nothing of the file. */
+static void test_what_another_let_go(void)
+{
+	struct run r;
+	uint8_t subject[FZN_PUBKEY_LEN], bytes[64];
+
+	(void)fzn_persist_file_init(&r.file, dir);
+	subject_of(subject, 7u);
+	CHECK(r.file.ops.remove(r.file.ops.ctx, WALKED, subject), "another program lets go of row 7");
+	subject_of(subject, 8u);
+	CHECK(r.file.ops.save(r.file.ops.ctx, WALKED, subject, bytes, bytes_of(bytes, 8u, 2u)), "and changes row 8");
+	CHECK(file_says("row 7 as") && file_says("row 8 as"), "the file has both as they were");
+	start(&r);
+	CHECK(reads_as(&r, WALKED, 7u, 0u) && reads_as(&r, WALKED, 8u, 2u) && reads_as(&r, WALKED, 9u, 1u), "each reads as it is");
+	CHECK(!file_says("row 7 as"), "what the store let go of stays in the file");
+	CHECK(!file_says("row 8 as"), "and what it changed");
+	CHECK(file_says("row 9 as"), "the others went with them");
+	CHECK(save(&r, WALKED, 7u, 1u) && save(&r, WALKED, 8u, 1u), "put back");
 	stop(&r);
 }
 
@@ -385,6 +414,7 @@ int main(void)
 	test_what_is_new();
 	test_a_row_of_this_moment();
 	test_a_file_that_is_broken();
+	test_what_another_let_go();
 	tidy();
 	if (failures) {
 		fprintf(stderr, "start_rows_test: %d of %d checks failed\n", failures, checks);

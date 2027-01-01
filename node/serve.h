@@ -153,6 +153,11 @@ typedef struct fzn_node_state {
 	 * (node/visit.h), handed over as received. NULL drops every one. */
 	void (*on_visit)(void *ctx, const uint8_t *datagram, size_t len, const fzn_udp_addr_t *from);
 	void *on_visit_ctx;
+	/* WHETHER A KEPT REPLY, `len` long, may go to `sender` again, sec 2283: asked before each, and
+	 * counted by whoever bounds what a sender is answered, as `on_remote` never sees one resent.
+	 * NULL sends it. */
+	int (*on_again)(void *ctx, const uint8_t *sender, size_t len);
+	void *on_again_ctx;
 	/* A LAN PROBE, sec 624: a datagram opening with FZN_NODE_PROBE_MARK,
 	 * which no frame and no box does, handed over with where it came from
 	 * -- a probe is answered there or not at all. NULL drops every probe. */

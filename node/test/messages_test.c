@@ -4280,7 +4280,7 @@ static void test_seventy_devices(void)
 	static fzn_messages_work_t room_work[128];
 	static fzn_node_message_key_t room_lacks[128], room_gives[128];
 	uint8_t id[FZN_MESSAGE_ID_LEN];
-	size_t i;
+	size_t i, held;
 	int wrote = 1;
 
 	setup();
@@ -4309,6 +4309,19 @@ static void test_seventy_devices(void)
 	CHECK(fzn_node_messages_use_keys(&A.nm, room_lacks, room_gives, 128u)
 	              && fzn_node_messages_absorb(&A.nm, &t) == FZN_MESSAGES_OK && t.lacking == 70u,
 	      "given room, the next absorb did not note the six dropped keys again");
+	/* HOW FAR EACH IS TAKEN IN IS HELD BY ITS PLACE, sec 2278: once one has gone the others stand
+	 * elsewhere, and what was held at a place would say of one come back what was so before. */
+	for (i = held = 0; i < 71u; i++)
+		held += (size_t)(room_work[i].known != 0);
+	CHECK(held == 71u, "the control: what was taken in is not held");
+	(void)fzn_node_messages_devices(&A.nm, (const uint8_t(*)[FZN_PUBKEY_LEN])keys, 70u);
+	for (i = held = 0; i < 71u; i++)
+		held += (size_t)(room_work[i].known != 0);
+	CHECK(held == 71u, "the same devices told again let go of it");
+	(void)fzn_node_messages_devices(&A.nm, (const uint8_t(*)[FZN_PUBKEY_LEN])(keys + 1), 69u);
+	for (i = held = 0; i < 71u; i++)
+		held += (size_t)(room_work[i].known != 0);
+	CHECK(held == 0u, "a device gone, how far the others were taken in is held where they were");
 }
 
 /* A LINE SENT AT ITS TIME, sec 2186: by the verbs and in binary; by the device it was

@@ -70638,6 +70638,23 @@ static size_t asked_remote(void *ctx, const uint8_t *sender, const uint8_t *requ
 #define ASKER_ROOM_KB FZN_TUNE("ASKER_ROOM_KB", 1024u, 1u << 20)
 static fzn_asker_room_t asker_room;
 
+/* A REPLY SENT ONCE ALREADY, asked for again within the seconds it is kept: counted as the first was,
+ * or the same asking over and over would draw it without end. */
+static int answered_again(void *ctx, const uint8_t *sender, size_t len)
+{
+	uint8_t owner[FZN_PUBKEY_LEN];
+	const uint64_t now = mono_ms();
+	int own;
+
+	(void)ctx;
+	if (len <= ASKER_ROOM_COUNTED || group_owner_of(sender, owner, &own) || !member_host_owner(sender, owner))
+		return 1;
+	if (!fzn_asker_room_has(&asker_room, owner, now))
+		return 0;
+	(void)fzn_asker_room_took(&asker_room, owner, len, now);
+	return 1;
+}
+
 static size_t answered_remote(void *ctx, const uint8_t *sender, const uint8_t *request, size_t request_len, uint8_t *reply,
                               size_t reply_cap)
 {
@@ -76041,7 +76058,7 @@ static void names_keep(uint64_t now)
 #define FZND_START_ROWS_STOP_MS 1000u
 static int start_rows_due(const fzn_start_rows_t *r)
 {
-	return r->store && r->short_of && r->short_of * 8u >= r->held + r->short_of;
+	return r->store && (r->lost || (r->short_of && r->short_of * 8u >= r->held + r->short_of));
 }
 
 static void start_rows_over(void)
@@ -76091,7 +76108,7 @@ static void start_rows_stop(void)
 
 	start_rows_over();
 	for (i = 0; i < 2u; i++) {
-		if (both[i]->store && both[i]->short_of && fzn_start_rows_write(both[i], FZND_START_ROWS_STOP_MS) != 0)
+		if (both[i]->store && (both[i]->lost || both[i]->short_of) && fzn_start_rows_write(both[i], FZND_START_ROWS_STOP_MS) != 0)
 			say(FZN_ENTRY_DEBUG, "store", "the rows a start reads were not put in one file at the stop: some are read by themselves");
 		fzn_start_rows_close(both[i]);
 	}
@@ -80975,6 +80992,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			state.events = &node_events;
 			state.on_remote = metered_remote;
 			state.on_remote_ctx = &admin;
+			state.on_again = answered_again;
 			admin.caused = on_caused;
 #ifdef FZN_LOG_FILE_ON
 			admin.logs_remote = logs_remote;

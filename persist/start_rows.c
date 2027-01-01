@@ -165,17 +165,23 @@ static int given_up(fzn_start_rows_t *r)
 	return -1;
 }
 
-/* THE STORE HOLDS IT NO LONGER AS IT WAS: as `state` says now. A file that will not have it
- * blanked goes whole. */
+/* `at` BLANKED IN THE FILE IN USE. One that will not have it goes whole. */
+static void blanked(fzn_start_rows_t *r, const struct fzn_start_row_at *at)
+{
+	if (r->fd < 0 || blank(r->fd, at->at, at))
+		return;
+	(void)unlink(r->path);
+	(void)close(r->fd);
+	r->fd = -1;
+	r->lost = 1;
+}
+
+/* THE STORE HOLDS IT NO LONGER AS IT WAS: as `state` says now. */
 static void moved(fzn_start_rows_t *r, struct fzn_start_row_at *at, uint8_t state)
 {
 	if (at->state == HELD) {
 		r->held--;
-		if (r->fd >= 0 && !blank(r->fd, at->at, at)) {
-			(void)unlink(r->path);
-			(void)close(r->fd);
-			r->fd = -1;
-		}
+		blanked(r, at);
 	} else if (at->state == NAMED) {
 		r->short_of--;
 	}
@@ -281,7 +287,7 @@ static int check_of(const fzn_start_rows_t *r, uint8_t out[CHECK_LEN], const uin
 }
 
 /* THE FILE AT `r->fd` READ, its entries named in `r->rows` as HELD where they are whole. What
- * follows an entry that is not is passed over. */
+ * follows an entry that is not is passed over, and it is -1; 0 where nothing of it was read. */
 static int read_whole(fzn_start_rows_t *r)
 {
 	struct stat st;
@@ -332,7 +338,7 @@ static int read_whole(fzn_start_rows_t *r)
 		}
 		at += need;
 	}
-	return 1;
+	return at < len ? -1 : 1;
 }
 
 static void let_go(fzn_start_rows_t *r)
@@ -349,7 +355,7 @@ void fzn_start_rows_open(fzn_start_rows_t *r, fzn_persist_file_t *store, const f
 {
 	char old[sizeof(r->path) + 4u];
 	size_t i, kept = 0;
-	int w;
+	int w, all;
 
 	memset(r, 0, sizeof(*r));
 	r->store = store;
@@ -376,21 +382,32 @@ void fzn_start_rows_open(fzn_start_rows_t *r, fzn_persist_file_t *store, const f
 	r->fd = open(r->path, O_RDWR | O_CLOEXEC);
 	if (r->fd < 0)
 		return;
-	if (!read_whole(r)) {
+	/* ONE READ IN PART, OR NOT AT ALL, goes: what is in the rest of it could not be blanked
+	 * once the store lets go of it. What was read of it stands for this start. */
+	if (!(all = read_whole(r)) || all < 0) {
+		(void)unlink(r->path);
+		r->lost = 1;
+	}
+	if (!all) {
 		r->n = 0;
 		index_anew(r);
 		let_go(r);
 		return;
 	}
-	/* EACH HELD AGAINST ITS OWN FILE, in the order those lie on the disk. */
-	qsort(r->rows, r->n, sizeof(*r->rows), by_inode);
+	/* EACH HELD AGAINST ITS OWN FILE, in the order those lie on the disk. One that is not as its
+	 * own file is, or has none, is blanked: the store holds it no more. */
+	if (r->n)
+		qsort(r->rows, r->n, sizeof(*r->rows), by_inode);
 	for (i = 0; i < r->n; i++) {
 		struct fzn_start_row_at *row = &r->rows[i];
 		uint64_t inode = 0, changed = 0, len = 0;
 
-		if (!fzn_persist_file_row_stands(store, (fzn_persist_slot_t)row->slot, row->subject, &inode, &changed, &len))
+		if (!fzn_persist_file_row_stands(store, (fzn_persist_slot_t)row->slot, row->subject, &inode, &changed, &len)) {
+			blanked(r, row);
 			continue;
+		}
 		if (inode != row->inode || changed != row->changed || len != row->len) {
+			blanked(r, row);
 			row->state = NAMED;
 			r->short_of++;
 		} else {
@@ -472,6 +489,7 @@ static int written(fzn_start_rows_t *r)
 	r->fd = fd;
 	r->held = 0;
 	r->short_of = 0;
+	r->lost = 0;
 	for (i = 0; i < r->n; i++) {
 		struct fzn_start_row_at row = r->rows[i];
 
