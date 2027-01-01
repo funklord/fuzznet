@@ -20,6 +20,7 @@
 #include "later_lines.h"
 #include "later_when.h"
 #include "line_people.h"
+#include "meet_view.h"
 #include "poll_view.h"
 #include "line_styles.h"
 #include "several_lines.h"
@@ -122,6 +123,8 @@ extern "C" {
 #define ROLE_KEPT (Qt::UserRole + 61)
 /* Whether the line is a poll, sec 2272. */
 #define ROLE_POLL (Qt::UserRole + 62)
+/* A LINE THAT INTRODUCES SOMEBODY, sec 2284. */
+#define ROLE_PERSON (Qt::UserRole + 63)
 #define ROLE_IN (Qt::UserRole + 2)
 /* A LINE'S PARTS FOR A BUBBLE, sec 1241: what it says -- with who said it,
  * for a group member's -- and when, with where this user's has got to. */
@@ -706,11 +709,10 @@ static QByteArray writer_of(const fzn_rpc_inbox_entry_t *l, bool group)
 static const about_lines::edit *edit_for(const fzn_rpc_inbox_entry_t *l, const about_lines &a)
 {
 	const auto e = a.edits.find(id_of(l) + writer_of(l, a.group));
-	fzn_message_poll_t poll;
 
 	/* A POLL STANDS AS IT WAS ASKED: other words under the votes given would say of people
-	 * what they never answered (sec 2272). */
-	if (e == a.edits.end() || fzn_message_poll_parse(l->text, l->text_len, &poll) || l->state == FZN_RPC_LINE_UNSENT || e->at < l->stime
+	 * what they never answered (sec 2272). So does who was introduced. */
+	if (e == a.edits.end() || fzn_message_stands(l->text, l->text_len) || l->state == FZN_RPC_LINE_UNSENT || e->at < l->stime
 	    || e->at - l->stime > FZN_MESSAGE_EDIT_WINDOW_MS / 1000u)
 		return nullptr;
 	return &*e;
@@ -879,6 +881,8 @@ static QString shown_words(const fzn_rpc_inbox_entry_t *l, const about_lines &a)
 		said = fzn_line_words(edited->words.constData(), (size_t)edited->words.size(), a.hidden);
 	} else if (fzn_fade_said(l->text, l->text_len, l->outgoing, &said)) {
 		/* HOW LONG LINES STAY, sec 2160. */
+	} else if (fzn_person_said(l->text, l->text_len, l->outgoing, &said)) {
+		/* SOMEBODY INTRODUCED, sec 2284. */
 	} else if (fzn_pin_said(l->text, l->text_len, l->outgoing, &said)) {
 		/* A LINE PINNED for everybody, or none any more, sec 2277. */
 	} else {
@@ -1217,6 +1221,23 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 		if (!on)
 			m_lines->setFocus();
 	});
+	/* SOMEBODY INTRODUCED, AND ASKED, sec 2284, there too. */
+	m_meet_pick = new fzn_meet_pick(this);
+	m_meet_ask = new fzn_meet_ask(this);
+	m_meet_pick->on_open([this](bool on) {
+		m_lines->setVisible(!on);
+		if (!on)
+			m_lines->setFocus();
+	});
+	m_meet_ask->on_open([this](bool on) {
+		m_lines->setVisible(!on);
+		if (!on)
+			m_lines->setFocus();
+	});
+	m_meet_pick->on_introduce([this](const QByteArray &text) { return ask_poll(text); });
+	m_meet_ask->on_ask([this](const QByteArray &line, const QByteArray &who, const QString &name, const QString &self) {
+		return meet(line, who, name, self);
+	});
 	m_poll->on_vote([this](const QByteArray &id, uint32_t choices) { return vote(id, choices); });
 	m_poll->on_end([this](const QByteArray &id) { return end_poll(id); });
 	m_poll_ask->on_ask([this](const QByteArray &text) { return ask_poll(text); });
@@ -1231,6 +1252,8 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	col->insertWidget(4, m_later, 1);
 	col->insertWidget(5, m_poll, 1);
 	col->insertWidget(6, m_poll_ask, 1);
+	col->insertWidget(7, m_meet_pick, 1);
+	col->insertWidget(8, m_meet_ask, 1);
 	col->addWidget(m_later->strip());
 	/* THE LINE BEING WRITTEN LAST, sec 1253: on a phone the window ends at
 	 * the keyboard, so what is last sits right above it -- the notice and
@@ -1464,7 +1487,7 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 				return;
 			}
 	});
-	/* A FILE, A POLL (sec 2272), and a photo where the host can take one
+	/* A FILE, A POLL (sec 2272), somebody introduced (sec 2284), and a photo where the host can take one
 	 * (fuzzypickles' Android walk, item 7): asked through the host's menu hook, as React's
 	 * menu is (sec 1515). */
 	connect(m_send_file, &QPushButton::clicked, [this]() {
@@ -1474,6 +1497,7 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 		QAction *photo = m_take_photo ? menu.addAction(tr("Take a photo")) : nullptr;
 		menu.addAction(tr("Choose a file"));
 		QAction *poll = menu.addAction(tr("Ask in a poll"));
+		QAction *introduce = m_contact.startsWith(QLatin1Char('@')) ? nullptr : menu.addAction(tr("Introduce a contact..."));
 		QAction *when = offer_later ? menu.addAction(tr("Send later...")) : nullptr;
 		const QByteArray in = open_who();
 		QAction *chosen = fzn_menu_exec(&menu, m_send_file, m_send_file->mapToGlobal(QPoint(0, m_send_file->height())));
@@ -1485,6 +1509,8 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 			(void)take_photo();
 		else if (chosen == poll)
 			write_poll();
+		else if (chosen == introduce)
+			write_introduction();
 		else
 			send_file(QString());
 	});
@@ -1589,6 +1615,8 @@ bool fzn_conversation_view::open(const QString &contact)
 		m_line_people->close_it();
 		m_poll->close_it();
 		m_poll_ask->close_it();
+		m_meet_pick->close_it();
+		m_meet_ask->close_it();
 		m_later->let_go();
 		m_older->setEnabled(false);
 		m_notice->clear();
@@ -2074,6 +2102,7 @@ QListWidgetItem *fzn_conversation_view::line_item(const fzn_rpc_group_line_t &h,
 	item->setData(ROLE_RAW, raw_of(l, about));
 	fzn_message_poll_t poll;
 	item->setData(ROLE_POLL, l->state != FZN_RPC_LINE_UNSENT && fzn_message_poll_parse(l->text, l->text_len, &poll) != 0);
+	item->setData(ROLE_PERSON, l->state != FZN_RPC_LINE_UNSENT && !fzn_person_introduced(l->text, l->text_len).isEmpty());
 	item->setData(ROLE_STICKER, sticker_of(l->text, l->text_len));
 	uint32_t fade = 0;
 	item->setData(ROLE_FADE, !l->outgoing && fzn_message_fade_parse(l->text, l->text_len, &fade) ? QVariant(fade + 1u)
@@ -3569,6 +3598,7 @@ bool fzn_conversation_view::may_edit(const QListWidgetItem *item) const
 
 	if (!item || item->data(ROLE_ID).toByteArray().size() != (int)FZN_MESSAGE_ID_LEN || item->data(ROLE_IN).toBool()
 	    || item->data(ROLE_UNSENT).toBool() || item->data(ROLE_TAKEN_OUT).toBool() || item->data(ROLE_POLL).toBool()
+	    || item->data(ROLE_PERSON).toBool()
 	    || !item->data(ROLE_FILE).toByteArray().isEmpty()
 	    || !item->data(ROLE_STICKER).toByteArray().isEmpty() || item->data(ROLE_RAW).toByteArray().isEmpty())
 		return false;
@@ -3828,6 +3858,22 @@ void fzn_conversation_view::offer_for(QListWidgetItem *item)
 		                [this, id]() { (void)open_poll(id); });
 		return;
 	}
+	/* SOMEBODY INTRODUCED, sec 2284: what they are to this user already, or the asking. */
+	if (may_meet(item)) {
+		const QByteArray raw = item->data(ROLE_RAW).toByteArray();
+		QByteArray who;
+		const QString name = fzn_person_introduced(raw.constData(), (size_t)raw.size(), &who);
+
+		switch (met_already(who)) {
+		case MET_CONTACT: m_notice->offer(tr("%1 is a contact of yours already.").arg(name), QString(), nullptr); break;
+		case MET_ASKED: m_notice->offer(tr("You asked %1 to be a contact, and they have not answered yet.").arg(name), QString(), nullptr); break;
+		case MET_NOT:
+			m_notice->offer(tr("%1 is a contact of theirs, whom you can ask to be yours.").arg(name), tr("Ask to be a contact"),
+			                [this, id]() { (void)open_meet(id); });
+			break;
+		}
+		return;
+	}
 	/* THIS USER'S OWN LINE, under an hour old, taken back instead, sec
 	 * 1284 -- offered only where this user has unsend on. */
 	if (may_unsend(item)) {
@@ -3900,6 +3946,8 @@ QStringList fzn_conversation_view::line_actions(int row)
 	 * no reply, and an own line with Unsend in its place. */
 	if (item->data(ROLE_POLL).toBool() && id.size() == (int)FZN_MESSAGE_ID_LEN)
 		out << tr("Vote, or see the votes");
+	if (may_meet(item))
+		out << tr("Ask to be a contact");
 	if (id.size() == (int)FZN_MESSAGE_ID_LEN && !item->data(ROLE_UNSENT).toBool()) {
 		out << tr("Reply");
 		for (const QString &r : reactions())
@@ -3953,6 +4001,13 @@ QStringList fzn_conversation_view::line_actions(int row)
 QString fzn_conversation_view::line_words(int row) const
 {
 	const QListWidgetItem *item = row >= 0 ? m_lines->item(row) : nullptr;
+
+	/* SOMEBODY INTRODUCED, by the name: the key is nothing a person reads. */
+	if (item && item->data(ROLE_PERSON).toBool()) {
+		const QByteArray raw = item->data(ROLE_RAW).toByteArray();
+
+		return fzn_person_introduced(raw.constData(), (size_t)raw.size());
+	}
 
 	/* A POLL'S ARE its question and its answers, without the head they are sent under. */
 	if (item && item->data(ROLE_POLL).toBool()) {
@@ -4271,6 +4326,8 @@ bool fzn_conversation_view::line_act(int row, const QString &action)
 	}
 	if (action == tr("Vote, or see the votes"))
 		return open_poll(id);
+	if (action == tr("Ask to be a contact"))
+		return open_meet(id);
 	if (action == tr("Take back your reaction"))
 		return react(id, QString());
 	if (action == tr("Unsend"))
@@ -4790,6 +4847,8 @@ void fzn_conversation_view::close_pages()
 	m_line_people->close_it();
 	m_poll->close_it();
 	m_poll_ask->close_it();
+	m_meet_pick->close_it();
+	m_meet_ask->close_it();
 }
 
 /* THE POLL THAT IS OPEN, as it stands by what is held: closed where its line is gone. */
@@ -4919,6 +4978,82 @@ void fzn_conversation_view::write_poll()
 	m_poll_ask->open();
 }
 
+void fzn_conversation_view::write_introduction()
+{
+	QHash<QString, QByteArray> keys;
+	QVector<QPair<QString, QByteArray>> others;
+	const QByteArray here = typing_key();
+
+	if (m_contact.isEmpty() || m_contact.startsWith(QLatin1Char('@')))
+		return;
+	/* A NAME TWO OF THEM SHARE has no key here, and would be one of the two. */
+	for (const QString &name : forward_to(&keys))
+		if (!name.startsWith(QLatin1Char('@')) && keys.value(name).size() == 32 && keys.value(name) != here)
+			others << qMakePair(name, keys.value(name));
+	close_pages();
+	m_meet_pick->open(fzn_conversation_name(m_contact), others);
+}
+
+/* A LINE OF THEIRS, to this user alone, that says who somebody is. */
+bool fzn_conversation_view::may_meet(const QListWidgetItem *item) const
+{
+	return item && item->data(ROLE_PERSON).toBool() && item->data(ROLE_IN).toBool() && !m_contact.startsWith(QLatin1Char('@'))
+	       && item->data(ROLE_ID).toByteArray().size() == (int)FZN_MESSAGE_ID_LEN;
+}
+
+fzn_conversation_view::met fzn_conversation_view::met_already(const QByteArray &who)
+{
+	fzn_rpc_contact_asked_list_resp_t asked;
+	fzn_rpc_peer_list_resp_t peers;
+	met out = MET_NOT;
+
+	memset(&asked, 0, sizeof asked);
+	memset(&peers, 0, sizeof peers);
+	if (fzn_rpc_peer_list(&m_rpc->c, &peers) == FZN_RPC_OK)
+		for (size_t i = 0; i < peers.count; i++)
+			if (peers.entries[i].state != FZN_RPC_CONTACT_RETIRED && !memcmp(peers.entries[i].root_pubkey, who.constData(), 32))
+				out = MET_CONTACT;
+	fzn_rpc_peer_list_release(&peers);
+	if (out == MET_CONTACT && fzn_rpc_contact_asked_list(&m_rpc->c, &asked) == FZN_RPC_OK)
+		for (size_t i = 0; i < asked.count; i++)
+			/* ONE THAT RAN OUT UNANSWERED may be asked afresh. */
+			if (!memcmp(asked.entries[i].root_pubkey, who.constData(), 32))
+				out = asked.entries[i].expires_at < (m_now ? m_now : (quint64)time(NULL)) ? MET_NOT : MET_ASKED;
+	fzn_rpc_contact_asked_list_release(&asked);
+	return out;
+}
+
+bool fzn_conversation_view::open_meet(const QByteArray &id)
+{
+	for (int i = 0; i < m_lines->count(); i++) {
+		const QListWidgetItem *item = m_lines->item(i);
+		const QByteArray raw = item->data(ROLE_RAW).toByteArray();
+		QByteArray who;
+
+		if (item->data(ROLE_ID).toByteArray() != id || !may_meet(item))
+			continue;
+		const QString name = fzn_person_introduced(raw.constData(), (size_t)raw.size(), &who);
+		close_pages();
+		m_meet_ask->open(id, who, fzn_conversation_name(m_contact), name, m_faces->my_name());
+		return true;
+	}
+	return false;
+}
+
+QString fzn_conversation_view::meet(const QByteArray &line, const QByteArray &who, const QString &name, const QString &self)
+{
+	const QByteArray by = typing_key(), local = name.toUtf8(), mine = self.toUtf8();
+
+	if (by.size() != 32 || line.size() != (int)FZN_MESSAGE_ID_LEN || who.size() != 32)
+		return tr("this conversation is not open any more");
+	if (fzn_rpc_meet_ask(&m_rpc->c, (const uint8_t *)by.constData(), (const uint8_t *)line.constData(), (const uint8_t *)who.constData(),
+	                     local.constData(), (size_t)local.size(), mine.constData(), (size_t)mine.size())
+	    != FZN_RPC_OK)
+		return failed_words(m_rpc);
+	m_notice->say(tr("Asked %1 to be a contact; they answer from their requests.").arg(name), true);
+	return QString();
+}
+
 /* WHO HAS READ A LINE AND WHO REACTED, sec 2157, in the lines' place. */
 bool fzn_conversation_view::show_people(int row, const QByteArray &id)
 {
@@ -4947,6 +5082,8 @@ bool fzn_conversation_view::show_line(const QByteArray &id, const QString &looke
 	m_line_people->close_it();
 	m_poll->close_it();
 	m_poll_ask->close_it();
+	m_meet_pick->close_it();
+	m_meet_ask->close_it();
 	m_bubbles->found = id;
 	m_bubbles->looked_for = looked_for;
 	m_lines->viewport()->update();
@@ -6699,6 +6836,8 @@ void fzn_conversation_view::apply_touch()
 	for (QPushButton *b : m_several->buttons())
 		b->setMinimumHeight(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	m_poll_ask->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
+	m_meet_pick->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
+	m_meet_ask->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	m_later->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	m_later_when->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	m_named->setMinimumHeight(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);

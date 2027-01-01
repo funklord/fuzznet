@@ -24,3 +24,7 @@ fzn_contact_devices_picture_ask none 0B 56 00 00 00 00 00 00 00 00 00 00 00 00 0
 fzn_contact_devices_picture same 0B 57 01 00 00 01 94 1A 2B 3C 4D 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F
 fzn_contact_devices_picture here 0B 57 02 00 00 01 94 1A 2B 3C 4D 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F FF D8 FF D9
 fzn_contact_devices_picture_news other 0B 58 00 00 01 94 1A 2B 3C 4D 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F
+# One contact introduced to another, sec 2284; the request is not read by the layout.
+fzn_contact_devices_meet_ask carol 0B 59 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 01 95
+fzn_contact_devices_meet_bring bob 0B 5A 01 95
+fzn_contact_devices_met there 0B 5B 02

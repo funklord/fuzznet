@@ -372,3 +372,30 @@ struct fzn_contact_devices_picture_news {
 	u64  at;
 	u8   hash[32];
 }
+
+// ONE CONTACT INTRODUCED TO ANOTHER, sec 2284. ASK, of a host of the contact who
+// introduces: LINE the line that says who WHO is, and the asker's contact
+// request (contact_request_record.situ), signed for WHO. Carried on only where
+// that line was written to the asker and names WHO.
+struct fzn_contact_devices_meet_ask {
+	u8   version [must_eq = 11];
+	u8   type [must_eq = 89];
+	u8   line[16];
+	u8   who[32];
+	u8   request[remaining] max 8192;
+}
+
+// BRING, to a host of WHO by one of the contact who introduces them.
+struct fzn_contact_devices_meet_bring {
+	u8   version [must_eq = 11];
+	u8   type [must_eq = 90];
+	u8   request[remaining] max 8192;
+}
+
+// WHAT EITHER IS ANSWERED: 0 not carried or not taken, 1 held until a host of
+// theirs answers, 2 one of theirs has it.
+struct fzn_contact_devices_met {
+	u8   version [must_eq = 11];
+	u8   type [must_eq = 91];
+	u8   state [max = 2];
+}

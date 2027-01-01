@@ -32,3 +32,19 @@ struct fzn_contact_request {
 	u64  expires_at;                        // seconds; at most 30 days ahead
 	u8   sig[64];                           // by the card's host
 }
+
+// A REQUEST THAT GOES BY A CONTACT who introduces the two, project.md sec 2284,
+// as a host keeps it in persist slot FZN_PERSIST_CONTACT_MEET: whom this user
+// asked for through whom; or, BROUGHT, by whom the request held from WHO came.
+// Never sent.
+struct fzn_contact_meet {
+	u8   version [must_eq = 1];
+	u8   brought [max = 1];
+	u8   who[32];
+	u8   by[32];
+	u8   line[16];                          // the line that says who WHO is; zeros where brought
+	u8   nonce[16];                         // the request's
+	u64  expires_at;                        // and its end, in seconds
+	u8   name_len [max = 32];
+	u8   name[name_len];                    // what the asker gives for a name
+}

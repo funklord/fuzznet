@@ -992,6 +992,13 @@ void fzn_rpc_contact_asked_list_release(fzn_rpc_contact_asked_list_resp_t *out);
  * a key and the groups the two share. A node from before answers FZN_RPC_ERR_UNKNOWN_MSG_TYPE. */
 int fzn_rpc_member_ask(fzn_rpc_t *c, const uint8_t group[32], const uint8_t member[32], const char *name, size_t name_len,
                        const char *self, size_t self_len);
+/* SOMEBODY THE CONTACT BY INTRODUCED, sec 2284, asked to be a contact: LINE the id of their line
+ * that says so, WHO the key it says (`fzn_message_person_parse`), NAME and SELF as above. The asking goes by BY's
+ * hosts, and the person decides. A node from before answers FZN_RPC_ERR_UNKNOWN_MSG_TYPE. */
+int fzn_rpc_meet_ask(fzn_rpc_t *c, const uint8_t by[32], const uint8_t line[16], const uint8_t who[32], const char *name,
+                     size_t name_len, const char *self, size_t self_len);
+/* WHO INTRODUCED the one who asks by KEY, their root in BY and *IS 1; or 0 for nobody. */
+int fzn_rpc_meet_by(fzn_rpc_t *c, const uint8_t key[32], uint8_t by[32], int *is);
 /* THE GROUPS KEY IS IN WITH THIS USER, for who a stranger asking may be: *OUT for the caller to
  * free, NULL for none. */
 typedef struct fzn_rpc_group_with {

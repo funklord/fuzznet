@@ -178,6 +178,23 @@ struct fzn_contact_devices_listed size=2..65537
   @0x0000   2         u16        len  big
   @0x0002   0..65535  u8         entry  sized-by=len
 
+struct fzn_contact_devices_meet_ask size=50..8242
+  @0x0000   1         u8         version  must_eq=11
+  @0x0001   1         u8         type  must_eq=89
+  @0x0002   16        u8         line  big
+  @0x0012   32        u8         who  big
+  @0x0032   0..8192   u8         request  sized-by=remaining
+
+struct fzn_contact_devices_meet_bring size=2..8194
+  @0x0000   1         u8         version  must_eq=11
+  @0x0001   1         u8         type  must_eq=90
+  @0x0002   0..8192   u8         request  sized-by=remaining
+
+struct fzn_contact_devices_met size=3
+  @0x0000   1         u8         version  must_eq=11
+  @0x0001   1         u8         type  must_eq=91
+  @0x0002   1         u8         state  max=2
+
 struct fzn_contact_devices_news size=2
   @0x0000   1         u8         version  must_eq=11
   @0x0001   1         u8         type  must_eq=72
@@ -261,6 +278,17 @@ struct fzn_contact_estate_row size=36..1712
   @0x0000   2         u16        len  big min=34 max=1710
   @0x0002   32        u8         owner  big
   @0x0022   2..1678   u8         rest  big sized-by=len-32
+
+struct fzn_contact_meet size=107..139
+  @0x0000   1         u8         version  must_eq=1
+  @0x0001   1         u8         brought  max=1
+  @0x0002   32        u8         who  big
+  @0x0022   32        u8         by  big
+  @0x0042   16        u8         line  big
+  @0x0052   16        u8         nonce  big
+  @0x0062   8         u64        expires_at  big
+  @0x006a   1         u8         name_len  max=32
+  @0x006b   0..32     u8         name  sized-by=name_len
 
 struct fzn_contact_request size=124..65659
   @0x0000   1         u8         version  min=1 max=2

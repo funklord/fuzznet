@@ -9388,7 +9388,6 @@ int fzn_messages_line_now(const fzn_messages_t *m, const uint8_t contact[FZN_PUB
 	uint64_t place = 0, i, n, until, from;
 	size_t at = 0, head = 0;
 	int has_shared = 0;
-	fzn_message_poll_t poll;
 	stored_t s;
 	entry_t e;
 
@@ -9399,8 +9398,8 @@ int fzn_messages_line_now(const fzn_messages_t *m, const uint8_t contact[FZN_PUB
 		return 0;
 	*len = s.text_len;
 	memcpy(text, s.text, s.text_len);
-	/* A POLL STANDS AS IT WAS ASKED, sec 2272. */
-	if (fzn_message_poll_parse(text, *len, &poll))
+	/* A POLL STANDS AS IT WAS ASKED, sec 2272, and who was introduced. */
+	if (fzn_message_stands(text, *len))
 		return 1;
 	/* AN ANSWER CHANGED ANSWERS THE SAME LINE: its head stays before the new words. */
 	if (fzn_message_reply_parse(text, *len, answered, &at))

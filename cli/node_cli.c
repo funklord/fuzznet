@@ -249,6 +249,12 @@ static const char *const usage_pieces[] = {
 	      "  message-pin-line (--to NAME | --to-group NAME) [--id HEX | --value off]\n"
 	      "                (the line at the top of the conversation for everybody in it:\n"
 	      "                which it is, another one, or none any more)\n"
+	      "  message-introduce --to NAME --peer NAME\n"
+	      "                (say who one contact of yours is to another, who may then ask\n"
+	      "                them to be a contact: your hosts carry the asking, and they decide)\n"
+	      "  contact-meet --to NAME --id HEX [--name LOCAL_NAME] [--propose-name NAME]\n"
+	      "                (ask somebody NAME introduced to be a contact, by the id of the\n"
+	      "                line that says so; NAME is what they read you as)\n"
 	      "  message-delete (--to NAME | --to-group NAME) --id HEX\n"
 	      "                (one line, for you alone, on all your devices)\n"
 	      "  message-clear (--to NAME | --to-group NAME) --force\n"
@@ -6116,6 +6122,14 @@ static const char *line_shown(const char *text, char *out, size_t cap) {
 		else snprintf(out, cap, "takes back a vote in %s", hex);
 		return out;
 	}
+	/* SOMEBODY INTRODUCED, sec 2284: contact-meet takes the line's id. */
+	uint8_t root[32];
+	const char *person = NULL;
+	size_t person_len = 0;
+	if (fzn_message_person_parse(text, len, root, &person, &person_len)) {
+		snprintf(out, cap, "introduces %.*s", (int)person_len, person);
+		return out;
+	}
 	const int pins = fzn_message_pin_parse(text, len, id);
 	if (pins) {
 		fzn_hex_encode(id, sizeof id, hex);
@@ -9414,6 +9428,78 @@ static int do_group_ask_contact(const cli_opts_t *o) {
 	return 0;
 }
 
+/* ONE CONTACT INTRODUCED TO ANOTHER, sec 2284: a line that says who --peer is. */
+static int do_message_introduce(const cli_opts_t *o) {
+	cli_opts_t who = *o;
+	uint8_t key[32];
+	char out[FZN_MESSAGE_TEXT_MAX + 1];
+	static fzn_rpc_peer_list_resp_t peers;
+	if (!o->to || o->to_group || !o->peer) {
+		say("message-introduce requires --to NAME and --peer NAME, each a contact of yours\n");
+		return 2;
+	}
+	who.to = o->peer;
+	int rc = conversation_key(&who, "message-introduce", key);
+	if (rc) return rc;
+	rc = peer_list_active(&g_call, &peers);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	const fzn_rpc_peer_list_entry_t *e = NULL;
+	for (size_t i = 0; i < peers.count && !e; i++)
+		if (memcmp(peers.entries[i].root_pubkey, key, 32) == 0) e = &peers.entries[i];
+	if (!e) {
+		say("--peer is no contact of yours\n");
+		return 1;
+	}
+	if ((strlen(o->to) == e->name_len && memcmp(o->to, e->name, e->name_len) == 0)) {
+		say("--to and --peer are the same contact\n");
+		return 1;
+	}
+	const size_t n = fzn_message_person_write(key, e->name, e->name_len, out, sizeof out);
+	if (!n) {
+		say("that contact's name cannot be sent: rename them first\n");
+		return 1;
+	}
+	return line_sent(o, out, n);
+}
+
+/* SOMEBODY A CONTACT INTRODUCED, asked to be one: by the line that says so. */
+static int do_contact_meet(const cli_opts_t *o) {
+	static fzn_rpc_inbox_entry_t page[32];
+	fzn_rpc_lines_place_t place;
+	const fzn_rpc_inbox_entry_t *line = NULL;
+	uint8_t by[32], id[16], root[32];
+	const char *theirs = NULL;
+	size_t theirs_len = 0;
+	if (!o->to || o->to_group || !o->id || strlen(o->id) != 32 || hex_decode(o->id, id, sizeof id) != 0) {
+		say("contact-meet requires --to NAME, who introduced them, and --id HEX, the line that says so, as inbox --ids prints it\n");
+		return 2;
+	}
+	int rc = conversation_key(o, "contact-meet", by);
+	if (rc) return rc;
+	if (o->name && name_refused(o->name, 0)) return 1;
+	memset(&place, 0, sizeof place);
+	for (int more = 1; more && !line;) {
+		size_t count = 0;
+		rc = fzn_rpc_inbox_lines_after(&g_call, o->to, strlen(o->to), &place, page, sizeof page / sizeof *page, &count, &more);
+		if (rc != FZN_RPC_OK) return call_failed(rc);
+		if (!count) break;
+		for (size_t i = 0; i < count && !line; i++)
+			if (memcmp(page[i].commitment, id, sizeof id) == 0) line = &page[i];
+	}
+	if (!line || line->outgoing || !fzn_message_person_parse(line->text, line->text_len, root, &theirs, &theirs_len)) {
+		say("no line of theirs by that id introduces anybody\n");
+		return 1;
+	}
+	char name[FZN_RPC_PEER_NAME_MAX + 1];
+	snprintf(name, sizeof name, "%.*s", (int)(theirs_len < sizeof name ? theirs_len : sizeof name - 1), theirs);
+	const char *called = o->name ? o->name : name, *self = o->propose_name ? o->propose_name : "";
+	rc = fzn_rpc_meet_ask(&g_call, by, id, root, called, strlen(called), self, strlen(self));
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	cli_safe_t n;
+	printf("%s is asked to be a contact, and answers from their requests\n", cli_safe(called, &n));
+	return 0;
+}
+
 static int do_peer_request(const cli_opts_t *o) {
 	if (!o->card) {
 		say("peer-request requires --card FZC1:... or --card HEX\n");
@@ -9478,6 +9564,18 @@ static int do_peer_request_list(void) {
 				printf("%s%s", k ? ", " : " in your group ", cli_safe(with[k].name, &gn));
 			}
 		free(with);
+		/* AND WHO INTRODUCED THEM, sec 2284, by this user's name for them. */
+		uint8_t by[32];
+		int is = 0;
+		if (fzn_rpc_meet_by(&g_call, e->requester_host_pubkey, by, &is) == FZN_RPC_OK && is) {
+			static fzn_rpc_peer_list_resp_t peers;
+			const char *who = NULL;
+			if (peer_list_active(&g_call, &peers) == FZN_RPC_OK)
+				for (size_t k = 0; k < peers.count && !who; k++)
+					if (memcmp(peers.entries[k].root_pubkey, by, 32) == 0) who = peers.entries[k].name;
+			cli_safe_t wn;
+			printf(" introduced by %s", who ? cli_safe(who, &wn) : "somebody who is no contact any more");
+		}
 		printf("\n");
 	}
 	return 0;
@@ -11409,6 +11507,8 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	    strcmp(cmd, "message-unsend") == 0 || strcmp(cmd, "message-edit") == 0 || strcmp(cmd, "message-disown") == 0)
 		return do_message_act(cmd, o);
 	if (strcmp(cmd, "message-poll") == 0) return do_message_poll(o);
+	if (strcmp(cmd, "message-introduce") == 0) return do_message_introduce(o);
+	if (strcmp(cmd, "contact-meet") == 0) return do_contact_meet(o);
 	if (strcmp(cmd, "message-pin-line") == 0) return do_message_pin_line(o);
 	if (strcmp(cmd, "message-vote") == 0 || strcmp(cmd, "message-votes") == 0 || strcmp(cmd, "message-poll-end") == 0)
 		return do_message_vote(cmd, o);

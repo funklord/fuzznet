@@ -566,6 +566,7 @@ int fzn_persist_slot_is_core(fzn_persist_slot_t slot)
 	case FZN_PERSIST_PERSON_NAME:
 	case FZN_PERSIST_GROUP_CODE:
 	case FZN_PERSIST_GROUP_JOIN:
+	case FZN_PERSIST_CONTACT_MEET:
 	case FZN_PERSIST_MESSAGE_SLIP:
 		return 0;
 	default:
@@ -619,6 +620,7 @@ fzn_rank_t fzn_persist_slot_rank(fzn_persist_slot_t slot)
 	case FZN_PERSIST_PERSON_NAME:
 	case FZN_PERSIST_GROUP_CODE:
 	case FZN_PERSIST_GROUP_JOIN:
+	case FZN_PERSIST_CONTACT_MEET:
 		return FZN_RANK_USER;
 	case FZN_PERSIST_PEER:
 	case FZN_PERSIST_SEND_CHAIN:

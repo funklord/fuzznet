@@ -464,6 +464,7 @@ static size_t node(void *ctx, const char *asked_line, char *reply, size_t cap)
 		                        : about_line == 13 ? "fzn:vote/00112233445566778899aabbccddeeff%202"
 		                        : about_line == 14 ? "fzn:vote/00112233445566778899aabbccddeeff"
 		                        : about_line == 15 ? "fzn:poll-end/00112233445566778899aabbccddeeff"
+		                        : about_line == 16 ? "fzn:person/00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff%20Gil%20H"
 		                        : about_line == 11 ? "fzn:file/0303030303030303/12%20bill.pdf"
 		                                          : "fzn:react/00112233445566778899aabbccddeeff");
 	/* DAN'S MISSED CALL AT 23:30, his newest (sec 1270). */
@@ -596,14 +597,14 @@ int main(int argc, char **argv)
 	about_line = 5;
 	CHECK(v.refresh() && v.shown().value(1) == "  bob -- changed a line: at 9 then -- 23:50 (2 unread)",
 	      "an edit, a conversation's newest, was shown as its reference (sec 1783)");
-	/* A POLL AND WHAT IS SAID OF IT, sec 2272. */
+	/* A POLL AND WHAT IS SAID OF IT, sec 2272; and somebody introduced, sec 2284. */
 	{
-		static const char *const SAID[] = { "a poll: Lunch?", "voted in a poll", "took back a vote", "ended a poll" };
+		static const char *const SAID[] = { "a poll: Lunch?", "voted in a poll", "took back a vote", "ended a poll", "introduced Gil H" };
 
-		for (int i = 0; i < 4; i++) {
+		for (int i = 0; i < 5; i++) {
 			about_line = 12 + i;
 			CHECK(v.refresh() && v.shown().value(1) == QStringLiteral("  bob -- %1 -- 23:50 (2 unread)").arg(SAID[i]),
-			      qPrintable("of a poll, a conversation's newest, was said: " + v.shown().value(1)));
+			      qPrintable("of a poll or somebody introduced, a conversation's newest, was said: " + v.shown().value(1)));
 		}
 	}
 	/* A FILE NOT TO BE HAD, sec 2089 (fuzzypickles, taking 4cd065f7): its

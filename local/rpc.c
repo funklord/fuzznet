@@ -2762,6 +2762,7 @@ static int rest_contacts_row(const uint8_t *msg, size_t len, uint8_t op, situ_vi
 	case FZN_CONTACTS_LOCAL_OP_CARD_ROW: return fzn_contacts_local_message_body_card_row_view(v, b) == SITU_OK;
 	case FZN_CONTACTS_LOCAL_OP_HOST_ROW: return fzn_contacts_local_message_body_host_row_view(v, b) == SITU_OK;
 	case FZN_CONTACTS_LOCAL_OP_GROUP_WITH: return fzn_contacts_local_message_body_group_with_view(v, b) == SITU_OK;
+	case FZN_CONTACTS_LOCAL_OP_MEET_BY_ROW: return fzn_contacts_local_message_body_meet_by_row_view(v, b) == SITU_OK;
 	case FZN_CONTACTS_LOCAL_OP_GROUP_CODE_ROW: return fzn_contacts_local_message_body_group_code_row_view(v, b) == SITU_OK;
 	case FZN_CONTACTS_LOCAL_OP_GROUP_JOIN_ROW: return fzn_contacts_local_message_body_group_join_row_view(v, b) == SITU_OK;
 	case FZN_CONTACTS_LOCAL_OP_NAME_ROW: return fzn_contacts_local_message_body_name_row_view(v, b) == SITU_OK;
@@ -8718,6 +8719,58 @@ int fzn_rpc_member_ask(fzn_rpc_t *c, const uint8_t group[32], const uint8_t memb
 		return encode_failed(c);
 	const int rc = rest_ask(c, ask, 2u + wrote, NULL, NULL, &text);
 	return text ? member_ask_unknown(c) : rc;
+}
+
+/* SOMEBODY INTRODUCED BY A CONTACT, sec 2284. */
+static int meet_unknown(fzn_rpc_t *c) {
+	return node_unasked(c, FZN_RPC_ERR_UNKNOWN_MSG_TYPE, "this fuzznet is too old to ask somebody a contact introduced");
+}
+
+int fzn_rpc_meet_ask(fzn_rpc_t *c, const uint8_t by[32], const uint8_t line[16], const uint8_t who[32], const char *name,
+                     size_t name_len, const char *self, size_t self_len) {
+	uint8_t ask[2 + 48 + 2 + 2 * FZN_RPC_PEER_NAME_MAX];
+	uint32_t wrote = 0;
+	int text = 0;
+	if (!by || !line || !who || !name || (self_len && !self)) return encode_failed(c);
+	if (!node_name_ok(name, name_len) || (self_len && !node_name_ok(self, self_len)))
+		return node_unasked(c, FZN_RPC_ERR_INVALID_PEER_NAME, fzn_contact_err_str(FZN_CONTACT_ERR_NAME));
+	/* ASKED BEFORE, and never answered, they have the name themselves. */
+	const int free_rc = node_name_is_free(c, name, name_len, who);
+	if (free_rc != FZN_RPC_OK) return free_rc;
+	ask[0] = FZN_CMD_CONTACTS;
+	ask[1] = FZN_CONTACTS_LOCAL_OP_MEET_ASK;
+	if (fzn_contacts_local_meet_ask_build(ask + 2, sizeof ask - 2, by, line, (const uint8_t *)name, (uint32_t)name_len,
+	                                      (const uint8_t *)self, (uint32_t)self_len, &wrote) != SITU_OK)
+		return encode_failed(c);
+	const int rc = rest_ask(c, ask, 2u + wrote, NULL, NULL, &text);
+	return text ? meet_unknown(c) : rc;
+}
+
+struct met_by {
+	uint8_t *by;
+	int is;
+};
+
+static int met_row(void *ctx, const uint8_t *msg, size_t len) {
+	struct met_by *w = ctx;
+	situ_view_t b;
+	if (!rest_contacts_row(msg, len, FZN_CONTACTS_LOCAL_OP_MEET_BY_ROW, &b)) return 0;
+	memcpy(w->by, fzn_contacts_local_keyed_key_ptr(b), 32);
+	w->is = 1;
+	return 1;
+}
+
+int fzn_rpc_meet_by(fzn_rpc_t *c, const uint8_t key[32], uint8_t by[32], int *is) {
+	uint8_t ask[2 + 32] = {FZN_CMD_CONTACTS, FZN_CONTACTS_LOCAL_OP_MEET_BY};
+	struct met_by w = {by, 0};
+	int text = 0;
+	if (!key || !by || !is) return encode_failed(c);
+	*is = 0;
+	memcpy(ask + 2, key, 32);
+	const int rc = rest_ask(c, ask, sizeof ask, met_row, &w, &text);
+	if (text) return meet_unknown(c);
+	if (rc == FZN_RPC_OK) *is = w.is;
+	return rc;
 }
 
 struct with_rows {

@@ -228,6 +228,23 @@ size_t fzn_message_pin_write(const uint8_t *id, char *out, size_t cap);
 /* 1 where `text` pins the line `id`, 2 where it pins none, 0 for any other text. */
 int fzn_message_pin_parse(const char *text, size_t len, uint8_t id[FZN_MESSAGE_ID_LEN]);
 
+/*
+ * SOMEBODY INTRODUCED, sec 2284: `fzn:person/<root> NAME`, a contact of the writer's by the
+ * key that is them and the name the writer has them by. It says nothing of where they are.
+ * Whoever it is said to may ask that person to be a contact, and the writer's hosts carry
+ * the asking (`node/contact_meet.h`).
+ */
+#define FZN_MESSAGE_PERSON_SCHEME "fzn:person/"
+#define FZN_MESSAGE_PERSON_NAME_MAX 32u
+/* Its length, NUL ended, or 0 for a name that is none or a room too small. */
+size_t fzn_message_person_write(const uint8_t root[32], const char *name, size_t name_len, char *out, size_t cap);
+/* 1 where `text` is one, `*name` within it. */
+int fzn_message_person_parse(const char *text, size_t len, uint8_t root[32], const char **name, size_t *name_len);
+
+/* 1 for a line no edit changes: a poll, whose votes would answer something else (sec 2272),
+ * and somebody introduced, who would be another than was asked for. */
+int fzn_message_stands(const char *text, size_t len);
+
 /* WHAT A USER HAS SAID OF THEIR OWN DEVICES in one conversation: a line stamped from
  * `since` on goes `seconds` after it, 0 staying. Oldest first, each until the next,
  * so a line keeps the time that stood when it was written, whatever is said later. */

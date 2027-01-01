@@ -134,6 +134,7 @@
 #include "apply.h"
 #include "heard.h"
 #include "last_way.h"
+#include "contact_meet.h"
 #include "group_code.h"
 #include "person_name.h"
 #include "asker_room.h"
@@ -20485,6 +20486,7 @@ static void picture_gone(const uint8_t key[FZN_PUBKEY_LEN])
  * under whichever peer the reload left at that slot, measured in sec 614
  * as an offer answered under another device's session and timing out. */
 static void asked_answered(const uint8_t root[FZN_PUBKEY_LEN]);
+static void meet_over(const uint8_t root[FZN_PUBKEY_LEN]);
 
 static int take_offered(void *ctx, const fzn_contact_device_t *d)
 {
@@ -20543,6 +20545,7 @@ static void asked_answered(const uint8_t root[FZN_PUBKEY_LEN])
 	static fzn_contact_asked_t a;
 	char hex[2u * FZN_PUBKEY_LEN + 1u];
 
+	meet_over(root);
 	if (fzn_contact_asked_get(node_apply.store, root, &a) != FZN_CONTACT_REQUEST_OK || a.answered)
 		return;
 	hex_of(root, FZN_PUBKEY_LEN, hex);
@@ -21358,6 +21361,10 @@ static uint8_t take_line_disown(void *ctx, const uint8_t *group, const uint8_t i
 	return FZN_CONTACT_DISOWN_MARKED;
 }
 
+static size_t meet_remote(const uint8_t owner[FZN_PUBKEY_LEN], const uint8_t *msg, size_t len, uint8_t *reply, size_t cap);
+static int meet_waits(const uint8_t contact[FZN_PUBKEY_LEN]);
+static int meet_due; /* something to ask or to carry, at the loop's next turn */
+
 /* A CONTACT'S OFFER OR QUERY (`owner` the contact), or a member's query for
  * what this node kept, devices or contacts' revocations (`owner` NULL). */
 static size_t contact_devices_remote(void *ctx, const uint8_t *owner, const uint8_t *request,
@@ -21382,7 +21389,12 @@ static size_t contact_devices_remote(void *ctx, const uint8_t *owner, const uint
 			return n;
 		}
 	}
+	/* A REQUEST CARRIED TO THEM, sec 2284, goes as soon as one of theirs is there. */
+	if (owner && meet_waits(owner))
+		meet_due = 1;
 	n = picture_remote(owner, running_admin ? running_admin->contact_devices_from : NULL, request, request_len, reply, reply_cap);
+	if (!n && owner)
+		n = meet_remote(owner, request, request_len, reply, reply_cap);
 	if (n)
 		return n;
 	if (!owner) {
@@ -23383,17 +23395,461 @@ static void box_time_spent(uint64_t us);
 static size_t visit_fds(int *fds, size_t cap);
 static int visit_ready(int fd);
 
-/* A CONTACT REQUEST TO THIS HOST, however it came: checked, and queued for this user to
+/* ---- one contact introduced to another, sec 2284: node/contact_meet.h ------- */
+
+/* WHOM THIS USER ASKED FOR through a contact, as the store has them: read again once one is
+ * kept or let go of, and not for each contact of each round. */
+static fzn_contact_meet_t *meets_out;
+static size_t n_meets_out, meets_out_cap;
+static int meets_read;
+
+/* AND THE REQUESTS THIS HOST CARRIES, from one contact to another that this user introduced.
+ * NOT KEPT over a restart: whoever asked asks again until one of theirs has it. */
+static struct meet_carried {
+	uint8_t from[FZN_PUBKEY_LEN], who[FZN_PUBKEY_LEN], nonce[FZN_CONTACT_REQUEST_NONCE_LEN];
+	uint64_t expires_at;
+	uint8_t *request;
+	size_t len;
+	int there; /* a host of theirs has it */
+} *meets_carried;
+static size_t n_meets_carried, meets_carried_cap;
+#define MEETS_CARRIED_EACH 8u  /* for one who asks */
+#define MEETS_BROUGHT_EACH 16u /* by one who introduces, and not yet answered */
+
+/* WHAT EACH HOST ASKED SAID OF A REQUEST, and when: it is not told the same again at once. */
+static struct meet_told {
+	uint8_t host[FZN_PUBKEY_LEN], nonce[FZN_CONTACT_REQUEST_NONCE_LEN];
+	uint64_t at_ms;
+	int said;
+} *meets_told;
+static size_t n_meets_told, meets_told_cap;
+
+static int heap_room(void **table, size_t *cap, size_t want, size_t size);
+
+static int meet_out_one(void *ctx, const fzn_contact_meet_t *m)
+{
+	(void)ctx;
+	if (m->brought || !heap_room((void **)&meets_out, &meets_out_cap, n_meets_out + 1u, sizeof(*meets_out)))
+		return 1;
+	meets_out[n_meets_out++] = *m;
+	return 1;
+}
+
+static void meets_load(void)
+{
+	if (meets_read || !node_apply.store)
+		return;
+	n_meets_out = 0;
+	meets_read = fzn_contact_meet_each(node_apply.store, meet_out_one, NULL);
+}
+
+static void meet_carried_gone(size_t i)
+{
+	free(meets_carried[i].request);
+	meets_carried[i] = meets_carried[--n_meets_carried];
+}
+
+/* WHAT IS OVER LET GO OF, as each round begins: a request for somebody who is no contact any
+ * more, and one carried past its end. ONE OF THIS USER'S PAST ITS END STAYS, and is asked no
+ * more: it is what says that they never answered, and that they may be asked afresh. */
+static void meets_tidy(uint64_t now)
+{
+	const uint64_t ms = mono_ms();
+	size_t i;
+
+	meets_load();
+	for (i = 0; i < n_meets_out; i++)
+		if (!fzn_node_admin_contact_stands(running_admin, meets_out[i].who)) {
+			(void)fzn_contact_meet_drop(node_apply.store, meets_out[i].who, 0);
+			meets_read = 0;
+		}
+	for (i = 0; i < n_meets_carried;)
+		if (meets_carried[i].expires_at < now || !fzn_node_admin_contact_stands(running_admin, meets_carried[i].from)
+		    || !fzn_node_admin_contact_stands(running_admin, meets_carried[i].who))
+			meet_carried_gone(i);
+		else
+			i++;
+	for (i = 0; i < n_meets_told;)
+		if (ms - meets_told[i].at_ms >= 86400000u)
+			meets_told[i] = meets_told[--n_meets_told];
+		else
+			i++;
+	meets_load();
+}
+
+/* WHETHER `contact` IS ASKED FOR BY SOMEBODY, and no host of theirs has it yet. */
+static int meet_waits(const uint8_t contact[FZN_PUBKEY_LEN])
+{
+	size_t i;
+
+	for (i = 0; i < n_meets_carried; i++)
+		if (!meets_carried[i].there && memcmp(meets_carried[i].who, contact, FZN_PUBKEY_LEN) == 0)
+			return 1;
+	return 0;
+}
+
+/* HOW LONG after `said` it is told again: one that holds the request may have been started
+ * anew and have lost it, and one that has nobody's line may have had it since. */
+static uint64_t meet_again_ms(int said)
+{
+	return said == (int)FZN_CONTACT_MET_THERE ? 21600000u : 120000u;
+}
+
+static int meet_is_due(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t nonce[FZN_CONTACT_REQUEST_NONCE_LEN], int any_there)
+{
+	const uint64_t ms = mono_ms();
+	size_t i;
+
+	for (i = 0; i < n_meets_told; i++) {
+		if (memcmp(meets_told[i].nonce, nonce, sizeof(meets_told[i].nonce)) != 0 || ms - meets_told[i].at_ms >= meet_again_ms(meets_told[i].said))
+			continue;
+		if (memcmp(meets_told[i].host, host, FZN_PUBKEY_LEN) == 0 || (any_there && meets_told[i].said == (int)FZN_CONTACT_MET_THERE))
+			return 0;
+	}
+	return 1;
+}
+
+/* THE NEXT THING FOR `contact`'s host `host`: a request of this user's to somebody they
+ * introduced, or one carried to them. Its length, the request's nonce in `nonce`. */
+static size_t meet_next(const uint8_t contact[FZN_PUBKEY_LEN], const uint8_t host[FZN_PUBKEY_LEN], uint8_t nonce[FZN_CONTACT_REQUEST_NONCE_LEN],
+                        uint8_t *out, size_t cap)
+{
+	static fzn_contact_request_t r;
+	static uint8_t bytes[FZN_CONTACT_REQUEST_MAX], card[FZN_CONTACT_CARD_MAX];
+	size_t i, len = 0, at;
+
+	for (i = 0; i < n_meets_out; i++) {
+		const fzn_contact_meet_t *m = &meets_out[i];
+
+		if (memcmp(m->by, contact, FZN_PUBKEY_LEN) != 0 || m->expires_at < wall_clock() || !meet_is_due(host, m->nonce, 1))
+			continue;
+		memset(&r, 0, sizeof(r));
+		if (!own_card(&r.card, m->name[0] ? (const uint8_t *)m->name : NULL, strlen(m->name),
+		              FZN_UDP_DATAGRAM_MAX - FZN_BOX_OVERHEAD - 124u, 0, card, &len)) {
+			say(FZN_ENTRY_NOTE, "contact/meet", "this host has no address to give, so nobody is asked to be a contact through another");
+			break;
+		}
+		/* FOR THE PERSON, and not for a host of theirs, which this one knows none of. */
+		memcpy(r.target, m->who, FZN_PUBKEY_LEN);
+		memcpy(r.nonce, m->nonce, sizeof(r.nonce));
+		r.expires_at = m->expires_at;
+		if (fzn_contact_request_sign(&r, contact_id->sign) == FZN_CONTACT_REQUEST_OK
+		    && fzn_contact_request_encode(&r, bytes, sizeof(bytes), &len) == FZN_CONTACT_REQUEST_OK
+		    && (at = fzn_contact_meet_ask(m->line, m->who, bytes, len, out, cap)) != 0u) {
+			memcpy(nonce, m->nonce, sizeof(m->nonce));
+			return at;
+		}
+	}
+	for (i = 0; i < n_meets_carried; i++) {
+		const struct meet_carried *c = &meets_carried[i];
+
+		if (memcmp(c->who, contact, FZN_PUBKEY_LEN) != 0 || c->expires_at < wall_clock() || !meet_is_due(host, c->nonce, 0)
+		    || !(at = fzn_contact_meet_bring(c->request, c->len, out, cap)))
+			continue;
+		memcpy(nonce, c->nonce, sizeof(c->nonce));
+		return at;
+	}
+	return 0;
+}
+
+/* `host` ANSWERED IT, or did not. */
+static void meet_told(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t nonce[FZN_CONTACT_REQUEST_NONCE_LEN], const uint8_t *reply, size_t reply_len)
+{
+	const int said = reply ? fzn_contact_met_read(reply, reply_len) : -1;
+	size_t i;
+
+	if (!reply)
+		return;
+	for (i = 0; i < n_meets_told
+	            && (memcmp(meets_told[i].host, host, FZN_PUBKEY_LEN) != 0 || memcmp(meets_told[i].nonce, nonce, sizeof(meets_told[i].nonce)) != 0);
+	     i++)
+		;
+	if (i == n_meets_told) {
+		if (!heap_room((void **)&meets_told, &meets_told_cap, n_meets_told + 1u, sizeof(*meets_told)))
+			return;
+		memcpy(meets_told[i].host, host, FZN_PUBKEY_LEN);
+		memcpy(meets_told[i].nonce, nonce, sizeof(meets_told[i].nonce));
+		n_meets_told++;
+	}
+	meets_told[i].said = said;
+	meets_told[i].at_ms = mono_ms();
+	for (i = 0; said == (int)FZN_CONTACT_MET_THERE && i < n_meets_carried; i++)
+		if (memcmp(meets_carried[i].nonce, nonce, sizeof(meets_carried[i].nonce)) == 0)
+			meets_carried[i].there = 1;
+	say(said < 0 ? FZN_ENTRY_NOTE : FZN_ENTRY_INFO, "contact/meet", "%02x%02x%02x%02x was given a contact request for somebody introduced, and %s",
+	    host[0], host[1], host[2], host[3],
+	    said == (int)FZN_CONTACT_MET_THERE  ? "the one asked has it"
+	    : said == (int)FZN_CONTACT_MET_HELD ? "carries it on once a host of theirs answers"
+	    : said < 0                          ? "knows no such thing, as a build of before does"
+	                                        : "does not carry it");
+}
+
+/* ASKED OF THIS USER, as the one who introduces: `request` carried on to WHO where a line
+ * this user wrote to `owner` says who they are. */
+static fzn_contact_met_t meet_carry(const uint8_t owner[FZN_PUBKEY_LEN], const uint8_t line[FZN_MESSAGE_ID_LEN], const uint8_t who[FZN_PUBKEY_LEN],
+                                    const uint8_t *request, size_t len)
+{
+	static fzn_contact_request_t r;
+	static char text[FZN_MESSAGE_TEXT_MAX];
+	uint8_t own[FZN_MESSAGE_ID_LEN], named[FZN_PUBKEY_LEN];
+	const uint64_t now = wall_clock();
+	size_t text_len = 0, name_len = 0, i, his = 0;
+	const char *name = NULL;
+	uint8_t *kept;
+
+	if (!messages_on || !fzn_messages_line_now(&node_messages.m, owner, FZN_MESSAGE_OUT, line, NULL, NULL, own, text, &text_len)
+	    || !fzn_message_person_parse(text, text_len, named, &name, &name_len) || memcmp(named, who, FZN_PUBKEY_LEN) != 0
+	    || !fzn_node_admin_contact_stands(running_admin, who)) {
+		say(FZN_ENTRY_NOTE, "contact/meet", "%02x%02x%02x%02x asked for somebody this user has not introduced to them: not carried", owner[0],
+		    owner[1], owner[2], owner[3]);
+		return FZN_CONTACT_MET_NO;
+	}
+	if (fzn_contact_request_decode(request, len, &r) != FZN_CONTACT_REQUEST_OK
+	    || fzn_contact_request_verify(&r, contact_id->sign, node_apply.capability, who, now) != FZN_CONTACT_REQUEST_OK
+	    || memcmp(r.card.host.owner, owner, FZN_PUBKEY_LEN) != 0) {
+		say(FZN_ENTRY_NOTE, "contact/meet", "%02x%02x%02x%02x gave a contact request that is not their own or does not hold: not carried", owner[0],
+		    owner[1], owner[2], owner[3]);
+		return FZN_CONTACT_MET_NO;
+	}
+	for (i = 0; i < n_meets_carried;) {
+		struct meet_carried *c = &meets_carried[i];
+
+		if (memcmp(c->from, owner, FZN_PUBKEY_LEN) == 0 && memcmp(c->who, who, FZN_PUBKEY_LEN) == 0) {
+			if (memcmp(c->nonce, r.nonce, sizeof(c->nonce)) == 0)
+				return c->there ? FZN_CONTACT_MET_THERE : FZN_CONTACT_MET_HELD;
+			/* ASKED AFRESH: the newer alone. */
+			meet_carried_gone(i);
+			continue;
+		}
+		his += memcmp(c->from, owner, FZN_PUBKEY_LEN) == 0;
+		i++;
+	}
+	if (his >= MEETS_CARRIED_EACH || !heap_room((void **)&meets_carried, &meets_carried_cap, n_meets_carried + 1u, sizeof(*meets_carried))
+	    || !(kept = malloc(len)))
+		return FZN_CONTACT_MET_NO;
+	memcpy(kept, request, len);
+	memset(&meets_carried[n_meets_carried], 0, sizeof(*meets_carried));
+	memcpy(meets_carried[n_meets_carried].from, owner, FZN_PUBKEY_LEN);
+	memcpy(meets_carried[n_meets_carried].who, who, FZN_PUBKEY_LEN);
+	memcpy(meets_carried[n_meets_carried].nonce, r.nonce, sizeof(r.nonce));
+	meets_carried[n_meets_carried].expires_at = r.expires_at;
+	meets_carried[n_meets_carried].request = kept;
+	meets_carried[n_meets_carried++].len = len;
+	meet_due = 1;
+	say(FZN_ENTRY_INFO, "contact/meet", "%02x%02x%02x%02x asks %02x%02x%02x%02x to be a contact, whom this user introduced: carried to them",
+	    owner[0], owner[1], owner[2], owner[3], who[0], who[1], who[2], who[3]);
+	return FZN_CONTACT_MET_HELD;
+}
+
+struct meets_by {
+	const uint8_t *by, *who;
+	uint64_t now;
+	size_t n;
+};
+
+static int meet_by_counted(void *ctx, const fzn_contact_meet_t *m)
+{
+	struct meets_by *b = ctx;
+
+	b->n += m->brought && m->expires_at >= b->now && memcmp(m->by, b->by, FZN_PUBKEY_LEN) == 0 && memcmp(m->who, b->who, FZN_PUBKEY_LEN) != 0;
+	return 1;
+}
+
+static int request_came(const fzn_contact_request_t *r, const uint8_t self[FZN_PUBKEY_LEN], uint64_t now);
+
+/* BROUGHT TO THIS USER by `owner`, a contact, who says that they introduced whoever asks. */
+static fzn_contact_met_t meet_brought(const uint8_t owner[FZN_PUBKEY_LEN], const uint8_t *request, size_t len)
+{
+	static fzn_contact_request_t r;
+	fzn_contact_request_held_t held;
+	fzn_contact_meet_t m;
+	struct meets_by theirs = { owner, NULL, wall_clock(), 0 };
+
+	if (fzn_contact_request_decode(request, len, &r) != FZN_CONTACT_REQUEST_OK || !ours(r.target) || r.knows
+	    || memcmp(r.card.host.owner, owner, FZN_PUBKEY_LEN) == 0)
+		return FZN_CONTACT_MET_NO;
+	theirs.who = r.card.host.owner;
+	(void)fzn_contact_meet_each(node_apply.store, meet_by_counted, &theirs);
+	if (theirs.n >= MEETS_BROUGHT_EACH) {
+		say(FZN_ENTRY_NOTE, "contact/meet", "%02x%02x%02x%02x has brought %zu contact requests not yet answered: no more of them is taken", owner[0],
+		    owner[1], owner[2], owner[3], theirs.n);
+		return FZN_CONTACT_MET_NO;
+	}
+	/* WHO BROUGHT IT FIRST, so that whoever is told of the request can say so. */
+	memset(&m, 0, sizeof(m));
+	m.brought = 1;
+	memcpy(m.who, r.card.host.owner, sizeof(m.who));
+	memcpy(m.by, owner, sizeof(m.by));
+	memcpy(m.nonce, r.nonce, sizeof(m.nonce));
+	m.expires_at = r.expires_at;
+	if (!fzn_contact_meet_keep(node_apply.store, &m))
+		return FZN_CONTACT_MET_NO;
+	if (!request_came(&r, r.target, theirs.now)) {
+		(void)fzn_contact_meet_drop(node_apply.store, m.who, 1);
+		return FZN_CONTACT_MET_NO;
+	}
+	/* NOT HELD: a contact already, or refused before. */
+	if (fzn_contact_request_get(node_apply.store, m.who, &held) != FZN_CONTACT_REQUEST_OK)
+		(void)fzn_contact_meet_drop(node_apply.store, m.who, 1);
+	return FZN_CONTACT_MET_THERE;
+}
+
+/* EITHER, from a contact's host: 0 where it is neither. */
+static size_t meet_remote(const uint8_t owner[FZN_PUBKEY_LEN], const uint8_t *msg, size_t len, uint8_t *reply, size_t cap)
+{
+	uint8_t line[FZN_CONTACT_MEET_LINE_LEN], who[FZN_PUBKEY_LEN];
+	const uint8_t *request = NULL;
+	size_t n = 0;
+	const int able = running_admin && contact_id && node_apply.store && node_apply.capability
+	                 && fzn_node_admin_contact_stands(running_admin, owner);
+
+	if (fzn_contact_meet_ask_read(msg, len, line, who, &request, &n))
+		return fzn_contact_met_write(able ? meet_carry(owner, line, who, request, n) : FZN_CONTACT_MET_NO, reply, cap);
+	if (fzn_contact_meet_bring_read(msg, len, &request, &n))
+		return fzn_contact_met_write(able ? meet_brought(owner, request, n) : FZN_CONTACT_MET_NO, reply, cap);
+	return 0;
+}
+
+/* WHO WAS ASKED FOR THROUGH ANOTHER has answered: their own host speaks to this one. */
+static void meet_over(const uint8_t root[FZN_PUBKEY_LEN])
+{
+	char hex[2u * FZN_PUBKEY_LEN + 1u];
+
+	if (!node_apply.store || !fzn_contact_meet_drop(node_apply.store, root, 0))
+		return;
+	meets_read = 0;
+	hex_of(root, FZN_PUBKEY_LEN, hex);
+	say(FZN_ENTRY_INFO, "contact/meet", "%.16s, whom a contact introduced, answered: they are contacts", hex);
+	publish("contact", hex);
+}
+
+/* THE PERSON `by` INTRODUCED IN `line` ASKED to be a contact, by what this user calls them.
+ * NULL, or why not. */
+static const char *meet_ask(const uint8_t by[FZN_PUBKEY_LEN], const uint8_t line[FZN_MESSAGE_ID_LEN], const uint8_t *name, size_t name_len,
+                            const uint8_t *self, size_t self_len)
+{
+	static fzn_contact_asked_t asked;
+	static fzn_contact_card_t card;
+	static uint8_t card_bytes[FZN_CONTACT_CARD_MAX];
+	static char text[FZN_MESSAGE_TEXT_MAX];
+	uint8_t own[FZN_MESSAGE_ID_LEN];
+	fzn_contact_meet_t m, was;
+	const char *theirs = NULL, *why = NULL;
+	size_t len = 0, theirs_len = 0;
+
+	if (!contact_id || !running_admin || !node_apply.store || !contact_rng_ops || !messages_on)
+		return "this node keeps no contacts or no conversations";
+	memset(&m, 0, sizeof(m));
+	if (!fzn_messages_line_now(&node_messages.m, by, FZN_MESSAGE_IN, line, NULL, NULL, own, text, &len)
+	    || !fzn_message_person_parse(text, len, m.who, &theirs, &theirs_len))
+		return "that line introduces nobody";
+	if (ours(m.who))
+		return "that is you";
+	if (!fzn_contact_name_ok((const char *)name, name_len) || (self_len && !fzn_contact_name_ok((const char *)self, self_len)))
+		return fzn_contact_err_str(FZN_CONTACT_ERR_NAME);
+	/* ONE ASKED BEFORE AND NOT YET ANSWERED is asked afresh; a contact is not. */
+	if (fzn_node_admin_contact_stands(running_admin, m.who) && !fzn_contact_meet_get(node_apply.store, m.who, 0, &was)) {
+		if (fzn_contact_asked_get(node_apply.store, m.who, &asked) == FZN_CONTACT_REQUEST_OK && !asked.answered)
+			return "they are asked already";
+		return "they are a contact already";
+	}
+	if (!own_card(&card, self_len ? self : NULL, self_len, FZN_UDP_DATAGRAM_MAX - FZN_BOX_OVERHEAD - 124u, 0, card_bytes, &len))
+		return "this host has no address and its estate no manifest entry: they could not answer";
+	if (!contact_rng_ops->fill(contact_rng_ops->ctx, m.nonce, sizeof(m.nonce)))
+		return "no random numbers";
+	memcpy(m.by, by, sizeof(m.by));
+	memcpy(m.line, line, sizeof(m.line));
+	if (self_len)
+		memcpy(m.name, self, self_len);
+	m.expires_at = wall_clock() + FZND_REQUEST_LIFE_S;
+	if (fzn_node_admin_contact_add(running_admin, m.who, (const char *)name, name_len, &why) != 0)
+		return why ? why : "not added";
+	if (!fzn_contact_meet_keep(node_apply.store, &m))
+		return "added, and no request kept";
+	meets_read = 0;
+	meet_due = 1;
+	say(FZN_ENTRY_INFO, "contact/meet", "%02x%02x%02x%02x, whom %02x%02x%02x%02x introduced, asked to be a contact", m.who[0], m.who[1], m.who[2],
+	    m.who[3], by[0], by[1], by[2], by[3]);
+	return NULL;
+}
+
+/* THE HOSTS THAT HAVE SOMETHING DUE ASKED, all of them at once: each of an asked one's, so that
+ * it stands on whichever they look at. One that does not answer here is reached in the
+ * contact's own exchange, by whatever way that finds. */
+#define MEET_TALKS 16u
+static struct meet_talk {
+	fzn_node_talk_t talk;
+	struct meter m;
+	uint8_t contact[FZN_PUBKEY_LEN], host[FZN_PUBKEY_LEN], nonce[FZN_CONTACT_REQUEST_NONCE_LEN];
+	uint8_t request[FZN_CONTACT_MEET_ASK_MAX];
+	int live;
+} *meet_talks;
+
+static int meet_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, uint8_t *request, size_t cap, size_t *request_len)
+{
+	struct meet_talk *t = ctx;
+
+	meter_answer(&t->m, reply, reply_len);
+	meet_told(t->host, t->nonce, reply, reply_len);
+	if (!reply || !(*request_len = meet_next(t->contact, t->host, t->nonce, request, cap)))
+		return 0;
+	meter_asked(&t->m, *request_len);
+	return 1;
+}
+
+static void meet_talk_over(void *ctx)
+{
+	struct meet_talk *t = ctx;
+
+	if (round_pending)
+		round_pending--;
+	t->live = 0;
+}
+
+static void meets_go(uint64_t now)
+{
+	size_t i, j, k = 0, len;
+
+	meet_due = 0;
+	if (!running_admin || !contact_id || !node_apply.store)
+		return;
+	meets_tidy(now);
+	if ((!n_meets_out && !n_meets_carried) || (!meet_talks && !(meet_talks = calloc(MEET_TALKS, sizeof(*meet_talks)))))
+		return;
+	for (i = 0; i < ncontact_targets; i++) {
+		const struct contact_target *ct = &contact_targets[i];
+		struct meet_talk *t;
+
+		for (; k < MEET_TALKS && meet_talks[k].live; k++)
+			;
+		if (k == MEET_TALKS)
+			return;
+		t = &meet_talks[k];
+		/* ONE ASKED ALREADY is not asked twice at once. */
+		for (j = 0; j < MEET_TALKS && !(meet_talks[j].live && memcmp(meet_talks[j].host, ct->pt.pairing.node, FZN_PUBKEY_LEN) == 0); j++)
+			;
+		if (j < MEET_TALKS || !ct->pt.port || host_quiet_now(&ct->pt)
+		    || !(len = meet_next(ct->contact, ct->pt.pairing.node, t->nonce, t->request, sizeof(t->request))))
+			continue;
+		memcpy(t->contact, ct->contact, FZN_PUBKEY_LEN);
+		memcpy(t->host, ct->pt.pairing.node, FZN_PUBKEY_LEN);
+		t->live = 1;
+		if (!talk_start_bounded(&t->talk, &t->m, &ct->pt, now, meet_talk_step, meet_talk_over, t, t->request, sizeof(t->request), len))
+			t->live = 0;
+	}
+}
+
+/* A CONTACT REQUEST TO THIS USER, signed for `self` -- this host, or their root where a contact
+ * brought it (sec 2284) -- however it came: checked, and queued for this user to
  * approve -- or, from a contact already standing, its card's host kept as that contact's
  * device. 1 where it is held or was answered here; 0 where it was not taken. */
-static int request_came(const fzn_contact_request_t *r, uint64_t now)
+static int request_came(const fzn_contact_request_t *r, const uint8_t self[FZN_PUBKEY_LEN], uint64_t now)
 {
 	char hex[2u * FZN_PUBKEY_LEN + 1u];
 	fzn_contact_request_err_t err;
 	int again;
 
-	err = fzn_contact_request_verify(r, contact_id->sign, node_apply.capability,
-	                                 contact_id->pubkey, now);
+	err = fzn_contact_request_verify(r, contact_id->sign, node_apply.capability, self, now);
 	if (err != FZN_CONTACT_REQUEST_OK) {
 		say(FZN_ENTRY_DEBUG, "contact/request", "a contact request refused: %s",
 		    fzn_contact_request_err_str(err));
@@ -23410,6 +23866,8 @@ static int request_came(const fzn_contact_request_t *r, uint64_t now)
 		 * request is sent. */
 		else
 			(void)worded_take(&r->card.host, r->expires_at);
+		/* THE ANSWER OF ONE ASKED FOR THROUGH ANOTHER, sec 2284. */
+		meet_over(r->card.host.owner);
 		return 1;
 	}
 	/* A REQUEST THIS USER REFUSED, sent again by the asker's rounds: not
@@ -23517,10 +23975,11 @@ static void contact_box(void *ctx, const uint8_t *box, size_t len, const fzn_udp
 	}
 	if (fzn_contact_request_decode(plain, n, &r) != FZN_CONTACT_REQUEST_OK)
 		return;
-	/* NOWHERE TO ANSWER IT, which only a request carried in a group's round may say. */
-	if (r.card.carried)
+	/* NOWHERE TO ANSWER IT, which only a request carried in a group's round may say -- or one
+	 * from a contact, whose host comes to this one (sec 2284). */
+	if (r.card.carried && !fzn_node_admin_contact_stands(running_admin, r.card.host.owner))
 		return;
-	(void)request_came(&r, now);
+	(void)request_came(&r, contact_id->pubkey, now);
 }
 
 /* EVERY REQUEST THIS USER SENT AND NOT YET ANSWERED, sent again: sealed
@@ -23960,12 +24419,18 @@ static int asked_waiting(void (*fn)(void *ctx, size_t i, const uint8_t root[FZN_
                          void *ctx, size_t *n)
 {
 	struct asked_walk w = { fn, ctx, 0 };
+	size_t i;
 
 	*n = 0;
 	if (fzn_contact_asked_each(node_apply.store, asked_waiting_one, &w) != FZN_CONTACT_REQUEST_OK) {
 		say(FZN_ENTRY_WARNING, "contact/request", "the requests this user sent would not walk");
 		return -1;
 	}
+	/* AND THOSE ASKED FOR THROUGH A CONTACT, sec 2284. */
+	meets_load();
+	for (i = 0; i < n_meets_out; i++, w.n++)
+		if (fn)
+			fn(ctx, w.n, meets_out[i].who, meets_out[i].expires_at);
 	*n = w.n;
 	return 0;
 }
@@ -24001,6 +24466,7 @@ static void asked_text_row(void *ctx, size_t i, const uint8_t root[FZN_PUBKEY_LE
  * when no request is held from ROOT. */
 static int request_refuse(const uint8_t root[FZN_PUBKEY_LEN])
 {
+	(void)fzn_contact_meet_drop(node_apply.store, root, 1);
 	return fzn_contact_request_refuse(node_apply.store, root) == FZN_CONTACT_REQUEST_OK ? 0 : -1;
 }
 
@@ -24011,6 +24477,8 @@ static int request_grant(const uint8_t root[FZN_PUBKEY_LEN], const char *name, s
                          const char **why)
 {
 	static fzn_contact_request_held_t one;
+	fzn_contact_meet_t met;
+	size_t n;
 
 	*why = NULL;
 	if (fzn_contact_request_get(node_apply.store, root, &one) != FZN_CONTACT_REQUEST_OK) {
@@ -24026,6 +24494,24 @@ static int request_grant(const uint8_t root[FZN_PUBKEY_LEN], const char *name, s
 		return -3;
 	default:
 		return -4;
+	}
+	/* ONE A CONTACT BROUGHT, sec 2284, knows no host of this user's, and is answered by a
+	 * request back, which their host takes as it has this user for a contact already. */
+	if (fzn_contact_meet_get(node_apply.store, root, 1, &met) && memcmp(met.nonce, one.request.nonce, sizeof(met.nonce)) == 0) {
+		static char said[256];
+		const char *word;
+
+		one.request.card.carried = 1;
+		n = card_asked(&one.request.card, (const uint8_t *)name, name_len, NULL, 0u, said, sizeof(said));
+		if (n < 2u || memcmp(said, "ok", 2u) != 0) {
+			said[strcspn(said, "\n")] = '\0';
+			word = strchr(said, ' ');
+			*why = word ? word + 1 : "not answered";
+			return -4;
+		}
+		(void)fzn_contact_meet_drop(node_apply.store, root, 1);
+		(void)fzn_contact_request_refuse(node_apply.store, root);
+		return 0;
 	}
 	/* KEPT, or not yet known to be the asker's: asked for their set, sec 1995. */
 	if (!keep_device(root, &one.request.card.host, 0))
@@ -32930,9 +33416,12 @@ struct contact_talk {
 	size_t cut_keys_room, n_cut_keys, cut_key_at;
 	struct hosts_taking ht;
 	uint64_t now;
-	uint8_t request[FZN_CONTACT_DEVICES_OFFER_MAX > FZN_CONTACT_DEVICES_QUERY_IN_MAX ? FZN_CONTACT_DEVICES_OFFER_MAX
-	                                                                                 : FZN_CONTACT_DEVICES_QUERY_IN_MAX];
+	uint8_t meet_nonce[FZN_CONTACT_REQUEST_NONCE_LEN]; /* the request given, of somebody introduced */
+	/* THE LONGEST is a request carried, sec 2284, which has a whole card in it. */
+	uint8_t request[FZN_CONTACT_MEET_ASK_MAX];
 };
+_Static_assert(FZN_CONTACT_MEET_ASK_MAX >= FZN_CONTACT_DEVICES_OFFER_MAX && FZN_CONTACT_MEET_ASK_MAX >= FZN_CONTACT_DEVICES_QUERY_IN_MAX,
+               "a contact's exchange has room for whatever it asks");
 enum {
 	CONTACT_OFFER = 1,
 	CONTACT_QUERY = 2,
@@ -32949,7 +33438,8 @@ enum {
 	CONTACT_DISOWN = 13,
 	CONTACT_LEVEL = 14,
 	CONTACT_PICTURE = 15,
-	CONTACT_PICTURE_TELL = 16
+	CONTACT_PICTURE_TELL = 16,
+	CONTACT_MEET = 17
 };
 
 /* HOW MANY LINES A TALK LOOKS AT, AND TELLS, at most, sec 2043: a conversation deeper than
@@ -33651,6 +34141,11 @@ static int contact_last_next(struct contact_talk *ct, uint8_t *request, size_t c
 			asked = *request_len != 0u;
 		}
 	}
+	/* A REQUEST FOR SOMEBODY INTRODUCED, sec 2284, one after another. */
+	if (!asked && (*request_len = meet_next(ct->contact, pt->pairing.node, ct->meet_nonce, request, cap)) != 0u) {
+		ct->phase = CONTACT_MEET;
+		asked = 1;
+	}
 	if (asked)
 		meter_asked(&ct->m, *request_len);
 	return asked;
@@ -33681,7 +34176,11 @@ static int contact_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, 
 
 		if (told)
 			told->knows = 1;
-		return 0;
+		return contact_last_next(ct, request, cap, request_len);
+	}
+	if (ct->phase == CONTACT_MEET) {
+		meet_told(ct->hosts[ct->at]->pairing.node, ct->meet_nonce, reply, reply_len);
+		return contact_last_next(ct, request, cap, request_len);
 	}
 	if (contact_twin_step(ct, reply, reply_len)) {
 		/* WHERE THIS DEVICE'S OWN LINE IS, sec 2064: answered above. */
@@ -38571,7 +39070,7 @@ static size_t contact_ask_remote(const uint8_t *sender, const uint8_t *request, 
 		    sender[2], sender[3]);
 		return fzn_status_write(reply, cap, FZN_STATUS_DENIED, "a contact request from a member's own host only");
 	}
-	return request_came(&r, wall_clock()) ? fzn_status_write(reply, cap, FZN_STATUS_OK, "held")
+	return request_came(&r, contact_id->pubkey, wall_clock()) ? fzn_status_write(reply, cap, FZN_STATUS_OK, "held")
 	                                      : fzn_status_write(reply, cap, FZN_STATUS_ERROR, "the request was not taken");
 }
 
@@ -49797,6 +50296,29 @@ static int local_requests(int fd, const uint8_t *msg, size_t len)
 		                 fzn_contacts_local_member_ask_self_ptr(b), fzn_contacts_local_member_ask_self_len(b), said, sizeof(said));
 		return local_binary_status(fd, bad ? FZN_STATUS_ERROR : FZN_STATUS_OK, bad), 0;
 	}
+	case FZN_CONTACTS_LOCAL_OP_MEET_ASK: {
+		const char *bad;
+
+		if (fzn_contacts_local_message_body_meet_ask_view(v, &b) != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a contacts request"), 0;
+		bad = meet_ask(fzn_contacts_local_meet_ask_by_ptr(b), fzn_contacts_local_meet_ask_line_ptr(b), fzn_contacts_local_meet_ask_name_ptr(b),
+		               fzn_contacts_local_meet_ask_name_len(b), fzn_contacts_local_meet_ask_self_ptr(b), fzn_contacts_local_meet_ask_self_len(b));
+		return local_binary_status(fd, bad ? FZN_STATUS_ERROR : FZN_STATUS_OK, bad), 0;
+	}
+	case FZN_CONTACTS_LOCAL_OP_MEET_BY: {
+		fzn_contact_meet_t met;
+		uint8_t row[FZN_PUBKEY_LEN], out[FZN_PUBKEY_LEN + 2u];
+		uint32_t row_len = 0, k = 0;
+
+		if (fzn_contacts_local_message_body_meet_by_view(v, &b) != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a contacts request"), 0;
+		if (fzn_contact_meet_get(node_apply.store, fzn_contacts_local_keyed_key_ptr(b), 1, &met)
+		    && (fzn_contacts_local_keyed_build(row, sizeof(row), met.by, &row_len) != SITU_OK
+		        || fzn_contacts_local_message_build_meet_by_row(out, sizeof(out), (uint8_t)FZN_CMD_CONTACTS, row, row_len, &k) != SITU_OK
+		        || !local_put(&fd, out, k)))
+			return 0;
+		return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+	}
 	case FZN_CONTACTS_LOCAL_OP_GROUPS_WITH:
 		if (fzn_contacts_local_message_body_groups_with_view(v, &b) != SITU_OK)
 			return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a contacts request"), 0;
@@ -50665,7 +51187,8 @@ static int local_contacts(int fd, fzn_origin_t origin, const uint8_t *msg, size_
 	if (len >= 2u
 	    && (msg[1] == FZN_CONTACTS_LOCAL_OP_REQUESTS || msg[1] == FZN_CONTACTS_LOCAL_OP_GRANT
 	        || msg[1] == FZN_CONTACTS_LOCAL_OP_REFUSE || msg[1] == FZN_CONTACTS_LOCAL_OP_ASKED
-	        || msg[1] == FZN_CONTACTS_LOCAL_OP_MEMBER_ASK || msg[1] == FZN_CONTACTS_LOCAL_OP_GROUPS_WITH))
+	        || msg[1] == FZN_CONTACTS_LOCAL_OP_MEMBER_ASK || msg[1] == FZN_CONTACTS_LOCAL_OP_GROUPS_WITH
+	        || msg[1] == FZN_CONTACTS_LOCAL_OP_MEET_ASK || msg[1] == FZN_CONTACTS_LOCAL_OP_MEET_BY))
 		return local_requests(fd, msg, len);
 	/* THE PICTURES, sec 2225, which the daemon asks for and answers with. */
 	if (len >= 2u && msg[1] >= FZN_CONTACTS_LOCAL_OP_PICTURES && msg[1] <= FZN_CONTACTS_LOCAL_OP_GROUP_PICTURE_CLEAR)
@@ -81879,6 +82402,8 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				case ROUND_REFERENCES:
 					file_refs_round(pulls, npulls, round_now);
 					send_asked();
+					/* WHOM A CONTACT INTRODUCED, sec 2284, once the round is over. */
+					meet_due = 1;
 					tell_unheard();
 					/* Every contact at once, the round waiting. sec 636. */
 					deliver_start(round_now);
@@ -82073,6 +82598,9 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					asked_due = 0;
 					send_asked();
 				}
+				/* ONE INTRODUCED ASKED FOR, or one brought here carried on, at once. sec 2284. */
+				if (meet_due && !round_step)
+					meets_go(now);
 				/* A CONTACT'S DEVICE JUST OFFERED is paired now, the answer
 				 * that kept it being out. sec 614. */
 				if (contact_pair_due) {

@@ -242,6 +242,8 @@ static QString line_words(const fzn_rpc_newest_entry_t *e, const fzn_hidden_file
 			/* said */
 		} else if (fzn_poll_said(e->text, e->text_len, &what)) {
 			/* A POLL, A VOTE, AN END, sec 2272. */
+		} else if (fzn_person_done(e->text, e->text_len, &what)) {
+			/* SOMEBODY INTRODUCED, sec 2284. */
 		} else if (fzn_fade_said(e->text, e->text_len, e->outgoing, &what)
 		           || fzn_pin_said(e->text, e->text_len, e->outgoing, &what)) {
 			return what;

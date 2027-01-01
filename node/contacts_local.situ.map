@@ -110,6 +110,14 @@ struct host_row size=32 atomic=NonAtomic
 struct keyed size=32 atomic=NonAtomic
   keyed.key                              offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
 
+struct meet_ask size=51..114 mutate=Shifting address=Unstable atomic=NonAtomic
+  meet_ask.by                            offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+  meet_ask.line                          offset=AbsoluteStatic(0x20) size=Fixed(16) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+  meet_ask.name_len                      offset=AbsoluteStatic(0x30) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  meet_ask.name                          offset=AbsoluteStatic(0x31) size=Bounded(1, 32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+  meet_ask.self_len                      offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
+  meet_ask.self                          offset=Dynamic size=Bounded(0, 32) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=Shifting address=Unstable
+
 struct member_ask size=67..130 mutate=Shifting address=Unstable atomic=NonAtomic
   member_ask.group                       offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
   member_ask.key                         offset=AbsoluteStatic(0x20) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
@@ -226,6 +234,17 @@ struct message size=2..8054 mutate=Shifting address=Unstable repr=ValueConverted
   message.body.group_with.group          offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.group_with.name_len       offset=AbsoluteStatic(0x22) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
   message.body.group_with.name           offset=AbsoluteStatic(0x23) size=Bounded(0, 32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+  message.body.meet_ask                  offset=AbsoluteStatic(0x02) size=Bounded(51, 114) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting address=Unstable
+  message.body.meet_ask.by               offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.meet_ask.line             offset=AbsoluteStatic(0x22) size=Fixed(16) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.meet_ask.name_len         offset=AbsoluteStatic(0x32) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  message.body.meet_ask.name             offset=AbsoluteStatic(0x33) size=Bounded(1, 32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+  message.body.meet_ask.self_len         offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
+  message.body.meet_ask.self             offset=Dynamic size=Bounded(0, 32) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=Shifting address=Unstable
+  message.body.meet_by                   offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.meet_by.key               offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.meet_by_row               offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.meet_by_row.key           offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.names                     offset=AbsoluteStatic(0x02) size=Fixed(0) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.name_row                  offset=AbsoluteStatic(0x02) size=Bounded(33, 65) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
   message.body.name_row.key              offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic

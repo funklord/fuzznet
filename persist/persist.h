@@ -524,13 +524,18 @@ typedef enum fzn_persist_slot {
 	/* Per group this user asked to join by a code, keyed by its id: the code and
 	 * how the asking stands. Lost, it is asked again by hand. sec 2270. */
 	FZN_PERSIST_GROUP_JOIN = 93u,
+	/* Per person this user asked to be a contact through one who introduced them,
+	 * and per one whose request a contact brought, keyed by their root key or its
+	 * complement. Lost, the one is asked again by hand, and the other is shown
+	 * without who brought it. `node/contact_meet.h` keeps it. sec 2284. */
+	FZN_PERSIST_CONTACT_MEET = 94u,
 } fzn_persist_slot_t;
 
 /* ONE PAST THE HIGHEST SLOT, for a caller that walks every slot: the
  * operation journal's snapshot (sec 524) lists each in turn. A slot added
  * above moves it, and persist_test holds it to the highest slot its core
  * and store lists name. */
-#define FZN_PERSIST_SLOT_END 94u
+#define FZN_PERSIST_SLOT_END 95u
 
 /* WHAT GOES FIRST WHEN THINGS GET HAIRY, sec 917: every kind of data a host
  * holds has a rank, and traffic has the same ones (`node/pressure.h`). Lowest

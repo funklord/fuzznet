@@ -33,6 +33,8 @@ struct picture_node {
 	QByteArray member_asked; /* the last member ask, its body */
 	QMap<QByteArray, QByteArray> with; /* a group's name by who shares it, sec 2266 */
 	QMap<QByteArray, QByteArray> called; /* what people call themselves by key, sec 2267 */
+	QMap<QByteArray, QByteArray> met;  /* who introduced a requester, by the requester's key, sec 2284 */
+	QByteArray meet_asked;             /* the last asking of somebody introduced, its body */
 	int lists = 0, gets = 0;
 	bool old = false;    /* a node of before pictures */
 	bool refuses = false;
@@ -137,6 +139,17 @@ struct picture_node {
 		} else if (msg[1] == FZN_CONTACTS_LOCAL_OP_MEMBER_ASK && len > 66u) {
 			n->member_asked = QByteArray((const char *)msg + 2, (int)len - 2);
 			code = n->refuses ? FZN_STATUS_ERROR : FZN_STATUS_OK;
+		} else if (msg[1] == FZN_CONTACTS_LOCAL_OP_MEET_ASK && len > 52u) {
+			n->meet_asked = QByteArray((const char *)msg + 2, (int)len - 2);
+			code = n->refuses ? FZN_STATUS_DENIED : FZN_STATUS_OK;
+		} else if (msg[1] == FZN_CONTACTS_LOCAL_OP_MEET_BY && len == 34u) {
+			const QByteArray by = n->met.value(QByteArray((const char *)msg + 2, 32));
+
+			if (by.size() == 32
+			    && fzn_contacts_local_message_build_meet_by_row(out, sizeof out, FZN_CMD_CONTACTS, (const uint8_t *)by.constData(), 32u,
+			                                                    &out_len)
+			               == SITU_OK)
+				put(out, out_len);
 		} else if (msg[1] == FZN_CONTACTS_LOCAL_OP_GROUPS_WITH && len == 34u) {
 			const QByteArray name = n->with.value(QByteArray((const char *)msg + 2, 32));
 

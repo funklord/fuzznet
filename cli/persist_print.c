@@ -142,6 +142,8 @@ static const char *slot_words(fzn_persist_slot_t slot, int *known)
 		return "a code that lets people into a group";
 	case FZN_PERSIST_GROUP_JOIN:
 		return "a group this user asked to join by a code";
+	case FZN_PERSIST_CONTACT_MEET:
+		return "somebody a contact introduced";
 	case FZN_PERSIST_ROUTING:
 		return "a user's routing manifest: where their hosts may be reached";
 	case FZN_PERSIST_CONTACT_DEVICE:

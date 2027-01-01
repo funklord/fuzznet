@@ -226,6 +226,7 @@
 #include <fuzznet/node/person_name.h>
 #include <fuzznet/node/asker_room.h>
 #include <fuzznet/node/group_code.h>
+#include <fuzznet/node/contact_meet.h>
 #include <fuzznet/node/events.h>
 #include <fuzznet/node/routing.h>
 #include <fuzznet/node/contact_devices.h>

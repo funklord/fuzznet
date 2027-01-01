@@ -108,6 +108,13 @@ public:
 	class fzn_poll_ask *poll_ask_page() const { return m_poll_ask; }
 	bool open_poll(const QByteArray &id);
 	void write_poll();
+	/* ONE CONTACT INTRODUCED TO ANOTHER, sec 2284: the page where somebody is chosen to be
+	 * introduced to whom this conversation is with, and the one where who the line `id`
+	 * introduces is asked to be a contact. Neither in a group. */
+	class fzn_meet_pick *introduce_page() const { return m_meet_pick; }
+	class fzn_meet_ask *meet_page() const { return m_meet_ask; }
+	void write_introduction();
+	bool open_meet(const QByteArray &id);
 	bool vote(const QByteArray &id, uint32_t choices);
 	bool send_file(const QString &path);
 	/* THE CALLS A HOST'S WINDOW MAKES, sec 1529 (fuzzypickles' Files page
@@ -705,10 +712,18 @@ private:
 	bool show_people(int row, const QByteArray &id);
 	class fzn_poll_votes *m_poll;
 	class fzn_poll_ask *m_poll_ask;
+	class fzn_meet_pick *m_meet_pick;
+	class fzn_meet_ask *m_meet_ask;
 	void close_pages();
 	void read_poll(const struct about_lines &about);
 	bool end_poll(const QByteArray &id);
 	bool ask_poll(const QByteArray &text);
+	QString meet(const QByteArray &line, const QByteArray &who, const QString &name, const QString &self);
+	/* WHAT WHO IS INTRODUCED IS TO THIS USER: nobody, and may be asked; asked, and still to
+	 * answer; or a contact. */
+	enum met { MET_NOT, MET_ASKED, MET_CONTACT };
+	met met_already(const QByteArray &who);
+	bool may_meet(const class QListWidgetItem *item) const;
 	QList<QByteArray> m_naming;
 	QSet<QByteArray> m_lines_kept; /* those of its lines this user keeps, sec 2185 */
 	bool m_can_keep = false; /* the node knows of keeping */

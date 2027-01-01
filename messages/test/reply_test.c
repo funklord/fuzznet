@@ -416,6 +416,38 @@ static void test_a_fade(void)
 	      "the two oldest were not one of the longer time");
 }
 
+/* SOMEBODY INTRODUCED, sec 2284: written and read back, and what is none. */
+static void test_a_person(void)
+{
+	uint8_t root[32], got[32];
+	char out[FZN_MESSAGE_TEXT_MAX + 1u], small[20];
+	const char *name = NULL;
+	size_t n, i, name_len = 0;
+
+	for (i = 0; i < sizeof(root); i++)
+		root[i] = (uint8_t)(0xf0u + i);
+	n = fzn_message_person_write(root, "Carol B", 7u, out, sizeof(out));
+	CHECK(n == 11u + 64u + 1u + 7u && !out[n] && strncmp(out, "fzn:person/f0f1", 15u) == 0, "somebody introduced was not written");
+	CHECK(fzn_message_person_parse(out, n, got, &name, &name_len) && memcmp(got, root, sizeof(got)) == 0 && name_len == 7u
+	              && memcmp(name, "Carol B", 7u) == 0,
+	      "or not read back");
+	CHECK(fzn_message_stands(out, n) && !fzn_message_folded(out, n) && fzn_message_stands("fzn:poll/one Lunch?\nPizza\nSushi", 31u)
+	              && !fzn_message_stands("hello", 5u),
+	      "a line no edit changes was not told from one that one does");
+	CHECK(!fzn_message_person_write(root, "", 0u, out, sizeof(out)) && !fzn_message_person_write(root, " a", 2u, out, sizeof(out))
+	              && !fzn_message_person_write(root, "a\nb", 3u, out, sizeof(out)) && !fzn_message_person_write(root, "ab", 2u, small, sizeof(small))
+	              && !fzn_message_person_write(root, "123456789012345678901234567890123", 33u, out, sizeof(out)),
+	      "a name that is none was written");
+	n = fzn_message_person_write(root, "Carol B", 7u, out, sizeof(out));
+	CHECK(!fzn_message_person_parse(out, 76u, got, &name, &name_len) && !fzn_message_person_parse(out, 40u, got, &name, &name_len),
+	      "one with no name, or half a key, was read");
+	out[20] = 'g';
+	CHECK(!fzn_message_person_parse(out, n, got, &name, &name_len), "a key that is none was read");
+	out[20] = '0';
+	out[75] = '/';
+	CHECK(!fzn_message_person_parse(out, n, got, &name, &name_len), "a key with more behind it was read");
+}
+
 int main(void)
 {
 	test_own_text();
@@ -429,6 +461,7 @@ int main(void)
 	test_an_edit();
 	test_a_fade();
 	test_a_pin();
+	test_a_person();
 	test_named_and_renamed();
 	/* THE SUITE CAN FAIL: a check that cannot fail proves nothing. */
 	{

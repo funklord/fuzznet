@@ -214,6 +214,11 @@ fzn_contact_device_err_t fzn_contact_heard_remove(const fzn_persist_ops_t *store
 #define FZN_CONTACT_DEVICES_PICTURE_ASK 86u
 #define FZN_CONTACT_DEVICES_PICTURE 87u
 #define FZN_CONTACT_DEVICES_PICTURE_NEWS 88u
+/* ONE CONTACT INTRODUCED TO ANOTHER, sec 2284: asked of the one who introduces them, brought
+ * to the one asked for, and what either is answered. See `node/contact_meet.h`. */
+#define FZN_CONTACT_DEVICES_MEET_ASK 89u
+#define FZN_CONTACT_DEVICES_MEET_BRING 90u
+#define FZN_CONTACT_DEVICES_MET 91u
 #define FZN_CONTACT_DEVICES_HOSTS 0u
 #define FZN_CONTACT_DEVICES_KEPT 1u
 #define FZN_CONTACT_DEVICES_QUERY_LEN 4u

@@ -43,6 +43,9 @@ enum op : u8 {
 	member_ask = 145, // a group's member, no contact, asked to be one (sec 2266)
 	groups_with = 146, // the groups somebody is in with this user
 	group_with  = 147, // an answer: one of them
+	meet_ask    = 148, // somebody a contact introduced, asked to be one (sec 2284)
+	meet_by     = 149, // who introduced somebody whose request waits here
+	meet_by_row = 169, // an answer: the contact who did
 	names    = 159, // what this person calls themselves, and those in a group with them (sec 2267)
 	name_row = 160, // an answer: one of them, this person's own under a zero key
 	name_set = 161, // what this person calls themselves, an empty one for nothing
@@ -318,6 +321,17 @@ struct member_ask {
 	u8   self[self_len];
 }
 
+// ASK THE PERSON whom BY, a contact, introduced in the line LINE of the
+// conversation with them: NAME and SELF as in member_ask.
+struct meet_ask {
+	u8   by[32];
+	u8   line[16];
+	u8   name_len [min = 1, max = 32];
+	u8   name[name_len];
+	u8   self_len [max = 32];
+	u8   self[self_len];
+}
+
 struct group_with {
 	u8   group[32];
 	u8   name_len [max = 32];
@@ -410,6 +424,9 @@ struct message {
 		case op.member_ask: member_ask member_ask;
 		case op.groups_with: keyed groups_with;
 		case op.group_with: group_with group_with;
+		case op.meet_ask: meet_ask meet_ask;
+		case op.meet_by: keyed meet_by;
+		case op.meet_by_row: keyed meet_by_row;
 		case op.names: nothing names;
 		case op.name_row: name_row name_row;
 		case op.name_set: name_given name_set;

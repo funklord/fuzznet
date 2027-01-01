@@ -42,7 +42,7 @@ static int line_words(const fzn_message_t *p, const char **text, size_t *len)
 	static fzn_attachment_t file;
 	static fzn_sticker_ref_t sticker;
 	fzn_message_names_t names;
-	uint8_t id[FZN_MESSAGE_ID_LEN];
+	uint8_t id[FZN_MESSAGE_ID_LEN], root[32];
 	size_t at = 0, n = 0;
 	uint32_t fade = 0, choices = 0;
 	fzn_message_poll_t poll;
@@ -58,6 +58,9 @@ static int line_words(const fzn_message_t *p, const char **text, size_t *len)
 		*len = p->text_len - (size_t)(poll.question - p->text);
 		return 1;
 	}
+	/* SOMEBODY INTRODUCED, by the name. */
+	if (fzn_message_person_parse(p->text, p->text_len, root, text, len))
+		return 1;
 	/* AN EDIT'S NEW WORDS too, sec 1783, so a line is found by what it was
 	 * changed to as well as what it first said. */
 	if (!fzn_message_reply_parse(p->text, p->text_len, id, &at)

@@ -8,6 +8,7 @@
 #define FZN_GUI_LINE_WORDS_H
 
 #include "hidden_file_words.h"
+#include "meet_view.h"
 #include "poll_words.h"
 #include "size_words.h"
 #include "span_words.h"
@@ -62,6 +63,9 @@ inline QString fzn_line_words(const char *text, size_t len, const fzn_hidden_fil
 	uint8_t pin[FZN_MESSAGE_ID_LEN];
 	if (const int pins = fzn_message_pin_parse(text, len, pin))
 		return pins == 1 ? QObject::tr("a line pinned") : QObject::tr("a line unpinned");
+	/* SOMEBODY INTRODUCED, sec 2284. */
+	if (fzn_person_done(text, len, &out))
+		return out;
 	/* A POLL BY ITS QUESTION, where a line is quoted, kept or waits. */
 	if (fzn_poll_said(text, len, &out))
 		return out;

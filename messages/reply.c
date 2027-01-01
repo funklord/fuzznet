@@ -514,6 +514,64 @@ int fzn_message_pin_parse(const char *text, size_t len, uint8_t id[FZN_MESSAGE_I
 	return 1;
 }
 
+/* A NAME AS A PERSON WOULD READ IT: one line, no control byte, no space at either end. */
+static int person_name_ok(const char *name, size_t len)
+{
+	size_t i;
+
+	if (!name || !len || len > FZN_MESSAGE_PERSON_NAME_MAX || name[0] == ' ' || name[len - 1u] == ' ')
+		return 0;
+	for (i = 0; i < len; i++)
+		if ((unsigned char)name[i] < 0x20u || name[i] == 0x7f)
+			return 0;
+	return 1;
+}
+
+#define PERSON_HEAD_LEN (sizeof(FZN_MESSAGE_PERSON_SCHEME) - 1u + 64u + 1u)
+
+size_t fzn_message_person_write(const uint8_t root[32], const char *name, size_t name_len, char *out, size_t cap)
+{
+	size_t i, at = sizeof(FZN_MESSAGE_PERSON_SCHEME) - 1u;
+
+	if (!root || !out || !person_name_ok(name, name_len) || cap < PERSON_HEAD_LEN + name_len + 1u)
+		return 0;
+	memcpy(out, FZN_MESSAGE_PERSON_SCHEME, at);
+	for (i = 0; i < 32u; i++, at += 2u)
+		fzn_hex_byte(root[i], out + at);
+	out[at++] = ' ';
+	memcpy(out + at, name, name_len);
+	out[at + name_len] = '\0';
+	return at + name_len;
+}
+
+int fzn_message_person_parse(const char *text, size_t len, uint8_t root[32], const char **name, size_t *name_len)
+{
+	const size_t scheme_len = sizeof(FZN_MESSAGE_PERSON_SCHEME) - 1u;
+	uint8_t first[FZN_MESSAGE_ID_LEN], rest[FZN_MESSAGE_ID_LEN];
+
+	if (!text || !root || !name || !name_len || len <= PERSON_HEAD_LEN || text[PERSON_HEAD_LEN - 1u] != ' '
+	    /* A KEY IS TWO IDS LONG. */
+	    || !head(text, len, FZN_MESSAGE_PERSON_SCHEME, scheme_len, first)
+	    || !head(text + scheme_len + 2u * sizeof(first), 2u * sizeof(rest), "", 0u, rest)
+	    || !person_name_ok(text + PERSON_HEAD_LEN, len - PERSON_HEAD_LEN))
+		return 0;
+	memcpy(root, first, sizeof(first));
+	memcpy(root + sizeof(first), rest, sizeof(rest));
+	*name = text + PERSON_HEAD_LEN;
+	*name_len = len - PERSON_HEAD_LEN;
+	return 1;
+}
+
+int fzn_message_stands(const char *text, size_t len)
+{
+	uint8_t root[32];
+	fzn_message_poll_t poll;
+	const char *name;
+	size_t n;
+
+	return fzn_message_poll_parse(text, len, &poll) || fzn_message_person_parse(text, len, root, &name, &n);
+}
+
 int fzn_message_folded(const char *text, size_t len)
 {
 	uint8_t id[FZN_MESSAGE_ID_LEN];

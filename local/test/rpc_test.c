@@ -2653,6 +2653,40 @@ static void test_a_member_asked_in_binary(void)
 	      "that a node of before cannot ask is not said");
 }
 
+/* SOMEBODY INTRODUCED, sec 2284, asked by the line that says so, and who introduced one who asks. */
+static void test_a_meeting_in_binary(void)
+{
+	static struct bscript8 b;
+	static const uint8_t by[32] = { 0xa1 }, line[16] = { 0x77 }, who[32] = { 0xc3 };
+	uint8_t row[40], got[32];
+	uint32_t row_len = 0;
+	int is = 7;
+
+	memset(&b, 0, sizeof(b));
+	status8(&b, 0, FZN_STATUS_OK, NULL);
+	status8(&b, 1, FZN_STATUS_OK, NULL);
+	status8(&b, 2, FZN_STATUS_OK, NULL);
+	status8(&b, 3, FZN_STATUS_ERROR, "they are a contact already");
+	if (fzn_contacts_local_keyed_build(row, sizeof(row), by, &row_len) == SITU_OK)
+		rest_contact8(&b, 4, FZN_CONTACTS_LOCAL_OP_MEET_BY_ROW, row, row_len);
+	status8(&b, 4, FZN_STATUS_OK, NULL);
+	status8(&b, 5, FZN_STATUS_OK, NULL);
+	status8(&b, 6, FZN_STATUS_MALFORMED, "not a channel's asking");
+	bon8(&c, &b);
+	CHECK(fzn_rpc_meet_ask(&c, by, line, who, "carol", 5, "Bob", 3) == FZN_RPC_OK && b.asked_len[1] == 60u && b.asked[1][0] == 0x0b
+	              && b.asked[1][1] == 0x94 && !memcmp(b.asked[1] + 2, by, 32) && !memcmp(b.asked[1] + 34, line, 16)
+	              && !memcmp(b.asked[1] + 50, "\5carol\3Bob", 10),
+	      "somebody introduced was not asked in the schema's bytes");
+	CHECK(fzn_rpc_meet_ask(&c, by, line, who, "carol", 5, "", 0) != FZN_RPC_OK && !strcmp(c.error, "they are a contact already"),
+	      "a refusal lost its words");
+	CHECK(fzn_rpc_meet_ask(&c, by, line, who, "@ab", 3, "", 0) == FZN_RPC_ERR_INVALID_PEER_NAME && b.at == 4u, "a name that is none was asked with");
+	CHECK(fzn_rpc_meet_by(&c, who, got, &is) == FZN_RPC_OK && is == 1 && !memcmp(got, by, 32) && b.asked[4][1] == 0x95
+	              && b.asked_len[4] == 34u && !memcmp(b.asked[4] + 2, who, 32),
+	      "who introduced one who asks was not read");
+	CHECK(fzn_rpc_meet_by(&c, who, got, &is) == FZN_RPC_OK && !is, "one nobody introduced was given somebody");
+	CHECK(fzn_rpc_meet_by(&c, who, got, &is) == FZN_RPC_ERR_UNKNOWN_MSG_TYPE && !is, "a node of before was taken to have answered");
+}
+
 /* A CONTACT'S SHARING, CARD AND HOSTS IN BINARY, sec 2000: each request's
  * bytes, what is read back, a refusal's words, and each asked again by its
  * verb on a node of before. */
@@ -10278,6 +10312,7 @@ int main(void)
 	test_mute_all();
 	test_rest_contacts_in_binary();
 	test_a_member_asked_in_binary();
+	test_a_meeting_in_binary();
 	test_names_in_binary();
 	test_group_codes_in_binary();
 	test_rule_evaluated_by();

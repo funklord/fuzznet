@@ -59,6 +59,7 @@ struct fzn_contacts_view::keys {
 	QVector<uint8_t> state;      /* each contact's fzn_rpc_contact_state_t */
 	QVector<QByteArray> request; /* each request's host key, 32 bytes */
 	QMap<QByteArray, QStringList> with; /* the groups shared with each asker, once read */
+	QMap<QByteArray, QByteArray> by;     /* and the contact who introduced them */
 	QHash<QByteArray, quint64> checked; /* since when, by a contact's key (sec 1873) */
 	QSet<QByteArray> waiting; /* whom this user asked and who had not answered at the last look */
 };
@@ -767,6 +768,11 @@ QString fzn_contacts_view::request_detail(int row) const
 	const QStringList with = m_keys->with.value(m_keys->request.at(row));
 	if (!with.isEmpty())
 		all << tr("They are in %1 with you.").arg(with.join(tr(", ")));
+	/* BROUGHT BY A CONTACT, sec 2284, who says that they introduced them. */
+	const QByteArray by = m_keys->by.value(m_keys->request.at(row));
+	const int brought = by.isEmpty() ? -1 : (int)m_keys->contact.indexOf(by);
+	if (brought >= 0 && m_contacts->item(brought, 0))
+		all << tr("%1 introduced them to you.").arg(m_contacts->item(brought, 0)->text());
 	/* THEY SAY YOU ARE CONTACTS ALREADY, sec 2192: how that can be, and that it is no proof. */
 	if (cell && cell->data(Qt::UserRole + 2).toInt())
 		all << tr("They say that you are contacts already. That can be so where this device came back from a backup "
@@ -1138,6 +1144,7 @@ void fzn_contacts_view::read_groups_with()
 	const auto pointed = m_faces->point();
 	(void)m_with->start([this, want, pointed](fzn_gui_rpc *rpc) -> std::function<void()> {
 		QMap<QByteArray, QStringList> read;
+		QMap<QByteArray, QByteArray> by;
 
 		pointed(rpc);
 		for (const QByteArray &key : want) {
@@ -1151,13 +1158,19 @@ void fzn_contacts_view::read_groups_with()
 				names << QString::fromUtf8(rows[i].name);
 			free(rows);
 			read.insert(key, names);
+			/* AND WHO INTRODUCED THEM, sec 2284; a node that cannot say says nothing. */
+			uint8_t root[32];
+			int is = 0;
+			if (fzn_rpc_meet_by(&rpc->c, (const uint8_t *)key.constData(), root, &is) == FZN_RPC_OK && is)
+				by.insert(key, QByteArray((const char *)root, (int)sizeof root));
 		}
-		return [this, read]() {
+		return [this, read, by]() {
 			const int row = m_requests->currentRow();
 			const QString was = request_detail(row);
 
 			for (auto it = read.constBegin(); it != read.constEnd(); ++it)
 				m_keys->with.insert(it.key(), it.value());
+			m_keys->by = by;
 			if (!was.isEmpty() && m_status->text().startsWith(was) && request_detail(row) != was)
 				say(request_detail(row) + m_status->text().mid(was.size()));
 		};

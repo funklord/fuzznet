@@ -1198,6 +1198,96 @@ static inline situ_err_t fzn_contacts_local_member_ask_edit_decode(const situ_ms
 	return SITU_OK;
 }
 
+/* `meet_ask`, decoded into storage you own.
+ *
+ * Call `backing` for how many bytes the variable members need, then
+ * `decode` with that much storage. Both take the length you have,
+ * because this struct's extent is decided by its own bytes. The
+ * message may go afterwards;
+ * the backing is yours and outlives it, which is the whole trade.
+ */
+typedef struct {
+	uint8_t by[32u];
+	uint8_t line[16u];
+	uint8_t name_len;
+	const uint8_t *name;	/* into your backing */
+	uint32_t name_span;
+	uint8_t self_len;
+	const uint8_t *self;	/* into your backing */
+	uint32_t self_span;
+} fzn_contacts_local_meet_ask_edit_t;
+
+/* How much backing a whole one needs, from the bytes. */
+static inline situ_err_t fzn_contacts_local_meet_ask_edit_backing(const situ_msg_t *msg,
+                                        uint32_t len, uint32_t *need)
+{
+	situ_view_t view;
+	const situ_err_t err = fzn_contacts_local_meet_ask_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	*need = 0u;
+	*need += fzn_contacts_local_meet_ask_name_len(view);
+	*need += fzn_contacts_local_meet_ask_self_len(view);
+	return SITU_OK;
+}
+
+/* Copy into your backing. SITU_ERR_BOUNDS where it does not fit,
+ * which `backing` above answers before you have to guess. */
+static inline situ_err_t fzn_contacts_local_meet_ask_edit_decode(const situ_msg_t *msg,
+                                       uint32_t len,
+                                       uint8_t *backing, uint32_t cap,
+                                       fzn_contacts_local_meet_ask_edit_t *out)
+{
+	situ_view_t view;
+	situ_err_t err = fzn_contacts_local_meet_ask_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	uint32_t need = 0u;
+	err = fzn_contacts_local_meet_ask_edit_backing(msg, len, &need);
+	if (err != SITU_OK) {
+		return err;
+	}
+	if (need > cap) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	uint32_t at = 0u;
+	{
+		const uint8_t *from = fzn_contacts_local_meet_ask_by_ptr(view);
+
+		for (uint32_t i = 0u; i < 32u; i++) {
+			out->by[i] = (uint8_t)(from == NULL ? 0u : from[i]);
+		}
+	}
+	{
+		const uint8_t *from = fzn_contacts_local_meet_ask_line_ptr(view);
+
+		for (uint32_t i = 0u; i < 16u; i++) {
+			out->line[i] = (uint8_t)(from == NULL ? 0u : from[i]);
+		}
+	}
+	out->name_len = (uint8_t)fzn_contacts_local_meet_ask_name_len_get(view);
+	out->name_span = fzn_contacts_local_meet_ask_name_len(view);
+	out->name     = backing + at;
+	for (uint32_t i = 0u; i < out->name_span; i++) {
+		backing[at + i] = fzn_contacts_local_meet_ask_name_ptr(view)[i];
+	}
+	at += out->name_span;
+	out->self_len = (uint8_t)fzn_contacts_local_meet_ask_self_len_get(view);
+	out->self_span = fzn_contacts_local_meet_ask_self_len(view);
+	out->self     = backing + at;
+	for (uint32_t i = 0u; i < out->self_span; i++) {
+		backing[at + i] = fzn_contacts_local_meet_ask_self_ptr(view)[i];
+	}
+	at += out->self_span;
+	(void)at;
+	return SITU_OK;
+}
+
 /* `group_with`, decoded into storage you own.
  *
  * Call `backing` for how many bytes the variable members need, then

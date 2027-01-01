@@ -115173,3 +115173,45 @@ answer to every host, contacts and one's own too, for a fault that needs somebod
 that it is asked about each is pinned.
 
 **Tests:** `asker_room_test`, `pair_test`, `live_group_picture` e. Sabotage: `asker-room-*`, `reply-again-unasked`.
+
+## 2284. One contact introduced to another, and asked through whoever did it, 2027-01-01 {#contact-introduced}
+
+Status:  settled 2027-01-01
+Decides: contact-introduced
+
+**Alice could not say to Bob who Carol is.** Every other messenger has it: one sends a contact. Here the two had to meet, or
+be in one group (sec 2266); and a card sent on by Alice would be Carol's address given away by somebody else.
+
+**Alice's line names Carol, by key and by what Alice calls her; Bob asks, by Alice's hosts; Carol decides.** The line is
+`fzn:person/KEY NAME`, which no edit changes, as no edit changes a poll: another key under the same words would have
+Bob ask somebody else. What Bob asks is a contact request like any other, signed for Carol's key:
+
+    Bob's host -> Alice's     the line, the person, and the request
+    Alice's host -> Carol's   the request
+    Carol's host -> Bob's     once she lets him in, a request of her own, by the card in his
+
+- **Alice's host carries only what Alice said**: the line has to be one she wrote to Bob, and to name Carol. Whoever else
+  asked would learn from the answer whom she has for a contact. Carol's takes one from a contact of hers alone, and says
+  *introduced by alice* of it, on every device of hers.
+- **Bob is told of no address of Carol's before she agrees**, and sees that she has been asked and has not answered, no more.
+  His own is in the request, as it is in one by a card.
+- **It goes at once where both are there**, and otherwise when one of Carol's devices asks Alice's for anything, which a
+  host does as it comes back. Bob's asks again until one of hers has it, and every six hours then, until it runs out.
+- At most 8 are carried for one who asks, and 16 not yet answered are taken from one who introduces.
+
+In the window it is *Introduce a contact...* under Attach, and the line says who somebody is and offers *Ask to be a
+contact*. `message-introduce` and `contact-meet` do it from a command line.
+
+**Measured** over loopback: Carol's two devices have it 0.1 s after Bob asks, and he hears of her yes in 6 s. One whose only
+host was off has it 0.6 s after that is back.
+
+*Rejected:* Carol's card in the line. It would give her address, and a way to her, to whomever Alice likes, with nothing
+asked of her. Her asked first whether Alice may name her: Alice could say the name aloud, and what protects Carol is that she
+decides who becomes a contact.
+
+*Left:* in a group the line says who somebody is and offers nothing, as the one who introduces may be no contact of the
+reader's. What a host carries is in its memory: started again, it has the request when Bob's asks next, in two minutes. That
+nobody can have one carried whom they were not introduced to is read in the code, and no test sends such a one.
+
+**Tests:** `reply_test`, `contact_meet_test`, `rpc_test`, `conversation_view_test`, `conversations_view_test`,
+`contacts_view_test`, `live_meet`. Sabotage: `person-*`, `meet-*`, `gui-introduce*`.

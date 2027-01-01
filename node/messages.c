@@ -2462,7 +2462,6 @@ static void kept_changed_late(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], 
 	char name[FZN_CONTACT_NAME_MAX + 1u];
 	size_t at = 0, head = 0, name_len = 0;
 	fzn_message_slip_t kept;
-	fzn_message_poll_t poll;
 	struct kept_writer by = { nm, &kept };
 	int (*same)(void *, const uint8_t[FZN_MESSAGE_ID_LEN]) = NULL;
 
@@ -2471,8 +2470,8 @@ static void kept_changed_late(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], 
 		return;
 	if (direction == FZN_MESSAGE_IN && fzn_node_group_name(nm->m.store, contact, name, &name_len) == FZN_CONTACT_OK)
 		same = by_kept_writer;
-	/* A POLL STANDS AS IT WAS ASKED, sec 2272. */
-	if (fzn_message_poll_parse(now, kept.text_len, &poll)) {
+	/* A POLL STANDS AS IT WAS ASKED, sec 2272, and who was introduced. */
+	if (fzn_message_stands(now, kept.text_len)) {
 		memset(now, 0, sizeof(now));
 		return;
 	}
@@ -4583,6 +4582,9 @@ static void export_said(fzn_node_messages_t *nm, struct export_out *o, const str
 	size_t at = 0, reaction_len = 0, own_len = 0;
 	uint32_t fade = 0, choices = 0;
 	fzn_message_poll_t poll;
+	uint8_t root[32];
+	const char *name;
+	size_t name_len;
 	int pins;
 	const char *own;
 #ifdef FZN_STICKERS_ON
@@ -4621,6 +4623,12 @@ static void export_said(fzn_node_messages_t *nm, struct export_out *o, const str
 			export_puts(o, place);
 			export_words(o, poll.option[i], poll.option_len[i]);
 		}
+		return;
+	}
+	if (fzn_message_person_parse(e->text, e->text_len, root, &name, &name_len)) {
+		export_puts(o, "(introduced ");
+		export_words(o, name, name_len);
+		export_puts(o, ")");
 		return;
 	}
 	if (fzn_message_vote_parse(e->text, e->text_len, id, &choices)) {

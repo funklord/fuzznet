@@ -289,6 +289,224 @@ situ_err_t fzn_contact_request_record_fzn_contact_request_check(situ_view_t view
 #define FZN_CONTACT_REQUEST_RECORD_FZN_CONTACT_REQUEST_EXPIRES_AT_CHECK 4u
 #define FZN_CONTACT_REQUEST_RECORD_FZN_CONTACT_REQUEST_SIG_CHECK 5u
 
+/* ---- struct fzn_contact_meet ---- */
+
+#define FZN_CONTACT_REQUEST_RECORD_FZN_CONTACT_MEET_SIZE_MIN   107u
+#define FZN_CONTACT_REQUEST_RECORD_FZN_CONTACT_MEET_SIZE_MAX   139u
+
+/* INVALIDATION: a fzn_contact_meet view, and every view derived from
+ * it, is invalidated by writing `name_len` -- those decide where the
+ * members after them start. Use the setters at the end of this
+ * struct's section, which bump the message generation; a stale view
+ * is then caught on use in a SITU_CHECKED build.
+ *
+ * Re-acquire the view after any such write.
+ */
+/** Acquire a view. This struct is a frame: its extent depends on the
+ * data, so the caller supplies the length they have and the bounds
+ * check is made against that. The fields at a static offset are then
+ * constant offsets from the base; the rest resolve through their own
+ * offset functions below.
+ */
+static inline situ_err_t fzn_contact_request_record_fzn_contact_meet_view(const situ_msg_t *msg, uint32_t offset, uint32_t length,
+		situ_view_t *out)
+{
+	if (length < FZN_CONTACT_REQUEST_RECORD_FZN_CONTACT_MEET_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_at(msg, offset, length, out);
+}
+
+#define FZN_CONTACT_REQUEST_RECORD_FZN_CONTACT_MEET_VERSION_VALUE_MIN 1u
+#define FZN_CONTACT_REQUEST_RECORD_FZN_CONTACT_MEET_VERSION_VALUE_MAX 1u
+
+/** fzn_contact_meet.version : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_contact_request_record_fzn_contact_meet_version_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_contact_request_record_fzn_contact_meet_version_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+static inline void fzn_contact_request_record_fzn_contact_meet_version_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+#define FZN_CONTACT_REQUEST_RECORD_FZN_CONTACT_MEET_BROUGHT_VALUE_MAX 1u
+
+/** fzn_contact_meet.brought : u8  at AbsoluteStatic(0x01)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_contact_request_record_fzn_contact_meet_brought_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[1u]);
+}
+static inline uint8_t *fzn_contact_request_record_fzn_contact_meet_brought_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 1u);
+}
+static inline void fzn_contact_request_record_fzn_contact_meet_brought_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[1u] = (uint8_t)value;
+}
+
+/** fzn_contact_meet.who : u8  at AbsoluteStatic(0x02)
+ * size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_CONTACT_REQUEST_RECORD_FZN_CONTACT_MEET_WHO_COUNT 32u
+static inline uint8_t *fzn_contact_request_record_fzn_contact_meet_who_ptr(situ_view_t view)
+{
+	return situ_base(view) + 2u;
+}
+
+/** fzn_contact_meet.by : u8  at AbsoluteStatic(0x22)
+ * size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_CONTACT_REQUEST_RECORD_FZN_CONTACT_MEET_BY_COUNT 32u
+static inline uint8_t *fzn_contact_request_record_fzn_contact_meet_by_ptr(situ_view_t view)
+{
+	return situ_base(view) + 34u;
+}
+
+/** fzn_contact_meet.line : u8  at AbsoluteStatic(0x42)
+ * size=Fixed(16) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_CONTACT_REQUEST_RECORD_FZN_CONTACT_MEET_LINE_COUNT 16u
+static inline uint8_t *fzn_contact_request_record_fzn_contact_meet_line_ptr(situ_view_t view)
+{
+	return situ_base(view) + 66u;
+}
+
+/** fzn_contact_meet.nonce : u8  at AbsoluteStatic(0x52)
+ * size=Fixed(16) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_CONTACT_REQUEST_RECORD_FZN_CONTACT_MEET_NONCE_COUNT 16u
+static inline uint8_t *fzn_contact_request_record_fzn_contact_meet_nonce_ptr(situ_view_t view)
+{
+	return situ_base(view) + 82u;
+}
+
+/** fzn_contact_meet.expires_at : u64  at AbsoluteStatic(0x62)
+ * size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_contact_request_record_fzn_contact_meet_expires_at_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 98u));
+}
+static inline void fzn_contact_request_record_fzn_contact_meet_expires_at_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 98u, (uint64_t)value);
+}
+
+#define FZN_CONTACT_REQUEST_RECORD_FZN_CONTACT_MEET_NAME_LEN_VALUE_MAX 32u
+
+/** fzn_contact_meet.name_len : u8  at AbsoluteStatic(0x6A)
+ * size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_contact_request_record_fzn_contact_meet_name_len_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[106u]);
+}
+static inline uint8_t *fzn_contact_request_record_fzn_contact_meet_name_len_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 106u);
+}
+/* No plain setter: `name_len` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_contact_request_record_fzn_contact_meet_name_len_set(),
+ * which takes the message and bumps its generation. */
+
+/** fzn_contact_meet.name : u8  at AbsoluteStatic(0x6B)
+ * size=Bounded(0, 32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+ */
+static inline uint32_t fzn_contact_request_record_fzn_contact_meet_name_len(situ_view_t view)
+{
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[106u])),
+		situ_remaining_u32(view.limit, 107u));
+}
+static inline uint8_t *fzn_contact_request_record_fzn_contact_meet_name_ptr(situ_view_t view)
+{
+	return situ_base(view) + 107u;
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member whose length comes from an earlier field
+ *              writing a different length moves every member after this one
+ *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
+ */
+
+/** How many bytes a whole `fzn_contact_meet` needs, given `have` of them.
+ *
+ * SITU_OK            a complete one is present; *need is its length
+ * SITU_ERR_TRUNCATED not yet; *need is a lower bound on the total
+ *
+ * For framing a stream: read, ask, read the difference, ask again. The
+ * length fields are read only once the bytes holding them have arrived,
+ * which is the case every hand-written version of this gets wrong.
+ */
+static inline situ_err_t fzn_contact_request_record_fzn_contact_meet_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	uint32_t at = 107u;
+	situ_view_t view;
+
+	/* A view over what has arrived, so every length expression below
+	 * reads through the same bounds the accessors do. */
+	view.base       = (uint8_t *)(uintptr_t)(const void *)data;
+	view.limit      = have;
+	view.generation = 0u;
+	view.owner      = NULL;
+
+	/* fzn_contact_meet.name: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < 107u) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64((uint8_t)(situ_base(view))[106u]));
+
+		at = situ_need_u32(at, len);
+	}
+
+	*need = at;
+	return have >= at ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Writing any of these changes where later members start, so each
+ * one bumps the message generation and invalidates outstanding
+ * views. In a SITU_CHECKED build a stale view is then caught on
+ * use; in a release build the check compiles out.
+ */
+static inline void fzn_contact_request_record_fzn_contact_meet_name_len_set(situ_msg_t *msg, situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[106u] = (uint8_t)value;
+	situ_msg_touch(msg);
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_contact_request_record_fzn_contact_meet_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_contact_request_record_fzn_contact_meet_check(situ_view_t view, uint32_t *which);
+#define FZN_CONTACT_REQUEST_RECORD_FZN_CONTACT_MEET_VERSION_CHECK 0u
+#define FZN_CONTACT_REQUEST_RECORD_FZN_CONTACT_MEET_BROUGHT_CHECK 1u
+#define FZN_CONTACT_REQUEST_RECORD_FZN_CONTACT_MEET_NAME_LEN_CHECK 2u
+#define FZN_CONTACT_REQUEST_RECORD_FZN_CONTACT_MEET_NAME_CHECK 3u
+
 #ifdef __cplusplus
 }
 #endif

@@ -20,6 +20,7 @@
 #include "../later_lines.h"
 #include "../later_when.h"
 #include "../line_people.h"
+#include "../meet_view.h"
 #include "../poll_view.h"
 #include "../found_words.h"
 #include "../line_styles.h"
@@ -568,6 +569,13 @@ static struct pinning {
 	int asked = 0;
 } pinning;
 
+/* ONE CONTACT INTRODUCED TO ANOTHER, sec 2284: 1 gil nobody here knows, 2 asked, 3 asked and
+ * run out, 4 a contact. */
+#define MIA "9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a"
+#define DANS "7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d"
+#define GIL "616161616161616161616161616161616161616161616161616161616161616a"
+static int meeting;
+
 static int pinning_node(void *, const uint8_t *msg, size_t len, uint8_t *reply, size_t cap, size_t *reply_len)
 {
 	static uint8_t body[600], out[620];
@@ -836,6 +844,16 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	 * bob's escape at 23:51, this user's line at 23:50, and bob's hello the
 	 * day before. */
 	/* AND A NEW LINE FROM BOB, when it has come (sec 1522). */
+	/* SOMEBODY INTRODUCED, sec 2284: gil by bob, and dan by this user. */
+	if (meeting && !strcmp(line, "list contact 0"))
+		return (size_t)snprintf(reply, cap, meeting > 1 ? "ok 4 0 bob," BOB " mia," MIA " dan," DANS " Gil," GIL "\n"
+		                                                : "ok 3 0 bob," BOB " mia," MIA " dan," DANS "\n");
+	if (meeting && !strncmp(line, "list asked", 10))
+		return (size_t)snprintf(reply, cap, meeting == 2 ? "ok 1 " GIL ",1700600000\n" : meeting == 3 ? "ok 1 " GIL ",1600000000\n" : "ok 0\n");
+	if (meeting && !strcmp(line, "list message bob 0"))
+		return (size_t)snprintf(reply, cap,
+		                        "ok 0 2 0 " BOB ",bob," ID2 ",out,read,1700005960000,1700005960000,1,fzn:person/" DANS "%%20dan "
+		                        BOB ",bob," ID1 ",in,read,1700005900000,1700005900000,1,fzn:person/" GIL "%%20Gil%%20H\n");
 	if (!strcmp(line, "list message bob 0") && bob_more)
 		return (size_t)snprintf(reply, cap,
 		                        "ok 0 5 0 " BOB ",bob," ID5 ",in,-,1700005970000,1700005970000,1,are%%20you%%20there "
@@ -5742,6 +5760,93 @@ int main(int argc, char **argv)
 		CHECK(!ask->opened() && ask->options() == 2, "a poll sent was still being written");
 		n.hide();
 		crew_on = 0;
+	}
+
+	/* ONE CONTACT INTRODUCED TO ANOTHER, sec 2284: on its line, asked from there, and told. */
+	{
+		fzn_conversation_view n(node, nullptr);
+		picture_node met;
+		fzn_meet_pick *pick = n.introduce_page();
+		fzn_meet_ask *ask = n.meet_page();
+
+		n.answer_binary(picture_node::answer, &met);
+		n.answer_binary_here(picture_node::answer, &met);
+		n.set_now(NOW);
+		n.resize(320, 460);
+		n.show();
+		meeting = 1;
+		CHECK(n.open("bob") && n.lines().size() == 4 && n.lines().value(1).contains("Introduces Gil H.")
+		              && n.lines().value(2).contains("You introduced dan."),
+		      qPrintable("who is introduced was said as " + n.lines().join('|')));
+		CHECK(n.line_words(1) == "Gil H", qPrintable("somebody introduced is copied as " + n.line_words(1)));
+		CHECK(n.line_actions(1).contains("Ask to be a contact") && !n.line_actions(2).contains("Ask to be a contact")
+		              && !n.line_actions(2).contains("Edit"),
+		      "who was introduced could not be asked, or one's own line could, or be changed");
+		n.select_line(1);
+		CHECK(n.status() == "Gil H is a contact of theirs, whom you can ask to be yours." && n.offered() == "Ask to be a contact",
+		      qPrintable("somebody introduced was offered as " + n.status() + "|" + n.offered()));
+		QApplication::processEvents();
+		fzn_test_shot(&n, "conversation_view_introduced");
+		n.resize(320, 460);
+		CHECK(n.take_offer() && ask->opened() && ask->name() == "Gil H" && ask->who().startsWith("bob introduces Gil H."),
+		      qPrintable("the page to ask says " + ask->who()));
+		QApplication::processEvents();
+		CHECK(n.width() == 320 && ask->width() <= 320, "the page to ask did not fit 320 px");
+		fzn_test_shot(&n, "conversation_view_introduced_ask");
+		n.resize(320, 460);
+		ask->set_self("");
+		CHECK(!ask->ask() && ask->said().contains("your own name") && met.meet_asked.isEmpty(), "somebody was asked by nobody named");
+		ask->set_self(" Ada ");
+		ask->set_name(" ");
+		CHECK(!ask->ask() && ask->said().contains("what you call them") && met.meet_asked.isEmpty(), "somebody was asked with no name for them");
+		ask->set_name("Gil");
+		met.refuses = true;
+		CHECK(!ask->ask() && ask->opened() && ask->said().startsWith("Gil was not asked: "), qPrintable("a refusal was said as " + ask->said()));
+		met.refuses = false;
+		met.meet_asked.clear();
+		CHECK(ask->ask() && !ask->opened() && met.meet_asked.startsWith(QByteArray::fromHex(BOB ID1)) && met.meet_asked.contains("Gil")
+		              && met.meet_asked.contains("Ada") && n.status().startsWith("Asked Gil"),
+		      qPrintable("they were asked as " + QString::fromLatin1(met.meet_asked.toHex()) + "|" + n.status()));
+		/* ASKED ALREADY, run out, and a contact by now. */
+		n.select_line(-1);
+		meeting = 2;
+		n.select_line(1);
+		CHECK(n.status().contains("have not answered yet") && n.offered().isEmpty(), qPrintable("one asked already was offered as " + n.status()));
+		n.select_line(-1);
+		meeting = 3;
+		n.select_line(1);
+		CHECK(n.offered() == "Ask to be a contact", "one whose asking ran out could not be asked again");
+		n.select_line(-1);
+		meeting = 4;
+		n.select_line(1);
+		CHECK(n.status() == "Gil H is a contact of yours already." && n.offered().isEmpty(), qPrintable("a contact was offered as " + n.status()));
+		/* ONE'S OWN INTRODUCING: nobody to themselves, no group. */
+		fzn_menu_set_exec([](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
+			for (QAction *a : menu->actions())
+				if (a->text() == "Introduce a contact...")
+					return a;
+			return nullptr;
+		});
+		for (QPushButton *b : n.findChildren<QPushButton *>())
+			if (b->text() == "Attach")
+				b->click();
+		fzn_menu_set_exec(nullptr);
+		CHECK(pick->opened() && pick->rows() == QStringList({ "dan", "Gil", "mia" }) && !pick->introduce() && !pick->may_introduce() && pick->said().contains("bob be told of"),
+		      qPrintable("to be introduced there were " + pick->rows().join('|') + "|" + pick->said()));
+		pick->choose(2);
+		QApplication::processEvents();
+		CHECK(n.width() == 320 && pick->width() <= 320, "the page to introduce somebody did not fit 320 px");
+		fzn_test_shot(&n, "conversation_view_introduce");
+		n.resize(320, 460);
+		last_add[0] = '\0';
+		CHECK(pick->introduce() && !pick->opened() && strstr(last_add, "fzn:person/" MIA "%20mia"),
+		      qPrintable(QString("somebody was introduced as ") + last_add));
+		n.write_introduction();
+		CHECK(pick->opened() && n.open("@crew") && !pick->opened(), "the page to introduce somebody stood over another conversation");
+		n.write_introduction();
+		CHECK(!pick->opened(), "somebody could be introduced to a group");
+		n.hide();
+		meeting = 0;
 	}
 
 	/* THEIR PICTURE AT THE HEAD, sec 2225: bob's once it came, none of a group with none, and given to a

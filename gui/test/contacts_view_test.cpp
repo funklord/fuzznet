@@ -1076,6 +1076,12 @@ int main(int argc, char **argv)
 		      "a request does not say which group its asker shares");
 		w.select_request(0);
 		CHECK(w.status().contains("They are in kin with you."), "the group shared is not on the request chosen");
+		/* AND WHO INTRODUCED THEM, sec 2284, by this user's name for them. */
+		CHECK(!w.request_detail(0).contains("introduced"), "a request nobody brought is said to be introduced");
+		pictures.met.insert(QByteArray::fromHex(EVE), QByteArray::fromHex(BOB));
+		CHECK(w.refresh() && picture_until([&]() { return w.request_detail(0).contains("bob introduced them to you."); }),
+		      qPrintable("a request does not say who introduced its asker: " + w.request_detail(0)));
+		CHECK(w.status().contains("bob introduced them to you."), "who introduced them is not on the request chosen");
 	}
 
 	silent = 1;
