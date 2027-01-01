@@ -169,7 +169,7 @@ typedef struct fzn_group_line_given {
 	uint32_t n;
 	const uint8_t *bytes;
 	size_t len;
-	int contested; /* scratch of `fzn_group_lines_own_back` */
+	int contested, held; /* scratch of `fzn_group_lines_own_back` */
 } fzn_group_line_given_t;
 
 /* THIS HOST'S OWN LINES as a member's host holds them, `count` in `given` by
@@ -177,7 +177,9 @@ typedef struct fzn_group_line_given {
  *
  *   - past its last, taken: it was put back from an older copy, and goes on
  *     after them. No further than it once signed that it had come (sec 2203), or
- *     FZN_GROUP_LINES_UNSAID_MAX: more, and a member could use its numbers up;
+ *     FZN_GROUP_LINES_UNSAID_MAX: more, and a member could use its numbers up.
+ *     Past a gap, which lets go of all below it, none that it holds already: a
+ *     member that says one is further on than it is would take the rest (sec 2268);
  *   - at a place where it holds another line, one it numbered since: the
  *     member's takes the place, as others hold it there too, and this host's
  *     is put again after its last. At a place up to `served`, which this host

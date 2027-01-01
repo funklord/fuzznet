@@ -36634,6 +36634,13 @@ SABOTAGES = [
 		"a stranger in a group rings as someone; call_view_test -- sec 2267",
 	),
 	(
+		"own-line-taken-far-on",
+		"node/group_lines.c",
+		"\t\t\t\tif (given[i].held)\n\t\t\t\t\tcontinue;\n",
+		"",
+		"a member says a line of this host's is further on than it is, and every line this host wrote below is gone; groups_test, live_group_claimed -- sec 2268",
+	),
+	(
 		"machine-named-a-minute-late",
 		"node/daemon.c",
 		"\t\tnext = now + MACHINE_ALONE_MS;\n",

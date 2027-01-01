@@ -114707,3 +114707,26 @@ nobody, and is asked once an hour.
 **Tests:** `person_name_test`, `types_test`, `rpc_test`, `face_test`, `group_view_test`, `conversation_view_test`,
 `contacts_view_test`, `call_view_test`, and `live_member_name`. Sabotage: `person-name-*`, `person-names-*`,
 `name-word-any-word`, `rpc-name-any-bytes`, `gui-called-*`.
+
+## 2268. A host lets go of none of its own lines because a member says one is further on, 2027-01-01 {#own-lines-far-on}
+
+Status:  settled 2027-01-01
+Decides: own-lines-far-on
+
+**A line just written could be gone from the one host that had it.** A host put back from an older copy asks the group's
+others for its own lines and takes those past its last (sec 2201), from a place past a gap too, since a rule may have let go
+of what was between. Taking one past a gap lets go of all below it. So a member saying that a host's first line was its
+thousand and first had that host take it there, and drop every line before: what it had written and nobody else held yet was
+in no store at all, and nobody was told.
+
+- **Past a gap a host takes none it already holds.** It knows where that line is, and the place said is not so. One it does
+  not hold is taken as before, which a host put back needs.
+- **Right after its last it still takes one it holds**: a line put again after another (sec 2201) is there twice by right.
+
+*Found* by `live_group_claimed`, which had failed now and then since sec 2203 and passed when run again: 6 of 48 runs, by
+whether the lie came before or after the line was written.
+
+*Left:* a host put back from an older copy, which has lost a line, can be told a wrong place for that one, and lets go of what
+is below: it cannot tell that from a rule's work.
+
+**Tests:** `groups_test`, `live_group_claimed`. Sabotage: `own-line-taken-far-on`.

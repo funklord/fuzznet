@@ -2458,6 +2458,13 @@ static void test_own_lines_of_a_host_put_back(void)
 	/* A PLACE NOBODY COULD HAVE COME TO: taken, it leaves this host no number. */
 	CHECK(own_back("ab", 4000000000u, "c", 0u, &taken, &again) && taken == 0u && own_reads(&l, group, host, "ab"),
 	      "a member used this host's numbers up");
+	/* ONE IT HOLDS, SAID TO BE FAR ON, sec 2268: taken there, all below it went, and b is nowhere else. */
+	CHECK(own_back("ab", 1001u, "a", 0u, &taken, &again) && taken == 0u && own_reads(&l, group, host, "ab"),
+	      "a member that says a line is further on than it is had this host let go of what it wrote");
+	CHECK(own_back("ab", 1001u, "c", 0u, &taken, &again) && taken == 1u && own_at(&l, group, host, 1001u) == 'c',
+	      "past lines a rule let go of, one this host lost is not taken");
+	CHECK(own_back("ab", 3u, "ca", 0u, &taken, &again) && taken == 2u && own_reads(&l, group, host, "abca"),
+	      "one put again right after the last is not taken, and what follows it would be past a gap");
 	CHECK(own_back("ab", 3u, "", 0u, &taken, &again) && taken + again == 0u && own_reads(&l, group, host, "ab"),
 	      "no line given moved some");
 	/* STOPPED AT EACH SAVE: nothing this host wrote is gone, and the next asking ends it. */

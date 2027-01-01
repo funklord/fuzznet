@@ -603,6 +603,25 @@ static int held_after(const fzn_group_lines_t *l, const fzn_group_line_head_t *h
 	return 0;
 }
 
+/* WHICH OF `given` ARE HELD at any place of `h`, by their ids: each line held is read once. */
+static void mark_held(const fzn_group_lines_t *l, const fzn_group_line_head_t *h, fzn_group_line_given_t *given, size_t count)
+{
+	static uint8_t bytes[FZN_GROUP_LINE_MAX];
+	static fzn_group_line_t at, theirs;
+	size_t i, len = 0;
+	uint32_t s;
+
+	for (s = h->base + 1u; s <= h->have && s; s++) {
+		if (fzn_group_lines_get(l, h->group, h->host, s, bytes, sizeof(bytes), &len) != FZN_GROUP_LINES_OK
+		    || fzn_group_line_peek(bytes, len, &at) != FZN_GROUP_LINE_OK)
+			continue;
+		for (i = 0; i < count; i++)
+			if (!given[i].held && fzn_group_line_peek(given[i].bytes, given[i].len, &theirs) == FZN_GROUP_LINE_OK
+			    && memcmp(at.id, theirs.id, FZN_GROUP_LINE_ID_LEN) == 0)
+				given[i].held = 1;
+	}
+}
+
 fzn_group_lines_err_t fzn_group_lines_own_back(const fzn_group_lines_t *l, const uint8_t group[FZN_GROUP_ID_LEN],
                                                const uint8_t self[FZN_PUBKEY_LEN], fzn_group_line_given_t *given,
                                                size_t count, uint32_t served, size_t *taken, size_t *again)
@@ -613,6 +632,7 @@ fzn_group_lines_err_t fzn_group_lines_own_back(const fzn_group_lines_t *l, const
 	fzn_group_line_head_t h;
 	fzn_group_lines_err_t err;
 	size_t i, len = 0;
+	int marked = 0;
 
 	if (!usable(l) || !group || !self || (!given && count) || !taken || !again)
 		return FZN_GROUP_LINES_ERR_MALFORMED;
@@ -628,6 +648,20 @@ fzn_group_lines_err_t fzn_group_lines_own_back(const fzn_group_lines_t *l, const
 		if (given[i].n > h.have) {
 			if (given[i].n > numbered_to(l, group, self))
 				continue;
+			/* PAST A GAP, and held already: it is not where it is said to be, and taking it there
+			 * would let go of every line below, one only this host has among them (sec 2268). */
+			if (given[i].n > h.have + 1u) {
+				if (!marked) {
+					size_t k;
+
+					for (k = 0; k < count; k++)
+						given[k].held = 0;
+					mark_held(l, &h, given, count);
+					marked = 1;
+				}
+				if (given[i].held)
+					continue;
+			}
 			err = fzn_group_lines_put_from(l, given[i].n, given[i].bytes, given[i].len);
 			if (err == FZN_GROUP_LINES_OK) {
 				(*taken)++;

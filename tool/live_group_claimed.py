@@ -193,6 +193,9 @@ def main(argv):
 			print("livecheck: c: a line said to be a thousand on, refused or put right once its writer was met", flush=True)
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
+			for who, d in started.items():
+				there = [l for l in d.log().splitlines() if "line(s)" in l or "numbered" in l or " lines" in l]
+				print("livecheck: %s said of lines:\n  %s" % (who, "\n  ".join(l[:240] for l in there[-25:])))
 			return 1
 		except (subprocess.TimeoutExpired, socket.timeout) as e:
 			print("livecheck: FAILED -- a command passed its deadline: %s" % e)
