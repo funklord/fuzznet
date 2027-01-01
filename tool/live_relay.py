@@ -26,6 +26,8 @@ host behind a NAT would -- and says hello to B1 from its serving socket.
     f  B1 killed by SIGKILL as A's fifth line goes through it; started
        again, B2's next hello tells it where B2 is, and A's rounds relay the
        line, which B2 lists once (secs 757, 759)
+    h  (after g) B2, started again, says hello to A, which reaches it by the relay
+       alone, and A's next line goes to it there at once (sec 2287)
     g  the text of a line relayed through B1 is in nothing B1 wrote, store or
        log, and is in B2's store, so the search finds what is there (sec 884)
 
@@ -74,8 +76,11 @@ LATER = "62" * 16
 FINAL = "63" * 16
 FOURTH = "64" * 16
 FIFTH = "65" * 16
+SIXTH = "66" * 16
+SEVENTH = "67" * 16
 QUOTA_RE = re.compile(r"the relay to 127\.0\.0\.1 refused: over this host's relay quota")
 PASSED_RE = re.compile(r"127\.0\.0\.1 passed over: reached only through a relay or another of theirs lately")
+TURNED_RE = re.compile(r"reached by a relay alone, says hello from 127\.0\.0\.1 port \d+: asked there from now")
 NOBODY_RE = re.compile(r"line\(s\) offered to 127\.0\.0\.1: 0 delivered, 0 settled, 0 refused, "
                        r"1 unanswered")
 PREKEY_HOST = slice(4, 68)
@@ -141,6 +146,9 @@ def main(argv):
 		started = {}
 
 		def up(who, tag):
+			# B2 UNREACHABLE: its hello opens a way to it, and until h this is of a host with
+			# none. So A, alone, hears no hello.
+			os.environ["FZN_TUNE_HELLOS_UNHEARD"] = "0" if who != "a" or "-h" in tag else "1"
 			started[who] = daemon(run, tag, dirs[who], socks[who], fake=skews.get(who),
 			                      extra=args[who])
 			return started[who]
@@ -396,6 +404,27 @@ def main(argv):
 				             "nothing")
 			print("livecheck: g: every line went through B1, and nothing it wrote holds one; "
 			      "B2's store does")
+
+			# h: HEARD FROM WHERE IT IS, sec 2287. B2, started again, says hello to A, which
+			# reached it by the relay alone: the line after that goes to it there, and not once more to the address
+			# nobody answers at.
+			expect(socks["a"], "a", "add message %s out %s away" % (keys["b1"], SIXTH), "ok")
+			a = turn("a", "a-h")
+			if not RELAYED_RE.search(a.log()):
+				expect(socks["a"], "a", "add message %s out %s again" % (keys["b1"], "68" * 16), "ok")
+				a.wait_for(RELAYED_RE, "A's line relayed once more")
+			turn("b2", "b2-h")
+			a.wait_for(TURNED_RE, "A asking B2 where it says hello from")
+			nobody = len(NOBODY_RE.findall(a.log()))
+			expect(socks["a"], "a", "add message %s out %s there" % (keys["b1"], SEVENTH), "ok")
+			until = time.monotonic() + 30.0
+			while SEVENTH not in ask(socks["b2"], "list message " + keys["a"]):
+				if time.monotonic() > until:
+					raise failed("h: the line to B2 where it says hello from did not come within 30 s")
+				time.sleep(0.2)
+			if len(NOBODY_RE.findall(a.log())) != nobody:
+				raise failed("h: B2 said hello, and the line went to the address nobody answers at first")
+			print("livecheck: h: B2 said hello, and is asked where it is at once")
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			return 1

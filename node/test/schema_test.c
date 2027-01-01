@@ -223,7 +223,9 @@ static void test_fuzznets_declarations(void)
 		CHECK(fzn_node_blocked_read(B(SEVENS " Our family"), got, &called, &called_len) == 1 && got[0] == 0x77 && got[31] == 0x77
 		              && called_len == 10u && !memcmp(called, "Our family", 10u)
 		              && fzn_node_blocked_read(B(SEVENS), got, &called, &called_len) == 1 && !called_len
-		              && fzn_node_blocked_read(B("off"), got, &called, &called_len) == 0,
+		              && fzn_node_blocked_read(B("off"), got, &called, &called_len) == 0
+		              /* A KEY CUT SHORT, whose rest is whatever lies after it. */
+		              && fzn_node_blocked_read((const uint8_t *)SEVENS, 50u, got, &called, &called_len) == -1,
 		      "somebody blocked is not read as they were written");
 		/* A REQUEST REFUSED, sec 2292: by when it runs out, one that says it knows this user apart. */
 		CHECK(refused && !fzn_schema_check(refused, B("until 1700000000")) && !fzn_schema_check(refused, B("until 1700000000 known"))

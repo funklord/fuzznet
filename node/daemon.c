@@ -35773,9 +35773,13 @@ static void roster_published(const uint8_t *name, size_t len)
 
 /* AN ACT MADE HERE -- a verb's, a duty's, one a fork dropped made again --
  * starts a round soon (sec 1004). */
+static void gone_members_anew(void);
+static uint64_t join_next_ms;
+
 static void group_acted(void *ctx, const uint8_t id[FZN_GROUP_ID_LEN])
 {
 	(void)ctx;
+	gone_members_anew();
 	group_picture_due(id);
 	news_round_due = 1;
 }
@@ -36003,6 +36007,18 @@ static struct gone_member {
 	uint64_t read_ms; /* 0 for a row of nobody's */
 	int found;
 } gone_members[GONE_MEMBERS];
+
+/* A GROUP'S LOG GREW: whoever was nobody's is looked for again when they next ask. A member who
+ * asked as this host started, before the log was here, was held for a stranger for the ten
+ * minutes, and where this user left the group meanwhile nobody heard of it. */
+static void gone_members_anew(void)
+{
+	size_t i;
+
+	for (i = 0; i < GONE_MEMBERS; i++)
+		if (!gone_members[i].found)
+			gone_members[i].read_ms = 0;
+}
 
 static int act_names_host(const fzn_group_act_t *a, const uint8_t *host, uint8_t owner[FZN_PUBKEY_LEN])
 {
@@ -39868,6 +39884,33 @@ static int lines_picture(struct lines_talk *lt, uint8_t *request, size_t cap, si
 	return 0;
 }
 
+/* WHETHER WHAT `giver` GAVE OF GROUP `id` IS NEWS TO ITS OTHER MEMBERS, sec 2270: a host that says
+ * nowhere that it is reached, a phone that came in by a code, is asked by those alone who heard
+ * from it. The others ask whoever has the line -- and who asked a moment before it came was told
+ * that there was none, and heard of it at the next timed round. */
+static int onward_in_group(const uint8_t id[FZN_GROUP_ID_LEN], const uint8_t giver[FZN_PUBKEY_LEN])
+{
+	/* 7 MiB: allocated at the first call, not static (sec 1826). */
+	static fzn_group_t *g_room;
+	static fzn_contact_device_t d;
+	fzn_group_t *const g = group_room(&g_room);
+	const uint8_t *const own = estate_owner();
+	const fzn_group_host_t *h = NULL;
+	size_t i;
+
+	if (!g || !own || fzn_group_log_get(node_apply.store, id, g) != FZN_GROUP_LOG_OK)
+		return 0;
+	for (i = 0; i < g->n_hosts && !h; i++)
+		if (memcmp(g->hosts[i].key, giver, FZN_PUBKEY_LEN) == 0)
+			h = &g->hosts[i];
+	if (!h || memcmp(h->owner, own, FZN_PUBKEY_LEN) == 0 || !group_host_device(g, h, &d) || d.port)
+		return 0;
+	for (i = 0; i < g->n_hosts; i++)
+		if (memcmp(g->hosts[i].owner, own, FZN_PUBKEY_LEN) != 0 && memcmp(g->hosts[i].owner, h->owner, FZN_PUBKEY_LEN) != 0)
+			return 1;
+	return 0;
+}
+
 static int lines_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, uint8_t *request,
                            size_t cap, size_t *request_len)
 {
@@ -39916,7 +39959,7 @@ static int lines_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, ui
 			own = own_lines_answered(lines_groups[lt->groups[lt->at]], node, lt->own, &a);
 			lines_taken += taken;
 			if (taken && !lines_onward)
-				lines_onward = onward_any(&lt->pt->caller.node);
+				lines_onward = onward_any(&lt->pt->caller.node) || onward_in_group(lines_groups[lt->groups[lt->at]], node);
 			/* THE SAME PAGE ASKED AGAIN, sec 2018: its heads name what this
 			 * host holds now, and the answerer tells its members' holding. */
 			if ((taken || own) && lt->again < FZND_LINES_ASK_AGAIN_MAX
@@ -40177,7 +40220,7 @@ static void group_lines_settle(void)
 	/* A FRIEND'S LINE GOES ON from the server that took it to the phone and the laptop behind
 	 * their routers, sec 1918: they were asked in this same round, before it came. */
 	if (lines_onward) {
-		say(FZN_ENTRY_DEBUG, "node/groups", "group line(s) taken here are news to another of this user's hosts: a round soon");
+		say(FZN_ENTRY_DEBUG, "node/groups", "group line(s) taken here are news to another host that could not ask their writer's: a round soon");
 		news_round_due = 1;
 	}
 }
@@ -40414,6 +40457,9 @@ static void group_settle(struct pull_target *pulls, size_t npulls, uint64_t now)
 	}
 	group_tend_slice();
 	if (taken) {
+		gone_members_anew();
+		/* A GROUP LET INTO MAY HAVE COME: said now, and not by the next asking 5 s on. */
+		join_next_ms = 0;
 		say(FZN_ENTRY_INFO, "node/groups", "group pass: %zu act(s) taken", taken);
 		/* AND THIS USER'S OTHER HOSTS ASKED SOON, sec 1908, which names them what is new
 		 * here: they ask back. One that had to go by this one learned of a group it was put
@@ -51802,9 +51848,15 @@ static void group_code_tick(void)
 	static fzn_group_t *g_room;
 	static struct joins_tick t;
 	static unsigned turn;
-	static int unanswered_said;
+	static int unanswered_said, begun;
 	const uint64_t now = mono_ms();
 
+	/* LATE AT A START in a faults build alone, so that a test has somebody ask this host before
+	 * the group is here. */
+	if (!begun) {
+		begun = 1;
+		join_next_ms = now + FZN_TUNE("JOIN_ASK_FIRST_MS", 0u, 60000u);
+	}
 	if (now < join_next_ms || !contact_id || !node_apply.store || !node_groups.log.store || !contact_rng_ops)
 		return;
 	join_next_ms = now + JOIN_ASK_MS;
@@ -73391,6 +73443,7 @@ static void ways_clock_moved(int64_t step_s)
  * too where it was `unheard` a while and is now heard: it was off, and not out of reach. */
 static void relayed_heard(const uint8_t key[FZN_PUBKEY_LEN], const fzn_udp_addr_t *at, int was_gone)
 {
+	size_t t;
 	char host[FZN_UDP_HOST_MAX];
 	uint16_t port = 0;
 	size_t i;
@@ -73401,6 +73454,30 @@ static void relayed_heard(const uint8_t key[FZN_PUBKEY_LEN], const fzn_udp_addr_
 		if (fzn_udp_addr_text(at, host, &port) == FZN_UDP_OK
 		    && (was_gone || (long)port != relayed[i].port || strcmp(host, relayed[i].host) != 0))
 			relayed[i].until = 0;
+		if (relayed[i].until)
+			return;
+		/* AND ASKED THERE FROM NOW, sec 2287, where it says hello from in time to be sent what
+		 * waits: its targets turned at the next round, a line went once more to the address
+		 * nobody answers at, and waited 3 s for it. */
+		for (t = 0; t < ncontact_targets; t++) {
+			struct contact_target *const ct = &contact_targets[t];
+
+			if (memcmp(ct->pt.pairing.node, key, FZN_PUBKEY_LEN) != 0 || ct->pt.fd < 0 || same_way(&ct->pt.caller.node, at)
+			    || !port)
+				continue;
+			if (!ct->told_port && ct->pt.port > 0 && ct->pt.port <= 65535) {
+				(void)snprintf(ct->told, sizeof(ct->told), "%s", ct->host);
+				ct->told_port = (uint16_t)ct->pt.port;
+			}
+			(void)snprintf(ct->host, sizeof(ct->host), "%s", host);
+			ct->pt.port = (long)port;
+			ct->pt.caller.node = *at;
+			ct->down = 0;
+			if (ct->told_port == port && strcmp(ct->told, host) == 0)
+				ct->told_port = 0;
+			say(FZN_ENTRY_INFO, "contact/devices", "%02x%02x%02x%02x, reached by a relay alone, says hello from %s port %u: asked "
+			    "there from now", key[0], key[1], key[2], key[3], host, (unsigned)port);
+		}
 		return;
 	}
 }
@@ -79560,7 +79637,9 @@ static void hello_noted(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], const fzn_
 	int began;
 
 	(void)ctx;
-	if (!reach_ready())
+	/* DEAF TO HELLOS in a faults build alone, so that a test has a host that is reached by a
+	 * relay and no other way. */
+	if (!reach_ready() || FZN_TUNE("HELLOS_UNHEARD", 0u, 1u))
 		return;
 	reach_learn(key, FZN_REACH_SERVING, at, FZN_REACH_HELLO, now);
 	last_way_note(key, at, 0);

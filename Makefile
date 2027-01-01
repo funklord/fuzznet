@@ -10081,7 +10081,7 @@ else
 	@FZN_TUNE_CATCH_UP_S=15 TMPDIR=/dev/shm timeout 1130 python3 tool/live_restored_third.py $(BUILD_DIR)/faults/fuzznetd
 	@# NUMBERS USED TWICE BY A RESTORED HOST lose no line on either, sec 2184.
 	@TMPDIR=/dev/shm timeout 430 python3 tool/live_numbers.py $(BUILD_DIR)/faults/fuzznetd
-	@timeout 540 python3 tool/live_relay.py $(FUZZNETD)
+	@timeout 600 python3 tool/live_relay.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 540 python3 tool/live_introduce.py $(FUZZNETD)
 	@timeout 540 python3 tool/live_lan.py $(FUZZNETD)
 	@timeout 540 python3 tool/live_strangers.py $(FUZZNETD)
@@ -10167,7 +10167,7 @@ endif
 	@$(if $(GROUPS_ON),TMPDIR=/dev/shm timeout 900 python3 tool/live_member_name.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet,echo \
 	  "livecheck: what people call themselves SKIPPED -- this build has no groups")
 	@# A GROUP JOINED BY A CODE, by people who are nobody's contact in it, sec 2270.
-	@$(if $(GROUPS_ON),TMPDIR=/dev/shm timeout 660 python3 tool/live_group_code.py $(FUZZNETD) $(BUILD_DIR)/fuzznet,echo \
+	@$(if $(GROUPS_ON),TMPDIR=/dev/shm timeout 660 python3 tool/live_group_code.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet,echo \
 	  "livecheck: a group joined by a code SKIPPED -- this build has no groups")
 	@timeout 240 python3 tool/live_store_trouble.py $(FUZZNETD)
 	@timeout 240 python3 tool/live_full_disk.py $(FUZZNETD) $(BUILD_DIR)/fuzznet

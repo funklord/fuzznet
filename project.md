@@ -114783,7 +114783,14 @@ all each other's contacts have been possible since sec 2040.
 
 - **A host the group's log once named is answered up to the act that took its person out**, as a contact is (sec 649), and a
   member of a group this user left is answered with their leave. Nothing else: no group both are in, and none to a host that
-  its own person took out. The logs are read for it once in ten minutes for a host.
+  its own person took out. The logs are read for it once in ten minutes for a host, and again once an act of any group came
+  or was made here: a member who asked as this host started, before the group's log was here, was held for a stranger all of
+  the ten minutes, so somebody who left within seconds of starting was heard of by nobody (one run in thirteen, 2027-01-01).
+- **What somebody writes who says nowhere that they are reached goes on from whoever has it** (`onward_in_group`). One who
+  came in by a code is asked by the device that let them in and by nobody else. The others ask that one; and who asked it a
+  moment before the line was there heard of it at the next timed round, 60 s on, of the first lines one in five. Whoever takes
+  such a line now begins a round soon, and the others ask back. It ends with that: who takes it from a host that is reached
+  passes nothing on.
 
 *Rejected:* a code any member's device answers: only an admin's act adds a member, and the secret would be with everybody. A
 code that is a signed permit, with nobody asked: it could not be taken back from one who was not told. A confirmation for
@@ -114791,11 +114798,11 @@ each who asks: an admin who wants to choose adds them as before. Two or more dev
 phone's camera reads 560 letters well today.
 
 *Left:* a code made on one of an admin's devices is not seen on the others. The first line somebody writes within seconds of
-coming in can reach a member after a minute, at their next round. A host from before asks and answers none of this.
+coming in can reach a member after a minute, where that member's host is from before. Such a host asks and answers none of this.
 
 **Tests:** `group_code_test`, `group_code_record_vectors`, `rpc_test`, `group_code_view_test`, `group_view_test`,
 `new_group_view_test`, `contacts_view_test`, `live_group_code`. Sabotage: `group-code-*`, `group-stranger-*`,
-`gui-group-join-*`, `gui-group-code-*`.
+`gui-group-join-*`, `gui-group-code-*`, `group-giver-unreached`, `group-stranger-for-ten-minutes`.
 
 ## 2271. A word that a frame did not open is answered by nothing, and a host that asks is called, 2027-01-01 {#unopened-said-once}
 
@@ -115305,10 +115312,15 @@ that gives no answer and none ended by hearing from it, measured with the waits 
 - **One heard who never answers**, a way open in one direction alone, brings this about 5 s after it last did, then 10, up to a
   minute, until it has been unheard for two: every line that waits for anybody was tried each time, without end.
 
+- **Who was reached by a relay alone and says hello is asked where it says it from, at once.** The hello ended the relay's
+  mark, and the host was still asked where nobody answers until the next round: a line to it took 3 s and then the relay
+  (`live_relay` d, in every run since this section).
+
 *Left:* an introduced address gone dead is held for its ten minutes (sec 698), and a list shared with one is asked for at most
 a minute late (sec 2195).
 
-**Tests:** `live_back_at_once`, `live_tcp_moved`, `tcp_way_test`. Sabotage: `back-*`, `tcp-way-moved-rests`.
+**Tests:** `live_back_at_once`, `live_tcp_moved`, `live_relay` d and h, `tcp_way_test`. Sabotage: `back-*`,
+`tcp-way-moved-rests`, `relayed-hello-asked-late`.
 
 ## 2288. Do not disturb is said once, for all of a person's devices, 2027-01-01 {#do-not-disturb}
 

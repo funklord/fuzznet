@@ -36445,6 +36445,27 @@ SABOTAGES = [
 		"what somebody blocked writes in a group is counted unread; live_member_contact g -- sec 2293",
 	),
 	(
+		"group-giver-unreached",
+		"node/daemon.c",
+		" || onward_in_group(lines_groups[lt->groups[lt->at]], node);",
+		";",
+		"a line of somebody who came in by a code reaches one member in five a minute late; live_group_code a -- sec 2270",
+	),
+	(
+		"group-stranger-for-ten-minutes",
+		"node/daemon.c",
+		"\t(void)ctx;\n\tgone_members_anew();\n",
+		"\t(void)ctx;\n",
+		"somebody who leaves a group as their device has just started is heard of by nobody; live_group_code d -- sec 2270",
+	),
+	(
+		"relayed-hello-asked-late",
+		"node/daemon.c",
+		"\t\tif (relayed[i].until)\n\t\t\treturn;\n",
+		"\t\treturn;\n",
+		"a host that says hello is sent the next line where nobody answers; live_relay h -- sec 2287",
+	),
+	(
 		"session-held-past-a-start",
 		"node/daemon.c",
 		"\tif (pt)\n\t\tsession_again(sender);\n",
