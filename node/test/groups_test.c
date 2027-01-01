@@ -592,6 +592,68 @@ static void on_dropped(void *ctx, const uint8_t *bytes, size_t len)
 	(void)fzn_node_groups_lost_keep(losing, &lost_acts, bytes, len);
 }
 
+/* SOMEBODY LET IN BY A CODE, sec 2275: nobody's contact, so the act that added them is the only
+ * thing that names their host. Lost to a fork and made again -- from disk too -- it names it
+ * still, or they are a member whom nobody gives the group to. And how they went is told. */
+static void test_a_host_named_survives_a_fork(void)
+{
+	struct user *a = &users[0], *b = &users[1], *c = &users[2];
+	static fzn_group_t g;
+	uint8_t id[FZN_GROUP_ID_LEN];
+	size_t i, tried = 0;
+	uint64_t at = 0;
+	uint32_t leaves = 0;
+	unsigned attempt;
+	int named = 0;
+
+	for (attempt = 0; attempt < 64u && !lost_acts.n; attempt++) {
+		test_now = 5000u + attempt * 10u;
+		user_up(a, 0x11u);
+		user_up(b, 0x22u);
+		user_up(c, 0x33u);
+		losing = &a->groups;
+		a->groups.log.dropped = on_dropped;
+		(void)fzn_node_groups_act(&a->groups, FZN_GROUP_ACT_CREATE, NULL, NULL, 0u, 0u, id);
+		(void)fzn_node_groups_act(&a->groups, FZN_GROUP_ACT_ADD, id, b->device.owner, 0u, 0u, NULL);
+		sync(a, b, id);
+		(void)tend(b, id);
+		CHECK(fzn_node_groups_add(&a->groups, id, c->device.owner, &c->device, 1u) == FZN_GROUP_LOG_OK, "fixture: C let in");
+		sync(b, a, id);
+	}
+	CHECK(lost_acts.n && !(fzn_group_log_get(&a->ops, id, &g) != FZN_GROUP_LOG_OK) && !fzn_group_is_member(&g, c->device.owner),
+	      "fixture: B's act took the fork from A's letting C in");
+	tried = lost_acts.n;
+	fzn_node_groups_lost_free(&lost_acts);
+	CHECK(fzn_node_groups_lost_load(&a->groups, &lost_acts) == (long)tried, "fixture: read back at a start");
+	(void)fzn_node_groups_lost_redo(&a->groups, &lost_acts, &tried);
+	(void)fzn_group_log_get(&a->ops, id, &g);
+	for (i = 0; i < g.n_hosts; i++)
+		named |= memcmp(g.hosts[i].key, fzn_contact_device_key(&c->device), FZN_PUBKEY_LEN) == 0
+		         && memcmp(g.hosts[i].owner, c->device.owner, FZN_PUBKEY_LEN) == 0;
+	CHECK(fzn_group_is_member(&g, c->device.owner) && named, "one let in was made a member again with no host named");
+	/* C GOES, AND COMES, AND IS TAKEN OUT. */
+	CHECK(!fzn_node_groups_went(&a->groups, id, &g, c->device.owner, &at, &leaves) && !leaves && !fzn_node_groups_removals(&a->groups, id, &g),
+	      "one who never left was said to have");
+	sync(a, c, id);
+	test_now = 7000u;
+	CHECK(fzn_node_groups_act(&c->groups, FZN_GROUP_ACT_LEAVE, id, c->device.owner, 0u, 0u, NULL) == FZN_GROUP_LOG_OK, "fixture: C leaves");
+	sync(c, a, id);
+	(void)fzn_group_log_get(&a->ops, id, &g);
+	CHECK(fzn_node_groups_went(&a->groups, id, &g, c->device.owner, &at, &leaves) == FZN_GROUP_ACT_LEAVE && at == 7000u && leaves == 1u
+	              && !fzn_node_groups_removals(&a->groups, id, &g),
+	      "a leaving was not told, or not when");
+	test_now = 7100u;
+	(void)fzn_node_groups_add(&a->groups, id, c->device.owner, &c->device, 1u);
+	test_now = 7200u;
+	CHECK(fzn_node_groups_act(&a->groups, FZN_GROUP_ACT_REMOVE, id, c->device.owner, 0u, 0u, NULL) == FZN_GROUP_LOG_OK, "fixture: C taken out");
+	(void)fzn_group_log_get(&a->ops, id, &g);
+	CHECK(fzn_node_groups_went(&a->groups, id, &g, c->device.owner, &at, &leaves) == FZN_GROUP_ACT_REMOVE && at == 7200u && leaves == 1u
+	              && fzn_node_groups_removals(&a->groups, id, &g) == 1u,
+	      "a taking out was not told, or read as a leaving");
+	a->groups.log.dropped = NULL;
+	test_now = 5000u;
+}
+
 /* ACTS A FORK DROPPED COME BACK, secs 946 and 947: every one, however many,
  * and each at its own time. The user added the members at 5000 and a note of
  * 5002 is theirs, though the fork was only seen at 5003. Which branch a fork
@@ -638,8 +700,7 @@ static void test_acts_a_fork_dropped_come_back(void)
 	      "an act another host signed is not A's to make again");
 	/* A STOP BEFORE THE MAKING AGAIN, sec 951: what memory held is gone,
 	 * and the start reads the same acts back from disk, once each. */
-	free(lost_acts.acts);
-	memset(&lost_acts, 0, sizeof(lost_acts));
+	fzn_node_groups_lost_free(&lost_acts);
 	CHECK(fzn_node_groups_lost_load(&a->groups, &lost_acts) == (long)tried
 	              && lost_acts.n == tried && fzn_node_groups_lost_load(&a->groups, &lost_acts) == 0
 	              && lost_acts.n == tried,
@@ -1546,7 +1607,7 @@ static void test_a_group_given_another_name(void)
 		              && fzn_node_groups_picture(&a->groups, id, hash) == FZN_GROUP_LOG_ERR_MOOT,
 		      "a group was not given its picture, or was given it twice");
 		CHECK(fzn_node_groups_picture(&c->groups, id, none) != FZN_GROUP_LOG_OK, "a member who is no admin took it away");
-		free(lost.acts);
+		fzn_node_groups_lost_free(&lost);
 		memset(&lost, 0, sizeof(lost));
 		CHECK(fzn_group_log_act(&a->groups.log, id, g->seq - 1u, bytes, sizeof(bytes), &len) == FZN_GROUP_LOG_OK,
 		      "fixture: the act that gave it");
@@ -1556,7 +1617,7 @@ static void test_a_group_given_another_name(void)
 		CHECK(tried == 1u && fzn_group_log_get(&a->ops, id, g) == FZN_GROUP_LOG_OK && memcmp(g->picture, hash, sizeof(hash)) == 0,
 		      "a picture a fork dropped was not given again");
 	}
-	free(lost.acts);
+	fzn_node_groups_lost_free(&lost);
 	free(g);
 }
 
@@ -3101,7 +3162,7 @@ static void five_up(uint8_t *id, int listed)
 		user_up(&cast[i], (uint8_t)(0x11u * (i + 1u)));
 		cast[i].groups.log.dropped = on_cast_dropped;
 		cast[i].groups.log.dropped_ctx = &cast[i];
-		free(lost_of[i].acts);
+		fzn_node_groups_lost_free(&lost_of[i]);
 		memset(&lost_of[i], 0, sizeof(lost_of[i]));
 	}
 	(void)fzn_node_groups_act(&cast[0].groups, FZN_GROUP_ACT_CREATE, NULL, NULL, 0u, 0u, id);
@@ -3404,13 +3465,13 @@ static void test_a_line_read_in_pieces(void)
 
 		for (refused = 0; refused < 7; refused++) {
 			cast[3] = was;
-			free(lost_of[3].acts);
+			fzn_node_groups_lost_free(&lost_of[3]);
 			memset(&lost_of[3], 0, sizeof(lost_of[3]));
 			(void)puts_itself_back(&cast[3], &was, &cast[0], id);
 			saves_left = refused;
 			(void)line_to(&cast[0], &cast[3], id, UINT32_MAX);
 			saves_left = -1;
-			free(lost_of[3].acts);
+			fzn_node_groups_lost_free(&lost_of[3]);
 			memset(&lost_of[3], 0, sizeof(lost_of[3]));
 			(void)line_to(&cast[0], &cast[3], id, UINT32_MAX);
 			(void)fzn_node_groups_lost_load(&cast[3].groups, &lost_of[3]);
@@ -3731,6 +3792,7 @@ int main(void)
 	test_removals_in_every_order();
 	test_a_secret_drawn_on_a_lost_fork_is_let_go();
 	test_acts_a_fork_dropped_come_back();
+	test_a_host_named_survives_a_fork();
 	test_a_line_is_read_by_members_alone();
 	test_typing_words_ride_and_lapse();
 	test_lines_are_held_in_order();

@@ -115,7 +115,7 @@ situ_err_t fzn_group_code_record_fzn_group_ask_check(situ_view_t view, uint32_t 
 	/* fzn_group_ask.card: the length the message declares has to fit
 	 * the frame it is in. The accessor clamps; this is where a
 	 * message that does not fit is called malformed. */
-	if (situ_remaining_u32(view.limit, 108u) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 106u))))) {
+	if (situ_remaining_u32(view.limit, 116u) < ((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 114u))))) {
 		*which = FZN_GROUP_CODE_RECORD_FZN_GROUP_ASK_CARD_CHECK;
 		return SITU_ERR_BOUNDS;
 	}

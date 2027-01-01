@@ -179,6 +179,7 @@ static void ask_of(fzn_group_ask_t *a, uint8_t first)
 	memcpy(a->group, group, sizeof(group));
 	memset(a->secret, 0x33, sizeof(a->secret));
 	memset(a->nonce, 0x21, sizeof(a->nonce));
+	a->asked_at = 1500u;
 	a->expires_at = 3000u;
 	card_of(&a->card, first, "Bob");
 }
@@ -221,7 +222,7 @@ static void test_the_ask(void)
 	ask_of(&a, 0x61);
 	n = fzn_group_ask_make(&a, &SIGN, bytes, FZN_GROUP_ASK_MAX);
 	CHECK(n && fzn_group_code_kind(bytes, n) == 1 && fzn_group_ask_read(bytes, n, &SIGN, &member, here, 2000u, &back)
-	              && memcmp(back.group, group, 32u) == 0 && memcmp(back.secret, a.secret, 16u) == 0
+	              && back.asked_at == 1500u && memcmp(back.group, group, 32u) == 0 && memcmp(back.secret, a.secret, 16u) == 0
 	              && memcmp(back.nonce, a.nonce, 16u) == 0 && back.card.host.owner[0] == 0x61u && back.card.name_len == 3u,
 	      "an ask does not hold at the device it is for");
 	/* A PHONE AT HOME, which says nowhere that it is reached. */
@@ -315,9 +316,10 @@ static void test_the_open_code(void)
 	o.made_at = 1000u;
 	o.expires_at = 2500u;
 	o.used = 4u;
+	o.removals = 2u;
 	CHECK(!fzn_group_code_get(&STORE, group, &back), "a code nobody made is open");
 	CHECK(fzn_group_code_keep(&STORE, group, &o) && fzn_group_code_get(&STORE, group, &back) && back.expires_at == 2500u
-	              && back.made_at == 1000u && back.used == 4u && memcmp(back.secret, o.secret, 16u) == 0,
+	              && back.made_at == 1000u && back.used == 4u && back.removals == 2u && memcmp(back.secret, o.secret, 16u) == 0,
 	      "the code open is not kept as it is");
 	CHECK(!fzn_group_code_refuses(&back, &a, 2499u), "a code that is good lets nobody in");
 	CHECK(fzn_group_code_refuses(&back, &a, 2500u) != NULL, "a code past its end lets somebody in");

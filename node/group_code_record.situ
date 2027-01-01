@@ -38,7 +38,8 @@ struct fzn_group_ask {
 	u8   group[32];
 	u8   secret[16];
 	u8   nonce[16];
-	u64  expires_at;                        // seconds; at most 30 days ahead
+	u64  asked_at;                          // seconds: when its person asked, not this sending
+	u64  expires_at;                        // at most 30 days ahead
 	u16  card_len;
 	u8   card[card_len] [holds = fzn_contact_card];   // who asks, and by what name
 	u8   sig[64];                           // by the card's host
@@ -68,6 +69,7 @@ struct fzn_group_code_row {
 	u64  made_at;                           // seconds
 	u64  expires_at;
 	u32  used;                              // how many were let in by it
+	u32  removals;                          // people taken out of the group before it was made
 }
 
 enum group_join_state : u8 {

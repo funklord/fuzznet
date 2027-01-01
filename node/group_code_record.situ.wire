@@ -279,16 +279,17 @@ struct fzn_group_answer size=148..348
   @0x0054   0..200    u8         why  sized-by=why_len
   ~         64        u8         sig  big
 
-struct fzn_group_ask size=172..65707
+struct fzn_group_ask size=180..65715
   @0x0000   1         u8         version  must_eq=1
   @0x0001   1         u8         tag  must_eq=158
   @0x0002   32        u8         target  big
   @0x0022   32        u8         group  big
   @0x0042   16        u8         secret  big
   @0x0052   16        u8         nonce  big
-  @0x0062   8         u64        expires_at  big
-  @0x006a   2         u16        card_len  big
-  @0x006c   0..65535  u8         card  sized-by=card_len holds=fzn_contact_card
+  @0x0062   8         u64        asked_at  big
+  @0x006a   8         u64        expires_at  big
+  @0x0072   2         u16        card_len  big
+  @0x0074   0..65535  u8         card  sized-by=card_len holds=fzn_contact_card
   ~         64        u8         sig  big
 
 struct fzn_group_code size=60..65627
@@ -301,12 +302,13 @@ struct fzn_group_code size=60..65627
   ~         2         u16        card_len  big
   ~         0..65535  u8         card  sized-by=card_len holds=fzn_contact_card
 
-struct fzn_group_code_row size=37
+struct fzn_group_code_row size=41
   @0x0000   1         u8         version  must_eq=1
   @0x0001   16        u8         secret  big
   @0x0011   8         u64        made_at  big
   @0x0019   8         u64        expires_at  big
   @0x0021   4         u32        used  big
+  @0x0025   4         u32        removals  big
 
 struct fzn_group_join_row size=38..65805
   @0x0000   1         u8         version  must_eq=1

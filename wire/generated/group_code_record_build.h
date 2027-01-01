@@ -3776,6 +3776,7 @@ static inline situ_err_t fzn_group_code_record_fzn_group_ask_build(
 		const uint8_t *group,
 		const uint8_t *secret,
 		const uint8_t *nonce,
+		uint64_t asked_at,
 		uint64_t expires_at,
 		const uint8_t *card_,
 		uint32_t card__len,
@@ -3838,6 +3839,13 @@ static inline situ_err_t fzn_group_code_record_fzn_group_ask_build(
 	}
 	situ_put(situ_out + situ_at, nonce, 16u);
 	situ_at += 16u;
+
+	if (situ_cap - situ_at < 8u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put_be64(situ_out + situ_at,
+	              (uint64_t)asked_at);
+	situ_at += 8u;
 
 	if (situ_cap - situ_at < 8u) {
 		return SITU_ERR_BOUNDS;
@@ -4041,6 +4049,7 @@ static inline situ_err_t fzn_group_code_record_fzn_group_code_row_build(
 		uint64_t made_at,
 		uint64_t expires_at,
 		uint32_t used,
+		uint32_t removals,
 		uint32_t *situ_wrote)
 {
 	situ_msg_t  situ_msg;
@@ -4086,6 +4095,13 @@ static inline situ_err_t fzn_group_code_record_fzn_group_code_row_build(
 	}
 	situ_put_be32(situ_out + situ_at,
 	              (uint32_t)used);
+	situ_at += 4u;
+
+	if (situ_cap - situ_at < 4u) {
+		return SITU_ERR_BOUNDS;
+	}
+	situ_put_be32(situ_out + situ_at,
+	              (uint32_t)removals);
 	situ_at += 4u;
 
 	/* Constraints are the view's to state and this reuses them

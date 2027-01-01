@@ -1469,8 +1469,8 @@ SABOTAGES = [
 	(
 		"group-lost-rename-nameless",
 		"node/groups.c",
-		"\trow->name_len = a.kind == FZN_GROUP_ACT_SET &&",
-		"\trow->name_len = 0 && a.kind == FZN_GROUP_ACT_SET &&",
+		"(a.kind == FZN_GROUP_ACT_SET || fzn_group_act_hosts_count(&a))",
+		"fzn_group_act_hosts_count(&a)",
 		"a rename a fork dropped is made again with no name in it, and refused; groups_test -- sec 2142",
 	),
 	(
@@ -28915,8 +28915,8 @@ SABOTAGES = [
 	(
 		"group-taken-out-keeps-its-name",
 		"node/groups.c",
-		"\treturn went_by(g, id, held, owner) == FZN_GROUP_ACT_LEAVE;\n",
-		"\treturn went_by(g, id, held, owner) != 0u;\n",
+		"\treturn fzn_node_groups_went(g, id, held, owner, NULL, NULL) == FZN_GROUP_ACT_LEAVE;\n",
+		"\treturn fzn_node_groups_went(g, id, held, owner, NULL, NULL) != 0u;\n",
 		"one an admin took out of a group can no more read what was said there",
 	),
 	(
@@ -36300,8 +36300,8 @@ SABOTAGES = [
 	(
 		"group-picture-lost-to-a-fork",
 		"node/groups.c",
-		"a.payload_len <= sizeof(row->name) ? a.payload_len : 0u;",
-		"a.payload_len < sizeof(row->name) ? a.payload_len : 0u;",
+		"\t\trow->payload_len = a.payload_len;",
+		"\t\trow->payload_len = a.payload_len > 32u && a.kind == FZN_GROUP_ACT_SET ? 32u : a.payload_len;",
 		"a picture a fork dropped is the one before again, for everybody; groups_test -- sec 2265",
 	),
 	(
@@ -36706,7 +36706,7 @@ SABOTAGES = [
 	(
 		"group-code-readmits",
 		"node/daemon.c",
-		"\tif (fzn_node_groups_taken_out(&node_groups, a->group, g, who))",
+		"\tif (how == FZN_GROUP_ACT_REMOVE && !fzn_group_is_member(g, who))",
 		"\tif (0)",
 		"somebody taken out of a group is back by the code they kept: live_group_code c -- sec 2270",
 	),
@@ -37003,6 +37003,48 @@ SABOTAGES = [
 		"\tif (actions.isEmpty() || m_several->choosing())",
 		"\tif (actions.isEmpty())",
 		"a line's menu opens over those being chosen; conversation_view_test -- sec 2274",
+	),
+	(
+		"group-code-before-the-member",
+		"node/daemon.c",
+		"\tfor (k = 0; k < g->n_hosts; k++)\n\t\tif (memcmp(g->hosts[k].key, host, FZN_PUBKEY_LEN) == 0 && memcmp(g->hosts[k].owner, who, FZN_PUBKEY_LEN) == 0\n\t\t    && fzn_group_is_member(g, who))\n\t\t\treturn NULL;\n",
+		"",
+		"one let in and never told is refused by the code ended since: live_group_code d -- sec 2275",
+	),
+	(
+		"group-code-asked-before-leaving",
+		"node/daemon.c",
+		"\tif (how && a->asked_at < left_at)",
+		"\tif (0)",
+		"whoever recorded an asking puts back one who left: live_group_code c -- sec 2275",
+	),
+	(
+		"group-code-outlives-a-removal",
+		"node/daemon.c",
+		"\tif (fzn_node_groups_removals(&node_groups, id, g) <= open->removals)",
+		"\tif (1)",
+		"one taken out comes back under another key by the code they have: live_group_code c -- sec 2275",
+	),
+	(
+		"group-lost-add-names-no-host",
+		"node/groups.c",
+		"a.kind == FZN_GROUP_ACT_SET || fzn_group_act_hosts_count(&a)",
+		"a.kind == FZN_GROUP_ACT_SET",
+		"one let in whose act a fork dropped is a member nobody gives the group to: groups_test -- sec 2275",
+	),
+	(
+		"group-went-counts-a-removal",
+		"node/groups.c",
+		"\t\tn += a.kind == FZN_GROUP_ACT_LEAVE;",
+		"\t\tn++;",
+		"one taken out counts as having left: groups_test -- sec 2275",
+	),
+	(
+		"group-code-row-forgets-removals",
+		"node/group_code.c",
+		"\tout->removals = fzn_group_code_record_fzn_group_code_row_removals_get(v);\n",
+		"\tout->removals = 0;\n",
+		"a code made after somebody was taken out is ended at once: group_code_test, live_group_code d -- sec 2275",
 	),
 	(
 		"machine-named-a-minute-late",

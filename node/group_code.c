@@ -113,7 +113,7 @@ static size_t ask_encode(const fzn_group_ask_t *a, uint8_t *out, size_t cap)
 
 	return n && out && cap <= UINT32_MAX
 	                       && fzn_group_code_record_fzn_group_ask_build(out, (uint32_t)cap, 1u, (uint8_t)FZN_OBJECT_GROUP_ASK, a->target,
-	                                                                    a->group, a->secret, a->nonce, a->expires_at, card, (uint32_t)n,
+	                                                                    a->group, a->secret, a->nonce, a->asked_at, a->expires_at, card, (uint32_t)n,
 	                                                                    a->sig, &wrote)
 	                                  == SITU_OK
 	               ? wrote
@@ -160,6 +160,7 @@ int fzn_group_ask_read(const uint8_t *bytes, size_t len, const fzn_sign_ops_t *s
 	memcpy(out->group, fzn_group_code_record_fzn_group_ask_group_ptr(v), FZN_GROUP_ID_LEN);
 	memcpy(out->secret, fzn_group_code_record_fzn_group_ask_secret_ptr(v), FZN_GROUP_CODE_SECRET_LEN);
 	memcpy(out->nonce, fzn_group_code_record_fzn_group_ask_nonce_ptr(v), FZN_GROUP_CODE_NONCE_LEN);
+	out->asked_at = fzn_group_code_record_fzn_group_ask_asked_at_get(v);
 	out->expires_at = fzn_group_code_record_fzn_group_ask_expires_at_get(v);
 	memcpy(out->sig, fzn_group_code_record_fzn_group_ask_sig_ptr(v), FZN_SIG_LEN);
 	return memcmp(out->target, self, FZN_PUBKEY_LEN) == 0 && out->expires_at >= now && out->expires_at - now <= FZN_GROUP_ASK_LIFE_MAX
@@ -241,7 +242,8 @@ int fzn_group_code_keep(const fzn_persist_ops_t *store, const uint8_t group[FZN_
 	uint32_t n = 0;
 
 	return store && store->save && group && o
-	       && fzn_group_code_record_fzn_group_code_row_build(bytes, sizeof(bytes), 1u, o->secret, o->made_at, o->expires_at, o->used, &n)
+	       && fzn_group_code_record_fzn_group_code_row_build(bytes, sizeof(bytes), 1u, o->secret, o->made_at, o->expires_at, o->used,
+	                                                               o->removals, &n)
 	                  == SITU_OK
 	       && store->save(store->ctx, FZN_PERSIST_GROUP_CODE, group, bytes, n);
 }
@@ -264,6 +266,7 @@ int fzn_group_code_get(const fzn_persist_ops_t *store, const uint8_t group[FZN_G
 	out->made_at = fzn_group_code_record_fzn_group_code_row_made_at_get(v);
 	out->expires_at = fzn_group_code_record_fzn_group_code_row_expires_at_get(v);
 	out->used = fzn_group_code_record_fzn_group_code_row_used_get(v);
+	out->removals = fzn_group_code_record_fzn_group_code_row_removals_get(v);
 	return 1;
 }
 

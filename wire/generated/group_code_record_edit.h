@@ -1248,6 +1248,7 @@ typedef struct {
 	uint8_t group[32u];
 	uint8_t secret[16u];
 	uint8_t nonce[16u];
+	uint64_t asked_at;
 	uint64_t expires_at;
 	uint16_t card_len;
 	const uint8_t *card;	/* into your backing */
@@ -1323,6 +1324,7 @@ static inline situ_err_t fzn_group_code_record_fzn_group_ask_edit_decode(const s
 			out->nonce[i] = (uint8_t)(from == NULL ? 0u : from[i]);
 		}
 	}
+	out->asked_at = (uint64_t)fzn_group_code_record_fzn_group_ask_asked_at_get(view);
 	out->expires_at = (uint64_t)fzn_group_code_record_fzn_group_ask_expires_at_get(view);
 	out->card_len = (uint16_t)fzn_group_code_record_fzn_group_ask_card_len_get(view);
 	out->card_span = fzn_group_code_record_fzn_group_ask_card_len(view);

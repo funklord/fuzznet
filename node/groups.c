@@ -247,9 +247,20 @@ static int lost_row(const fzn_node_groups_t *g, fzn_node_groups_lost_t *lost,
 	memcpy(row->subject, a.subject, FZN_PUBKEY_LEN);
 	row->value = a.value;
 	row->at = a.at;
-	/* A NAME GIVEN, sec 2142, or a picture, sec 2265: a SET carries nothing longer. */
-	row->name_len = a.kind == FZN_GROUP_ACT_SET && a.payload_len <= sizeof(row->name) ? a.payload_len : 0u;
-	memcpy(row->name, a.payload, row->name_len);
+	/* A NAME GIVEN, sec 2142, or a picture, sec 2265; and THE HOSTS AN ADD NAMES, sec 2275:
+	 * made again without them, somebody let in by a code was a member with no host, whom
+	 * nobody gave the group to. One that names none takes those known by then. */
+	row->payload = NULL;
+	row->payload_len = 0;
+	if (a.payload_len && (a.kind == FZN_GROUP_ACT_SET || fzn_group_act_hosts_count(&a))) {
+		row->payload = malloc(a.payload_len);
+		if (!row->payload) {
+			lost->n--;
+			return -1;
+		}
+		memcpy(row->payload, a.payload, a.payload_len);
+		row->payload_len = a.payload_len;
+	}
 	memcpy(row->held, held, FZN_PUBKEY_LEN);
 	return 1;
 }
@@ -328,6 +339,18 @@ long fzn_node_groups_lost_load(const fzn_node_groups_t *g, fzn_node_groups_lost_
 	return loaded;
 }
 
+void fzn_node_groups_lost_free(fzn_node_groups_lost_t *lost)
+{
+	size_t i;
+
+	for (i = 0; lost && i < lost->n; i++)
+		free(lost->acts[i].payload);
+	if (!lost)
+		return;
+	free(lost->acts);
+	memset(lost, 0, sizeof(*lost));
+}
+
 size_t fzn_node_groups_lost_redo(const fzn_node_groups_t *g, fzn_node_groups_lost_t *lost,
                                  size_t *tried)
 {
@@ -335,9 +358,8 @@ size_t fzn_node_groups_lost_redo(const fzn_node_groups_t *g, fzn_node_groups_los
 
 	for (i = 0; i < lost->n; i++) {
 		made += act_with(g, lost->acts[i].kind, lost->acts[i].group, lost->acts[i].subject,
-		                 lost->acts[i].setting, lost->acts[i].value,
-		                 lost->acts[i].name_len ? lost->acts[i].name : NULL, lost->acts[i].name_len,
-		                 lost->acts[i].at, NULL)
+		                 lost->acts[i].setting, lost->acts[i].value, lost->acts[i].payload,
+		                 lost->acts[i].payload_len, lost->acts[i].at, NULL)
 		        == FZN_GROUP_LOG_OK;
 		/* MADE, OR LET GO as moot: either way not to be tried at a start. */
 		if (g->log.store && g->log.store->remove)
@@ -345,8 +367,7 @@ size_t fzn_node_groups_lost_redo(const fzn_node_groups_t *g, fzn_node_groups_los
 			                           lost->acts[i].held);
 	}
 	*tried = lost->n;
-	free(lost->acts);
-	memset(lost, 0, sizeof(*lost));
+	fzn_node_groups_lost_free(lost);
 	return made;
 }
 
@@ -669,35 +690,58 @@ fzn_group_log_err_t fzn_node_groups_add(const fzn_node_groups_t *g, const uint8_
 	return act_with(g, FZN_GROUP_ACT_ADD, id, owner, 0, 0, a.payload, a.payload_len, 0, NULL);
 }
 
-/* THE NEWEST ACT THAT ENDED `owner`'S MEMBERSHIP: FZN_GROUP_ACT_LEAVE, FZN_GROUP_ACT_REMOVE, or 0
- * for none. */
-static uint8_t went_by(const fzn_node_groups_t *g, const uint8_t *id, const fzn_group_t *held, const uint8_t *owner)
+uint8_t fzn_node_groups_went(const fzn_node_groups_t *g, const uint8_t id[FZN_GROUP_ID_LEN], const fzn_group_t *held,
+                             const uint8_t owner[FZN_PUBKEY_LEN], uint64_t *at, uint32_t *leaves)
 {
 	static fzn_group_act_t a;
 	static uint8_t bytes[FZN_GROUP_ACT_MAX];
-	uint32_t s;
+	uint32_t s, n = 0;
+	uint8_t how = 0;
 	size_t len;
 
-	for (s = held->seq; s-- > 0u;)
-		if (fzn_group_log_act(&g->log, id, s, bytes, sizeof(bytes), &len) == FZN_GROUP_LOG_OK
-		    && fzn_group_act_decode(bytes, len, &a) == FZN_GROUP_ACT_OK
-		    && (a.kind == FZN_GROUP_ACT_LEAVE || a.kind == FZN_GROUP_ACT_REMOVE)
-		    && memcmp(a.subject, owner, FZN_PUBKEY_LEN) == 0)
-			return a.kind;
-	return 0;
+	if (!g || !id || !held || !owner)
+		return 0;
+	for (s = held->seq; s-- > 0u && (!how || leaves);) {
+		if (fzn_group_log_act(&g->log, id, s, bytes, sizeof(bytes), &len) != FZN_GROUP_LOG_OK
+		    || fzn_group_act_decode(bytes, len, &a) != FZN_GROUP_ACT_OK
+		    || (a.kind != FZN_GROUP_ACT_LEAVE && a.kind != FZN_GROUP_ACT_REMOVE)
+		    || memcmp(a.subject, owner, FZN_PUBKEY_LEN) != 0)
+			continue;
+		n += a.kind == FZN_GROUP_ACT_LEAVE;
+		if (!how && at)
+			*at = a.at;
+		if (!how)
+			how = a.kind;
+	}
+	if (leaves)
+		*leaves = n;
+	return how;
+}
+
+uint32_t fzn_node_groups_removals(const fzn_node_groups_t *g, const uint8_t id[FZN_GROUP_ID_LEN], const fzn_group_t *held)
+{
+	static fzn_group_act_t a;
+	static uint8_t bytes[FZN_GROUP_ACT_MAX];
+	uint32_t s, n = 0;
+	size_t len;
+
+	for (s = g && id && held ? held->seq : 0u; s-- > 0u;)
+		n += fzn_group_log_act(&g->log, id, s, bytes, sizeof(bytes), &len) == FZN_GROUP_LOG_OK
+		     && fzn_group_act_decode(bytes, len, &a) == FZN_GROUP_ACT_OK && a.kind == FZN_GROUP_ACT_REMOVE;
+	return n;
 }
 
 int fzn_node_groups_taken_out(const fzn_node_groups_t *g, const uint8_t id[FZN_GROUP_ID_LEN], const fzn_group_t *held,
                               const uint8_t owner[FZN_PUBKEY_LEN])
 {
-	return g && id && held && owner && went_by(g, id, held, owner) == FZN_GROUP_ACT_REMOVE;
+	return fzn_node_groups_went(g, id, held, owner, NULL, NULL) == FZN_GROUP_ACT_REMOVE;
 }
 
 /* WHETHER `owner` WENT BY THEIR OWN WORD, the newest act about them being their leave
  * and not somebody's taking them out. */
 static int left_by_word(const fzn_node_groups_t *g, const uint8_t *id, const fzn_group_t *held, const uint8_t *owner)
 {
-	return went_by(g, id, held, owner) == FZN_GROUP_ACT_LEAVE;
+	return fzn_node_groups_went(g, id, held, owner, NULL, NULL) == FZN_GROUP_ACT_LEAVE;
 }
 
 /* `id` NAMED `base` HERE, or `base_2` and on where another group here has it

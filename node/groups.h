@@ -170,6 +170,13 @@ fzn_group_log_err_t fzn_node_groups_add(const fzn_node_groups_t *g, const uint8_
  * gone by their own word or never in it. */
 int fzn_node_groups_taken_out(const fzn_node_groups_t *g, const uint8_t id[FZN_GROUP_ID_LEN], const fzn_group_t *held,
                               const uint8_t owner[FZN_PUBKEY_LEN]);
+/* HOW `owner` WENT, the newest act that ended their membership: FZN_GROUP_ACT_LEAVE,
+ * FZN_GROUP_ACT_REMOVE, or 0 for none; `*at` when by its maker's clock, and `*leaves` how
+ * often they have left by their own word (either may be NULL), sec 2275. */
+uint8_t fzn_node_groups_went(const fzn_node_groups_t *g, const uint8_t id[FZN_GROUP_ID_LEN], const fzn_group_t *held,
+                             const uint8_t owner[FZN_PUBKEY_LEN], uint64_t *at, uint32_t *leaves);
+/* HOW MANY TIMES somebody was taken out of the group as `held` has its log. */
+uint32_t fzn_node_groups_removals(const fzn_node_groups_t *g, const uint8_t id[FZN_GROUP_ID_LEN], const fzn_group_t *held);
 
 /* THIS HOST'S OWN ACTS A FORK DROPPED, sec 626, kept until the sync that
  * dropped them is done: the log is not offered into from inside an offer.
@@ -185,8 +192,10 @@ typedef struct {
 		uint8_t subject[FZN_PUBKEY_LEN];
 		uint64_t value, at;
 		uint8_t held[FZN_PUBKEY_LEN]; /* its key on disk */
-		size_t name_len; /* what a SET carries, a name or a picture's hash, its version first */
-		uint8_t name[1u + FZN_GROUP_NAME_MAX];
+		/* WHAT IT CARRIES, its own room: a SET's name or picture, and since sec 2275 the
+		 * hosts an ADD names, which for somebody who is nobody's contact stand nowhere else. */
+		uint8_t *payload;
+		size_t payload_len;
 	} *acts;
 	size_t n, cap;
 } fzn_node_groups_lost_t;
@@ -258,6 +267,8 @@ size_t fzn_node_groups_lost_redo(const fzn_node_groups_t *g, fzn_node_groups_los
  * be made at the next `fzn_node_groups_lost_redo`. How many; -1 when the
  * store could not be listed, or memory ran out. */
 long fzn_node_groups_lost_load(const fzn_node_groups_t *g, fzn_node_groups_lost_t *lost);
+/* WHAT MEMORY HAS OF THEM let go; what is on disk stays. */
+void fzn_node_groups_lost_free(fzn_node_groups_lost_t *lost);
 
 /* A GROUP LEARNED FROM ANOTHER HOST, named here if it is not yet, sec 837:
  * by the name its maker gave it, carried in its CREATE act, where that

@@ -34,7 +34,7 @@
 #define FZN_GROUP_CODE_DAYS_MAX 90u
 
 /* An ask without its card. */
-#define FZN_GROUP_ASK_FIXED (172u)
+#define FZN_GROUP_ASK_FIXED (180u)
 #define FZN_GROUP_ASK_MAX (FZN_GROUP_ASK_FIXED + FZN_CONTACT_CARD_MAX)
 /* The furthest ahead one may say it ends, in seconds. */
 #define FZN_GROUP_ASK_LIFE_MAX (30u * 86400u)
@@ -66,7 +66,7 @@ typedef struct fzn_group_ask {
 	uint8_t group[FZN_GROUP_ID_LEN];
 	uint8_t secret[FZN_GROUP_CODE_SECRET_LEN];
 	uint8_t nonce[FZN_GROUP_CODE_NONCE_LEN];
-	uint64_t expires_at;
+	uint64_t asked_at, expires_at; /* seconds; when its person asked, by their own clock */
 	fzn_contact_card_t card;
 	uint8_t sig[FZN_SIG_LEN];
 } fzn_group_ask_t;
@@ -95,6 +95,7 @@ typedef struct fzn_group_code_open {
 	uint8_t secret[FZN_GROUP_CODE_SECRET_LEN];
 	uint64_t made_at, expires_at; /* seconds */
 	uint32_t used;
+	uint32_t removals; /* how many the log had taken out as it was made, sec 2275 */
 } fzn_group_code_open_t;
 
 /* 1, or 0 where the store would not. */

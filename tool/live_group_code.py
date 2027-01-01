@@ -10,12 +10,15 @@ are reached, as a phone at home does not.
        60 s; alice and bob read the name she gave, and a line each way arrives
     b  alice off, dan asks by the same code; alice back, he is let in within 90 s: the asking
        outlives both
-    c  carol, taken out by alice, asks by the code again and is told that she was taken out
-    d  dan leaves, and by the same code is in again; leaves, the code is taken back, and he is
-       told that it lets nobody in
+    c  dan leaves, and what his device asked before that, sent again, does not put him back.
+       carol, taken out by alice, asks by the code again and is told that she was taken out;
+       and the code is ended
+    d  by a new code dan is in again. That one taken back, his device put to where it was
+       asking, as if the answer never came, has the group all the same. He leaves, and is
+       told that the code lets nobody in
 
 Against a build whose asker sends once, b never ends; against one that lets in whomever the
-code names, c does.
+code names, c does; against one that looks at the code before the member, d does (sec 2275).
 
 BOUNDED FROM INSIDE: one deadline, each daemon gone with this script.
 Exit 0 on a pass, 1 on a failure.
@@ -23,6 +26,7 @@ Exit 0 on a pass, 1 on a failure.
 
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -156,6 +160,10 @@ def main(argv):
 			time.sleep(6.0)
 			if "asking" not in cli("dan", "group-join-list"):
 				raise failed("b: dan asks no more, and nobody answered: %r" % cli("dan", "group-join-list"))
+			started["dan"].stop()
+			asking = os.path.join(scratch, "dan-asking")
+			shutil.copytree(dirs["dan"], asking)
+			up("dan")
 			up("alice")
 			took = until("b: dan has not the group", lambda: has_group("dan"), 90.0)
 			print("livecheck: b: dan has the group %.1f s after alice was back" % took)
@@ -173,7 +181,27 @@ def main(argv):
 				except failed:
 					raise failed("%s could not ask again: %r" % (who, heard[0]))
 
+			def put_back(at):
+				"""dan's device as it was while it asked, in place of what it is."""
+				started["dan"].stop()
+				os.rename(dirs["dan"], os.path.join(scratch, at))
+				shutil.copytree(asking, dirs["dan"])
+				up("dan")
+
+			if keys["dan"] not in cli("alice", "group-show", "--group", "kin"):
+				raise failed("c: alice shows no member dan: %r" % cli("alice", "group-show", "--group", "kin"))
+			cli("dan", "group-delete", "--group", "kin")
+			until("c: alice never heard that dan left", lambda: keys["dan"] not in cli("alice", "group-show", "--group", "kin"), 90.0)
+			put_back("dan-left")
+			until("c: an asking from before dan left is not told so", lambda: "since you asked" in cli("dan", "group-join-list"), 60.0)
+			if keys["dan"] in cli("alice", "group-show", "--group", "kin"):
+				raise failed("c: an asking from before dan left put him back")
+			print("livecheck: c: an asking from before dan left does not put him back")
+
 			does("alice", "remove member kin " + keys["carol"])
+			got = cli("alice", "group-code", "--group", "kin")
+			if "; 0 came in" not in got:
+				raise failed("c: with carol taken out, the code she has is open: %r" % got)
 			asks_again("carol")
 			until("c: carol is not told why", lambda: "you were taken out" in cli("carol", "group-join-list"), 60.0)
 			if "not asked any more" not in cli("carol", "group-join-end", "--group",
@@ -182,13 +210,17 @@ def main(argv):
 				raise failed("c: the refusal would not be let go of")
 			print("livecheck: c: carol, taken out, is told so")
 
-			cli("dan", "group-delete", "--group", "kin")
+			made = cli("alice", "group-code", "--group", "kin")
+			code = made.split()[0]
 			asks_again("dan")
 			took = until("d: dan, who left, is not let in again", lambda: has_group("dan"), 60.0)
 			print("livecheck: d: dan, who left, is in again after %.1f s" % took)
-			cli("dan", "group-delete", "--group", "kin")
 			if "nobody more" not in cli("alice", "group-code-end", "--group", "kin"):
 				raise failed("d: the code would not be taken back")
+			put_back("dan-in")
+			took = until("d: dan, let in and never told, holds nothing once the code is ended", lambda: has_group("dan"), 60.0)
+			print("livecheck: d: dan, let in before the code was ended, has the group %.1f s after asking on" % took)
+			cli("dan", "group-delete", "--group", "kin")
 			asks_again("dan")
 			until("d: dan is not told that the code is none now", lambda: "lets nobody in" in cli("dan", "group-join-list"), 60.0)
 			print("livecheck: d: a code taken back lets nobody in, and says so")

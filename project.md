@@ -114904,3 +114904,39 @@ edit and the keys go by.
 *Left:* taking lines back for everybody is done one by one, as is keeping them.
 
 **Tests:** `conversation_view_test`. Sabotage: `gui-several-*`.
+
+## 2275. Who somebody is to a group comes before the code they bring, 2027-01-01 {#member-before-code}
+
+Status:  settled 2027-01-01
+Decides: member-before-code
+
+**A reading of sec 2270 by somebody who had not written it found five ways it went wrong**, before it was in use:
+
+- **One let in could be a member whom nobody gave the group to.** The act that adds them is the only thing that names their
+  host, they being nobody's contact. An act lost to another made at the same moment is made again (sec 946), and was made
+  again without the hosts. It keeps them now, as long as an act may be; an ADD that names none still takes those known by
+  then.
+- **And one whose answer was lost was told that the code lets nobody in**, had it been ended or run out meanwhile, and let
+  go of a group they were in. **Who they are to the group is looked at first**, by their own signed key: a member's host is
+  told that it is in, and one taken out that they were, whatever became of the code.
+- **An asking recorded on its way, or kept by another device of theirs that was off, put back somebody who had left.** The
+  ask says when its person asked, signed, and one from before they left is refused with words that say so. Both times are of
+  the estate's clock (sec 719), each by the one who made them, mostly the same device.
+- **The code stayed open after somebody was taken out**, and they had it, and a new key costs nothing. Somebody taken out
+  ends the code. The next one is made by who wants it.
+- **An asker whose clock is more than an hour slow was dropped without a word.** An ask is good for a week; that it is old
+  is told by when it was asked.
+
+One who has left five times comes back by no code: each turn is two acts that every member keeps for good.
+
+**And from the same reading, of who is answered although they are no contact:** a host its own person took out of one group
+was told of it where another group still named it. It is asked of the group that is told.
+
+*Rejected:* the secrets of the asks that let somebody in kept until they are over: a list to keep, and it does not help
+against the device that was off. A code's end carried to an admin's other devices: a code is open on one.
+
+*Left:* who holds a code may still join with a new key each time, until somebody takes one of them out, which is when the
+code ends.
+
+**Tests:** `groups_test`, `group_code_test`, `live_group_code` c and d. Sabotage: `group-code-*`, `group-lost-*`,
+`group-went-counts-a-removal`.

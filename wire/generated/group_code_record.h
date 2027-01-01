@@ -9278,8 +9278,8 @@ situ_err_t fzn_group_code_record_fzn_group_code_check(situ_view_t view, uint32_t
 
 /* ---- struct fzn_group_ask ---- */
 
-#define FZN_GROUP_CODE_RECORD_FZN_GROUP_ASK_SIZE_MIN   172u
-#define FZN_GROUP_CODE_RECORD_FZN_GROUP_ASK_SIZE_MAX   65707u
+#define FZN_GROUP_CODE_RECORD_FZN_GROUP_ASK_SIZE_MIN   180u
+#define FZN_GROUP_CODE_RECORD_FZN_GROUP_ASK_SIZE_MAX   65715u
 
 /* INVALIDATION: a fzn_group_ask view, and every view derived from
  * it, is invalidated by writing `card_len` -- those decide where the
@@ -9379,41 +9379,53 @@ static inline uint8_t *fzn_group_code_record_fzn_group_ask_nonce_ptr(situ_view_t
 	return situ_base(view) + 82u;
 }
 
-/** fzn_group_ask.expires_at : u64  at AbsoluteStatic(0x62)
+/** fzn_group_ask.asked_at : u64  at AbsoluteStatic(0x62)
  * size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
  */
-static inline uint64_t fzn_group_code_record_fzn_group_ask_expires_at_get(situ_view_t view)
+static inline uint64_t fzn_group_code_record_fzn_group_ask_asked_at_get(situ_view_t view)
 {
 	return (uint64_t)(situ_get_be64(situ_base(view) + 98u));
 }
-static inline void fzn_group_code_record_fzn_group_ask_expires_at_set(situ_view_t view, uint64_t value)
+static inline void fzn_group_code_record_fzn_group_ask_asked_at_set(situ_view_t view, uint64_t value)
 {
 	situ_put_be64(situ_base(view) + 98u, (uint64_t)value);
 }
 
-/** fzn_group_ask.card_len : u16  at AbsoluteStatic(0x6A)
+/** fzn_group_ask.expires_at : u64  at AbsoluteStatic(0x6A)
+ * size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_group_code_record_fzn_group_ask_expires_at_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 106u));
+}
+static inline void fzn_group_code_record_fzn_group_ask_expires_at_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 106u, (uint64_t)value);
+}
+
+/** fzn_group_ask.card_len : u16  at AbsoluteStatic(0x72)
  * size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
  */
 static inline uint16_t fzn_group_code_record_fzn_group_ask_card_len_get(situ_view_t view)
 {
-	return (uint16_t)(situ_get_be16(situ_base(view) + 106u));
+	return (uint16_t)(situ_get_be16(situ_base(view) + 114u));
 }
 /* No plain setter: `card_len` decides where later members
  * start, so writing it must invalidate outstanding views. Use
  * fzn_group_code_record_fzn_group_ask_card_len_set(),
  * which takes the message and bumps its generation. */
 
-/** fzn_group_ask.card : u8  at AbsoluteStatic(0x6C)
+/** fzn_group_ask.card : u8  at AbsoluteStatic(0x74)
  * size=Bounded(0, 65535) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
  */
 static inline uint32_t fzn_group_code_record_fzn_group_ask_card_len(situ_view_t view)
 {
-	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 106u))),
-		situ_remaining_u32(view.limit, 108u));
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 114u))),
+		situ_remaining_u32(view.limit, 116u));
 }
 static inline uint8_t *fzn_group_code_record_fzn_group_ask_card_ptr(situ_view_t view)
 {
-	return situ_base(view) + 108u;
+	return situ_base(view) + 116u;
 }
 
 /** fzn_group_ask.card holds a `fzn_contact_card`: a view of exactly these
@@ -9421,7 +9433,7 @@ static inline uint8_t *fzn_group_code_record_fzn_group_ask_card_ptr(situ_view_t 
  */
 static inline situ_err_t fzn_group_code_record_fzn_group_ask_card_view(situ_view_t view, situ_view_t *out)
 {
-	return situ_view_sub(view, 108u, fzn_group_code_record_fzn_group_ask_card_len(view), out);
+	return situ_view_sub(view, 116u, fzn_group_code_record_fzn_group_ask_card_len(view), out);
 }
 
 /* No setter: mutate is Shifting.
@@ -9435,8 +9447,8 @@ static inline situ_err_t fzn_group_code_record_fzn_group_ask_card_view(situ_view
  */
 static inline uint32_t fzn_group_code_record_fzn_group_ask_sig_offset(situ_view_t view)
 {
-	uint32_t offset = 108u;
-	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 106u)))), view.limit);
+	uint32_t offset = 116u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 114u)))), view.limit);
 
 	return offset;
 }
@@ -9466,7 +9478,7 @@ static inline uint8_t *fzn_group_code_record_fzn_group_ask_sig_ptr(situ_view_t v
  */
 static inline situ_err_t fzn_group_code_record_fzn_group_ask_required(const uint8_t *data, uint32_t have, uint32_t *need)
 {
-	uint32_t at = 172u;
+	uint32_t at = 180u;
 	situ_view_t view;
 
 	/* A view over what has arrived, so every length expression below
@@ -9478,12 +9490,12 @@ static inline situ_err_t fzn_group_code_record_fzn_group_ask_required(const uint
 
 	/* fzn_group_ask.card: reading its length means reading bytes that
 	 * have to be here first. */
-	if (have < 108u) {
+	if (have < 116u) {
 		*need = at;
 		return SITU_ERR_TRUNCATED;
 	}
 	{
-		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64(situ_get_be16(situ_base(view) + 106u)));
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64(situ_get_be16(situ_base(view) + 114u)));
 
 		at = situ_need_u32(at, len);
 	}
@@ -9499,7 +9511,7 @@ static inline situ_err_t fzn_group_code_record_fzn_group_ask_required(const uint
  */
 static inline void fzn_group_code_record_fzn_group_ask_card_len_set(situ_msg_t *msg, situ_view_t view, uint16_t value)
 {
-	situ_put_be16(situ_base(view) + 106u, (uint16_t)value);
+	situ_put_be16(situ_base(view) + 114u, (uint16_t)value);
 	situ_msg_touch(msg);
 }
 
@@ -9761,9 +9773,9 @@ situ_err_t fzn_group_code_record_fzn_group_answer_check(situ_view_t view, uint32
 
 /* ---- struct fzn_group_code_row ---- */
 
-#define FZN_GROUP_CODE_RECORD_FZN_GROUP_CODE_ROW_SIZE_FIXED 37u
-#define FZN_GROUP_CODE_RECORD_FZN_GROUP_CODE_ROW_SIZE_MIN   37u
-#define FZN_GROUP_CODE_RECORD_FZN_GROUP_CODE_ROW_SIZE_MAX   37u
+#define FZN_GROUP_CODE_RECORD_FZN_GROUP_CODE_ROW_SIZE_FIXED 41u
+#define FZN_GROUP_CODE_RECORD_FZN_GROUP_CODE_ROW_SIZE_MIN   41u
+#define FZN_GROUP_CODE_RECORD_FZN_GROUP_CODE_ROW_SIZE_MAX   41u
 
 /* INVALIDATION: nothing invalidates a fzn_group_code_row view.
  * Every member has a fixed size, so no write can move another.
@@ -9838,6 +9850,18 @@ static inline uint32_t fzn_group_code_record_fzn_group_code_row_used_get(situ_vi
 static inline void fzn_group_code_record_fzn_group_code_row_used_set(situ_view_t view, uint32_t value)
 {
 	situ_put_be32(situ_base(view) + 33u, (uint32_t)value);
+}
+
+/** fzn_group_code_row.removals : u32  at AbsoluteStatic(0x25)
+ * size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_group_code_record_fzn_group_code_row_removals_get(situ_view_t view)
+{
+	return (uint32_t)(situ_get_be32(situ_base(view) + 37u));
+}
+static inline void fzn_group_code_record_fzn_group_code_row_removals_set(situ_view_t view, uint32_t value)
+{
+	situ_put_be32(situ_base(view) + 37u, (uint32_t)value);
 }
 
 /** How many bytes a whole `fzn_group_code_row` needs, given `have` of them.

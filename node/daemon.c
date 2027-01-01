@@ -34734,8 +34734,9 @@ static size_t group_sync_remote(const uint8_t *sender, const uint8_t *request,
 		if (!own && !fzn_group_is_member(g, owner)
 		    && !(until = group_removal_end(ids[i], g, owner)))
 			continue;
-		/* AND NO GROUP BOTH ARE IN, by a host none lists: its own person's word is wanted. */
-		if (gone && !until && fzn_group_is_member(g, self.owner))
+		/* AND NO GROUP BOTH ARE IN, by a host none lists: its own person's word is wanted. Nor
+		 * one its person took it out of, sec 2275, however another group names it. */
+		if (gone && ((!until && fzn_group_is_member(g, self.owner)) || fzn_group_out(g, sender)))
 			continue;
 		for (k = 0; k < entries && !asked; k++)
 			if (memcmp(request + 3u + k * FZND_GROUP_ENTRY_LEN, ids[i], FZN_GROUP_ID_LEN) == 0)
@@ -34780,7 +34781,8 @@ static size_t group_log_remote(const uint8_t *sender, const uint8_t *request, si
 	    || (!group_owner_of(sender, owner, &own) && !member_host_owner(sender, owner) && !(gone = gone_member_owner(sender, owner)))
 	    || fzn_group_log_get(node_apply.store, ask.group, g) != FZN_GROUP_LOG_OK
 	    || (!own && !fzn_group_is_member(g, owner) && !(until = group_removal_end(ask.group, g, owner)))
-	    || (gone && !until && (!groups_signer(NULL, &self) || fzn_group_is_member(g, self.owner))))
+	    || (gone && !until && (!groups_signer(NULL, &self) || fzn_group_is_member(g, self.owner)))
+	    || (gone && fzn_group_out(g, sender)))
 		return fzn_status_write(reply, reply_cap, FZN_STATUS_DENIED, "groups only to members");
 	if (!(n = fzn_node_groups_read_answer(&node_groups, &ask, until, reply, cap, &behind)))
 		return fzn_status_write(reply, reply_cap, FZN_STATUS_ERROR, "the group did not read");
@@ -49875,23 +49877,68 @@ static int code_box_send(const uint8_t agree[FZN_PREKEY_LEN], const fzn_udp_addr
 	       && send_box(peers_state->udp_fd, to, agree, box, n);
 }
 
-/* `a`'S PERSON LET INTO ITS GROUP by the code open here: NULL, or why not. */
-static const char *code_admit(const fzn_group_ask_t *a, fzn_group_code_open_t *open)
+/* HOW OFTEN somebody comes back by a code who leaves again: each turn is acts in the group's log
+ * that every member keeps for good. */
+#define CODE_LEAVES_MAX 5u
+
+/* THE CODE OPEN HERE for the group held in `g`, sec 2275: ended by somebody being taken out of
+ * the group since it was made, as they have it too and a new key costs nothing. */
+static int code_open(const uint8_t id[FZN_GROUP_ID_LEN], const fzn_group_t *g, fzn_group_code_open_t *open)
+{
+	if (!fzn_group_code_get(node_apply.store, id, open))
+		return 0;
+	if (fzn_node_groups_removals(&node_groups, id, g) <= open->removals)
+		return 1;
+	say(FZN_ENTRY_NOTE, "node/groups", "the code that let people into group %02x%02x%02x%02x is ended: somebody was taken out since it was made",
+	    id[0], id[1], id[2], id[3]);
+	if (!fzn_group_code_end(node_apply.store, id))
+		say(FZN_ENTRY_WARNING, "node/groups", "a group's ended code could not be let go of, and is passed over");
+	return 0;
+}
+
+/* `a`'S PERSON LET INTO ITS GROUP by the code open here: NULL, or why not. WHO THEY ARE TO THE
+ * GROUP COMES BEFORE THE CODE, sec 2275: one let in whose phone dropped off before the answer
+ * was told, the code ended since, that it lets nobody in, and held nothing of a group they
+ * were a member of. It is their own key that says so, so nobody else learns of it. */
+static const char *code_admit(const fzn_group_ask_t *a)
 {
 	/* 7 MiB: allocated at the first call, not static (sec 1826). */
 	static fzn_group_t *g_room;
 	static fzn_contact_device_t own;
 	fzn_group_t *const g = group_room(&g_room);
 	const uint8_t *const who = a->card.host.owner;
+	const uint8_t *const host = fzn_contact_device_key(&a->card.host);
+	fzn_group_code_open_t held, *const open = &held;
+	uint64_t left_at = 0;
+	uint32_t leaves = 0;
 	fzn_group_log_err_t err;
+	const char *why;
+	uint8_t how;
+	size_t k;
 
-	if (!member_here(a->group, g, &own) || !fzn_group_is_admin(g, own.owner))
+	if (!member_here(a->group, g, &own))
+		return fzn_group_code_refuses(NULL, a, wall_clock());
+	for (k = 0; k < g->n_hosts; k++)
+		if (memcmp(g->hosts[k].key, host, FZN_PUBKEY_LEN) == 0 && memcmp(g->hosts[k].owner, who, FZN_PUBKEY_LEN) == 0
+		    && fzn_group_is_member(g, who))
+			return NULL;
+	how = fzn_node_groups_went(&node_groups, a->group, g, who, &left_at, &leaves);
+	if (how == FZN_GROUP_ACT_REMOVE && !fzn_group_is_member(g, who))
+		return "you were taken out of this group: somebody in charge of it has to add you again";
+	why = fzn_group_code_refuses(code_open(a->group, g, open) ? open : NULL, a, wall_clock());
+	if (why)
+		return why;
+	if (!fzn_group_is_admin(g, own.owner))
 		return "whoever made this code is in charge of the group no more: ask for a new one";
 	/* ONE IN ALREADY: an ask sent again, or another device of theirs, which their own bring in. */
 	if (fzn_group_is_member(g, who))
 		return NULL;
-	if (fzn_node_groups_taken_out(&node_groups, a->group, g, who))
-		return "you were taken out of this group: somebody in charge of it has to add you again";
+	/* AN ASK FROM BEFORE THEY LEFT: sent over by whoever recorded it, or by another device of
+	 * theirs that was off meanwhile. Neither is them asking to come back. */
+	if (how && a->asked_at < left_at)
+		return "you have left this group since you asked to join it: use the code again";
+	if (leaves >= CODE_LEAVES_MAX)
+		return "you have left this group too often to come back by a code: somebody in charge of it has to add you";
 	if (contact_device_revoked(&a->card.host) || fzn_group_out(g, fzn_contact_device_key(&a->card.host)))
 		return "this device was taken out by its own person: join from another one of yours";
 	err = fzn_node_groups_add(&node_groups, a->group, who, &a->card.host, 1u);
@@ -49916,10 +49963,8 @@ static void code_asked(const uint8_t *plain, size_t len, const fzn_udp_addr_t *f
 	static uint8_t last[FZN_GROUP_CODE_NONCE_LEN];
 	static uint64_t last_ms;
 	uint8_t bytes[FZN_GROUP_ANSWER_MAX];
-	fzn_group_code_open_t open;
 	const char *why;
 	size_t n;
-	int is_open;
 
 	if (!fzn_group_ask_read(plain, len, contact_id->sign, node_apply.capability, contact_id->pubkey, wall_clock(), &a)) {
 		say(FZN_ENTRY_DEBUG, "node/groups", "an ask by a group's code that is not for this host, or does not hold, is not answered");
@@ -49932,10 +49977,7 @@ static void code_asked(const uint8_t *plain, size_t len, const fzn_udp_addr_t *f
 		return;
 	memcpy(last, a.nonce, sizeof(last));
 	last_ms = mono_ms();
-	is_open = fzn_group_code_get(node_apply.store, a.group, &open);
-	why = fzn_group_code_refuses(is_open ? &open : NULL, &a, wall_clock());
-	if (!why)
-		why = code_admit(&a, &open);
+	why = code_admit(&a);
 	if (why)
 		say(FZN_ENTRY_INFO, "node/groups", "%02x%02x%02x%02x asked by a code to join group %02x%02x%02x%02x and is told: %s",
 		    a.card.host.owner[0], a.card.host.owner[1], a.card.host.owner[2], a.card.host.owner[3], a.group[0], a.group[1], a.group[2],
@@ -50040,7 +50082,10 @@ static int join_tick_one(void *ctx, const fzn_group_join_t *j)
 	memcpy(a.group, j->code.group, FZN_GROUP_ID_LEN);
 	memcpy(a.secret, j->code.secret, sizeof(a.secret));
 	memcpy(a.nonce, j->nonce, sizeof(a.nonce));
-	a.expires_at = wall_clock() + 3600u;
+	a.asked_at = j->asked_at;
+	/* A WEEK, sec 2275: an hour was less than some clocks are wrong by, and such an ask was
+	 * dropped with nobody told. That it was sent before says `asked_at`, not its end. */
+	a.expires_at = wall_clock() + 7u * 86400u;
 	/* A PHONE AT HOME says nowhere that it is reached, and need not: the answer comes back the
 	 * way the ask went, and it asks for the log itself. */
 	if (!own_card(&a.card, (const uint8_t *)j->self, j->self_len, FZN_UDP_DATAGRAM_MAX - FZN_BOX_OVERHEAD - FZN_GROUP_ASK_FIXED - 64u, 1,
@@ -50109,7 +50154,7 @@ static void group_code_tick(void)
 }
 
 /* THE CODE OPEN HERE for group `id` put to the caller, its text made from this host's card of now. */
-static const char *group_code_put(int fd, const uint8_t id[FZN_GROUP_ID_LEN])
+static const char *group_code_put(int fd, const uint8_t id[FZN_GROUP_ID_LEN], const fzn_group_t *g)
 {
 	static uint8_t card_bytes[FZN_CONTACT_CARD_MAX], row[64u + FZN_GROUP_CODE_TEXT_MAX], out[72u + FZN_GROUP_CODE_TEXT_MAX];
 	static char text[FZN_GROUP_CODE_TEXT_MAX];
@@ -50121,7 +50166,7 @@ static const char *group_code_put(int fd, const uint8_t id[FZN_GROUP_ID_LEN])
 
 	memset(&open, 0, sizeof(open));
 	memset(&c, 0, sizeof(c));
-	if (fzn_group_code_get(node_apply.store, id, &open) && wall_clock() < open.expires_at) {
+	if (code_open(id, g, &open) && wall_clock() < open.expires_at) {
 		if (!own_card(&c.card, NULL, 0, CODE_CARD_MAX, 0, card_bytes, &n))
 			return "this device says nowhere that others can reach it, so nobody could ask it: make the code on one that does";
 		memcpy(c.group, id, FZN_GROUP_ID_LEN);
@@ -50166,12 +50211,13 @@ static const char *group_code_ask(int fd, const uint8_t id[FZN_GROUP_ID_LEN], un
 			return "no code could be drawn";
 		open.made_at = wall_clock();
 		open.expires_at = open.made_at + days * 86400u;
+		open.removals = fzn_node_groups_removals(&node_groups, id, g);
 		if (!fzn_group_code_keep(node_apply.store, id, &open))
 			return "the code could not be kept";
 		say(FZN_ENTRY_NOTE, "node/groups", "a code made that lets people into group %02x%02x%02x%02x for %u day(s), in place of any before",
 		    id[0], id[1], id[2], id[3], days);
 	}
-	return group_code_put(fd, id);
+	return group_code_put(fd, id, g);
 }
 
 /* `state` is the message's: 0 looked at, 4 in it already, 5 past its end, else the join's. */
@@ -50241,7 +50287,7 @@ static const char *group_join_given(int fd, int ask, const char *self, size_t se
 	if (self_len && !name_word.name_len && (why = name_choose((const uint8_t *)self, self_len)) != NULL)
 		return why;
 	j.state = FZN_GROUP_JOIN_ASKING;
-	j.asked_at = now;
+	j.asked_at = estate_clock(); /* as the act of leaving is stamped */
 	memcpy(j.self, self_len ? self : name_word.name, self_len ? self_len : name_word.name_len);
 	j.self_len = self_len ? self_len : name_word.name_len;
 	if (!contact_rng_ops->fill(contact_rng_ops->ctx, j.nonce, sizeof(j.nonce)) || !fzn_group_join_keep(node_apply.store, &j))
