@@ -114533,3 +114533,20 @@ segments and file pieces let go of before keep a file each: they are few.
 
 **Tests:** `buckets_test` (rows shared, cut after each write in turn; a store that fails to read; heads moved), `records_test`,
 `persist_file_test`, `live_trimmed_away`. Sabotage: `let-go-*`, `trim-in-no-order`, `load-failed-unsaid`, `heads-never-moved`.
+
+## 2262. A machine's user gets the list of holds a page at a time, whoever asks in text, 2027-01-01 {#hostup-page}
+
+Status:  settled 2027-01-01
+Decides: hostup-page
+
+**A person logged in to a machine who asked what keeps the estate's machines on (sec 1944) got a refusal and no list, once
+eight holds stood.** The node fills its page to what an answer holds; the two hosts' names come after, and the answer is escaped
+once more on its way to a caller in text, which takes 1020 bytes (sec 863). Found by diskcfgd, on a machine named `short`.
+
+**The page is cut at the row that would pass 1000 bytes so escaped, says how many it shows and that there are more, and the next
+is asked for from there**, as with any page. A first row is always given. The bound holds for a caller in binary too: it asks
+twice where it asked once.
+
+*Left:* any other procedure that fills its answer to the last byte meets the same refusal, which names the bound.
+
+**Tests:** `hostup_user_test`. Sabotage: `hostup-page-past-a-caller`, `hostup-page-cut-unsaid`.

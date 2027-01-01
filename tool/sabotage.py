@@ -36221,6 +36221,20 @@ SABOTAGES = [
 		"the files of records let go before sec 2261 stay; live_trimmed_away -- sec 2261",
 	),
 	(
+		"hostup-page-past-a-caller",
+		"node/hostup_user.c",
+		"(kept && page + twice_escaped(out + used, (size_t)w) > FZN_HOSTUP_USER_PAGE_MAX)",
+		"0",
+		"a machine's user asking for the holds gets a refusal and no list once eight stand; hostup_user_test -- sec 2262",
+	),
+	(
+		"hostup-page-cut-unsaid",
+		"node/hostup_user.c",
+		"\t\t\tmore = 1;\n",
+		"",
+		"the holds past a page cut short are on none; hostup_user_test -- sec 2262",
+	),
+	(
 		"machine-named-a-minute-late",
 		"node/daemon.c",
 		"\t\tnext = now + MACHINE_ALONE_MS;\n",

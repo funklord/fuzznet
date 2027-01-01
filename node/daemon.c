@@ -24157,6 +24157,9 @@ static size_t hostup_user_ask(void *ctx, const char *line, char *said, size_t ca
 	return fzn_daemon_local(line, said, cap);
 }
 
+_Static_assert(FZN_HOSTUP_USER_PAGE_MAX <= FZN_DAEMON_CALL_ESCAPED_MAX,
+               "a page of a user's hostup list fits a caller in text");
+
 size_t fzn_daemon_hostup_user(const char *line, size_t len, uid_t uid, fzn_hostup_user_may_t may, void *may_ctx,
                               char *reply, size_t cap)
 {

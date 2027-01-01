@@ -166,6 +166,24 @@ static int whole_key(const char *start, fzn_hostup_user_ask_t ask, void *ctx, ch
 /* `list hostup`'s rows, `TARGET,HOLDER,...`, each with the two hosts' names after it, `-` for
  * one the estate does not name: a key's sixteen digits are what fuzznet keeps, not what a person
  * reads. This host too, which `list sibling` leaves out. */
+/* The bytes `row` is, escaped as the answer to a caller in text is. */
+static size_t twice_escaped(const char *row, size_t len)
+{
+	size_t i, n = 0;
+
+	for (i = 0; i < len; i++) {
+		char out[4];
+		size_t w = 0;
+
+		(void)fzn_escape((const uint8_t *)row + i, 1u, out, sizeof(out), &w);
+		n += w;
+	}
+	return n;
+}
+
+/* NAMED, the rows are longer, and a caller in text takes no more than FZN_HOSTUP_USER_PAGE_MAX
+ * bytes, escaped once more: a page is cut there, says so, and the next is asked for from
+ * there, sec 2262. */
 static size_t named(char *reply, size_t cap, size_t len, fzn_hostup_user_ask_t ask, void *ctx)
 {
 	struct known {
@@ -173,10 +191,10 @@ static size_t named(char *reply, size_t cap, size_t len, fzn_hostup_user_ask_t a
 	} *known = NULL;
 	size_t n_known = 0, i, used, at;
 	char **keys = NULL, err[128], answer[512], value[FZN_HOSTUP_USER_NAME_SHOWN_MAX + 1u], asked[160], *out;
-	const char *row;
-	unsigned long from = 0, shown = 0;
-	int more = 0, skip;
-	size_t n_keys = 0;
+	const char *row, *row_first;
+	unsigned long from = 0, shown = 0, kept = 0;
+	int more = 0, skip, head;
+	size_t n_keys = 0, page, k_head;
 
 	if (!len || len >= cap)
 		return len;
@@ -216,8 +234,10 @@ static size_t named(char *reply, size_t cap, size_t len, fzn_hostup_user_ask_t a
 		free(known);
 		return len;
 	}
+	/* THE HEAD WRITTEN LAST, when it is known how many rows there are: no longer than it was. */
+	row_first = row;
 	used = (size_t)(row - reply);
-	memcpy(out, reply, used);
+	page = twice_escaped(reply, used);
 	while (*row && *row != '\n') {
 		const size_t field = strcspn(row, " \n");
 		const char *names[2] = { "-", "-" }, *id;
@@ -235,17 +255,32 @@ static size_t named(char *reply, size_t cap, size_t len, fzn_hostup_user_ask_t a
 				}
 		}
 		w = snprintf(out + used, cap - used, "%.*s,%s,%s%s", (int)field, row, names[0], names[1], row[field] == ' ' ? " " : "");
-		if (w < 0 || (size_t)w >= cap - used) {
-			free(out);
-			free(known);
-			return len; /* as it came, rather than cut */
+		if (w < 0 || (size_t)w >= cap - used || (kept && page + twice_escaped(out + used, (size_t)w) > FZN_HOSTUP_USER_PAGE_MAX)) {
+			if (!kept) {
+				free(out);
+				free(known);
+				return len; /* as it came, rather than none */
+			}
+			more = 1;
+			break;
 		}
+		page += twice_escaped(out + used, (size_t)w);
 		used += (size_t)w;
+		kept++;
 		row += field;
 		if (*row == ' ')
 			row++;
 	}
-	memcpy(reply, out, used);
+	/* THE ROWS BEGIN WHERE THEY BEGAN, or nearer: the count shown is no larger. */
+	k_head = (size_t)(row_first - reply);
+	head = snprintf(reply, k_head + 1u, "ok %lu %lu %d ", from, kept, more);
+	if (head < 0 || (size_t)head > k_head)
+		head = (int)k_head;
+	used -= k_head;
+	memcpy(reply + head, out + k_head, used);
+	used += (size_t)head;
+	while (used && reply[used - 1u] == ' ')
+		used--;
 	reply[used] = '\0';
 	free(out);
 	free(known);

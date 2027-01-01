@@ -2,6 +2,7 @@
  * asked for it, and what the user is answered -- against a node of this test's own. */
 #define _POSIX_C_SOURCE 200809L
 #include "../hostup_user.h"
+#include "../../local/escape.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -30,6 +31,9 @@ static const char *nas2_name = "\xc3\x85sas%20telefon%2c%20hall";
 static char asked[8][256];
 static int n_asked;
 
+/* Set, so many holds stand, seven to the node's page. */
+static int many;
+
 /* Set, the estate is past one page and the node will not say the second. */
 static int refuse_page;
 
@@ -56,6 +60,17 @@ static size_t node(void *ctx, const char *line, char *said, size_t cap)
 		return (size_t)snprintf(said, cap, "ok absent\n");
 	if (!strcmp(line, FZN_HOSTUP_USER_SWITCH_OFF_ASK))
 		return (size_t)snprintf(said, cap, "ok yes start.conf 1800 0.60 42\n");
+	if (many && !strncmp(line, "list hostup ", 12)) {
+		const int from = atoi(line + 12);
+		const int to = from + 7 < many ? from + 7 : many;
+		size_t at = (size_t)snprintf(said, cap, "ok %d %d %d", from, to - from, to < many);
+		int i;
+
+		for (i = from; i < to; i++)
+			at += (size_t)snprintf(said + at, cap - at, " aaaa100000000000,1111111111111111,%02d_a-reason-of-thirty-eight-letters-yes,"
+			                       "1798761600,3600,0,1798765200", i);
+		return at;
+	}
 	if (!strncmp(line, "list hostup", 11))
 		return (size_t)snprintf(said, cap, "ok 0 2 0 aaaa000000000000,1111111111111111,funk-1000_local,1,2,0,3 "
 		                                   "aaaa100000000000,1111111111111111,funk-1000_local,1,2,0,3\n");
@@ -266,6 +281,30 @@ int main(void)
 	nas2_name = "a%ffb";
 	CHECK(ask("list", reply, sizeof(reply)) && strstr(reply, ",3,-,desk") != NULL, "a name not UTF-8 listed");
 	nas2_name = "\xc3\x85sas%20telefon%2c%20hall";
+	/* A PAGE NO LONGER, NAMED, than a caller in text takes, sec 2262, and every hold on one. */
+	many = 19;
+	{
+		int from = 0, shown = 0, more = 1, pages = 0, at = 0, in_order = 1, fits = 1;
+
+		while (more && pages++ < 20) {
+			char line[32], escaped[FZN_HOSTUP_USER_PAGE_MAX], *row;
+			size_t w = 0;
+			int had = 0;
+
+			(void)snprintf(line, sizeof(line), "list %d", from);
+			n = ask(line, reply, sizeof(reply));
+			if (!n || sscanf(reply, "ok %*d %d %d", &shown, &more) != 2 || shown < 1)
+				break;
+			fits &= fzn_escape((const uint8_t *)reply, n, escaped, sizeof(escaped), &w) == n && reply[n - 1u] != ' ';
+			for (row = strstr(reply, "aaaa1"); row; row = strstr(row + 1, "aaaa1"), had++)
+				in_order &= atoi(row + 34) == at++ && strstr(row, ",\xc3\x85sas%20telefon%2c%20hall,desk") != NULL;
+			in_order &= had == shown;
+			from += shown;
+		}
+		CHECK(fits && in_order && at == many && !more && pages == 4,
+		      "a page is longer than a caller in text takes, ends in a space, or a hold is on none");
+	}
+	many = 0;
 	CHECK(!strncmp(ask("list x", reply, sizeof(reply)) ? reply : "", "malformed", 9), "a list from a word taken");
 	test_switch_off_word();
 	test_carries_counts_the_way_off();

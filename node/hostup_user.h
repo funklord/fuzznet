@@ -10,7 +10,8 @@
  *     get MACHINE                  as `get hostup`
  *     list [FROM]                  as `list hostup`, each row with the two hosts' names after it,
  *                                  `ROW,TARGET_NAME,HOLDER_NAME`, `-` for a host the estate does
- *                                  not name
+ *                                  not name; as many rows as fit FZN_HOSTUP_USER_PAGE_MAX, MORE
+ *                                  1 where there are others, to be asked for from FROM + SHOWN
  *     switch-off                   whether the program serving this machine's store switches the
  *                                  machine off, sec 2070: `ok yes BY IDLE VERSION PID`, `ok no -
  *                                  IDLE VERSION PID`, or `ok unknown` where its face says nothing
@@ -47,6 +48,10 @@
  * escaped, three bytes for each. */
 #define FZN_HOSTUP_USER_NAME_MAX 64u
 #define FZN_HOSTUP_USER_NAME_SHOWN_MAX (3u * FZN_HOSTUP_USER_NAME_MAX)
+
+/* A PAGE OF `list`, escaped once more, as a procedure's answer is for a caller in text: under
+ * FZN_DAEMON_CALL_ESCAPED_MAX, 1020, past which such a caller gets a refusal and no list. */
+#define FZN_HOSTUP_USER_PAGE_MAX 1000u
 
 typedef enum fzn_hostup_user_kind {
 	FZN_HOSTUP_USER_READ = 0, /* get, list */
