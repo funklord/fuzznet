@@ -268,6 +268,12 @@ struct fzn_group_act_hosts size=1..1572889
   @0x0000   1         u8         count  max=24
   @0x0001   0..1572888 fzn_group_act_host entries  sized-by=count
 
+struct fzn_group_contact_ask size=5..8196
+  @0x0000   1         u8         cmd  must_eq=13
+  @0x0001   1         u8         subcmd  must_eq=82
+  @0x0002   2         u16        request_len  big min=1 max=8192
+  @0x0004   1..8192   u8         request  sized-by=request_len
+
 struct fzn_group_log_ask size=80..908
   @0x0000   1         u8         cmd  must_eq=13
   @0x0001   1         u8         subcmd  must_eq=75

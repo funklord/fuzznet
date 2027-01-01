@@ -2760,6 +2760,7 @@ static int rest_contacts_row(const uint8_t *msg, size_t len, uint8_t op, situ_vi
 	case FZN_CONTACTS_LOCAL_OP_SHARE_ROW: return fzn_contacts_local_message_body_share_row_view(v, b) == SITU_OK;
 	case FZN_CONTACTS_LOCAL_OP_CARD_ROW: return fzn_contacts_local_message_body_card_row_view(v, b) == SITU_OK;
 	case FZN_CONTACTS_LOCAL_OP_HOST_ROW: return fzn_contacts_local_message_body_host_row_view(v, b) == SITU_OK;
+	case FZN_CONTACTS_LOCAL_OP_GROUP_WITH: return fzn_contacts_local_message_body_group_with_view(v, b) == SITU_OK;
 	case FZN_CONTACTS_LOCAL_OP_PICTURE_ROW: return fzn_contacts_local_message_body_picture_row_view(v, b) == SITU_OK;
 	case FZN_CONTACTS_LOCAL_OP_PICTURE_PART: return fzn_contacts_local_message_body_picture_part_view(v, b) == SITU_OK;
 	default: return 0;
@@ -8537,6 +8538,71 @@ int fzn_rpc_picture_get(fzn_rpc_t *c, const uint8_t key[32], uint8_t *out, size_
 	if (rc != FZN_RPC_OK) return rc;
 	if (p.got != p.total) return unreadable(c);
 	*len = p.got;
+	return FZN_RPC_OK;
+}
+
+/* A GROUP'S MEMBER ASKED TO BE A CONTACT, and the groups shared with somebody, sec 2266. */
+static int member_ask_unknown(fzn_rpc_t *c) {
+	return node_unasked(c, FZN_RPC_ERR_UNKNOWN_MSG_TYPE, "this fuzznet is too old to ask a group's member to be a contact");
+}
+
+int fzn_rpc_member_ask(fzn_rpc_t *c, const uint8_t group[32], const uint8_t member[32], const char *name, size_t name_len,
+                       const char *self, size_t self_len) {
+	uint8_t ask[2 + 64 + 2 + 2 * FZN_RPC_PEER_NAME_MAX];
+	uint32_t wrote = 0;
+	int text = 0;
+	if (!group || !member || !name || (self_len && !self)) return encode_failed(c);
+	if (!node_name_ok(name, name_len) || (self_len && !node_name_ok(self, self_len)))
+		return node_unasked(c, FZN_RPC_ERR_INVALID_PEER_NAME, fzn_contact_err_str(FZN_CONTACT_ERR_NAME));
+	const int free_rc = node_name_is_free(c, name, name_len, member);
+	if (free_rc != FZN_RPC_OK) return free_rc;
+	ask[0] = FZN_CMD_CONTACTS;
+	ask[1] = FZN_CONTACTS_LOCAL_OP_MEMBER_ASK;
+	if (fzn_contacts_local_member_ask_build(ask + 2, sizeof ask - 2, group, member, (const uint8_t *)name, (uint32_t)name_len,
+	                                        (const uint8_t *)self, (uint32_t)self_len, &wrote) != SITU_OK)
+		return encode_failed(c);
+	const int rc = rest_ask(c, ask, 2u + wrote, NULL, NULL, &text);
+	return text ? member_ask_unknown(c) : rc;
+}
+
+struct with_rows {
+	fzn_rpc_group_with_t *row;
+	size_t n, cap;
+};
+
+static int with_row(void *ctx, const uint8_t *msg, size_t len) {
+	struct with_rows *w = ctx;
+	situ_view_t b;
+	if (!rest_contacts_row(msg, len, FZN_CONTACTS_LOCAL_OP_GROUP_WITH, &b)) return 0;
+	if (w->n == w->cap) {
+		const size_t cap = w->cap ? w->cap * 2 : 8;
+		fzn_rpc_group_with_t *more = realloc(w->row, cap * sizeof *more);
+		if (!more) return 0;
+		w->row = more;
+		w->cap = cap;
+	}
+	fzn_rpc_group_with_t *r = &w->row[w->n++];
+	memcpy(r->id, fzn_contacts_local_group_with_group_ptr(b), 32);
+	snprintf(r->name, sizeof r->name, "%.*s", (int)fzn_contacts_local_group_with_name_len(b),
+	         (const char *)fzn_contacts_local_group_with_name_ptr(b));
+	return 1;
+}
+
+int fzn_rpc_groups_with(fzn_rpc_t *c, const uint8_t key[32], fzn_rpc_group_with_t **out, size_t *count) {
+	uint8_t ask[2 + 32] = {FZN_CMD_CONTACTS, FZN_CONTACTS_LOCAL_OP_GROUPS_WITH};
+	struct with_rows w = {NULL, 0, 0};
+	int text = 0;
+	if (!key || !out || !count) return encode_failed(c);
+	*out = NULL;
+	*count = 0;
+	memcpy(ask + 2, key, 32);
+	const int rc = rest_ask(c, ask, sizeof ask, with_row, &w, &text);
+	if (text || rc != FZN_RPC_OK) {
+		free(w.row);
+		return text ? member_ask_unknown(c) : rc;
+	}
+	*out = w.row;
+	*count = w.n;
 	return FZN_RPC_OK;
 }
 

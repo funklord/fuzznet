@@ -171,4 +171,11 @@ fzn_group_act_err_t fzn_group_act_host_at(const fzn_group_act_t *a, size_t i, fz
 fzn_group_act_err_t fzn_group_act_hash(const fzn_group_act_t *a, const fzn_hash_ops_t *hash,
                                        uint8_t out[32]);
 
+/* A CONTACT REQUEST CARRIED TO A MEMBER, sec 2266, in the group's round: `request` the signed
+ * request's bytes (node/contact_request.h). Its length, or 0; and read, its bytes within
+ * `msg`, 1 or 0. */
+#define FZN_GROUP_CONTACT_ASK_HEAD 4u
+size_t fzn_group_contact_ask(const uint8_t *request, size_t request_len, uint8_t *out, size_t cap);
+int fzn_group_contact_ask_read(const uint8_t *msg, size_t len, const uint8_t **request, size_t *request_len);
+
 #endif /* FZN_NODE_GROUP_ACT_H */

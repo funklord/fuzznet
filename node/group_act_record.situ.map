@@ -293,6 +293,12 @@ struct fzn_group_act_hosts size=1..1572889 access=Sequential mutate=Shifting rep
   fzn_group_act_hosts.entries[].len      offset=FrameStatic(0x00) size=Fixed(2) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
   fzn_group_act_hosts.entries[].entry    offset=FrameStatic(0x02) size=Bounded(0, 65535) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
 
+struct fzn_group_contact_ask size=5..8196 mutate=Shifting repr=ValueConverted atomic=NonAtomic
+  fzn_group_contact_ask.cmd              offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_group_contact_ask.subcmd           offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  fzn_group_contact_ask.request_len      offset=AbsoluteStatic(0x02) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
+  fzn_group_contact_ask.request          offset=AbsoluteStatic(0x04) size=Bounded(1, 8192) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+
 struct fzn_group_log_ask size=80..908 mutate=Shifting repr=ValueConverted atomic=NonAtomic
   fzn_group_log_ask.cmd                  offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
   fzn_group_log_ask.subcmd               offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord

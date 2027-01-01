@@ -248,6 +248,31 @@ static void test_fzn_group_picture_bytes_one(void **state)
 	situ_check_bytes(buf, vector_fzn_group_picture_bytes_one, sizeof(buf));
 }
 
+/* fzn_group_contact_ask / one */
+static const uint8_t vector_fzn_group_contact_ask_one[8u] = {
+	0x0D, 0x52, 0x00, 0x04, 0x01, 0x02, 0x03, 0x04,
+};
+
+static void test_fzn_group_contact_ask_one(void **state)
+{
+	uint8_t     buf[8u];
+	situ_msg_t  msg;
+	situ_view_t view;
+
+	(void)state;
+	memcpy(buf, vector_fzn_group_contact_ask_one, sizeof(buf));
+	situ_msg_init(&msg, buf, 8u);
+	situ_check_eq(fzn_group_act_record_fzn_group_contact_ask_view(&msg, 0, 8u, &view), SITU_OK);
+	situ_check_eq(fzn_group_act_record_fzn_group_contact_ask_validate(view), SITU_OK);
+
+	/* Every value written back through its own setter must reproduce the
+	 * bytes it came from. This is what catches a layout change. */
+	fzn_group_act_record_fzn_group_contact_ask_cmd_set(view, fzn_group_act_record_fzn_group_contact_ask_cmd_get(view));
+	fzn_group_act_record_fzn_group_contact_ask_subcmd_set(view, fzn_group_act_record_fzn_group_contact_ask_subcmd_get(view));
+	fzn_group_act_record_fzn_group_contact_ask_request_len_set(&msg, view, fzn_group_act_record_fzn_group_contact_ask_request_len_get(view));
+	situ_check_bytes(buf, vector_fzn_group_contact_ask_one, sizeof(buf));
+}
+
 int main(void)
 {
 	const struct situ_check_case tests[] = {
@@ -256,6 +281,7 @@ int main(void)
 		situ_check_case(test_fzn_group_log_part_two),
 		situ_check_case(test_fzn_group_picture_ask_one),
 		situ_check_case(test_fzn_group_picture_bytes_one),
+		situ_check_case(test_fzn_group_contact_ask_one),
 	};
 
 	return situ_check_run(tests, sizeof tests / sizeof tests[0], "tests");

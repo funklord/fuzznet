@@ -114635,3 +114635,37 @@ the code and not pinned by a test: such a host has no way to learn the hash.
 **Tests:** `group_log_test`, `groups_test`, `person_picture_test`, `rpc_test`, `group_view_test`, `conversations_view_test`,
 `conversation_view_test`, `call_view_test`, and `live_group_picture`. Sabotage: `group-picture-*`, `gui-group-picture-*`,
 `gui-group-row-keeps-its-mark`, `gui-group-head-keeps-nothing`, `gui-group-call-by-its-ringer`.
+
+## 2266. Somebody in a group who is no contact, asked to be one from the group, 2027-01-01 {#member-asked}
+
+Status:  settled 2027-01-01
+Decides: member-asked
+
+**Two people who met in a group could not become contacts by it.** Each saw the other as a key, and had to ask a third to pass
+a card between them, where every other program has it a press away. The group already knows all a card holds: whose each
+device is, the proof, and where it is.
+
+- **Asked from the member's row**: `group_view` has *Ask to be a contact...* on one who is none, with two lines to type: what
+  this user calls them, and the name this user gives, without which they would read a key. `group-ask-contact` is the command.
+- **The same request as a card makes** (sec 619), to the host of theirs that says where it is, if one does, **and to each of
+  their hosts in the groups round**: signed for that host, under the pairing the two already have, GROUPS subcommand 82. So it
+  reaches a phone at home that says no address, and every device they may look at. One that took it is told again hourly at
+  most, until they answer. Only a host the group lists may carry one, and only its own person's.
+- **A card within such a request may say nowhere**, where a phone at home asks: the two hosts meet in the group's round. A card
+  given to somebody may not, nor a request that came by itself.
+- **Answered on one device, it is gone from the others**: the contact comes by the estate, and the request waiting there is let
+  go.
+- **Who asks is said**: the request reads *They are in kin with you*, and `peer-request-list` the same, by `groups_with`.
+- **While they have not answered** they stand in the group by the name given, *asked to be a contact*.
+
+*Rejected:* asking without being asked, as a program that makes contacts of a group's members does: being in a group with
+somebody is no reason to let them call. Passing the request through the member who knows both: they would learn of it.
+
+*Measured* in `live_member_contact`, on one machine: on a phone and a tablet within 2 s of being asked.
+
+*Left:* a request refused on one device waits on the others until it is refused there or runs out. That a host may carry its
+own person's request alone is read in the code, and not pinned by a test.
+
+**Tests:** `contact_card_test`, `group_log_test`, `rpc_test`, `group_view_test`, `contacts_view_test`, and
+`live_member_contact`. Sabotage: `member-ask-*`, `rpc-groups-with-unread`, `rpc-member-ask-old-node-unsaid`,
+`gui-member-ask-*`, `gui-member-asked-reads-as-a-contact`, `gui-request-says-no-group`.

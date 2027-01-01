@@ -10068,6 +10068,9 @@ endif
 	@TMPDIR=/dev/shm timeout 900 python3 tool/live_picture.py $(BUILD_DIR)/faults/fuzznetd
 	@$(if $(GROUPS_ON),TMPDIR=/dev/shm timeout 840 python3 tool/live_group_picture.py $(FUZZNETD),echo \
 	  "livecheck: a group's picture SKIPPED -- this build has no groups")
+	@# A MEMBER WHO IS NO CONTACT ASKED TO BE ONE, sec 2266.
+	@$(if $(GROUPS_ON),TMPDIR=/dev/shm timeout 900 python3 tool/live_member_contact.py $(FUZZNETD) $(BUILD_DIR)/fuzznet,echo \
+	  "livecheck: a member asked to be a contact SKIPPED -- this build has no groups")
 	@timeout 240 python3 tool/live_store_trouble.py $(FUZZNETD)
 	@timeout 240 python3 tool/live_full_disk.py $(FUZZNETD) $(BUILD_DIR)/fuzznet
 	@timeout 300 python3 tool/live_preset.py $(FUZZNETD) $(BUILD_DIR)/fuzznet

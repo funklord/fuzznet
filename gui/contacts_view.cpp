@@ -40,6 +40,7 @@
 #include <QHash>
 #include <QSet>
 #include <QLabel>
+#include <QMap>
 #include <QLineEdit>
 #include <QPushButton>
 #include <QResizeEvent>
@@ -56,6 +57,7 @@ struct fzn_contacts_view::keys {
 	QVector<QByteArray> contact; /* each contact's user key, 32 bytes */
 	QVector<uint8_t> state;      /* each contact's fzn_rpc_contact_state_t */
 	QVector<QByteArray> request; /* each request's host key, 32 bytes */
+	QMap<QByteArray, QStringList> with; /* the groups shared with each asker, once read */
 	QHash<QByteArray, quint64> checked; /* since when, by a contact's key (sec 1873) */
 	QSet<QByteArray> waiting; /* whom this user asked and who had not answered at the last look */
 };
@@ -108,6 +110,7 @@ static QTableWidget *table(QWidget *parent, const QStringList &heads)
 fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent)
     : QWidget(parent), m_rpc(new fzn_gui_rpc), m_aside(new fzn_ask_aside(this, ask, ask_ctx)),
       m_faces(new fzn_faces(this, ask, ask_ctx, [this]() { draw_faces(); })), m_giving(new fzn_ask_aside(this, ask, ask_ctx)),
+      m_with(new fzn_ask_aside(this, ask, ask_ctx)),
       m_keys(new keys)
 {
 	/* TOLD WHEN A HOST PINS THE LAYOUT, sec 1580. */
@@ -430,6 +433,7 @@ fzn_contacts_view::~fzn_contacts_view()
 	delete m_reader;
 	delete m_aside;
 	delete m_faces;
+	delete m_with;
 	delete m_giving;
 	delete m_keys;
 	delete m_rpc;
@@ -704,6 +708,11 @@ QString fzn_contacts_view::request_detail(int row) const
 	const QString said = tr("%1%2. Their key: %3").arg(when, from.isEmpty() ? QString() : tr(" from %1").arg(from),
 	                                                    groups.join(QLatin1Char(' ')));
 	QStringList all(said);
+	/* WHO THEY MAY BE, sec 2266: a request sent from a group comes from a key nobody gave this
+	 * user, and the groups the two are in are all there is to know them by. */
+	const QStringList with = m_keys->with.value(m_keys->request.at(row));
+	if (!with.isEmpty())
+		all << tr("They are in %1 with you.").arg(with.join(tr(", ")));
 	/* THEY SAY YOU ARE CONTACTS ALREADY, sec 2192: how that can be, and that it is no proof. */
 	if (cell && cell->data(Qt::UserRole + 2).toInt())
 		all << tr("They say that you are contacts already. That can be so where this device came back from a backup "
@@ -947,6 +956,7 @@ bool fzn_contacts_view::refresh()
 		}
 		m_keys->request.append(QByteArray((const char *)r->requester_host_pubkey, 32));
 	}
+	read_groups_with();
 	free(list.entries);
 	say(list.count || pending->count ? QString() : tr("No contacts yet."));
 	delete pending;
@@ -1058,6 +1068,46 @@ void fzn_contacts_view::approve_state()
 	m_approve->setToolTip(why.isEmpty() ? QString() : fzn_plain_tip(why));
 	m_approve_why->setText(why);
 	m_approve_why->setVisible(!why.isEmpty());
+}
+
+/* THE GROUPS SHARED WITH EACH ASKER, in binary alone and so beside the window: read with every
+ * look, as one of them may be newer than the request, and few ask at a time; said on the request chosen where its words stand as they were. */
+void fzn_contacts_view::read_groups_with()
+{
+	const QVector<QByteArray> want = m_keys->request;
+
+	for (const QByteArray &key : m_keys->with.keys())
+		if (!m_keys->request.contains(key))
+			m_keys->with.remove(key);
+	if (want.isEmpty() || m_with->busy())
+		return;
+	const auto pointed = m_faces->point();
+	(void)m_with->start([this, want, pointed](fzn_gui_rpc *rpc) -> std::function<void()> {
+		QMap<QByteArray, QStringList> read;
+
+		pointed(rpc);
+		for (const QByteArray &key : want) {
+			fzn_rpc_group_with_t *rows = nullptr;
+			size_t n = 0;
+			QStringList names;
+
+			if (fzn_rpc_groups_with(&rpc->c, (const uint8_t *)key.constData(), &rows, &n) != FZN_RPC_OK)
+				break; /* asked again with the next look */
+			for (size_t i = 0; i < n; i++)
+				names << QString::fromUtf8(rows[i].name);
+			free(rows);
+			read.insert(key, names);
+		}
+		return [this, read]() {
+			const int row = m_requests->currentRow();
+			const QString was = request_detail(row);
+
+			for (auto it = read.constBegin(); it != read.constEnd(); ++it)
+				m_keys->with.insert(it.key(), it.value());
+			if (!was.isEmpty() && m_status->text().startsWith(was) && request_detail(row) != was)
+				say(request_detail(row) + m_status->text().mid(was.size()));
+		};
+	});
 }
 
 void fzn_contacts_view::select_request(int row)

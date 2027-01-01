@@ -104,7 +104,7 @@ fzn_contact_request_err_t fzn_contact_request_decode(const uint8_t *bytes, size_
 	situ_msg_init(&m, (uint8_t *)(uintptr_t)bytes, (uint32_t)len);
 	if (fzn_contact_request_record_fzn_contact_request_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
 	    || fzn_contact_request_record_fzn_contact_request_validate(v) != SITU_OK
-	    || fzn_contact_card_decode(fzn_contact_request_record_fzn_contact_request_card_ptr(v),
+	    || fzn_contact_card_decode_carried(fzn_contact_request_record_fzn_contact_request_card_ptr(v),
 	                               fzn_contact_request_record_fzn_contact_request_card_len_get(v), &out->card)
 	               != FZN_CONTACT_CARD_OK)
 		return FZN_CONTACT_REQUEST_ERR_SHAPE;
@@ -422,7 +422,7 @@ fzn_contact_request_err_t fzn_contact_asked_get(const fzn_persist_ops_t *store,
 		return FZN_CONTACT_REQUEST_ERR_ABSENT;
 	card_len = fzn_get_be16(bytes + 1);
 	if (len < 3u + card_len
-	    || fzn_contact_card_decode(bytes + 3, card_len, &out->card) != FZN_CONTACT_CARD_OK
+	    || fzn_contact_card_decode_carried(bytes + 3, card_len, &out->card) != FZN_CONTACT_CARD_OK
 	    || fzn_contact_request_decode(bytes + 3 + card_len, len - 3u - card_len, &out->request)
 	               != FZN_CONTACT_REQUEST_OK
 	    || memcmp(out->card.host.owner, root, FZN_PUBKEY_LEN) != 0)

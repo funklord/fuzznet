@@ -47,6 +47,8 @@
 /* WHAT THE PERSON READS THEM AS: the name, or the key's first 16 digits, as
  * their lines are signed. */
 #define ROLE_SAID (Qt::UserRole + 2)
+/* ONE WHO IS NO CONTACT, whom this user may ask to be one. */
+#define ROLE_STRANGER (Qt::UserRole + 3)
 
 static QString failed_words(const fzn_gui_rpc *r)
 {
@@ -91,6 +93,41 @@ fzn_group_view::fzn_group_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 			(void)set_picture(path);
 	});
 	connect(m_picture_clear, &QPushButton::clicked, [this]() { (void)clear_picture(); });
+	/* A CONTACT, sec 2266: of anybody in the group, admin or not. */
+	m_contact_ask = new QPushButton(tr("Ask to be a contact..."), this);
+	m_contact_ask->setToolTip(tr("Ask this member to be your contact; they answer from their requests"));
+	m_contact_row = new QWidget(this);
+	m_contact_name = new QLineEdit(m_contact_row);
+	m_contact_name->setPlaceholderText(tr("What you call them"));
+	m_contact_name->setAccessibleName(tr("What you call them"));
+	m_contact_self = new QLineEdit(m_contact_row);
+	m_contact_self->setPlaceholderText(tr("Your name, as they read it"));
+	m_contact_self->setAccessibleName(tr("Your name, as they read it"));
+	auto *contact_send = new QPushButton(tr("Ask"), m_contact_row);
+	auto *contact_leave = new QPushButton(tr("Cancel"), m_contact_row);
+	/* THE NAME'S ROW HAS ONE TOO. */
+	contact_send->setAccessibleName(tr("Ask to be a contact"));
+	contact_leave->setAccessibleName(tr("Cancel asking"));
+	{
+		auto *asking = new QVBoxLayout(m_contact_row);
+		auto *buttons = new qtkit_flow_layout(nullptr, -1, 6, 6);
+
+		fzn_no_margins(asking);
+		asking->addWidget(m_contact_name);
+		asking->addWidget(m_contact_self);
+		buttons->addWidget(contact_send);
+		buttons->addWidget(contact_leave);
+		asking->addLayout(buttons);
+	}
+	m_contact_row->hide();
+	qtkit_enter_key(m_contact_name, Qt::EnterKeyNext);
+	qtkit_enter_key(m_contact_self, Qt::EnterKeySend);
+	connect(m_contact_ask, &QPushButton::clicked, [this]() { ask_contact(); });
+	connect(contact_send, &QPushButton::clicked,
+	        [this]() { send_contact_ask(m_members->currentRow(), m_contact_name->text(), m_contact_self->text()); });
+	connect(m_contact_name, &QLineEdit::returnPressed, [this]() { fzn_type_here(m_contact_self); });
+	connect(m_contact_self, &QLineEdit::returnPressed, contact_send, &QPushButton::click);
+	connect(contact_leave, &QPushButton::clicked, [this]() { show_contact_ask(false); });
 	m_name_row = new QWidget(this);
 	m_name = new QLineEdit(m_name_row);
 	m_name->setPlaceholderText(tr("The group's new name"));
@@ -129,6 +166,7 @@ fzn_group_view::fzn_group_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	member_row->addWidget(m_remove);
 	member_row->addWidget(m_make_admin);
 	member_row->addWidget(m_unmake_admin);
+	member_row->addWidget(m_contact_ask);
 	auto *col = new QVBoxLayout(this);
 	auto *head = new QHBoxLayout;
 	head->addWidget(m_picture);
@@ -136,6 +174,7 @@ fzn_group_view::fzn_group_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	col->addLayout(head);
 	col->addWidget(m_members, 1);
 	col->addLayout(member_row);
+	col->addWidget(m_contact_row);
 	col->addWidget(m_taken_note);
 	col->addWidget(m_take_out, 0, Qt::AlignLeft);
 	col->addWidget(m_unsealable_note);
@@ -330,6 +369,7 @@ void fzn_group_view::set_group(const QString &name)
 		m_unsealable_said.clear();
 		m_id.clear();
 		show_naming(false);
+		show_contact_ask(false);
 		enable();
 	}
 	m_group = name;
@@ -374,9 +414,30 @@ bool fzn_group_view::refresh()
 	 * call says a roster wants it; a node that cannot say leaves the rows
 	 * unmarked. */
 	const bool watered = fzn_rpc_group_water(&m_rpc->c, group.constData(), (size_t)group.size(), &show) == FZN_RPC_OK;
+	/* THE LINES TYPED INTO STAND while the rows are written anew, and are judged once the
+	 * place is back: let go last, so after it. */
+	struct filling {
+		fzn_group_view *v;
+		explicit filling(fzn_group_view *view) : v(view) { v->m_filling = true; }
+		~filling()
+		{
+			v->m_filling = false;
+			v->judge_contact_ask();
+		}
+	} hold(this);
 	qtkit_keep_place member_place(m_members, 0, ROLE_NAME);
 	m_members->clear();
 	QSet<QString> in;
+	/* WHO WAS ASKED TO BE A CONTACT and has not answered: named here by this user already, and
+	 * a contact only once they say yes. Asked apart; a node that cannot say leaves them unmarked. */
+	QSet<QByteArray> waiting;
+	{
+		static fzn_rpc_contact_asked_list_resp_t sent;
+
+		if (fzn_rpc_contact_asked_list(&m_rpc->c, &sent) == FZN_RPC_OK)
+			for (i = 0; i < sent.count; i++)
+				waiting.insert(QByteArray((const char *)sent.entries[i].root_pubkey, 32));
+	}
 	for (i = 0; i < show.member_count; i++) {
 		const fzn_rpc_group_member_entry_t *m = &show.members[i];
 		QString name = QString::fromUtf8(m->name, (int)m->name_len);
@@ -389,6 +450,8 @@ bool fzn_group_view::refresh()
 		                                 : tr("%1 %2").arg(QString::fromUtf8(fzn_rpc_group_nameless_label(&show, i)), key.left(16));
 		if (m->admin)
 			said += tr(" (admin)");
+		if (!you && !name.isEmpty() && waiting.contains(QByteArray((const char *)m->root_pubkey, 32)))
+			said += tr(" -- asked to be a contact");
 		/* THE HOST'S BADGE, sec 1549 -- where a member is, from its own
 		 * source (fuzzypickles' Nearby), as the conversations list's
 		 * (sec 1232); dimmed when stale. */
@@ -407,6 +470,7 @@ bool fzn_group_view::refresh()
 		item->setData(ROLE_NAME, you ? QString() : !name.isEmpty() ? name : key);
 		item->setData(ROLE_SAID, you ? QString() : !name.isEmpty() ? name : tr("the member %1").arg(key.left(16)));
 		item->setData(ROLE_ADMIN, (bool)m->admin);
+		item->setData(ROLE_STRANGER, !you && name.isEmpty());
 		/* THIS PERSON'S OWN PICTURE beside "you", kept by the key of no one. */
 		fzn_faces::of_row(item, name, you ? fzn_faces::own() : QByteArray((const char *)m->root_pubkey, 32));
 		if (!badge.isEmpty() && stale)
@@ -513,6 +577,7 @@ void fzn_group_view::enable()
 	m_earlier->setEnabled(m_admin && m_earlier_known);
 	m_leave->setEnabled(!m_group.isEmpty());
 	m_name_ask->setEnabled(m_admin);
+	judge_contact_ask();
 	draw_faces();
 	if (!m_admin && !m_name_row->isHidden())
 		show_naming(false);
@@ -654,6 +719,88 @@ void fzn_group_view::ask_name()
 	m_name->selectAll();
 	show_naming(true);
 	fzn_type_here(m_name);
+}
+
+bool fzn_group_view::contact_ask_offered(int row) const
+{
+	QListWidgetItem *item = row >= 0 ? m_members->item(row) : nullptr;
+
+	return item && item->data(ROLE_STRANGER).toBool() && m_id.size() == 32;
+}
+
+/* THE LINES ARE FOR THE MEMBER THEY WERE OPENED ON, and no other. */
+void fzn_group_view::judge_contact_ask()
+{
+	const int row = m_members->currentRow();
+
+	if (m_filling)
+		return;
+	show_contact_ask(!m_contact_row->isHidden() && contact_ask_offered(row)
+	                 && m_contact_of == m_members->item(row)->data(ROLE_NAME).toByteArray());
+}
+
+void fzn_group_view::show_contact_ask(bool on)
+{
+	m_contact_row->setVisible(on);
+	m_contact_ask->setVisible(!on && contact_ask_offered(m_members->currentRow()));
+}
+
+void fzn_group_view::ask_contact()
+{
+	const int row = m_members->currentRow();
+
+	if (!contact_ask_offered(row))
+		return;
+	m_contact_of = m_members->item(row)->data(ROLE_NAME).toByteArray();
+	m_contact_name->clear(); /* the last one's; the name this user gives itself stays */
+	show_contact_ask(true);
+	fzn_type_here(m_contact_name);
+}
+
+/* IN BINARY ALONE, so beside the window as the group's picture is. */
+bool fzn_group_view::send_contact_ask(int row, const QString &name, const QString &self)
+{
+	if (!contact_ask_offered(row))
+		return false;
+	const QString called = name.trimmed(), me = self.trimmed(), group = m_group;
+	if (called.isEmpty()) {
+		fzn_type_here(m_contact_name);
+		m_status->setText(tr("Say what you call them: the group knows them by a key alone."));
+		return false;
+	}
+	/* NO NAME GIVEN, they would read a key and not know who asks. */
+	if (me.isEmpty()) {
+		fzn_type_here(m_contact_self);
+		m_status->setText(tr("Give your own name too: it is how they know who asks."));
+		return false;
+	}
+	const QByteArray key = QByteArray::fromHex(m_members->item(row)->data(ROLE_NAME).toByteArray()), id = m_id;
+	const QByteArray local = called.toUtf8(), mine = me.toUtf8();
+	const auto pointed = m_faces->point();
+	if (key.size() != 32)
+		return false;
+	const bool begun = m_giving->start([this, key, id, local, mine, called, group, pointed](fzn_gui_rpc *rpc) -> std::function<void()> {
+		QString why;
+
+		pointed(rpc);
+		if (fzn_rpc_member_ask(&rpc->c, (const uint8_t *)id.constData(), (const uint8_t *)key.constData(), local.constData(),
+		                       (size_t)local.size(), mine.constData(), (size_t)mine.size())
+		    != FZN_RPC_OK)
+			why = tr("%1 was not asked: %2").arg(called, failed_words(rpc));
+		return [this, why, called, group]() {
+			if (!why.isEmpty()) {
+				m_status->setText(why);
+				return;
+			}
+			show_contact_ask(false);
+			refresh();
+			m_status->setText(tr("Asked %1 to be a contact; they answer from their requests.").arg(called));
+			if (m_members_changed)
+				m_members_changed(group);
+		};
+	});
+	m_status->setText(begun ? tr("Asking %1...").arg(called) : tr("One thing is still on its way: try again in a moment."));
+	return begun;
 }
 
 /* THE GROUP BY ITS ID AMONG THIS USER'S, under another name than it had

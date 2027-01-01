@@ -63,6 +63,8 @@ static char first[128], last[128];
 /* BOB'S PHONE, SEC 2052: 0 the group lists no such host, 1 listed though bob took it
  * out, 2 taken out of the group. */
 static int phone;
+/* WHO THIS USER ASKED TO BE A CONTACT, sec 2266: a list asked reply, or none. */
+static char asked_contact[200];
 /* FAMILY GIVEN ANOTHER NAME, sec 2142: what it is called at the node. */
 static char called[40] = "family";
 
@@ -75,6 +77,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		strncat(asked, line, sizeof asked - strlen(asked) - 2);
 		strcat(asked, "\n");
 	}
+	if (!strncmp(line, "list asked", 10))
+		return asked_contact[0] ? (size_t)snprintf(reply, cap, "%s\n", asked_contact) : (size_t)snprintf(reply, cap, "ok 0\n");
 	if (!strcmp(line, "get identity"))
 		return (size_t)snprintf(reply, cap, "ok " SELF " " SELF "\n");
 	/* COUNTS (node/groups.c): this host wrote 5 lines; bob holds 5, dan 3. */
@@ -587,6 +591,62 @@ int main(int argc, char **argv)
 			CHECK(w.clear_picture() && picture_until([&]() { return w.picture().isEmpty() && !shown->isVisible(); }) && !away->isVisible()
 			              && pictures.at(family).isEmpty() && w.status() == "family has no picture now.",
 			      "the group's picture was not taken away");
+			pictures.refuses = false;
+
+			/* A MEMBER WHO IS NO CONTACT ASKED TO BE ONE, sec 2266. */
+			QPushButton *offer = nullptr, *send = nullptr;
+			QLineEdit *called_here = nullptr, *own_name = nullptr;
+			QListWidget *rows = nullptr;
+			for (QPushButton *b : w.findChildren<QPushButton *>()) {
+				offer = b->text() == "Ask to be a contact..." ? b : offer;
+				send = b->text() == "Ask" ? b : send;
+			}
+			for (QLineEdit *e : w.findChildren<QLineEdit *>()) {
+				called_here = e->accessibleName() == "What you call them" ? e : called_here;
+				own_name = e->accessibleName() == "Your name, as they read it" ? e : own_name;
+			}
+			for (QListWidget *l : w.findChildren<QListWidget *>())
+				rows = l->accessibleName().startsWith("Members") ? l : rows;
+			snprintf(members, sizeof members, "4 0 " SELF " *bob carol " STRANGER);
+			CHECK(w.refresh() && offer && send && called_here && own_name && rows && rows->count() == 4, "fixture: the members and the lines");
+			if (offer && send && called_here && own_name && rows && rows->count() == 4) {
+				rows->setCurrentRow(0);
+				const bool oneself = offer->isVisible();
+				rows->setCurrentRow(1);
+				CHECK(!oneself && !offer->isVisible(), "oneself, or a contact, is offered to be asked to be a contact");
+				rows->setCurrentRow(3);
+				CHECK(offer->isVisible() && !send->isVisible(), "one who is no contact is not offered to be asked");
+				offer->click();
+				CHECK(called_here->isVisible() && !offer->isVisible(), "the names are not asked for");
+				fzn_test_shot(&w, "group_view_ask_contact");
+				send->click();
+				CHECK(w.status().startsWith("Say what you call them") && pictures.member_asked.isEmpty(), "one was asked under no name");
+				called_here->setText("zed");
+				send->click();
+				CHECK(w.status().startsWith("Give your own name too") && pictures.member_asked.isEmpty(),
+				      "one was asked by nobody: they read a key alone");
+				own_name->setText("Ada L");
+				CHECK(w.refresh() && called_here->isVisible() && called_here->text() == "zed" && rows->currentRow() == 3,
+				      "a refresh put away what was being typed");
+				pictures.refuses = true;
+				send->click();
+				CHECK(picture_until([&]() { return w.status() == "zed was not asked: not kept here"; }) && called_here->isVisible(),
+				      "the node's refusal to ask a member is not said, or the names are gone");
+				pictures.refuses = false;
+				pictures.member_asked.clear();
+				QString told;
+				w.on_members_changed([&told](const QString &g) { told = g; });
+				snprintf(members, sizeof members, "4 0 " SELF " *bob carol zed");
+				snprintf(last, sizeof last, " zed," STRANGER);
+				snprintf(asked_contact, sizeof asked_contact, "ok 1 " STRANGER ",4000000000");
+				send->click();
+				CHECK(picture_until([&]() { return w.status() == "Asked zed to be a contact; they answer from their requests."; })
+				              && !called_here->isVisible() && !offer->isVisible() && told == "family",
+				      "a member asked is not said to be, or the views beside are not told");
+				CHECK(pictures.member_asked == family + QByteArray::fromHex(STRANGER) + QByteArray("\3zed\5Ada L"),
+				      "the one asked, the group or the two names are not what was typed");
+				CHECK(rows->item(3)->text() == "zed -- asked to be a contact", "one asked who has not answered reads as a contact");
+			}
 		}
 	}
 	if (failures) {

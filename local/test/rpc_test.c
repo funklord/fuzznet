@@ -2538,6 +2538,47 @@ static void rest_contact8(struct bscript8 *b, size_t i, uint8_t op, const uint8_
 	framed8(b, i, m, body_len + 2u);
 }
 
+/* A GROUP'S MEMBER ASKED TO BE A CONTACT, sec 2266, and the groups shared with who asks. */
+static void test_a_member_asked_in_binary(void)
+{
+	static struct bscript8 b;
+	static const uint8_t group[32] = { 0x6b }, key[32] = { 0xd0 };
+	fzn_rpc_group_with_t *with = NULL;
+	uint8_t row[64];
+	uint32_t row_len = 0;
+	size_t n = 7;
+
+	memset(&b, 0, sizeof(b));
+	/* EACH ASK AFTER THE CONTACTS, whose names it must not take. */
+	status8(&b, 0, FZN_STATUS_OK, NULL);
+	status8(&b, 1, FZN_STATUS_OK, NULL);
+	status8(&b, 2, FZN_STATUS_OK, NULL);
+	status8(&b, 3, FZN_STATUS_ERROR, "they are a contact already");
+	if (fzn_contacts_local_group_with_build(row, sizeof(row), group, (const uint8_t *)"kin", 3u, &row_len) == SITU_OK)
+		rest_contact8(&b, 4, FZN_CONTACTS_LOCAL_OP_GROUP_WITH, row, row_len);
+	status8(&b, 4, FZN_STATUS_OK, NULL);
+	status8(&b, 5, FZN_STATUS_MALFORMED, "not a channel's asking");
+	status8(&b, 6, FZN_STATUS_OK, NULL);
+	status8(&b, 7, FZN_STATUS_MALFORMED, "not a channel's asking");
+	bon8(&c, &b);
+	CHECK(fzn_rpc_member_ask(&c, group, key, "dan", 3, "Bob", 3) == FZN_RPC_OK && b.asked_len[1] == 74u && b.asked[1][0] == 0x0b
+	              && b.asked[1][1] == 0x91 && !memcmp(b.asked[1] + 2, group, 32) && !memcmp(b.asked[1] + 34, key, 32)
+	              && !memcmp(b.asked[1] + 66, "\3dan\3Bob", 8),
+	      "a member was not asked in the schema's bytes");
+	CHECK(fzn_rpc_member_ask(&c, group, key, "dan", 3, "", 0) != FZN_RPC_OK && !strcmp(c.error, "they are a contact already"),
+	      "a refusal lost its words");
+	CHECK(fzn_rpc_member_ask(&c, group, key, "@ab", 3, "", 0) == FZN_RPC_ERR_INVALID_PEER_NAME && b.at == 4u,
+	      "a name that is none was asked with");
+	CHECK(fzn_rpc_groups_with(&c, key, &with, &n) == FZN_RPC_OK && n == 1u && with && !strcmp(with[0].name, "kin")
+	              && !memcmp(with[0].id, group, 32) && b.asked[4][1] == 0x92 && b.asked_len[4] == 34u,
+	      "the groups shared were not read");
+	free(with);
+	CHECK(fzn_rpc_groups_with(&c, key, &with, &n) == FZN_RPC_ERR_UNKNOWN_MSG_TYPE && !with && !n,
+	      "a node of before was taken to have answered");
+	CHECK(fzn_rpc_member_ask(&c, group, key, "dan", 3, "", 0) == FZN_RPC_ERR_UNKNOWN_MSG_TYPE && strstr(c.error, "too old"),
+	      "that a node of before cannot ask is not said");
+}
+
 /* A CONTACT'S SHARING, CARD AND HOSTS IN BINARY, sec 2000: each request's
  * bytes, what is read back, a refusal's words, and each asked again by its
  * verb on a node of before. */
@@ -10162,6 +10203,7 @@ int main(void)
 	test_mutes();
 	test_mute_all();
 	test_rest_contacts_in_binary();
+	test_a_member_asked_in_binary();
 	test_rule_evaluated_by();
 	test_rest_files_in_binary();
 	test_export_whole_in_parts();

@@ -251,6 +251,27 @@ static void test_what_a_card_may_say(void)
 	c.n_seeds = 1u;
 	CHECK(fzn_contact_card_sign(&c, &SIGN) == FZN_CONTACT_CARD_OK,
 	      "a host with no address but a seed was refused");
+	/* CARRIED WITHIN A REQUEST, sec 2266, it may say nowhere; given to somebody it may not. */
+	c.n_seeds = 0u;
+	c.carried = 1;
+	{
+		static fzn_contact_card_t back;
+		static uint8_t bytes[FZN_CONTACT_CARD_MAX];
+		size_t len = 0;
+
+		CHECK(fzn_contact_card_sign(&c, &SIGN) == FZN_CONTACT_CARD_OK
+		              && fzn_contact_card_encode(&c, bytes, sizeof(bytes), &len) == FZN_CONTACT_CARD_OK,
+		      "a card carried in a request was refused for saying nowhere");
+		CHECK(fzn_contact_card_decode(bytes, len, &back) == FZN_CONTACT_CARD_ERR_SHAPE,
+		      "a card that says nowhere was read as one given to somebody");
+		CHECK(fzn_contact_card_decode_carried(bytes, len, &back) == FZN_CONTACT_CARD_OK && back.carried && !back.host.port,
+		      "a card carried in a request was not read, or not as one that says nowhere");
+		card_of(&c);
+		CHECK(fzn_contact_card_sign(&c, &SIGN) == FZN_CONTACT_CARD_OK
+		              && fzn_contact_card_encode(&c, bytes, sizeof(bytes), &len) == FZN_CONTACT_CARD_OK
+		              && fzn_contact_card_decode_carried(bytes, len, &back) == FZN_CONTACT_CARD_OK && !back.carried,
+		      "one that says where was read as saying nowhere");
+	}
 }
 
 static void test_a_card_as_text(void)

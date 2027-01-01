@@ -22,3 +22,8 @@ fzn_group_log_part two 0D 4C 01 AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA 
 fzn_group_picture_ask one 0D 50 AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77
 
 fzn_group_picture_bytes one 0D 51 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 00 05 89 50 4E 47 0D
+
+# A contact request to a member, sec 2266: CMD 13, SUBCMD 82, four bytes of a
+# request, which the schema does not open.
+
+fzn_group_contact_ask one 0D 52 00 04 01 02 03 04

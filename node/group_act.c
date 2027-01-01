@@ -1,5 +1,6 @@
 /* A group act: project.md sec 626, and the header. */
 #include "group_act.h"
+#include "types.h"
 
 #include <string.h>
 
@@ -257,4 +258,35 @@ fzn_group_act_err_t fzn_group_act_hash(const fzn_group_act_t *a, const fzn_hash_
 	    || !hash->hash(hash->ctx, out, 32u, bytes, n))
 		return FZN_GROUP_ACT_ERR_MALFORMED;
 	return FZN_GROUP_ACT_OK;
+}
+
+size_t fzn_group_contact_ask(const uint8_t *request, size_t request_len, uint8_t *out, size_t cap)
+{
+	uint32_t wrote = 0;
+
+	return request && out && request_len <= UINT32_MAX && cap <= UINT32_MAX
+	                       && fzn_group_act_record_fzn_group_contact_ask_build(out, (uint32_t)cap, FZN_CMD_GROUPS,
+	                                                                           FZN_SUBCMD_GROUPS_CONTACT_ASK, request,
+	                                                                           (uint32_t)request_len, &wrote)
+	                                  == SITU_OK
+	               ? wrote
+	               : 0u;
+}
+
+int fzn_group_contact_ask_read(const uint8_t *msg, size_t len, const uint8_t **request, size_t *request_len)
+{
+	situ_msg_t m;
+	situ_view_t v;
+	uint32_t need = 0;
+
+	if (!msg || !request || !request_len || len > UINT32_MAX
+	    || fzn_group_act_record_fzn_group_contact_ask_required(msg, (uint32_t)len, &need) != SITU_OK || need != len)
+		return 0;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (fzn_group_act_record_fzn_group_contact_ask_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_group_act_record_fzn_group_contact_ask_validate(v) != SITU_OK)
+		return 0;
+	*request = fzn_group_act_record_fzn_group_contact_ask_request_ptr(v);
+	*request_len = fzn_group_act_record_fzn_group_contact_ask_request_len(v);
+	return 1;
 }

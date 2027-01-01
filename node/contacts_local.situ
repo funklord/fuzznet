@@ -40,6 +40,9 @@ enum op : u8 {
 	picture_clear = 142, // this person's picture taken away
 	group_picture_set   = 143, // a part of the picture an admin gives a group; the last one sets it (sec 2265)
 	group_picture_clear = 144, // a group's picture taken away
+	member_ask = 145, // a group's member, no contact, asked to be one (sec 2266)
+	groups_with = 146, // the groups somebody is in with this user
+	group_with  = 147, // an answer: one of them
 	asked     = 170, // the users this one asked who have not answered (sec 1986)
 	asked_row = 171, // an answer: one of them
 	remove_named = 172, // a contact removed by this user's name for them, as `remove contact WHO` (sec 2000)
@@ -293,6 +296,24 @@ struct group_picture_given {
 	u8   bytes[remaining] max 8000;
 }
 
+// KEY a member of GROUP who is no contact, asked to be one: NAME this user's
+// for them, SELF the name this user gives itself, empty for none. Their hosts
+// are the group's to say, so there is no card.
+struct member_ask {
+	u8   group[32];
+	u8   key[32];
+	u8   name_len [min = 1, max = 32];
+	u8   name[name_len];
+	u8   self_len [max = 32];
+	u8   self[self_len];
+}
+
+struct group_with {
+	u8   group[32];
+	u8   name_len [max = 32];
+	u8   name[name_len];
+}
+
 struct message {
 	u8   cmd [must_eq = 11];
 	op   op;
@@ -324,6 +345,9 @@ struct message {
 		case op.picture_clear: nothing picture_clear;
 		case op.group_picture_set: group_picture_given group_picture_set;
 		case op.group_picture_clear: keyed group_picture_clear;
+		case op.member_ask: member_ask member_ask;
+		case op.groups_with: keyed groups_with;
+		case op.group_with: group_with group_with;
 		case op.asked: nothing asked;
 		case op.asked_row: asked_row asked_row;
 		case op.remove_named: who remove_named;

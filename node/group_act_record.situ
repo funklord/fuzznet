@@ -119,3 +119,14 @@ struct fzn_group_picture_bytes {
 	u16  bytes_len [min = 1, max = 49152];
 	u8   bytes[bytes_len];
 }
+
+// A CONTACT REQUEST TO A MEMBER, sec 2266 (CMD GROUPS 13, SUBCMD 82): the
+// signed request a card's box carries (node/contact_request_record.situ), for
+// the host this goes to. Answered by a STATUS, ok once it is held there or was
+// answered; so it reaches a host the group's rounds reach and no address does.
+struct fzn_group_contact_ask {
+	u8   cmd [must_eq = 13];
+	u8   subcmd [must_eq = 82];
+	u16  request_len [min = 1, max = 8192];
+	u8   request[request_len];
+}

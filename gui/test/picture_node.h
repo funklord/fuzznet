@@ -30,6 +30,8 @@ struct picture_node {
 	QMutex lock;
 	QMap<QByteArray, QByteArray> of; /* bytes by key */
 	QByteArray given;
+	QByteArray member_asked; /* the last member ask, its body */
+	QMap<QByteArray, QByteArray> with; /* a group's name by who shares it, sec 2266 */
 	int lists = 0, gets = 0;
 	bool old = false;    /* a node of before pictures */
 	bool refuses = false;
@@ -122,6 +124,19 @@ struct picture_node {
 			}
 		} else if (msg[1] == FZN_CONTACTS_LOCAL_OP_GROUP_PICTURE_CLEAR && len == 34u) {
 			n->of.remove(QByteArray((const char *)msg + 2, 32));
+		} else if (msg[1] == FZN_CONTACTS_LOCAL_OP_MEMBER_ASK && len > 66u) {
+			n->member_asked = QByteArray((const char *)msg + 2, (int)len - 2);
+			code = n->refuses ? FZN_STATUS_ERROR : FZN_STATUS_OK;
+		} else if (msg[1] == FZN_CONTACTS_LOCAL_OP_GROUPS_WITH && len == 34u) {
+			const QByteArray name = n->with.value(QByteArray((const char *)msg + 2, 32));
+
+			if (!name.isEmpty()
+			    && fzn_contacts_local_group_with_build(body, sizeof body, msg + 2, (const uint8_t *)name.constData(),
+			                                           (uint32_t)name.size(), &body_len)
+			               == SITU_OK
+			    && fzn_contacts_local_message_build_group_with(out, sizeof out, FZN_CMD_CONTACTS, body, body_len, &out_len)
+			               == SITU_OK)
+				put(out, out_len);
 		} else if (msg[1] == FZN_CONTACTS_LOCAL_OP_PICTURE_CLEAR) {
 			n->of.remove(QByteArray(32, '\0'));
 		} else {

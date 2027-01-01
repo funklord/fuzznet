@@ -181,6 +181,9 @@ private:
 	QLabel *m_picture = nullptr, *m_picture_said = nullptr;
 	QPushButton *m_picture_choose = nullptr, *m_picture_clear = nullptr;
 	void draw_faces();
+	/* THE GROUPS EACH ASKER IS IN WITH THIS USER, sec 2266, asked aside. */
+	class fzn_ask_aside *m_with;
+	void read_groups_with();
 	struct keys;
 	keys *m_keys; /* each row's full key, contacts' and requests' */
 

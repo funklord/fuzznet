@@ -6,6 +6,7 @@
  * host, so a signer's proof needs no chain. */
 
 #include "../group_log.h"
+#include "../types.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -266,6 +267,8 @@ static void test_an_act_is_its_signers(void)
 	      "an act signed by its signer's host did not hold");
 	CHECK(fzn_group_act_decode(bytes, n - 1u, &back) == FZN_GROUP_ACT_ERR_SHAPE,
 	      "an act a byte short read");
+	bytes[n] = 0u;
+	CHECK(fzn_group_act_decode(bytes, n + 1u, &back) == FZN_GROUP_ACT_ERR_SHAPE, "an act with a byte after it read: one act, two hashes");
 	bytes[3] ^= 1u; /* its place */
 	CHECK(fzn_group_act_decode(bytes, n, &back) == FZN_GROUP_ACT_OK
 	              && fzn_group_act_verify(&back, &SIGN, &member) == FZN_GROUP_ACT_ERR_REFUSED,
@@ -1396,6 +1399,23 @@ static void test_the_suite_can_tell_pass_from_fail(void)
 	checks -= 1;
 }
 
+/* A CONTACT REQUEST CARRIED TO A MEMBER'S HOST, sec 2266: the request's bytes and no others. */
+static void test_a_contact_request_is_carried(void)
+{
+	static const uint8_t request[] = { 9, 8, 7, 6, 5 };
+	uint8_t out[32];
+	const uint8_t *back = NULL;
+	size_t n = 0;
+	const size_t len = fzn_group_contact_ask(request, sizeof(request), out, sizeof(out));
+
+	CHECK(len > sizeof(request) && out[0] == FZN_CMD_GROUPS && out[1] == FZN_SUBCMD_GROUPS_CONTACT_ASK, "the request was not wrapped");
+	CHECK(fzn_group_contact_ask_read(out, len, &back, &n) && n == sizeof(request) && memcmp(back, request, n) == 0,
+	      "the request carried was not read back as it was");
+	CHECK(!fzn_group_contact_ask_read(out, len - 1u, &back, &n) && !fzn_group_contact_ask(request, sizeof(request), out, len - 1u),
+	      "one cut short was read, or written past its room");
+	CHECK(len < sizeof(out) && (out[len] = 0u, !fzn_group_contact_ask_read(out, len + 1u, &back, &n)), "one with a byte after it was read");
+}
+
 int main(void)
 {
 	memset(member.b, 0x44, sizeof(member.b));
@@ -1418,6 +1438,7 @@ int main(void)
 	test_a_group_kept_before_is_read_anew();
 	test_an_admin_gives_a_group_a_name();
 	test_an_admin_gives_a_group_a_picture();
+	test_a_contact_request_is_carried();
 	test_a_device_taken_out_acts_no_more();
 	test_every_group_held_is_listed();
 	if (failures) {

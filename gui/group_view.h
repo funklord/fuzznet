@@ -88,6 +88,13 @@ public:
 	bool clear_picture();
 	bool picture_offered() const;
 	QByteArray picture() const;
+	/* A MEMBER WHO IS NO CONTACT ASKED TO BE ONE, sec 2266. `ask_contact` shows the two lines
+	 * to type: what this user calls them, and the name this user gives, which is all that the
+	 * one asked reads besides a key and the groups the two share. `send_contact_ask` asks the
+	 * member shown in ROW, and says so; `contact_ask_offered` whether ROW is one to ask. */
+	void ask_contact();
+	bool contact_ask_offered(int row) const;
+	bool send_contact_ask(int row, const QString &name, const QString &self);
 	/* THE FIRST DEVICE ITS PERSON TOOK OUT, taken out of the group, sec 2052. */
 	bool take_out_device();
 
@@ -127,6 +134,13 @@ private:
 	 * another name (sec 2142). */
 	QByteArray m_id;
 	bool follow_name();
+	QWidget *m_contact_row = nullptr;
+	QPushButton *m_contact_ask = nullptr;
+	QLineEdit *m_contact_name = nullptr, *m_contact_self = nullptr;
+	void show_contact_ask(bool on);
+	void judge_contact_ask();
+	bool m_filling = false; /* the rows are being written anew */
+	QByteArray m_contact_of; /* whom the lines are for */
 	void show_naming(bool on);
 	bool m_admin;
 	/* Whether the earlier-lines setting was read (sec 1540). */

@@ -986,6 +986,19 @@ int fzn_rpc_peer_request_list(fzn_rpc_t *c, fzn_rpc_peer_request_list_resp_t *ou
  * FZN_RPC_ERR_UNKNOWN_MSG_TYPE, count 0: it cannot say who waits. */
 int fzn_rpc_contact_asked_list(fzn_rpc_t *c, fzn_rpc_contact_asked_list_resp_t *out);
 void fzn_rpc_contact_asked_list_release(fzn_rpc_contact_asked_list_resp_t *out);
+/* A MEMBER OF A GROUP WHO IS NO CONTACT, asked to be one, sec 2266: as fzn_rpc_peer_request_send
+ * by a card, with what the group knows of them in its place. GROUP its id, MEMBER their key;
+ * NAME this user's for them, SELF the name this user gives itself, which is all they see besides
+ * a key and the groups the two share. A node from before answers FZN_RPC_ERR_UNKNOWN_MSG_TYPE. */
+int fzn_rpc_member_ask(fzn_rpc_t *c, const uint8_t group[32], const uint8_t member[32], const char *name, size_t name_len,
+                       const char *self, size_t self_len);
+/* THE GROUPS KEY IS IN WITH THIS USER, for who a stranger asking may be: *OUT for the caller to
+ * free, NULL for none. */
+typedef struct fzn_rpc_group_with {
+	uint8_t id[32];
+	char name[FZN_RPC_PEER_NAME_MAX + 1];
+} fzn_rpc_group_with_t;
+int fzn_rpc_groups_with(fzn_rpc_t *c, const uint8_t key[32], fzn_rpc_group_with_t **out, size_t *count);
 int fzn_rpc_card_show(fzn_rpc_t *c, const char *display_name, size_t display_name_len,
                        fzn_rpc_card_show_resp_t *out);
 /*

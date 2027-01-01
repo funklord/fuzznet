@@ -73,6 +73,10 @@ typedef struct fzn_contact_card {
 	size_t name_len;
 	uint64_t expires_at;
 	uint8_t sig[FZN_SIG_LEN];
+	/* NOT IN THE CARD: whether it may say nowhere to reach its host, sec 2266. Within a
+	 * request carried to a group's member it may, as the two hosts reach each other by the
+	 * group's rounds; a card given to somebody may not. */
+	int carried;
 } fzn_contact_card_t;
 
 /* SIGN `card` as its host, whose secret is behind `sign`: everything but
@@ -86,6 +90,9 @@ fzn_contact_card_err_t fzn_contact_card_encode(const fzn_contact_card_t *card, u
                                                size_t cap, size_t *len);
 fzn_contact_card_err_t fzn_contact_card_decode(const uint8_t *bytes, size_t len,
                                                fzn_contact_card_t *out);
+
+/* THE SAME OF ONE WITHIN A REQUEST, which may say nowhere, `carried` then set. */
+fzn_contact_card_err_t fzn_contact_card_decode_carried(const uint8_t *bytes, size_t len, fzn_contact_card_t *out);
 
 /* WHETHER `card` HOLDS at `now` (seconds; 0 skips expiry): its host entry
  * holds (`fzn_contact_device_verify` for `member`) and the host signed the

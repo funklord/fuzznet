@@ -1023,6 +1023,16 @@ int main(int argc, char **argv)
 		CHECK(w.clear_picture() && picture_until([&]() { return w.my_picture().isEmpty() && !away->isVisible(); }) && pictures.at(own).isEmpty()
 		              && w.status() == "Your picture is taken away: your contacts see your initial again.",
 		      "the picture was not taken away");
+
+		/* WHO A STRANGER ASKING MAY BE, sec 2266: one in a group with this user is said to be. */
+		pictures.with.insert(QByteArray::fromHex(EVE), "kin");
+		pictures.refuses = false;
+		w.select_request(0);
+		CHECK(!w.request_detail(0).contains("kin"), "fixture: a group said before the node was asked");
+		CHECK(w.refresh() && picture_until([&]() { return w.request_detail(0).contains("They are in kin with you."); }),
+		      "a request does not say which group its asker shares");
+		w.select_request(0);
+		CHECK(w.status().contains("They are in kin with you."), "the group shared is not on the request chosen");
 	}
 
 	silent = 1;

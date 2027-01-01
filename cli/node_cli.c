@@ -674,6 +674,11 @@ static const char *const usage_pieces[] = {
 	      "                                               (adopt a contact card, add its issuer\n"
 	      "                                                as LOCAL_NAME immediately, and send\n"
 	      "                                                them a pairing request)\n"
+	      "  group-ask-contact --group NAME --peer KEY --name LOCAL_NAME\n"
+	      "                [--propose-name NAME]\n"
+	      "                                               (ask somebody in the group who is no\n"
+	      "                contact to be one, called LOCAL_NAME here; NAME is what they read\n"
+	      "                you as. group-show prints each member's key)\n"
 	      "  peer-request-list                           (pending incoming requests)\n"
 	      "  peer-request-approve --host KEY|NAME --name LOCAL_NAME\n"
 	      "  peer-request-reject --host KEY|NAME     (a request by its host's key, or the\n"
@@ -9052,6 +9057,28 @@ static int do_picture_list(void) {
 	return 0;
 }
 
+/* group-ask-contact, sec 2266: a member who is no contact, by key. */
+static int do_group_ask_contact(const cli_opts_t *o) {
+	uint8_t group[32], key[32];
+	if (!o->group || !o->peer || !o->name) {
+		say("group-ask-contact requires --group NAME --peer KEY --name LOCAL_NAME\n");
+		return 2;
+	}
+	if (strlen(o->peer) != 64 || fzn_hex_decode(o->peer, key, sizeof key) != 0) {
+		say("--peer is the member's key, 64 hex digits, as group-show prints it\n");
+		return 2;
+	}
+	if (name_refused(o->name, 0)) return 1;
+	const int bad = picture_group(o, "group-ask-contact", group);
+	if (bad) return bad;
+	const char *self = o->propose_name ? o->propose_name : "";
+	const int rc = fzn_rpc_member_ask(&g_call, group, key, o->name, strlen(o->name), self, strlen(self));
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	cli_safe_t n;
+	printf("%s is asked to be a contact, and answers from their requests\n", cli_safe(o->name, &n));
+	return 0;
+}
+
 static int do_peer_request(const cli_opts_t *o) {
 	if (!o->card) {
 		say("peer-request requires --card FZC1:... or --card HEX\n");
@@ -9107,6 +9134,15 @@ static int do_peer_request_list(void) {
 		/* NOT YET SHOWN TO BE THE ASKER'S DEVICE, sec 2009: said, as the GUI says it. */
 		if (e->on_word) printf(" (device not yet shown to be theirs)");
 		if (e->knows) printf(" (they say you are contacts already; nothing here shows it)");
+		/* WHO THEY MAY BE, sec 2266; a node that cannot say says nothing. */
+		fzn_rpc_group_with_t *with = NULL;
+		size_t n_with = 0;
+		if (fzn_rpc_groups_with(&g_call, e->requester_host_pubkey, &with, &n_with) == FZN_RPC_OK)
+			for (size_t k = 0; k < n_with; k++) {
+				cli_safe_t gn;
+				printf("%s%s", k ? ", " : " in your group ", cli_safe(with[k].name, &gn));
+			}
+		free(with);
 		printf("\n");
 	}
 	return 0;
@@ -10982,6 +11018,7 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "contact-check") == 0) return do_contact_check(o);
 	if (strcmp(cmd, "peer-request") == 0) return do_peer_request(o);
 	if (strcmp(cmd, "peer-request-list") == 0) return do_peer_request_list();
+	if (strcmp(cmd, "group-ask-contact") == 0) return do_group_ask_contact(o);
 	if (strcmp(cmd, "peer-request-approve") == 0) return do_peer_request_approve(o);
 	if (strcmp(cmd, "peer-request-reject") == 0) return do_peer_request_reject(o);
 	if (strcmp(cmd, "contact-card-show") == 0) return do_contact_card_show(o);

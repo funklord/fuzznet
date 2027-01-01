@@ -57,7 +57,7 @@ static int fields_ok(const fzn_contact_card_t *card)
 		    || !address_ok(card->seeds[i].address, card->seeds[i].address_len))
 			return 0;
 	/* SOMEWHERE TO ASK: the host's own address, or a seed. */
-	return card->host.port != 0u || card->n_seeds > 0u;
+	return card->carried || card->host.port != 0u || card->n_seeds > 0u;
 }
 
 /* THE CARD, built by the code situ generates from
@@ -124,8 +124,7 @@ fzn_contact_card_err_t fzn_contact_card_encode(const fzn_contact_card_t *card, u
 	return FZN_CONTACT_CARD_OK;
 }
 
-fzn_contact_card_err_t fzn_contact_card_decode(const uint8_t *bytes, size_t len,
-                                               fzn_contact_card_t *out)
+static fzn_contact_card_err_t decode(const uint8_t *bytes, size_t len, fzn_contact_card_t *out, int carried)
 {
 	situ_msg_t m;
 	situ_view_t v;
@@ -171,9 +170,20 @@ fzn_contact_card_err_t fzn_contact_card_decode(const uint8_t *bytes, size_t len,
 	out->name[out->name_len] = '\0';
 	out->expires_at = fzn_contact_card_record_fzn_contact_card_expires_at_get(v);
 	memcpy(out->sig, fzn_contact_card_record_fzn_contact_card_sig_ptr(v), FZN_SIG_LEN);
+	out->carried = carried && !out->host.port && !out->n_seeds;
 	if (!fields_ok(out))
 		return FZN_CONTACT_CARD_ERR_SHAPE;
 	return FZN_CONTACT_CARD_OK;
+}
+
+fzn_contact_card_err_t fzn_contact_card_decode(const uint8_t *bytes, size_t len, fzn_contact_card_t *out)
+{
+	return decode(bytes, len, out, 0);
+}
+
+fzn_contact_card_err_t fzn_contact_card_decode_carried(const uint8_t *bytes, size_t len, fzn_contact_card_t *out)
+{
+	return decode(bytes, len, out, 1);
 }
 
 static fzn_contact_card_err_t verify(const fzn_contact_card_t *card, const fzn_sign_ops_t *sign,
