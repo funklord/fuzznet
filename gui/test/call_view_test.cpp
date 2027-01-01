@@ -328,7 +328,7 @@ int main(int argc, char **argv)
 		CHECK(opened == "bob" && !rang[0], "a double click did not open the conversation, or rang");
 		fzn_test_shot(&p, "call_view_past");
 		/* OLDER ONES, the chosen one kept; and at the end no more of them. */
-		/* WHOSE CALL IT WAS, by their face, sec 2232; a group's by its mark, and one of
+		/* WHOSE CALL IT WAS, by their face, sec 2232; a group's by its mark or its picture, and one of
 		 * nobody known by a head. */
 		{
 			picture_node pictures;
@@ -343,13 +343,12 @@ int main(int argc, char **argv)
 			              && on_row(list, 2) != on_row(list, 1),
 			      "a group's past call, bob's and somebody's look the same");
 			pictures.add(QByteArray::fromHex(BOB), picture_bytes(QColor(0, 90, 0)));
-			/* AND ONE THAT IS NOBODY'S, said of the group's id. */
+			/* AND THE GROUP'S OWN, sec 2265, which an admin gave it. */
 			pictures.add(QByteArray::fromHex(CREW), picture_bytes(QColor(120, 0, 0)));
 			p.answer_binary(picture_node::answer, &pictures);
 			p.picture_event("bob");
 			CHECK(picture_until([&]() { return middle(on_row(list, 1)) == QColor(0, 90, 0); }), "bob's picture is not on his past call");
-			CHECK(middle(on_row(list, 0)) != QColor(0, 90, 0) && middle(on_row(list, 0)) != QColor(120, 0, 0),
-			      "a group's call has a face");
+			CHECK(middle(on_row(list, 0)) == QColor(120, 0, 0), "a group's call has not the group's picture");
 			memcpy(had, live, sizeof had);
 			snprintf(live, sizeof live, "1 " IN ",ringing-in,3," BOB);
 			CHECK(p.refresh() && now != list && now->count() == 1 && middle(on_row(now, 0)) == QColor(0, 90, 0),

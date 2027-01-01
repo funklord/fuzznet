@@ -5182,7 +5182,7 @@ int main(int argc, char **argv)
 		crew_on = 0;
 	}
 
-	/* THEIR PICTURE AT THE HEAD, sec 2225: bob's once it came, none of a group, and given to a
+	/* THEIR PICTURE AT THE HEAD, sec 2225: bob's once it came, none of a group with none, and given to a
 	 * host whose own page names the conversation in place of the title. */
 	{
 		fzn_conversation_view w(node, nullptr);
@@ -5219,6 +5219,15 @@ int main(int argc, char **argv)
 		w.set_title_shown(true);
 		CHECK(face->isVisible() && w.open("uma") && shown(face->pixmap(Qt::ReturnByValue)) != QColor(0, 90, 0), "uma's conversation shows bob");
 		CHECK(w.open("@crew") && !face->isVisible() && w.face(40).isNull(), "a group's conversation shows a person");
+		/* THE PICTURE AN ADMIN GAVE THE GROUP, sec 2265. */
+		crew_on = 1;
+		pictures.add(QByteArray::fromHex(CREW_ID), picture_bytes(QColor(120, 0, 0)));
+		w.picture_event(QString());
+		CHECK(w.open("bob") && w.open("@crew")
+		              && picture_until([&]() { return shown(face->pixmap(Qt::ReturnByValue)) == QColor(120, 0, 0); }) && face->isVisible()
+		              && shown(w.face(40)) == QColor(120, 0, 0),
+		      "a group's picture is not at the head of its conversation");
+		crew_on = 0;
 		typing_contacts = 0;
 	}
 	CHECK(0, "deliberate");

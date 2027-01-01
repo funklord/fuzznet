@@ -3,9 +3,12 @@
 #include "type_here.h"
 
 #include <qtkit/qtkit_field.h>
+#include <qtkit/qtkit_activity.h>
 #include <qtkit/qtkit_flow_layout.h>
 #include "contrast.h"
 #include "face.h"
+#include "ask_aside.h"
+#include "staged_file.h"
 #include "compact.h"
 #include "count_words.h"
 #include "answer_near.h"
@@ -21,9 +24,12 @@
 #include <QByteArray>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QFile>
+#include <QFileDialog>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPointer>
 #include <QListWidget>
 #include <QPushButton>
 #include <QSet>
@@ -49,11 +55,14 @@ static QString failed_words(const fzn_gui_rpc *r)
 
 fzn_group_view::fzn_group_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent)
     : QWidget(parent), m_rpc(new fzn_gui_rpc), m_faces(new fzn_faces(this, ask, ask_ctx, [this]() { draw_faces(); })),
-      m_admin(false)
+      m_giving(new fzn_ask_aside(this, ask, ask_ctx)), m_admin(false)
 {
 	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
 
 	m_title = fzn_plain_label(this);
+	m_picture = fzn_plain_label(this);
+	m_picture->setObjectName(QStringLiteral("group_picture"));
+	m_picture->hide();
 	m_members = new QListWidget(this);
 	m_members->setAccessibleName(tr("Members"));
 	m_contacts = new fzn_combo_box(this);
@@ -68,6 +77,20 @@ fzn_group_view::fzn_group_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	/* THE NAME, sec 2142, ASKED INLINE as a new group's is (sec 1496). */
 	m_name_ask = new QPushButton(tr("Rename group..."), this);
 	m_name_ask->setToolTip(tr("Give the group another name, for everyone in it"));
+	/* ITS PICTURE, sec 2265: offered to an admin, where the node knows of pictures. */
+	m_picture_choose = new QPushButton(tr("Choose a picture..."), this);
+	m_picture_choose->setToolTip(tr("Give the group a picture, for everyone in it"));
+	m_picture_clear = new QPushButton(tr("Take the picture away"), this);
+	connect(m_picture_choose, &QPushButton::clicked, [this]() {
+		/* THE GROUP IT WAS ASKED OF, whatever is shown, or gone, once one is chosen. */
+		const QPointer<fzn_group_view> here(this);
+		const QByteArray of = m_id;
+		const QString path = QFileDialog::getOpenFileName(this, tr("A picture for %1").arg(m_group), QString(),
+		                                                  qtkit_name_filter(tr("Pictures (*.png *.jpg *.jpeg *.webp *.gif *.heic *.bmp)")));
+		if (!path.isEmpty() && here && m_id == of)
+			(void)set_picture(path);
+	});
+	connect(m_picture_clear, &QPushButton::clicked, [this]() { (void)clear_picture(); });
 	m_name_row = new QWidget(this);
 	m_name = new QLineEdit(m_name_row);
 	m_name->setPlaceholderText(tr("The group's new name"));
@@ -107,7 +130,10 @@ fzn_group_view::fzn_group_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	member_row->addWidget(m_make_admin);
 	member_row->addWidget(m_unmake_admin);
 	auto *col = new QVBoxLayout(this);
-	col->addWidget(m_title);
+	auto *head = new QHBoxLayout;
+	head->addWidget(m_picture);
+	head->addWidget(m_title, 1);
+	col->addLayout(head);
 	col->addWidget(m_members, 1);
 	col->addLayout(member_row);
 	col->addWidget(m_taken_note);
@@ -117,6 +143,8 @@ fzn_group_view::fzn_group_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	col->addWidget(m_earlier);
 	auto *group_row = new qtkit_flow_layout(nullptr, -1, 6, 6);
 	group_row->addWidget(m_name_ask);
+	group_row->addWidget(m_picture_choose);
+	group_row->addWidget(m_picture_clear);
 	group_row->addWidget(m_leave);
 	col->addWidget(m_name_row);
 	col->addLayout(group_row);
@@ -188,6 +216,7 @@ fzn_group_view::fzn_group_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 
 fzn_group_view::~fzn_group_view()
 {
+	delete m_giving;
 	delete m_faces;
 	delete m_rpc;
 }
@@ -196,6 +225,85 @@ fzn_group_view::~fzn_group_view()
 void fzn_group_view::draw_faces()
 {
 	m_faces->on_rows(m_members);
+	const bool has = m_faces->has(m_id);
+
+	m_picture->setPixmap(has ? m_faces->face(QString(), m_id, 3 * fontMetrics().height(), devicePixelRatioF()) : QPixmap());
+	m_picture->setAccessibleName(has ? tr("The picture of %1").arg(m_group) : QString());
+	m_picture->setVisible(has);
+	m_picture_choose->setText(has ? tr("Choose another picture...") : tr("Choose a picture..."));
+	m_picture_choose->setVisible(picture_offered());
+	m_picture_clear->setVisible(has && picture_offered());
+}
+
+bool fzn_group_view::picture_offered() const { return m_admin && m_id.size() == 32 && m_faces->known(); }
+
+QByteArray fzn_group_view::picture() const { return m_faces->bytes(m_id); }
+
+bool fzn_group_view::set_picture(const QString &path)
+{
+	QFile in(path);
+
+	if (!picture_offered())
+		return false;
+	if (m_giving->busy()) {
+		m_status->setText(tr("The picture before it is still on its way."));
+		return false;
+	}
+	if (!fzn_open_picked(in, QIODevice::ReadOnly)) {
+		m_status->setText(tr("The picture could not be opened: %1").arg(in.errorString()));
+		return false;
+	}
+	if (in.size() > (qint64)FZN_PICTURE_BYTES_MAX) {
+		m_status->setText(tr("That picture's file is too large to read."));
+		return false;
+	}
+	const QByteArray file = in.readAll(), id = m_id;
+	const QString group = m_group;
+	const auto pointed = m_faces->point();
+	const bool begun = m_giving->start([this, file, id, group, pointed](fzn_gui_rpc *rpc) -> std::function<void()> {
+		const QByteArray made = fzn_face_made(file);
+		QString why;
+
+		pointed(rpc);
+		if (made.isEmpty())
+			why = tr("That file is no picture that can be read here.");
+		else if (fzn_rpc_group_picture_set(&rpc->c, (const uint8_t *)id.constData(), (const uint8_t *)made.constData(),
+		                                   (size_t)made.size())
+		         != FZN_RPC_OK)
+			why = tr("The picture of %1 was not kept: %2").arg(group, failed_words(rpc));
+		return [this, why, group]() {
+			m_status->setText(why.isEmpty() ? tr("%1 has the picture now, for everyone in it.").arg(group) : why);
+			m_faces->picture_event();
+		};
+	});
+	if (begun)
+		m_status->setText(tr("Making the picture ready..."));
+	return begun;
+}
+
+bool fzn_group_view::clear_picture()
+{
+	const QByteArray id = m_id;
+	const QString group = m_group;
+	const auto pointed = m_faces->point();
+
+	if (!picture_offered())
+		return false;
+	if (m_giving->busy()) {
+		m_status->setText(tr("The picture before it is still on its way."));
+		return false;
+	}
+	return m_giving->start([this, id, group, pointed](fzn_gui_rpc *rpc) -> std::function<void()> {
+		QString why;
+
+		pointed(rpc);
+		if (fzn_rpc_group_picture_clear(&rpc->c, (const uint8_t *)id.constData()) != FZN_RPC_OK)
+			why = tr("The picture of %1 was not taken away: %2").arg(group, failed_words(rpc));
+		return [this, why, group]() {
+			m_status->setText(why.isEmpty() ? tr("%1 has no picture now.").arg(group) : why);
+			m_faces->picture_event();
+		};
+	});
 }
 
 void fzn_group_view::picture_event(const QString &) { m_faces->picture_event(); }
@@ -405,6 +513,7 @@ void fzn_group_view::enable()
 	m_earlier->setEnabled(m_admin && m_earlier_known);
 	m_leave->setEnabled(!m_group.isEmpty());
 	m_name_ask->setEnabled(m_admin);
+	draw_faces();
 	if (!m_admin && !m_name_row->isHidden())
 		show_naming(false);
 	/* SAID TO AN ADMIN ONLY, who can act on it: the others' admins are told. */

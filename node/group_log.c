@@ -513,6 +513,16 @@ static fzn_group_log_err_t judge(fzn_group_t *g, const fzn_group_act_t *a, const
 			g->name_len = (uint8_t)n;
 			return FZN_GROUP_LOG_OK;
 		}
+		/* ITS PICTURE, sec 2265, by its hash: whether anybody has the bytes is
+		 * nothing the log is judged by. */
+		if (a->setting == FZN_GROUP_SETTING_PICTURE) {
+			if (a->value || a->payload_len != 1u + FZN_GROUP_PICTURE_LEN || a->payload[0] != FZN_GROUP_PICTURE_VERSION)
+				return FZN_GROUP_LOG_ERR_MALFORMED;
+			if (memcmp(g->picture, a->payload + 1, FZN_GROUP_PICTURE_LEN) == 0)
+				return FZN_GROUP_LOG_ERR_MOOT;
+			memcpy(g->picture, a->payload + 1, FZN_GROUP_PICTURE_LEN);
+			return FZN_GROUP_LOG_OK;
+		}
 		if (a->setting != FZN_GROUP_SETTING_BACKFILL || a->value > 1u)
 			return FZN_GROUP_LOG_ERR_MALFORMED;
 		if (g->backfill == (uint8_t)a->value)
@@ -597,8 +607,10 @@ fzn_group_log_err_t fzn_group_apply(fzn_group_t *g, const fzn_group_act_t *a,
  * 5 adds the name an admin gave it (sec 2142) at the end; a 4 has none, no
  * build that wrote one having taken such an act, and is not read anew.
  * 6 adds what the line weighs (sec 2230) at the end; one before it is read
- * anew, its acts being what says. */
-#define GROUP_VERSION 6u
+ * anew, its acts being what says.
+ * 7 adds its picture's hash (sec 2265) at the end; a 6 has none, no build that
+ * wrote one having taken such an act, and is not read anew. */
+#define GROUP_VERSION 7u
 #define GROUP_VERSION_REREAD 6u
 #define HOST_LEN (2u * FZN_PUBKEY_LEN + 4u * 4u)
 #define PROPOSAL_LEN (32u + 1u + FZN_PUBKEY_LEN + 1u + FZN_GROUP_ADMINS_MAX * FZN_PUBKEY_LEN)
@@ -606,7 +618,8 @@ fzn_group_log_err_t fzn_group_apply(fzn_group_t *g, const fzn_group_act_t *a,
 	(1u + FZN_GROUP_ID_LEN + 4u + 32u + 4u + 1u + 2u + FZN_GROUP_MEMBERS_MAX * FZN_PUBKEY_LEN \
 	 + 1u + FZN_GROUP_ADMINS_MAX * FZN_PUBKEY_LEN + 1u + FZN_GROUP_PROPOSALS_MAX * PROPOSAL_LEN \
 	 + 2u + FZN_GROUP_HOSTS_MAX * HOST_LEN + 1u + FZN_GROUP_EPOCHS_KEPT * (4u + 32u)            \
-	 + 2u + FZN_GROUP_HOSTS_MAX * 2u * FZN_PUBKEY_LEN + 1u + FZN_GROUP_NAME_MAX + 2u * 4u)
+	 + 2u + FZN_GROUP_HOSTS_MAX * 2u * FZN_PUBKEY_LEN + 1u + FZN_GROUP_NAME_MAX + 2u * 4u                     \
+	 + FZN_GROUP_PICTURE_LEN)
 
 static size_t group_encode(const fzn_group_t *g, uint8_t *out)
 {
@@ -677,6 +690,8 @@ static size_t group_encode(const fzn_group_t *g, uint8_t *out)
 	fzn_put_be32(out + at, g->weight.admins_out);
 	fzn_put_be32(out + at + 4u, g->weight.members_out);
 	at += 2u * 4u;
+	memcpy(out + at, g->picture, FZN_GROUP_PICTURE_LEN);
+	at += FZN_GROUP_PICTURE_LEN;
 	return at;
 }
 
@@ -802,6 +817,11 @@ static int group_decode(const uint8_t *in, size_t len, fzn_group_t *g, uint8_t *
 		g->weight.admins_out = fzn_get_be32(in + at);
 		g->weight.members_out = fzn_get_be32(in + at + 4u);
 		at += 2u * 4u;
+	}
+	if (version >= 7u) {
+		NEED(FZN_GROUP_PICTURE_LEN);
+		memcpy(g->picture, in + at, FZN_GROUP_PICTURE_LEN);
+		at += FZN_GROUP_PICTURE_LEN;
 	}
 #undef NEED
 	return at == len;

@@ -108,6 +108,20 @@ struct picture_node {
 				if (n->given.size() == total)
 					n->of.insert(QByteArray(32, '\0'), n->given);
 			}
+		} else if (msg[1] == FZN_CONTACTS_LOCAL_OP_GROUP_PICTURE_SET && len > 54u) {
+			const int total = msg[50] << 8 | msg[51], from = msg[52] << 8 | msg[53];
+
+			if (n->refuses) {
+				code = FZN_STATUS_DENIED;
+			} else {
+				if (!from)
+					n->given.clear();
+				n->given += QByteArray((const char *)msg + 54, (int)len - 54);
+				if (n->given.size() == total)
+					n->of.insert(QByteArray((const char *)msg + 2, 32), n->given);
+			}
+		} else if (msg[1] == FZN_CONTACTS_LOCAL_OP_GROUP_PICTURE_CLEAR && len == 34u) {
+			n->of.remove(QByteArray((const char *)msg + 2, 32));
 		} else if (msg[1] == FZN_CONTACTS_LOCAL_OP_PICTURE_CLEAR) {
 			n->of.remove(QByteArray(32, '\0'));
 		} else {

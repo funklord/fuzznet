@@ -8540,19 +8540,23 @@ int fzn_rpc_picture_get(fzn_rpc_t *c, const uint8_t key[32], uint8_t *out, size_
 	return FZN_RPC_OK;
 }
 
-int fzn_rpc_picture_set(fzn_rpc_t *c, const uint8_t *bytes, size_t len) {
-	uint8_t ask[2 + 20 + 8000], id[16];
+/* IN ITS PARTS, this person's or a group's. */
+static int picture_give(fzn_rpc_t *c, const uint8_t *group, const uint8_t *bytes, size_t len) {
+	uint8_t ask[2 + 52 + 8000], id[16];
 	if (!bytes || !len) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "there is no picture to set");
-	if (len > FZN_RPC_PICTURE_MAX) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "a person's picture is at most 48 KiB");
+	if (len > FZN_RPC_PICTURE_MAX) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "a picture is at most 48 KiB");
 	if (fzn_rpc_entropy(id, sizeof id) != 0) return node_unasked(c, FZN_RPC_ERR_ENTROPY, "no randomness for the picture's id");
 	ask[0] = FZN_CMD_CONTACTS;
-	ask[1] = FZN_CONTACTS_LOCAL_OP_PICTURE_SET;
+	ask[1] = group ? FZN_CONTACTS_LOCAL_OP_GROUP_PICTURE_SET : FZN_CONTACTS_LOCAL_OP_PICTURE_SET;
 	for (size_t at = 0; at < len;) {
 		const size_t n = len - at < 8000 ? len - at : 8000;
 		uint32_t wrote = 0;
 		int text = 0;
-		if (fzn_contacts_local_picture_given_build(ask + 2, sizeof ask - 2, id, (uint16_t)len, (uint16_t)at, bytes + at,
-		                                           (uint32_t)n, &wrote) != SITU_OK)
+		if ((group ? fzn_contacts_local_group_picture_given_build(ask + 2, sizeof ask - 2, group, id, (uint16_t)len, (uint16_t)at,
+		                                                          bytes + at, (uint32_t)n, &wrote)
+		           : fzn_contacts_local_picture_given_build(ask + 2, sizeof ask - 2, id, (uint16_t)len, (uint16_t)at, bytes + at,
+		                                                    (uint32_t)n, &wrote))
+		    != SITU_OK)
 			return encode_failed(c);
 		const int rc = rest_ask(c, ask, 2 + wrote, NULL, NULL, &text);
 		if (text) return picture_unknown(c);
@@ -8562,9 +8566,24 @@ int fzn_rpc_picture_set(fzn_rpc_t *c, const uint8_t *bytes, size_t len) {
 	return FZN_RPC_OK;
 }
 
+int fzn_rpc_picture_set(fzn_rpc_t *c, const uint8_t *bytes, size_t len) { return picture_give(c, NULL, bytes, len); }
+
+int fzn_rpc_group_picture_set(fzn_rpc_t *c, const uint8_t group[32], const uint8_t *bytes, size_t len) {
+	return group ? picture_give(c, group, bytes, len) : encode_failed(c);
+}
+
 int fzn_rpc_picture_clear(fzn_rpc_t *c) {
 	static const uint8_t ask[] = {FZN_CMD_CONTACTS, FZN_CONTACTS_LOCAL_OP_PICTURE_CLEAR};
 	int text = 0;
+	const int rc = rest_ask(c, ask, sizeof ask, NULL, NULL, &text);
+	return text ? picture_unknown(c) : rc;
+}
+
+int fzn_rpc_group_picture_clear(fzn_rpc_t *c, const uint8_t group[32]) {
+	uint8_t ask[2 + 32] = {FZN_CMD_CONTACTS, FZN_CONTACTS_LOCAL_OP_GROUP_PICTURE_CLEAR};
+	int text = 0;
+	if (!group) return encode_failed(c);
+	memcpy(ask + 2, group, 32);
 	const int rc = rest_ask(c, ask, sizeof ask, NULL, NULL, &text);
 	return text ? picture_unknown(c) : rc;
 }

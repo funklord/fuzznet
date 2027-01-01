@@ -328,3 +328,16 @@ struct fzn_group_log_part size=81..67109969 access=Sequential mutate=Shifting re
 struct fzn_group_log_place size=36 repr=ValueConverted atomic=NonAtomic
   fzn_group_log_place.place              offset=AbsoluteStatic(0x00) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
   fzn_group_log_place.hash               offset=AbsoluteStatic(0x04) size=Fixed(32) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic
+
+struct fzn_group_picture_ask size=66 atomic=NonAtomic
+  fzn_group_picture_ask.cmd              offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_group_picture_ask.subcmd           offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  fzn_group_picture_ask.group            offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  fzn_group_picture_ask.hash             offset=AbsoluteStatic(0x22) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+
+struct fzn_group_picture_bytes size=37..49188 mutate=Shifting repr=ValueConverted atomic=NonAtomic
+  fzn_group_picture_bytes.cmd            offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_group_picture_bytes.subcmd         offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  fzn_group_picture_bytes.hash           offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  fzn_group_picture_bytes.bytes_len      offset=AbsoluteStatic(0x22) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
+  fzn_group_picture_bytes.bytes          offset=AbsoluteStatic(0x24) size=Bounded(1, 49152) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting

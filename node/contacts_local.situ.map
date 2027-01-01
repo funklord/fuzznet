@@ -62,16 +62,23 @@ struct fix size=30 repr=ValueConverted atomic=NonAtomic
   fix.acc_n_m                            offset=AbsoluteStatic(0x16) size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
   fix.acc_v_m                            offset=AbsoluteStatic(0x1A) size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
 
+struct group_picture_given size=52..8052 mutate=Shifting repr=ValueConverted atomic=NonAtomic
+  group_picture_given.group              offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+  group_picture_given.id                 offset=AbsoluteStatic(0x20) size=Fixed(16) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+  group_picture_given.total              offset=AbsoluteStatic(0x30) size=Fixed(2) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  group_picture_given.from               offset=AbsoluteStatic(0x32) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
+  group_picture_given.bytes              offset=AbsoluteStatic(0x34) size=Bounded(0, 8000) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+
 struct host_row size=32 atomic=NonAtomic
   host_row.key                           offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
 
 struct keyed size=32 atomic=NonAtomic
   keyed.key                              offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
 
-struct message size=2..8038 mutate=Shifting address=Unstable repr=ValueConverted atomic=NonAtomic
+struct message size=2..8054 mutate=Shifting address=Unstable repr=ValueConverted atomic=NonAtomic
   message.cmd                            offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
   message.op                             offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
-  message.body                           offset=AbsoluteStatic(0x02) size=Bounded(0, 8036) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting address=Unstable
+  message.body                           offset=AbsoluteStatic(0x02) size=Bounded(0, 8052) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting address=Unstable
   message.body.list                      offset=AbsoluteStatic(0x02) size=Fixed(0) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.row                       offset=AbsoluteStatic(0x02) size=Bounded(34, 66) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
   message.body.row.key                   offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
@@ -155,6 +162,14 @@ struct message size=2..8038 mutate=Shifting address=Unstable repr=ValueConverted
   message.body.picture_set.from          offset=AbsoluteStatic(0x14) size=Fixed(2) align=Aligned(4) repr=ValueConverted atomic=AtomicWord
   message.body.picture_set.bytes         offset=AbsoluteStatic(0x16) size=Bounded(0, 8000) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
   message.body.picture_clear             offset=AbsoluteStatic(0x02) size=Fixed(0) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.group_picture_set         offset=AbsoluteStatic(0x02) size=Bounded(52, 8052) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting
+  message.body.group_picture_set.group   offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.group_picture_set.id      offset=AbsoluteStatic(0x22) size=Fixed(16) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.group_picture_set.total   offset=AbsoluteStatic(0x32) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
+  message.body.group_picture_set.from    offset=AbsoluteStatic(0x34) size=Fixed(2) align=Aligned(4) repr=ValueConverted atomic=AtomicWord
+  message.body.group_picture_set.bytes   offset=AbsoluteStatic(0x36) size=Bounded(0, 8000) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+  message.body.group_picture_clear       offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.group_picture_clear.key   offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.asked                     offset=AbsoluteStatic(0x02) size=Fixed(0) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.asked_row                 offset=AbsoluteStatic(0x02) size=Fixed(40) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
   message.body.asked_row.key             offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic

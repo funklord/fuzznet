@@ -244,6 +244,102 @@ static void messages(void)
 	CHECK(!fzn_person_picture_answer_read(out, sizeof(out), &r), "one of more than 48 KiB was read");
 }
 
+/* A GROUP'S, sec 2265: asked by its id and hash, answered with that hash and the bytes. */
+static void group_messages(void)
+{
+	static uint8_t out[FZN_PERSON_PICTURE_ANSWER_MAX + 1u];
+	const uint8_t *id, *hash, *bytes;
+	uint8_t g[32], h[32], none[32];
+	size_t n, i, len = 0;
+	int took = 0;
+
+	memset(g, 0x33, sizeof(g));
+	memset(h, 0x44, sizeof(h));
+	memset(none, 0, sizeof(none));
+	n = fzn_group_picture_ask(g, h, out, sizeof(out));
+	CHECK(n == FZN_GROUP_PICTURE_ASK_LEN && fzn_group_picture_ask_read(out, n, &id, &hash) && memcmp(id, g, 32u) == 0
+	              && memcmp(hash, h, 32u) == 0,
+	      "an ask for a group's picture did not read back");
+	CHECK(!fzn_group_picture_ask_read(out, n - 1u, &id, &hash) && !fzn_group_picture_ask_read(out, n + 1u, &id, &hash),
+	      "an ask for a group's picture of another length was read");
+	CHECK(!fzn_group_picture_ask(g, h, out, n - 1u), "an ask that does not fit was written");
+	n = fzn_group_picture_answer(h, JPEG, sizeof(JPEG), out, sizeof(out));
+	CHECK(n > sizeof(JPEG) + 32u && fzn_group_picture_answer_read(out, n, &hash, &bytes, &len) && len == sizeof(JPEG)
+	              && memcmp(hash, h, 32u) == 0 && memcmp(bytes, JPEG, len) == 0,
+	      "a group's picture did not read back");
+	for (i = 0; i < n - sizeof(JPEG) + 1u; i++)
+		took += fzn_group_picture_answer_read(out, i, &hash, &bytes, &len);
+	CHECK(took == 0, "an answer cut before its picture begins was read");
+	CHECK(!fzn_group_picture_answer(h, JPEG, 0u, out, sizeof(out))
+	              && !fzn_group_picture_answer(h, JPEG, sizeof(JPEG), out, n - 1u),
+	      "an answer of no bytes, or one that does not fit, was written");
+	out[n - sizeof(JPEG)] = 'G';
+	CHECK(!fzn_group_picture_answer_read(out, n, &hash, &bytes, &len), "an answer whose bytes are no picture was read");
+}
+
+/* WHO IS ASKED FOR A GROUP'S PICTURE: one at a time, none twice till all were, then after a wait. */
+static void group_wants(void)
+{
+	fzn_group_picture_wants_t t;
+	uint8_t g[2][32], h[2][32], host[3][32];
+	uint64_t now = 1000000u;
+	unsigned i, due = 0;
+
+	memset(&t, 0, sizeof(t));
+	for (i = 0; i < 2u; i++) {
+		memset(g[i], 0x31 + (int)i, 32u);
+		memset(h[i], 0x41 + (int)i, 32u);
+	}
+	for (i = 0; i < 3u; i++)
+		memset(host[i], 0x51 + (int)i, 32u);
+	CHECK(!fzn_group_picture_want_ask(&t, g[0], host[0], now), "a picture nobody wants was asked for");
+	CHECK(fzn_group_picture_want(&t, g[0], h[0], now) == 1 && fzn_group_picture_want(&t, g[0], h[0], now) == 0
+	              && fzn_group_picture_want(&t, g[1], h[1], now) == 1 && t.n == 2u,
+	      "two groups' pictures were not wanted once each");
+	CHECK(fzn_group_picture_want_ask(&t, g[0], host[0], now) != NULL && !fzn_group_picture_want_ask(&t, g[0], host[1], now),
+	      "one was asked of two hosts at once, or of none");
+	CHECK(fzn_group_picture_want_ask(&t, g[1], host[1], now) != NULL, "another group's waited for the first's");
+	fzn_group_picture_want_vain(&t, g[0], host[0]);
+	CHECK(!fzn_group_picture_want_ask(&t, g[0], host[0], now), "a host that has it not was asked again before the others");
+	{
+		const uint8_t *const asked = fzn_group_picture_want_ask(&t, g[0], host[1], now);
+
+		CHECK(asked && memcmp(asked, h[0], 32u) == 0, "the next host was not asked once the first had it not");
+	}
+	/* ONE THAT NEVER SAYS ANYTHING gives the others their turn. */
+	CHECK(!fzn_group_picture_want_ask(&t, g[0], host[2], now + 9999u) && fzn_group_picture_want_ask(&t, g[0], host[2], now + 10000u) != NULL,
+	      "a host's answer was waited for not at all, or for ever");
+	fzn_group_picture_want_vain(&t, g[0], host[1]);
+	fzn_group_picture_want_vain(&t, g[0], host[2]);
+	now += 20000u;
+	fzn_group_picture_wants_round(&t, now); /* some were asked in the round before this */
+	CHECK(!fzn_group_picture_want_ask(&t, g[0], host[0], now), "the first was asked again at once");
+	fzn_group_picture_wants_round(&t, now); /* and nobody in that one */
+	CHECK(!fzn_group_picture_want_ask(&t, g[0], host[0], now + 59999u) && fzn_group_picture_want_ask(&t, g[0], host[0], now + 60000u) != NULL,
+	      "everybody asked in vain, and they are asked again at once, or never");
+	/* A LONGER WAIT EACH TIME, eight minutes at the most. */
+	for (i = 0; i < 9u; i++) {
+		fzn_group_picture_wants_round(&t, now);
+		fzn_group_picture_want_vain(&t, g[0], host[0]);
+		fzn_group_picture_wants_round(&t, now);
+	}
+	CHECK(!fzn_group_picture_want_ask(&t, g[0], host[0], now + 479999u) && fzn_group_picture_want_ask(&t, g[0], host[0], now + 480000u) != NULL,
+	      "the wait did not grow, or grew past eight minutes");
+	/* ANOTHER PICTURE CHOSEN is asked of everybody afresh. */
+	fzn_group_picture_want_vain(&t, g[0], host[0]);
+	CHECK(fzn_group_picture_want(&t, g[0], h[1], now) == 1 && fzn_group_picture_want_ask(&t, g[0], host[0], now) != NULL,
+	      "another picture waited as the one before it did");
+	fzn_group_picture_want_drop(&t, g[0]);
+	CHECK(t.n == 1u && !fzn_group_picture_wanted(&t, g[0]) && fzn_group_picture_wanted(&t, g[1]), "the wrong one was let go");
+	/* ROUNDS FOR IT, five and no more. */
+	CHECK(!fzn_group_picture_wants_due(&t, 1000000u + 2999u), "a round was begun at once");
+	for (i = 0; i < 600u; i++)
+		due += (unsigned)fzn_group_picture_wants_due(&t, 1003000u + i * 1000u);
+	CHECK(due == 5u, "not five rounds were brought forward for one picture");
+	fzn_group_picture_want_drop(&t, g[1]);
+	free(t.row);
+}
+
 static void words(void)
 {
 	uint8_t h[32], want[32], none[32];
@@ -291,6 +387,8 @@ int main(void)
 
 	refused_ones();
 	messages();
+	group_messages();
+	group_wants();
 	words();
 
 	CHECK(!fzn_person_picture_of(&t, a), "somebody never asked has a row");

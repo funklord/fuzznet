@@ -495,7 +495,7 @@ bool fzn_call_view::refresh()
 		item->setData(ROLE_ID, QByteArray(e->id, FZN_RPC_ID_HEX));
 		item->setData(ROLE_STATE, (int)e->state);
 		if (person || in_group)
-			fzn_faces::of_row(item, named, QByteArray((const char *)e->user, 32), !person);
+			fzn_faces::of_row(item, named, QByteArray((const char *)(person ? e->user : e->group), 32), !person);
 		now.ids.append(QByteArray(e->id, FZN_RPC_ID_HEX));
 		now.who.append(who);
 		now.state.append(e->state);

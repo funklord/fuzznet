@@ -129,6 +129,10 @@
 /* A FRAME UNDER A KEY THIS HOST HAS NOT, having started again: the type and the frame's
  * nonce, under the pair's lasting key and the frame's own message number. */
 #define FZN_SUBCMD_SESSION_FRESH_UNOPENED 79u
+/* A GROUP'S PICTURE asked of a member's host by its hash, and its bytes, sec 2265:
+ * node/group_act_record.situ's `fzn_group_picture_ask` and `fzn_group_picture_bytes`. */
+#define FZN_SUBCMD_GROUPS_PICTURE_ASK 80u
+#define FZN_SUBCMD_GROUPS_PICTURE 81u
 #define FZN_RRPC_OK 0u
 #define FZN_RRPC_UNKNOWN 1u
 #define FZN_RRPC_DENIED 2u

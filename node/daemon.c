@@ -592,6 +592,7 @@ static void publish_change(const fzn_request_t *request, const char *reply, size
                            size_t reply_cap);
 /* A GROUP'S ROSTER CHANGED HERE, the group by this host's name for it, sec 1985, below. */
 static void roster_published(const uint8_t *name, size_t len);
+static void group_picture_due(const uint8_t *id);
 
 /* A LOCAL REQUEST, and its subscribers told when it changed something: a
  * change verb the node answered `ok` publishes its subject -- the first
@@ -26427,6 +26428,7 @@ static int shares_forget(void *ctx, const uint8_t *id)
 	static size_t room;
 	size_t n = 0, i;
 
+	group_picture_due(id);
 	if (notes_on && fzn_notes_share_all(&node_notes.store, &rows, &room, &n) == FZN_NOTES_OK)
 		for (i = 0; i < n; i++)
 			if (memcmp(rows[i].contact, id, FZN_PUBKEY_LEN) == 0)
@@ -34273,7 +34275,7 @@ static void roster_published(const uint8_t *name, size_t len)
 static void group_acted(void *ctx, const uint8_t id[FZN_GROUP_ID_LEN])
 {
 	(void)ctx;
-	(void)id;
+	group_picture_due(id);
 	news_round_due = 1;
 }
 
@@ -34321,13 +34323,12 @@ static int group_signer_out(void *ctx, const fzn_contact_device_t *d, uint64_t *
 	return 1;
 }
 
-static void group_redo_all(void)
+/* WHAT A STOP LEFT UNMADE, sec 951: read where this host can sign, at the first round's end
+ * or before the first look at the pictures; one kept since is not taken twice. */
+static void group_lost_read(void)
 {
 	static int loaded;
-	size_t tried = 0, made;
 
-	/* WHAT A STOP LEFT UNMADE, sec 951: read here, at the first round's
-	 * end, where this host can sign; one kept since is not taken twice. */
 	if (!loaded) {
 		long held = fzn_node_groups_lost_load(&node_groups, &group_lost);
 
@@ -34339,6 +34340,26 @@ static void group_redo_all(void)
 			say(FZN_ENTRY_WARNING, "node/groups",
 			    "the acts a fork dropped before a stop could not be read");
 	}
+}
+
+/* WHETHER A PICTURE GIVEN HERE WAS LOST TO A FORK and is not given again yet, sec 2265: till it is,
+ * the log names the one before, and the bytes kept are this one's, perhaps nobody else's. */
+static int group_picture_to_redo(const uint8_t id[FZN_GROUP_ID_LEN])
+{
+	size_t i;
+
+	for (i = 0; i < group_lost.n; i++)
+		if (group_lost.acts[i].kind == FZN_GROUP_ACT_SET && group_lost.acts[i].setting == FZN_GROUP_SETTING_PICTURE
+		    && memcmp(group_lost.acts[i].group, id, FZN_GROUP_ID_LEN) == 0)
+			return 1;
+	return 0;
+}
+
+static void group_redo_all(void)
+{
+	size_t tried = 0, made;
+
+	group_lost_read();
 	made = fzn_node_groups_lost_redo(&node_groups, &group_lost, &tried);
 
 	if (tried)
@@ -34593,6 +34614,7 @@ static void group_named(const uint8_t *id)
 	if (fzn_node_group_name(node_groups.log.store, id, was, &was_len) != FZN_CONTACT_OK)
 		was_len = 0;
 	(void)fzn_node_groups_name_learned(&node_groups, id);
+	group_picture_due(id);
 	/* ANOTHER NAME, given by an admin (sec 2142): what a person looks for is
 	 * under it from now. */
 	if (was_len && fzn_node_group_name(node_groups.log.store, id, now, &now_len) == FZN_CONTACT_OK
@@ -35621,6 +35643,251 @@ static void group_typing_answer(const uint8_t *reply, size_t len)
 		return;
 	for (i = 0; i < n; i++)
 		(void)group_typing_hear(g, words + i * FZN_GROUP_TYPING_WORD_LEN);
+}
+
+/* ---- A GROUP'S PICTURE, sec 2265 ------------------------------------------
+ *
+ * WHICH ONE IT IS the group's log says, by the hash of its bytes. THE BYTES are
+ * asked of the members' hosts as their lines are, by that hash, of one at a time,
+ * until somebody has them. */
+static fzn_person_pictures_t group_pictures = { .slot = FZN_PERSIST_GROUP_PICTURE };
+/* THE GROUPS WHOSE PICTURE IS NOT HERE. */
+static fzn_group_picture_wants_t group_wants;
+/* THE GROUPS WHOSE LOG TOOK AN ACT since each was last looked at; where there is no
+ * memory to say which, all are. */
+static uint8_t (*group_pictures_dues)[FZN_GROUP_ID_LEN];
+static size_t n_group_pictures_dues, group_pictures_dues_cap;
+static uint64_t group_pictures_all_ms; /* when all were, 0 for never */
+#define GROUP_PICTURES_ALL_MS 3600000u
+
+static void group_picture_due(const uint8_t *id)
+{
+	size_t i;
+
+	for (i = n_group_pictures_dues; i-- > 0u;)
+		if (memcmp(group_pictures_dues[i], id, FZN_GROUP_ID_LEN) == 0)
+			return;
+	if (!heap_room((void **)&group_pictures_dues, &group_pictures_dues_cap, n_group_pictures_dues + 1u,
+	               sizeof(*group_pictures_dues))) {
+		group_pictures_all_ms = 0;
+		return;
+	}
+	memcpy(group_pictures_dues[n_group_pictures_dues++], id, FZN_GROUP_ID_LEN);
+}
+
+static fzn_person_picture_t *group_picture_of(const uint8_t id[FZN_GROUP_ID_LEN])
+{
+	group_pictures.store = node_apply.store;
+	group_pictures.hash = contact_hash_ops;
+	return fzn_person_picture_of(&group_pictures, id);
+}
+
+static void group_picture_let_go(const uint8_t id[FZN_GROUP_ID_LEN], const char *why)
+{
+	fzn_group_picture_want_drop(&group_wants, id);
+	if (!group_picture_of(id))
+		return;
+	if (fzn_person_picture_forget(&group_pictures, id) < 0) {
+		say(FZN_ENTRY_WARNING, "node/groups", "the picture of group %02x%02x%02x%02x, %s, would not go: tried again within the hour",
+		    id[0], id[1], id[2], id[3], why);
+		return;
+	}
+	say(FZN_ENTRY_INFO, "node/groups", "group %02x%02x%02x%02x %s: its picture let go", id[0], id[1], id[2], id[3], why);
+	picture_published(id);
+}
+
+/* THE PICTURE GROUP `id`'S LOG NAMES held against the one kept; `bytes` where the caller has
+ * them, as whoever chose it does. 1 where what it names is here, or it names none. */
+static int group_picture_read(const uint8_t id[FZN_GROUP_ID_LEN], const uint8_t *bytes, size_t len)
+{
+	/* 7 MiB: allocated at the first call, not static (sec 1826). */
+	static fzn_group_t *g_room;
+	fzn_group_t *const g = group_room(&g_room);
+	const fzn_person_picture_t *r;
+	const fzn_group_picture_want_t *w;
+	char name[FZN_CONTACT_NAME_MAX + 1u];
+	size_t name_len = 0;
+	fzn_group_log_err_t got;
+	fzn_person_picture_err_t err;
+
+	if (!g || !node_apply.store || !contact_hash_ops)
+		return 0;
+	got = fzn_group_log_get(node_apply.store, id, g);
+	if ((got != FZN_GROUP_LOG_OK && got != FZN_GROUP_LOG_ERR_ABSENT) || (!bytes && group_picture_to_redo(id)))
+		return 0;
+	/* A GROUP THIS USER FORGOT has no name here, while its log may be served on. */
+	if (got == FZN_GROUP_LOG_ERR_ABSENT || fzn_node_group_name(node_apply.store, id, name, &name_len) == FZN_CONTACT_ERR_ABSENT) {
+		group_picture_let_go(id, "is no group of this user's any more");
+		return 1;
+	}
+	if (fzn_person_picture_none(g->picture)) {
+		group_picture_let_go(id, "has no picture now");
+		return 1;
+	}
+	r = group_picture_of(id);
+	if (r && r->kept && memcmp(r->hash, g->picture, sizeof(r->hash)) == 0) {
+		fzn_group_picture_want_drop(&group_wants, id);
+		return 1;
+	}
+	if (bytes) {
+		err = fzn_person_picture_keep(&group_pictures, id, 1u, g->picture, bytes, len);
+		if (err == FZN_PERSON_PICTURE_OK || err == FZN_PERSON_PICTURE_SAME) {
+			say(FZN_ENTRY_INFO, "node/groups", "group %02x%02x%02x%02x has another picture, %zu byte(s)", id[0], id[1], id[2],
+			    id[3], len);
+			fzn_group_picture_want_drop(&group_wants, id);
+			picture_published(id);
+			return 1;
+		}
+		if (err != FZN_PERSON_PICTURE_REFUSED)
+			say(FZN_ENTRY_WARNING, "node/groups", "the picture of group %02x%02x%02x%02x could not be kept (%d)", id[0], id[1],
+			    id[2], id[3], (int)err);
+		return 0;
+	}
+	/* A HOST THAT CARRIES NO LINES OF THE GROUP asks nobody for them, nor for this. */
+	if (!group_carried_here(id)) {
+		fzn_group_picture_want_drop(&group_wants, id);
+		return 0;
+	}
+	if (fzn_group_picture_want(&group_wants, id, g->picture, mono_ms()) > 0 && (w = fzn_group_picture_wanted(&group_wants, id)) != NULL)
+		say(FZN_ENTRY_INFO, "node/groups", "group %02x%02x%02x%02x has another picture, %02x%02x%02x%02x: asked of its members' hosts",
+		    id[0], id[1], id[2], id[3], w->hash[0], w->hash[1], w->hash[2], w->hash[3]);
+	return 0;
+}
+
+/* THE GROUPS WHOSE LOG MOVED, and all of them at the start and once an hour. */
+static void group_pictures_tend(void)
+{
+	static fzn_contact_device_t own;
+	const uint64_t now = mono_ms();
+	size_t i;
+
+	if (!node_apply.store || !node_groups.log.store || !contact_hash_ops || !groups_signer(NULL, &own))
+		return;
+	group_lost_read();
+	if (!group_pictures_all_ms || now - group_pictures_all_ms >= GROUP_PICTURES_ALL_MS) {
+		static fzn_group_held_t ids_room;
+		uint8_t (*ids)[FZN_GROUP_ID_LEN] = NULL;
+		size_t n = 0;
+
+		group_pictures_all_ms = now ? now : 1u;
+		n_group_pictures_dues = 0;
+		if (!groups_held(&ids_room, &ids, &n))
+			return;
+		for (i = 0; i < n; i++)
+			(void)group_picture_read(ids[i], NULL, 0u);
+		/* AND A PICTURE OF NO GROUP HELD: a row let go moves the last into its place. */
+		(void)group_picture_of(fzn_person_picture_own);
+		for (i = group_pictures.n; i-- > 0u;) {
+			uint8_t id[FZN_GROUP_ID_LEN];
+
+			memcpy(id, group_pictures.row[i].key, sizeof(id));
+			(void)group_picture_read(id, NULL, 0u);
+		}
+	}
+	for (i = 0; i < n_group_pictures_dues; i++)
+		(void)group_picture_read(group_pictures_dues[i], NULL, 0u);
+	n_group_pictures_dues = 0;
+	/* ITS FIRST ASKINGS NOT LEFT TO THE TIMED ROUNDS: whoever chose it may not have been
+	 * asked in the round that brought the word. */
+	if (fzn_group_picture_wants_due(&group_wants, now))
+		news_round_due = 1;
+}
+
+/* THE ASKING of `host` for group `id`'s picture, where it is to be asked now: its length, or 0. */
+static size_t group_picture_ask_now(const uint8_t id[FZN_GROUP_ID_LEN], const uint8_t host[FZN_PUBKEY_LEN], uint8_t *request,
+                                    size_t cap)
+{
+	const uint8_t *const hash = fzn_group_picture_want_ask(&group_wants, id, host, mono_ms());
+
+	return hash ? fzn_group_picture_ask(id, hash, request, cap) : 0u;
+}
+
+/* `host` ANSWERED IT, or said nothing: `reply` NULL. */
+static void group_picture_answered(const uint8_t id[FZN_GROUP_ID_LEN], const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *reply,
+                                   size_t reply_len)
+{
+	const fzn_group_picture_want_t *const w = fzn_group_picture_wanted(&group_wants, id);
+	const uint8_t *hash, *bytes;
+	size_t len = 0;
+
+	/* KEPT AS WHAT THE LOG NAMES NOW, which its hash is held to. */
+	if (!w
+	    || (reply && fzn_group_picture_answer_read(reply, reply_len, &hash, &bytes, &len) && memcmp(hash, w->hash, sizeof(w->hash)) == 0
+	        && group_picture_read(id, bytes, len)))
+		return;
+	say(FZN_ENTRY_DEBUG, "node/groups", "host %02x%02x%02x%02x %s the picture of group %02x%02x%02x%02x: another is asked", host[0], host[1],
+	    host[2], host[3], reply ? "has not" : "did not answer for", id[0], id[1], id[2], id[3]);
+	fzn_group_picture_want_vain(&group_wants, id, host);
+}
+
+/* ONE ASKED OF THIS HOST by a member's host, or by one of this user's. */
+static size_t group_picture_remote(const uint8_t *sender, const uint8_t *request, size_t len, uint8_t *reply, size_t cap)
+{
+	/* 7 MiB: allocated at the first call, not static (sec 1826). */
+	static fzn_group_t *g_room;
+	fzn_group_t *const g = group_room(&g_room);
+	const uint8_t *id, *hash;
+	const fzn_person_picture_t *r;
+	uint8_t owner[FZN_PUBKEY_LEN], *bytes;
+	size_t n = 0, got = 0;
+	int own;
+
+	if (!g)
+		return fzn_status_write(reply, cap, FZN_STATUS_ERROR, "no memory for a group");
+	if (!fzn_group_picture_ask_read(request, len, &id, &hash))
+		return fzn_status_write(reply, cap, FZN_STATUS_MALFORMED, "a group's picture");
+	if (!node_apply.store || !contact_hash_ops || (!group_owner_of(sender, owner, &own) && !member_host_owner(sender, owner))
+	    || fzn_group_log_get(node_apply.store, id, g) != FZN_GROUP_LOG_OK || (!own && !fzn_group_is_member(g, owner)))
+		return fzn_status_write(reply, cap, FZN_STATUS_DENIED, "a group's picture only to members");
+	r = group_picture_of(id);
+	if (!r || !r->len || memcmp(r->hash, hash, sizeof(r->hash)) != 0)
+		return fzn_status_write(reply, cap, FZN_STATUS_OK, "not here");
+	if (!(bytes = malloc(FZN_PERSON_PICTURE_MAX)))
+		return fzn_status_write(reply, cap, FZN_STATUS_ERROR, "no memory for the picture");
+	if (fzn_person_picture_bytes(&group_pictures, id, bytes, FZN_PERSON_PICTURE_MAX, &n))
+		got = fzn_group_picture_answer(hash, bytes, n, reply, cap);
+	else {
+		say(FZN_ENTRY_ERROR, "node/groups", "the picture of group %02x%02x%02x%02x in the store is not what was kept: asked for again",
+		    id[0], id[1], id[2], id[3]);
+		(void)fzn_person_picture_forget(&group_pictures, id);
+		group_picture_due(id);
+	}
+	free(bytes);
+	if (!got)
+		return fzn_status_write(reply, cap, FZN_STATUS_ERROR, "the picture would not read, or does not fit the answer");
+	say(FZN_ENTRY_DEBUG, "node/groups", "the picture of group %02x%02x%02x%02x given to host %02x%02x%02x%02x, %zu byte(s)", id[0], id[1], id[2],
+	    id[3], sender[0], sender[1], sender[2], sender[3], n);
+	return got;
+}
+
+/* THE PICTURE OF GROUP `id` IS `hash`, zeros for none, by this user, an admin of it: an act
+ * of its log, and the bytes kept. NULL, or why not. */
+static const char *group_picture_choose(const uint8_t id[FZN_GROUP_ID_LEN], const uint8_t hash[FZN_PERSON_PICTURE_HASH_LEN],
+                                        const uint8_t *bytes, size_t len)
+{
+	/* 7 MiB: allocated at the first call, not static (sec 1826). */
+	static fzn_group_t *g_room;
+	fzn_group_t *const g = group_room(&g_room);
+	uint8_t was[FZN_GROUP_PICTURE_LEN];
+	fzn_group_log_err_t err;
+
+	if (!g || !node_apply.store || !node_groups.log.store || !contact_hash_ops)
+		return "this host keeps no groups";
+	err = fzn_group_log_get(node_apply.store, id, g);
+	if (err != FZN_GROUP_LOG_OK)
+		return err == FZN_GROUP_LOG_ERR_ABSENT ? "no such group here" : "the group did not read";
+	memcpy(was, g->picture, sizeof(was));
+	err = fzn_node_groups_picture(&node_groups, id, hash);
+	if (err == FZN_GROUP_LOG_ERR_DENIED)
+		return "only an admin of the group gives it a picture";
+	if (err != FZN_GROUP_LOG_OK && err != FZN_GROUP_LOG_ERR_MOOT)
+		return fzn_group_log_err_str(err);
+	if (group_picture_read(id, bytes, len))
+		return err == FZN_GROUP_LOG_ERR_MOOT ? "unchanged" : NULL;
+	/* NO ROOM FOR IT, and every member would ask for what nobody has. */
+	(void)fzn_node_groups_picture(&node_groups, id, was);
+	(void)group_picture_read(id, NULL, 0u);
+	return "it could not be kept, so the picture is the one before";
 }
 
 /* HOW FAR EACH HOST SAID IT HAS NUMBERED, after an answer's lines, sec 2203: a byte that
@@ -37415,6 +37682,8 @@ struct lines_talk {
 	size_t page; /* the page of `at`'s heads asked next, sec 1604 */
 	int end;     /* whether the page asked was the group's last */
 	int typing;  /* whether `at`'s typing was asked, sec 1796 */
+	int picture; /* whether the picture of `pictures_at` was, sec 2265 */
+	size_t pictures_at;
 	uint32_t own; /* where `page` asked for this host's own lines from, sec 2201 */
 	int silences;
 	unsigned again; /* `at`'s page asked again after an answer brought lines, sec 2018 */
@@ -37441,12 +37710,34 @@ static int lines_next(struct lines_talk *lt, uint8_t *request, size_t *len)
 	return 0;
 }
 
+/* THE GROUPS' PICTURES ASKED, where one is not here: after every group's lines, as one that does
+ * not come ends the talk. */
+static int lines_picture(struct lines_talk *lt, uint8_t *request, size_t cap, size_t *len)
+{
+	for (; lt->pictures_at < lt->n; lt->pictures_at++)
+		if ((*len = group_picture_ask_now(lines_groups[lt->groups[lt->pictures_at]], lt->pt->pairing.node, request, cap)) != 0u) {
+			lt->picture = 1;
+			meter_asked(&lt->m, *len);
+			return 1;
+		}
+	return 0;
+}
+
 static int lines_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, uint8_t *request,
                            size_t cap, size_t *request_len)
 {
 	struct lines_talk *lt = ctx;
 	struct lines_answer a;
 
+	/* A PICTURE THAT DID NOT COME may be large and its way slow: no silence of a host that
+	 * answered for the lines just before. */
+	if (lt->picture) {
+		if (reply)
+			meter_answer(&lt->m, reply, reply_len);
+		group_picture_answered(lines_groups[lt->groups[lt->pictures_at++]], lt->pt->pairing.node, reply, reply_len);
+		lt->picture = 0;
+		return reply && lines_picture(lt, request, cap, request_len);
+	}
 	meter_answer(&lt->m, reply, reply_len);
 	if (!reply) {
 		say(FZN_ENTRY_DEBUG, "node/groups", "%s port %ld did not answer for a group's %s", lt->pt->host,
@@ -37516,7 +37807,7 @@ static int lines_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, ui
 			lt->page++;
 	}
 	if (!lines_next(lt, request, request_len))
-		return 0;
+		return lines_picture(lt, request, cap, request_len);
 	meter_asked(&lt->m, *request_len);
 	return 1;
 }
@@ -37538,6 +37829,8 @@ static struct lines_talk *lines_talk_for(struct pull_target *pt, int silences)
 	lines_talks[n_lines_talks].page = 0;
 	lines_talks[n_lines_talks].end = 1;
 	lines_talks[n_lines_talks].typing = 0;
+	lines_talks[n_lines_talks].picture = 0;
+	lines_talks[n_lines_talks].pictures_at = 0;
 	lines_talks[n_lines_talks].own = OWN_LINES_UNASKED;
 	lines_talks[n_lines_talks].again = 0;
 	lines_talks[n_lines_talks].silences = silences;
@@ -37579,6 +37872,9 @@ static void group_lines_start(struct pull_target *pulls, size_t npulls, uint64_t
 	n_lines_groups = lines_sealed = lines_taken = n_lines_talks = 0;
 	lines_onward = 0;
 	lines_on = 0;
+	/* WHAT THE LOGS SAY NOW, the acts just taken: a picture is asked for with the lines. */
+	group_pictures_tend();
+	fzn_group_picture_wants_round(&group_wants, mono_ms());
 	if (!group_lines.store || !contact_hash_ops || !contact_aead_ops || !contact_rng_ops
 	    || !groups_signer(NULL, &own)
 	    || !groups_held(&ids_room, &ids, &n))
@@ -48568,12 +48864,11 @@ static const char *picture_choose(const uint8_t hash[FZN_PERSON_PICTURE_HASH_LEN
 	return "it could not be kept, so the picture is the one before";
 }
 
-/* A PART OF ONE CHOSEN: 0 for more to come, 1 set, -1 refused, `*why` said. */
-static int picture_part_take(situ_view_t b, const char **why)
+/* A PART OF ONE CHOSEN for `group`, or for this person where that is NULL: 0 for more to come,
+ * 1 set, -1 refused, `*why` said. */
+static int picture_part_take(const uint8_t *group, const uint8_t *id, size_t total, size_t from, const uint8_t *bytes, size_t n,
+                             const char **why)
 {
-	const uint8_t *id = fzn_contacts_local_picture_given_id_ptr(b);
-	const size_t total = fzn_contacts_local_picture_given_total_get(b), from = fzn_contacts_local_picture_given_from_get(b);
-	const size_t n = fzn_contacts_local_picture_given_bytes_len(b);
 	uint8_t is[FZN_PERSON_PICTURE_HASH_LEN];
 
 	*why = "a part of a picture out of its order";
@@ -48590,7 +48885,7 @@ static int picture_part_take(situ_view_t b, const char **why)
 	if (!picture_stage.bytes || !n || from != picture_stage.got || total != picture_stage.total || n > total - from
 	    || memcmp(id, picture_stage.id, sizeof(picture_stage.id)) != 0)
 		return -1;
-	memcpy(picture_stage.bytes + from, fzn_contacts_local_picture_given_bytes_ptr(b), n);
+	memcpy(picture_stage.bytes + from, bytes, n);
 	picture_stage.got += n;
 	if (picture_stage.got < total)
 		return 0;
@@ -48601,7 +48896,7 @@ static int picture_part_take(situ_view_t b, const char **why)
 		*why = "this host has nothing to tell pictures apart by";
 		return -1;
 	}
-	*why = picture_choose(is, picture_stage.bytes, total);
+	*why = group ? group_picture_choose(group, is, picture_stage.bytes, total) : picture_choose(is, picture_stage.bytes, total);
 	return *why && strcmp(*why, "unchanged") != 0 ? -1 : 1;
 }
 
@@ -48609,18 +48904,26 @@ static int local_picture_get(int fd, situ_view_t b)
 {
 	const uint8_t *key = fzn_contacts_local_picture_ask_key_ptr(b);
 	const fzn_person_picture_t *r = picture_of(key);
+	fzn_person_pictures_t *from = &person_pictures;
 	static uint8_t out[2u + 36u + 8000u];
 	uint8_t *bytes;
 	size_t len = 0, at, n;
 
+	if (!r && (r = group_picture_of(key)) != NULL)
+		from = &group_pictures;
 	if (!r || !r->len || memcmp(r->hash, fzn_contacts_local_picture_ask_have_ptr(b), sizeof(r->hash)) == 0)
 		return local_binary_status(fd, FZN_STATUS_OK, r && r->len ? "unchanged" : "none"), 0;
 	if (!(bytes = malloc(FZN_PERSON_PICTURE_MAX)))
 		return local_binary_status(fd, FZN_STATUS_ERROR, "no memory for the picture"), 0;
-	if (!fzn_person_picture_bytes(&person_pictures, key, bytes, FZN_PERSON_PICTURE_MAX, &len)) {
+	if (!fzn_person_picture_bytes(from, key, bytes, FZN_PERSON_PICTURE_MAX, &len)) {
 		free(bytes);
 		say(FZN_ENTRY_WARNING, "contact/picture", "the picture of %.2x%.2x%.2x%.2x is not in the store as it was kept", key[0], key[1], key[2],
 		    key[3]);
+		/* A GROUP'S IS ASKED FOR AGAIN. */
+		if (from == &group_pictures) {
+			(void)fzn_person_picture_forget(&group_pictures, key);
+			group_picture_due(key);
+		}
 		return local_binary_status(fd, FZN_STATUS_ERROR, "the picture would not read"), 0;
 	}
 	for (at = 0; at < len; at += n) {
@@ -48647,17 +48950,25 @@ static int local_pictures(int fd, const uint8_t *msg, size_t len)
 	situ_msg_t m;
 	situ_view_t v, b;
 	size_t i;
-	int took;
+	int took, group;
 
 	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
 	if (len > UINT32_MAX || fzn_contacts_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
 	    || fzn_contacts_local_message_validate(v) != SITU_OK)
 		return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a request about pictures"), 0;
+#ifndef FZN_GROUPS_ON
+	/* THE GROUP VERBS LEFT OUT, sec 856: a group's picture with them. */
+	if (fzn_contacts_local_message_op_get(v) == FZN_CONTACTS_LOCAL_OP_GROUP_PICTURE_SET
+	    || fzn_contacts_local_message_op_get(v) == FZN_CONTACTS_LOCAL_OP_GROUP_PICTURE_CLEAR)
+		return local_binary_status(fd, FZN_STATUS_UNSUPPORTED, "this node offers no group verbs"), 0;
+#endif
 	switch (fzn_contacts_local_message_op_get(v)) {
 	case FZN_CONTACTS_LOCAL_OP_PICTURES:
 		(void)picture_of(fzn_person_picture_own);
-		for (i = 0; i < person_pictures.n; i++) {
-			const fzn_person_picture_t *r = &person_pictures.row[i];
+		(void)group_picture_of(fzn_person_picture_own);
+		for (i = 0; i < person_pictures.n + group_pictures.n; i++) {
+			const fzn_person_picture_t *r =
+			    i < person_pictures.n ? &person_pictures.row[i] : &group_pictures.row[i - person_pictures.n];
 			uint8_t out[2u + 74u];
 			uint32_t wrote = 0;
 
@@ -48675,19 +48986,32 @@ static int local_pictures(int fd, const uint8_t *msg, size_t len)
 			break;
 		return local_picture_get(fd, b);
 	case FZN_CONTACTS_LOCAL_OP_PICTURE_SET:
-		if (fzn_contacts_local_message_body_picture_set_view(v, &b) != SITU_OK)
+	case FZN_CONTACTS_LOCAL_OP_GROUP_PICTURE_SET:
+		group = fzn_contacts_local_message_op_get(v) == FZN_CONTACTS_LOCAL_OP_GROUP_PICTURE_SET;
+		if (group ? fzn_contacts_local_message_body_group_picture_set_view(v, &b) != SITU_OK
+		          : fzn_contacts_local_message_body_picture_set_view(v, &b) != SITU_OK)
 			break;
-		took = picture_part_take(b, &why);
+		took = group ? picture_part_take(fzn_contacts_local_group_picture_given_group_ptr(b), fzn_contacts_local_group_picture_given_id_ptr(b),
+		                                 fzn_contacts_local_group_picture_given_total_get(b), fzn_contacts_local_group_picture_given_from_get(b),
+		                                 fzn_contacts_local_group_picture_given_bytes_ptr(b), fzn_contacts_local_group_picture_given_bytes_len(b), &why)
+		             : picture_part_take(NULL, fzn_contacts_local_picture_given_id_ptr(b), fzn_contacts_local_picture_given_total_get(b),
+		                                 fzn_contacts_local_picture_given_from_get(b), fzn_contacts_local_picture_given_bytes_ptr(b),
+		                                 fzn_contacts_local_picture_given_bytes_len(b), &why);
 		if (took)
 			picture_stage_end();
 		if (took < 0) {
-			say(FZN_ENTRY_INFO, "contact/picture", "a picture given for this person's was not taken: %s", why);
+			say(FZN_ENTRY_INFO, "contact/picture", "a picture given for %s was not taken: %s", group ? "a group" : "this person", why);
 			return local_binary_status(fd, FZN_STATUS_ERROR, why), 0;
 		}
 		return local_binary_status(fd, FZN_STATUS_OK, took ? (why ? why : "") : "more"), 0;
 	case FZN_CONTACTS_LOCAL_OP_PICTURE_CLEAR:
 		picture_stage_end();
 		why = picture_choose(none, NULL, 0u);
+		return local_binary_status(fd, why && strcmp(why, "unchanged") != 0 ? FZN_STATUS_ERROR : FZN_STATUS_OK, why ? why : ""), 0;
+	case FZN_CONTACTS_LOCAL_OP_GROUP_PICTURE_CLEAR:
+		if (fzn_contacts_local_message_body_group_picture_clear_view(v, &b) != SITU_OK)
+			break;
+		why = group_picture_choose(fzn_contacts_local_keyed_key_ptr(b), none, NULL, 0u);
 		return local_binary_status(fd, why && strcmp(why, "unchanged") != 0 ? FZN_STATUS_ERROR : FZN_STATUS_OK, why ? why : ""), 0;
 	default:
 		break;
@@ -48711,7 +49035,7 @@ static int local_contacts(int fd, fzn_origin_t origin, const uint8_t *msg, size_
 	        || msg[1] == FZN_CONTACTS_LOCAL_OP_REFUSE || msg[1] == FZN_CONTACTS_LOCAL_OP_ASKED))
 		return local_requests(fd, msg, len);
 	/* THE PICTURES, sec 2225, which the daemon asks for and answers with. */
-	if (len >= 2u && msg[1] >= FZN_CONTACTS_LOCAL_OP_PICTURES && msg[1] <= FZN_CONTACTS_LOCAL_OP_PICTURE_CLEAR)
+	if (len >= 2u && msg[1] >= FZN_CONTACTS_LOCAL_OP_PICTURES && msg[1] <= FZN_CONTACTS_LOCAL_OP_GROUP_PICTURE_CLEAR)
 		return local_pictures(fd, msg, len);
 	(void)fzn_node_contacts_binary(running_admin, msg, len, local_put, &fd);
 	return 0;
@@ -68566,6 +68890,9 @@ static size_t relay_remote(void *ctx, const uint8_t *sender, const uint8_t *requ
 	if (request_len >= 2u && request[0] == FZN_CMD_GROUPS
 	    && request[1] == FZN_SUBCMD_GROUPS_TYPING)
 		return group_typing_remote(sender, request, request_len, reply, reply_cap);
+	if (request_len >= 2u && request[0] == FZN_CMD_GROUPS
+	    && request[1] == FZN_SUBCMD_GROUPS_PICTURE_ASK)
+		return group_picture_remote(sender, request, request_len, reply, reply_cap);
 	if (request_len >= 2u && request[0] == FZN_CMD_STREAMS
 	    && request[1] == FZN_SUBCMD_STREAMS_QUERY)
 		return streams_remote(sender, request, request_len, reply, reply_cap);
@@ -79935,6 +80262,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					contact_news_told();
 					picture_word_tend();
 					picture_news_told();
+					group_pictures_tend();
 					if ((contact_news_due && (!asked_at || mono_ms() - asked_at >= CONTACT_NEWS_GAP_MS)) || picture_fetch_due()) {
 						contact_news_due = 0;
 						asked_at = mono_ms();

@@ -3239,7 +3239,7 @@ static void test_a_conversation_written_out(void)
  * parts that do not follow each other refused. */
 static void test_a_persons_picture(void)
 {
-	static struct bscript set, got, lost, none, list, old, no;
+	static struct bscript set, got, lost, none, list, old, no, grouped;
 	static uint8_t bytes[9000], back[FZN_RPC_PICTURE_MAX], m[8100];
 	static const uint8_t own[32];
 	fzn_rpc_picture_row_t rows[2];
@@ -3264,6 +3264,20 @@ static void test_a_persons_picture(void)
 	bon(&c, &no);
 	CHECK(fzn_rpc_picture_set(&c, bytes, sizeof(bytes)) != FZN_RPC_OK && no.at == 1u && strcmp(c.error, "the picture carries more") == 0,
 	      "a refused part was followed by another, or the node's words lost");
+
+	/* A GROUP'S, sec 2265: its id before each part, and alone to take it away. */
+	status_onto(&grouped, 0, FZN_STATUS_OK, "more");
+	status_onto(&grouped, 1, FZN_STATUS_OK, NULL);
+	status_onto(&grouped, 2, FZN_STATUS_OK, NULL);
+	bon(&c, &grouped);
+	CHECK(fzn_rpc_group_picture_set(&c, key, bytes, sizeof(bytes)) == FZN_RPC_OK && grouped.at == 2u && grouped.asked[0][0] == 11u
+	              && grouped.asked[0][1] == 143u && memcmp(grouped.asked[0] + 2, key, 32u) == 0
+	              && memcmp(grouped.asked[1] + 2, key, 32u) == 0 && grouped.asked_len[0] == 2u + 52u + 8000u
+	              && grouped.asked_len[1] == 2u + 52u + 1000u,
+	      "a group's picture was not given in its two parts");
+	CHECK(fzn_rpc_group_picture_clear(&c, key) == FZN_RPC_OK && grouped.at == 3u && grouped.asked_len[2] == 34u
+	              && grouped.asked[2][1] == 144u && memcmp(grouped.asked[2] + 2, key, 32u) == 0,
+	      "a group's picture was not taken away by its id");
 
 	m[0] = 11u;
 	m[1] = 140u;

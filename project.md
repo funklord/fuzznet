@@ -113548,8 +113548,8 @@ Decides: persons-picture
 
 **Why.** A contact was drawn as the initial of their name in a coloured circle (sec 1264), since nothing carried a
 picture. A person now chooses one once: their own devices have it, and their contacts see it in place of the
-initial, in the list of conversations, at the head of one, in the contacts list and when they call. A group keeps
-its icon.
+initial, in the list of conversations, at the head of one, in the contacts list and when they call. A group has its own
+since sec 2265.
 
 - **Made small and plain where it is chosen** (`fzn_face_made`, `gui/face.h`): the square in its middle, 256 a side
   at most and never enlarged, drawn anew, as a PNG where that is small enough and else the best JPEG of at most
@@ -113594,7 +113594,7 @@ admin and two contacts. Sabotage: `person-picture-*`, `picture-not-told`, `pictu
 `picture-taken-as-given`, `gui-face-*`, `gui-conversations-face-refills`, `gui-conversation-face-alone`,
 `gui-contacts-picture-*`, `gui-call-face-over-nothing`.
 
-**Left:** a group's own picture. The cut is the middle of the picture, and cannot be moved. The rows of a group's
+**Left:** the cut is the middle of the picture, and cannot be moved. The rows of a group's
 members and of the call list have them since sec 2232.
 
 ## 2226. Work done after other work, 2026-12-31 {#work-after-work}
@@ -114595,3 +114595,43 @@ month: what is let go stays listed.
 held, and asks another.
 
 **Tests:** `log_buckets_test` (a few at a time). Sabotage: `sweep-*`.
+
+## 2265. A group's picture, given by an admin, for everyone in it, 2027-01-01 {#groups-picture}
+
+Status:  settled 2027-01-01
+Decides: groups-picture
+
+**Every group was drawn as the same mark**, so a person with ten of them told them apart by reading. A contact has had their
+own picture since sec 2225, and every chat app lets a group have one.
+
+- **Which picture it is stands in the group's log**, as its name does (sec 2142): an admin's SET of setting 3, a version
+  byte and the 32-byte hash of its bytes, zeros for none. It starts no epoch. One lost to a fork is made again. So two
+  admins choosing at once are settled as any two acts are, and a member added later learns it with the rest of the log.
+- **The bytes are asked for by that hash**, of the members' hosts in the round that asks them for lines, one host at a time,
+  until one has them. Whoever has them gives them, so they come although the admin who chose is off. No host is asked twice
+  before every other one there, and then after a minute, two, four, and eight at most. They are asked for after every
+  group's lines, so one that does not come costs no line. They are given to the group's members and this person's
+  own devices alone, and are held to the hash and to the first bytes of a JPEG or a PNG.
+- **The same rules for the file as a person's own**: 48 KiB at most, and refused where it says more than what draws it.
+- **Kept beside the persons'** in the store's slot 90, by the group's id. Let go when the group is left or the picture is
+  taken away.
+- **In binary** `group_picture_set` and `group_picture_clear`; `fzn_rpc_picture_list` and `_get` answer for a group by its
+  id, and `event picture GROUP` tells of a change. `group-picture-set`, `group-picture-clear`, `picture-get --group`.
+- **In the views**: on the group's row, at the head of its conversation, on its calls, and large in `group_view`, where an
+  admin has *Choose a picture...* and *Take the picture away*. Without one the mark stays, and the head shows none.
+- **The group as kept is version 7**, the hash at its end. A 6 reads as having none.
+
+*Rejected:* the bytes in the log: 48 KiB that every host keeps for as long as the group lives, for each picture it ever
+had. A file shared with the group: it would be listed and pruned as one. Any member choosing: who may change a group is its
+admins (sec 625).
+
+**Measured** in `live_group_picture`, 48 KiB, on one machine: at the other hosts about 3 s after it is chosen, and 9 to 12 s
+where the hosts asked first are off.
+
+*Left:* a member on a build from before refuses the act, and takes nothing after it of that group until updated, as with a
+name (sec 2142). Somebody taken out keeps the picture they had. That one who is no member is refused the bytes is read in
+the code and not pinned by a test: such a host has no way to learn the hash.
+
+**Tests:** `group_log_test`, `groups_test`, `person_picture_test`, `rpc_test`, `group_view_test`, `conversations_view_test`,
+`conversation_view_test`, `call_view_test`, and `live_group_picture`. Sabotage: `group-picture-*`, `gui-group-picture-*`,
+`gui-group-row-keeps-its-mark`, `gui-group-head-keeps-nothing`, `gui-group-call-by-its-ringer`.

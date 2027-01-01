@@ -665,8 +665,9 @@ static const char *const usage_pieces[] = {
 	      "                48 KiB, on all your devices, and shown to your contacts; one that\n"
 	      "                says where it was taken is refused)\n"
 	      "  picture-clear                                (taken away again, everywhere)\n"
-	      "  picture-get [--name NAME] --out PATH         (yours, or a contact's, into a file; a\n"
-	      "                contact's bytes are theirs, and not looked into here)\n"
+	      "  picture-get [--name NAME | --group NAME] --out PATH\n"
+	      "                                               (yours, a contact's or a group's, into\n"
+	      "                a file; theirs is not looked into here)\n"
 	      "  picture-list                                 (whose pictures are here)\n",
 	      "  peer-request --card FZC1:...|HEX --name LOCAL_NAME\n"
 	      "                [--propose-name NAME]\n"
@@ -777,6 +778,9 @@ static const char *const usage_pieces[] = {
 	      "  group-list                                  (every group this host knows about)\n"
 	      "  group-rename --group NAME --name NEW_NAME   (its name for everyone in it;\n"
 	      "                                                an admin's)\n"
+	      "  group-picture-set --group NAME --file PATH  (its picture for everyone in it, as\n"
+	      "                                                picture-set takes one; an admin's)\n"
+	      "  group-picture-clear --group NAME            (taken away again)\n"
 	      "  group-earlier --group NAME --earlier on|off (whether a member added later gets\n"
 	      "                what retention still holds, earlier messages and files alike)\n"
 	      "  retention-list\n"
@@ -8916,13 +8920,24 @@ static int do_contact_card_show(const cli_opts_t *o) {
 	return 0;
 }
 
-/* A PERSON'S PICTURE, sec 2225. */
-static int do_picture_set(const cli_opts_t *o) {
+/* THE KEY OF THE GROUP NAMED, for the picture commands. */
+static int picture_group(const cli_opts_t *o, const char *cmd, uint8_t key[32]) {
+	cli_opts_t which = *o;
+	which.to = NULL;
+	which.to_group = o->group;
+	return conversation_key(&which, cmd, key);
+}
+
+/* A PERSON'S PICTURE, sec 2225, or a group's, sec 2265. */
+static int do_picture_set(const cli_opts_t *o, int grouped) {
 	static uint8_t bytes[FZN_RPC_PICTURE_MAX + 1];
-	if (!o->file) {
-		say("picture-set requires --file PATH\n");
+	uint8_t group[32];
+	if (!o->file || (grouped && !o->group)) {
+		say(grouped ? "group-picture-set requires --group NAME --file PATH\n" : "picture-set requires --file PATH\n");
 		return 2;
 	}
+	const int bad = grouped ? picture_group(o, "group-picture-set", group) : 0;
+	if (bad) return bad;
 	FILE *f = fopen(o->file, "rb");
 	if (!f) {
 		say("cannot read %s\n", o->file);
@@ -8935,16 +8950,24 @@ static int do_picture_set(const cli_opts_t *o) {
 		say("cannot read %s\n", o->file);
 		return 1;
 	}
-	const int rc = fzn_rpc_picture_set(&g_call, bytes, len);
+	const int rc = grouped ? fzn_rpc_group_picture_set(&g_call, group, bytes, len) : fzn_rpc_picture_set(&g_call, bytes, len);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
-	printf("your picture is set, on all your devices and for your contacts\n");
+	printf(grouped ? "the group's picture is set, for everyone in it\n"
+	               : "your picture is set, on all your devices and for your contacts\n");
 	return 0;
 }
 
-static int do_picture_clear(void) {
-	const int rc = fzn_rpc_picture_clear(&g_call);
+static int do_picture_clear(const cli_opts_t *o, int grouped) {
+	uint8_t group[32];
+	if (grouped && !o->group) {
+		say("group-picture-clear requires --group NAME\n");
+		return 2;
+	}
+	const int bad = grouped ? picture_group(o, "group-picture-clear", group) : 0;
+	if (bad) return bad;
+	const int rc = grouped ? fzn_rpc_group_picture_clear(&g_call, group) : fzn_rpc_picture_clear(&g_call);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
-	printf("you have no picture now\n");
+	printf(grouped ? "the group has no picture now\n" : "you have no picture now\n");
 	return 0;
 }
 
@@ -8952,9 +8975,13 @@ static int do_picture_get(const cli_opts_t *o) {
 	static uint8_t bytes[FZN_RPC_PICTURE_MAX];
 	uint8_t key[32] = {0};
 	size_t len = 0;
-	if (!o->out) {
-		say("picture-get requires --out PATH, and takes --name NAME\n");
+	if (!o->out || (o->name && o->group)) {
+		say("picture-get requires --out PATH, and takes --name NAME or --group NAME\n");
 		return 2;
+	}
+	if (o->group) {
+		const int bad = picture_group(o, "picture-get", key);
+		if (bad) return bad;
 	}
 	if (o->name) {
 		cli_opts_t who = *o;
@@ -8967,7 +8994,7 @@ static int do_picture_get(const cli_opts_t *o) {
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	cli_safe_t n;
 	if (!len) {
-		if (o->name) printf("%s has no picture\n", cli_safe(o->name, &n));
+		if (o->name || o->group) printf("%s has no picture\n", cli_safe(o->name ? o->name : o->group, &n));
 		else printf("you have no picture\n");
 		return 1;
 	}
@@ -8981,7 +9008,8 @@ static int do_picture_get(const cli_opts_t *o) {
 	return 0;
 }
 
-/* A LINE EACH: whose, its size, the picture's hash and the contact's key. */
+/* A LINE EACH: whose, its size, the picture's hash and the contact's key, or
+ * the group's id. */
 static int do_picture_list(void) {
 	static const uint8_t own[32];
 	static fzn_rpc_picture_row_t *rows;
@@ -9000,12 +9028,16 @@ static int do_picture_list(void) {
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	static fzn_rpc_peer_list_resp_t peers;
 	if ((rc = fzn_rpc_peer_list(&g_call, &peers)) != FZN_RPC_OK) return call_failed(rc);
+	static fzn_rpc_group_list_resp_t groups;
+	if ((rc = fzn_rpc_group_list(&g_call, &groups)) != FZN_RPC_OK) return call_failed(rc);
 	for (size_t k = 0; k < count; k++) {
 		const int mine = memcmp(rows[k].key, own, 32) == 0;
 		const char *name = NULL;
 		if (!rows[k].len) continue;
 		for (size_t i = 0; !mine && !name && i < peers.count; i++)
 			if (memcmp(peers.entries[i].root_pubkey, rows[k].key, 32) == 0) name = peers.entries[i].name;
+		for (size_t i = 0; !mine && !name && i < groups.count; i++)
+			if (memcmp(groups.entries[i].chat_id, rows[k].key, 32) == 0) name = groups.entries[i].name;
 		cli_safe_t n;
 		printf("%-16s %6u bytes  hash=", mine ? "(you)" : name ? cli_safe(name, &n) : "-", (unsigned)rows[k].len);
 		print_hex(rows[k].hash, 32);
@@ -10953,8 +10985,10 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "peer-request-approve") == 0) return do_peer_request_approve(o);
 	if (strcmp(cmd, "peer-request-reject") == 0) return do_peer_request_reject(o);
 	if (strcmp(cmd, "contact-card-show") == 0) return do_contact_card_show(o);
-	if (strcmp(cmd, "picture-set") == 0) return do_picture_set(o);
-	if (strcmp(cmd, "picture-clear") == 0) return do_picture_clear();
+	if (strcmp(cmd, "picture-set") == 0) return do_picture_set(o, 0);
+	if (strcmp(cmd, "picture-clear") == 0) return do_picture_clear(o, 0);
+	if (strcmp(cmd, "group-picture-set") == 0) return do_picture_set(o, 1);
+	if (strcmp(cmd, "group-picture-clear") == 0) return do_picture_clear(o, 1);
 	if (strcmp(cmd, "picture-get") == 0) return do_picture_get(o);
 	if (strcmp(cmd, "picture-list") == 0) return do_picture_list();
 	if (strcmp(cmd, "message-send") == 0) return do_message_send(o);

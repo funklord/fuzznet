@@ -99,3 +99,23 @@ struct fzn_group_log_entry {
 	u16  len;
 	u8   act[len];                          // a fzn_group_act, opened as it is taken
 }
+
+// A GROUP'S PICTURE, sec 2265 (CMD GROUPS 13, SUBCMD 80, answered 81): the
+// group's log says which picture is its, by the hash of its bytes (a SET of
+// setting 3), and a member's host that has not the bytes asks another for them
+// by that hash. One that has them not answers a STATUS, as does a host from
+// before, and another is asked.
+struct fzn_group_picture_ask {
+	u8   cmd [must_eq = 13];
+	u8   subcmd [must_eq = 80];
+	u8   group[32];
+	u8   hash[32];
+}
+
+struct fzn_group_picture_bytes {
+	u8   cmd [must_eq = 13];
+	u8   subcmd [must_eq = 81];
+	u8   hash[32];
+	u16  bytes_len [min = 1, max = 49152];
+	u8   bytes[bytes_len];
+}

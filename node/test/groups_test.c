@@ -1535,6 +1535,27 @@ static void test_a_group_given_another_name(void)
 	CHECK(tried == 1u && fzn_group_log_get(&a->ops, id, g) == FZN_GROUP_LOG_OK && g->name_len == 3u
 	              && memcmp(g->name, "kin", 3u) == 0,
 	      "a rename a fork dropped was not made again with its name");
+	/* A PICTURE GIVEN, sec 2265, and that act lost to a fork as well: made again whole. */
+	{
+		static const uint8_t none[FZN_GROUP_PICTURE_LEN];
+		uint8_t hash[FZN_GROUP_PICTURE_LEN];
+
+		memset(hash, 0x5a, sizeof(hash));
+		CHECK(fzn_node_groups_picture(&a->groups, id, hash) == FZN_GROUP_LOG_OK
+		              && fzn_group_log_get(&a->ops, id, g) == FZN_GROUP_LOG_OK && memcmp(g->picture, hash, sizeof(hash)) == 0
+		              && fzn_node_groups_picture(&a->groups, id, hash) == FZN_GROUP_LOG_ERR_MOOT,
+		      "a group was not given its picture, or was given it twice");
+		CHECK(fzn_node_groups_picture(&c->groups, id, none) != FZN_GROUP_LOG_OK, "a member who is no admin took it away");
+		free(lost.acts);
+		memset(&lost, 0, sizeof(lost));
+		CHECK(fzn_group_log_act(&a->groups.log, id, g->seq - 1u, bytes, sizeof(bytes), &len) == FZN_GROUP_LOG_OK,
+		      "fixture: the act that gave it");
+		(void)fzn_node_groups_lost_keep(&a->groups, &lost, bytes, len);
+		CHECK(lost.n == 1u && fzn_node_groups_picture(&a->groups, id, none) == FZN_GROUP_LOG_OK, "fixture: kept as lost, and none now");
+		(void)fzn_node_groups_lost_redo(&a->groups, &lost, &tried);
+		CHECK(tried == 1u && fzn_group_log_get(&a->ops, id, g) == FZN_GROUP_LOG_OK && memcmp(g->picture, hash, sizeof(hash)) == 0,
+		      "a picture a fork dropped was not given again");
+	}
 	free(lost.acts);
 	free(g);
 }

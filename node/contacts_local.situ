@@ -38,6 +38,8 @@ enum op : u8 {
 	picture_part  = 140, // an answer: a part of its bytes, in their order
 	picture_set   = 141, // a part of the picture this person chose; the last one sets it
 	picture_clear = 142, // this person's picture taken away
+	group_picture_set   = 143, // a part of the picture an admin gives a group; the last one sets it (sec 2265)
+	group_picture_clear = 144, // a group's picture taken away
 	asked     = 170, // the users this one asked who have not answered (sec 1986)
 	asked_row = 171, // an answer: one of them
 	remove_named = 172, // a contact removed by this user's name for them, as `remove contact WHO` (sec 2000)
@@ -282,6 +284,15 @@ struct picture_given {
 	u8   bytes[remaining] max 8000;
 }
 
+// THE SAME FOR A GROUP, by its id.
+struct group_picture_given {
+	u8   group[32];
+	u8   id[16];
+	u16  total [min = 1, max = 49152];
+	u16  from;
+	u8   bytes[remaining] max 8000;
+}
+
 struct message {
 	u8   cmd [must_eq = 11];
 	op   op;
@@ -311,6 +322,8 @@ struct message {
 		case op.picture_part: picture_part picture_part;
 		case op.picture_set: picture_given picture_set;
 		case op.picture_clear: nothing picture_clear;
+		case op.group_picture_set: group_picture_given group_picture_set;
+		case op.group_picture_clear: keyed group_picture_clear;
 		case op.asked: nothing asked;
 		case op.asked_row: asked_row asked_row;
 		case op.remove_named: who remove_named;

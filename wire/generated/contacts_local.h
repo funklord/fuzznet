@@ -48,6 +48,8 @@ typedef enum fzn_contacts_local_op {
 	FZN_CONTACTS_LOCAL_OP_PICTURE_PART = 140,
 	FZN_CONTACTS_LOCAL_OP_PICTURE_SET = 141,
 	FZN_CONTACTS_LOCAL_OP_PICTURE_CLEAR = 142,
+	FZN_CONTACTS_LOCAL_OP_GROUP_PICTURE_SET = 143,
+	FZN_CONTACTS_LOCAL_OP_GROUP_PICTURE_CLEAR = 144,
 	FZN_CONTACTS_LOCAL_OP_ASKED = 170,
 	FZN_CONTACTS_LOCAL_OP_ASKED_ROW = 171,
 	FZN_CONTACTS_LOCAL_OP_REMOVE_NAMED = 172,
@@ -93,6 +95,8 @@ static inline int fzn_contacts_local_op_is_known(fzn_contacts_local_op_t value)
 	case FZN_CONTACTS_LOCAL_OP_PICTURE_PART:
 	case FZN_CONTACTS_LOCAL_OP_PICTURE_SET:
 	case FZN_CONTACTS_LOCAL_OP_PICTURE_CLEAR:
+	case FZN_CONTACTS_LOCAL_OP_GROUP_PICTURE_SET:
+	case FZN_CONTACTS_LOCAL_OP_GROUP_PICTURE_CLEAR:
 	case FZN_CONTACTS_LOCAL_OP_ASKED:
 	case FZN_CONTACTS_LOCAL_OP_ASKED_ROW:
 	case FZN_CONTACTS_LOCAL_OP_REMOVE_NAMED:
@@ -3901,10 +3905,132 @@ situ_err_t fzn_contacts_local_picture_given_check(situ_view_t view, uint32_t *wh
 #define FZN_CONTACTS_LOCAL_PICTURE_GIVEN_TOTAL_CHECK 0u
 #define FZN_CONTACTS_LOCAL_PICTURE_GIVEN_BYTES_CHECK 1u
 
+/* ---- struct group_picture_given ---- */
+
+#define FZN_CONTACTS_LOCAL_GROUP_PICTURE_GIVEN_SIZE_MIN   52u
+#define FZN_CONTACTS_LOCAL_GROUP_PICTURE_GIVEN_SIZE_MAX   8052u
+
+/* INVALIDATION: nothing invalidates a group_picture_given view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This struct is a frame: its extent depends on the
+ * data, so the caller supplies the length they have and the bounds
+ * check is made against that. The fields at a static offset are then
+ * constant offsets from the base; the rest resolve through their own
+ * offset functions below.
+ */
+static inline situ_err_t fzn_contacts_local_group_picture_given_view(const situ_msg_t *msg, uint32_t offset, uint32_t length,
+		situ_view_t *out)
+{
+	if (length < FZN_CONTACTS_LOCAL_GROUP_PICTURE_GIVEN_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_at(msg, offset, length, out);
+}
+
+/** group_picture_given.group : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_CONTACTS_LOCAL_GROUP_PICTURE_GIVEN_GROUP_COUNT 32u
+static inline uint8_t *fzn_contacts_local_group_picture_given_group_ptr(situ_view_t view)
+{
+	return situ_base(view) + 0u;
+}
+
+/** group_picture_given.id : u8  at AbsoluteStatic(0x20)
+ * size=Fixed(16) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_CONTACTS_LOCAL_GROUP_PICTURE_GIVEN_ID_COUNT 16u
+static inline uint8_t *fzn_contacts_local_group_picture_given_id_ptr(situ_view_t view)
+{
+	return situ_base(view) + 32u;
+}
+
+#define FZN_CONTACTS_LOCAL_GROUP_PICTURE_GIVEN_TOTAL_VALUE_MIN 1u
+#define FZN_CONTACTS_LOCAL_GROUP_PICTURE_GIVEN_TOTAL_VALUE_MAX 49152u
+
+/** group_picture_given.total : u16  at AbsoluteStatic(0x30)
+ * size=Fixed(2) align=Aligned(8) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint16_t fzn_contacts_local_group_picture_given_total_get(situ_view_t view)
+{
+	return (uint16_t)(situ_get_be16(situ_base(view) + 48u));
+}
+static inline void fzn_contacts_local_group_picture_given_total_set(situ_view_t view, uint16_t value)
+{
+	situ_put_be16(situ_base(view) + 48u, (uint16_t)value);
+}
+
+/** group_picture_given.from : u16  at AbsoluteStatic(0x32)
+ * size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint16_t fzn_contacts_local_group_picture_given_from_get(situ_view_t view)
+{
+	return (uint16_t)(situ_get_be16(situ_base(view) + 50u));
+}
+static inline void fzn_contacts_local_group_picture_given_from_set(situ_view_t view, uint16_t value)
+{
+	situ_put_be16(situ_base(view) + 50u, (uint16_t)value);
+}
+
+/** group_picture_given.bytes : u8  at AbsoluteStatic(0x34)
+ * size=Bounded(0, 8000) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+ */
+static inline uint32_t fzn_contacts_local_group_picture_given_bytes_len(situ_view_t view)
+{
+	return situ_min_u32(situ_remaining_u32(view.limit, 52u),
+		situ_remaining_u32(view.limit, 52u));
+}
+static inline uint8_t *fzn_contacts_local_group_picture_given_bytes_ptr(situ_view_t view)
+{
+	return situ_base(view) + 52u;
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member whose length comes from an earlier field
+ *              writing a different length moves every member after this one
+ *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
+ */
+
+/** How many bytes one `group_picture_given` occupies at this view's base.
+ *
+ * A run of these is walked rather than indexed, and the walk needs
+ * to know where each one ends. For a struct whose own members are
+ * delimited that is a scan, not a constant.
+ */
+static inline uint32_t fzn_contacts_local_group_picture_given_extent(situ_view_t view)
+{
+	uint32_t extent = 0u;
+	extent = situ_add_sat_u32(extent, (view.limit < 52u ? 52u : view.limit));
+	return extent;
+}
+
+/* No `group_picture_given_required`: it ends where the view ends, so how long one is is the transport's answer rather than the message's.
+ * Framing such a message is the layer below's job -- situ can say what
+ * the bytes mean and not when they have all arrived. */
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_contacts_local_group_picture_given_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_contacts_local_group_picture_given_check(situ_view_t view, uint32_t *which);
+#define FZN_CONTACTS_LOCAL_GROUP_PICTURE_GIVEN_TOTAL_CHECK 0u
+#define FZN_CONTACTS_LOCAL_GROUP_PICTURE_GIVEN_BYTES_CHECK 1u
+
 /* ---- struct message ---- */
 
 #define FZN_CONTACTS_LOCAL_MESSAGE_SIZE_MIN   2u
-#define FZN_CONTACTS_LOCAL_MESSAGE_SIZE_MAX   8038u
+#define FZN_CONTACTS_LOCAL_MESSAGE_SIZE_MAX   8054u
 
 /* INVALIDATION: a message view, and every view derived from
  * it, is invalidated by writing `op` -- those decide where the
@@ -3962,9 +4088,9 @@ static inline fzn_contacts_local_op_t fzn_contacts_local_message_op_get(situ_vie
  * which takes the message and bumps its generation. */
 
 /* message.body : variant  at AbsoluteStatic(0x02)
- * size=Bounded(0, 8036) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting
+ * size=Bounded(0, 8052) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting
  */
-/** `body` is a variant: exactly one of `list`, `row`, `add`, `remove`, `clash`, `requests`, `request_row`, `grant`, `refuse`, `people`, `people_page`, `person_row`, `person_merge`, `checked`, `checked_page`, `checked_row`, `check`, `check_row`, `pictures`, `picture_row`, `picture`, `picture_part`, `picture_set`, `picture_clear`, `asked`, `asked_row`, `remove_named`, `shares`, `share_row`, `share`, `fetch`, `fix`, `card`, `card_row`, `hosts`, `host_row`, `request_send`, `request_sent` is
+/** `body` is a variant: exactly one of `list`, `row`, `add`, `remove`, `clash`, `requests`, `request_row`, `grant`, `refuse`, `people`, `people_page`, `person_row`, `person_merge`, `checked`, `checked_page`, `checked_row`, `check`, `check_row`, `pictures`, `picture_row`, `picture`, `picture_part`, `picture_set`, `picture_clear`, `group_picture_set`, `group_picture_clear`, `asked`, `asked_row`, `remove_named`, `shares`, `share_row`, `share`, `fetch`, `fix`, `card`, `card_row`, `hosts`, `host_row`, `request_send`, `request_sent` is
  * present, and which one is in the discriminant. The variant has no
  * accessor of its own -- there is no one thing to hand back -- and
  * each arm's members are below, guarded.
@@ -4545,6 +4671,59 @@ static inline situ_err_t fzn_contacts_local_message_body_picture_clear_view(situ
 	return situ_view_sub(view, 2u, FZN_CONTACTS_LOCAL_NOTHING_SIZE_FIXED, out);
 }
 
+/* message.body.group_picture_set, present when the discriminant selects `op.group_picture_set`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end. */
+/** How many bytes `group_picture_set` occupies, for the switch
+ * that places whatever follows the variant.
+ */
+static inline uint32_t fzn_contacts_local_message_body_group_picture_set_extent(situ_view_t view)
+{
+	situ_view_t whole;
+
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return 0u;
+	}
+	return fzn_contacts_local_group_picture_given_extent(whole);
+}
+static inline situ_err_t fzn_contacts_local_message_body_group_picture_set_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_contacts_local_message_op_get(view) != 143u) {
+		return SITU_ERR_VERSION;
+	}
+	situ_view_t whole;
+
+	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return SITU_ERR_BOUNDS;
+	}
+	const uint32_t size = fzn_contacts_local_group_picture_given_extent(whole);
+	if (size < 52u) {
+		return SITU_ERR_BOUNDS;
+	}
+	return situ_view_sub(view, 2u, size, out);
+}
+
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_GROUP_PICTURE_SET_TOTAL_VALUE_MIN 1u
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_GROUP_PICTURE_SET_TOTAL_VALUE_MAX 49152u
+
+/** message.body.group_picture_clear, present when the discriminant selects `op.group_picture_clear`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_contacts_local_message_body_group_picture_clear_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_contacts_local_message_op_get(view) != 144u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_CONTACTS_LOCAL_KEYED_SIZE_FIXED, out);
+}
+
 /** message.body.asked, present when the discriminant selects `op.asked`.
  *
  * Reading another arm's bytes as this one's stays inside the view
@@ -5011,20 +5190,22 @@ situ_err_t fzn_contacts_local_message_check(situ_view_t view, uint32_t *which);
 #define FZN_CONTACTS_LOCAL_MESSAGE_BODY_PICTURE_PART_CHECK 24u
 #define FZN_CONTACTS_LOCAL_MESSAGE_BODY_PICTURE_SET_CHECK 25u
 #define FZN_CONTACTS_LOCAL_MESSAGE_BODY_PICTURE_CLEAR_CHECK 26u
-#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_ASKED_CHECK 27u
-#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_ASKED_ROW_CHECK 28u
-#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_REMOVE_NAMED_CHECK 29u
-#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_SHARES_CHECK 30u
-#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_SHARE_ROW_CHECK 31u
-#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_SHARE_CHECK 32u
-#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_FETCH_CHECK 33u
-#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_FIX_CHECK 34u
-#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_CARD_CHECK 35u
-#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_CARD_ROW_CHECK 36u
-#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_HOSTS_CHECK 37u
-#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_HOST_ROW_CHECK 38u
-#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_REQUEST_SEND_CHECK 39u
-#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_REQUEST_SENT_CHECK 40u
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_GROUP_PICTURE_SET_CHECK 27u
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_GROUP_PICTURE_CLEAR_CHECK 28u
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_ASKED_CHECK 29u
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_ASKED_ROW_CHECK 30u
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_REMOVE_NAMED_CHECK 31u
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_SHARES_CHECK 32u
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_SHARE_ROW_CHECK 33u
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_SHARE_CHECK 34u
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_FETCH_CHECK 35u
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_FIX_CHECK 36u
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_CARD_CHECK 37u
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_CARD_ROW_CHECK 38u
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_HOSTS_CHECK 39u
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_HOST_ROW_CHECK 40u
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_REQUEST_SEND_CHECK 41u
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_REQUEST_SENT_CHECK 42u
 
 #ifdef __cplusplus
 }

@@ -2385,12 +2385,12 @@ QPixmap fzn_conversation_view::face(int px)
 {
 	const QByteArray key = typing_key();
 
-	return key.size() == 32 && !m_typing_group ? m_faces->face(m_contact, key, px, devicePixelRatioF()) : QPixmap();
+	return key.size() == 32 && (!m_typing_group || m_faces->has(key)) ? m_faces->face(m_contact, key, px, devicePixelRatioF()) : QPixmap();
 }
 
 void fzn_conversation_view::on_face(std::function<void()> changed) { m_face_changed = std::move(changed); }
 
-/* NONE OF A GROUP, whose icon it keeps elsewhere, nor where the host's page names whom it is
+/* A GROUP'S where an admin gave it one (sec 2265), and else none, nor where the host's page names whom it is
  * with: it draws `face` itself. */
 void fzn_conversation_view::draw_face()
 {

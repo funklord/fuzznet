@@ -14,6 +14,9 @@
  * they were announced by, and to beginning as a JPEG or a PNG does; what they
  * are beyond that is the viewer's to find out, with its own limits.
  *
+ * A GROUP'S, sec 2265, is kept alike in a table of its own (`slot`), by the group's
+ * id: which one it is the group's log says, so the word given always stands.
+ *
  * IN MEMORY only what each is, read once; the bytes are read from the store
  * when they are asked for.
  */
@@ -55,6 +58,8 @@ typedef struct fzn_person_picture {
 typedef struct fzn_person_pictures {
 	const fzn_persist_ops_t *store;
 	const fzn_hash_ops_t *hash;
+	/* 0 for people's, or FZN_PERSIST_GROUP_PICTURE: the store's slot. */
+	fzn_persist_slot_t slot;
 	fzn_person_picture_t *row;
 	size_t n, cap;
 	/* Rows that would not read, or had no room. */
@@ -139,5 +144,44 @@ size_t fzn_person_picture_news(uint64_t at, const uint8_t hash[32], uint8_t *out
 int fzn_person_picture_ask_read(const uint8_t *msg, size_t len, const uint8_t **have);
 int fzn_person_picture_answer_read(const uint8_t *msg, size_t len, fzn_person_picture_said_t *said);
 int fzn_person_picture_news_read(const uint8_t *msg, size_t len, uint64_t *at, const uint8_t **hash);
+
+/* A GROUP'S PICTURE of HASH asked of a member's host, and its bytes answered
+ * (`node/group_act_record.situ`): each as those above. */
+#define FZN_GROUP_PICTURE_ASK_LEN 66u
+size_t fzn_group_picture_ask(const uint8_t group[32], const uint8_t hash[32], uint8_t *out, size_t cap);
+int fzn_group_picture_ask_read(const uint8_t *msg, size_t len, const uint8_t **group, const uint8_t **hash);
+size_t fzn_group_picture_answer(const uint8_t hash[32], const uint8_t *bytes, size_t bytes_len, uint8_t *out, size_t cap);
+int fzn_group_picture_answer_read(const uint8_t *msg, size_t len, const uint8_t **hash, const uint8_t **bytes, size_t *bytes_len);
+
+/* THE GROUPS WHOSE PICTURE IS NOT HERE, and of whose host each is asked next: one at a time,
+ * none twice until every one there has been asked, and then again after a wait. `now` is
+ * any clock that only goes forward, in milliseconds. */
+typedef struct fzn_group_picture_want {
+	uint8_t id[32], hash[FZN_PERSON_PICTURE_HASH_LEN];
+	uint8_t (*vain)[FZN_PUBKEY_LEN]; /* the hosts that had it not, or said nothing */
+	size_t n_vain, vain_cap;
+	unsigned rounds, dry; /* rounds brought forward; times nobody was left to ask */
+	int asked;	      /* somebody, since the last round began */
+	uint64_t next_ms, asked_until_ms, round_ms;
+} fzn_group_picture_want_t;
+
+typedef struct fzn_group_picture_wants {
+	fzn_group_picture_want_t *row;
+	size_t n, cap;
+} fzn_group_picture_wants_t;
+
+/* Group `id`'s picture of `hash` wanted: 1 newly, 0 as before, -1 without memory. */
+int fzn_group_picture_want(fzn_group_picture_wants_t *t, const uint8_t id[32], const uint8_t hash[32], uint64_t now);
+const fzn_group_picture_want_t *fzn_group_picture_wanted(const fzn_group_picture_wants_t *t, const uint8_t id[32]);
+void fzn_group_picture_want_drop(fzn_group_picture_wants_t *t, const uint8_t id[32]);
+/* THE HASH TO ASK `host` FOR NOW, which is then being asked; NULL for nothing. */
+const uint8_t *fzn_group_picture_want_ask(fzn_group_picture_wants_t *t, const uint8_t id[32], const uint8_t host[FZN_PUBKEY_LEN],
+                                          uint64_t now);
+/* `host` ASKED IN VAIN: it has it not, or did not answer. */
+void fzn_group_picture_want_vain(fzn_group_picture_wants_t *t, const uint8_t id[32], const uint8_t host[FZN_PUBKEY_LEN]);
+/* A ROUND BEGINS. */
+void fzn_group_picture_wants_round(fzn_group_picture_wants_t *t, uint64_t now);
+/* WHETHER A ROUND IS TO BEGIN for one of them, before its time. */
+int fzn_group_picture_wants_due(fzn_group_picture_wants_t *t, uint64_t now);
 
 #endif /* FZN_NODE_PERSON_PICTURE_H */

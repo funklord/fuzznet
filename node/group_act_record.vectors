@@ -15,3 +15,10 @@ fzn_group_log_ask two 0D 4B 01 AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA A
 # open them).
 
 fzn_group_log_part two 0D 4C 01 AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA 00 00 00 09 44 44 44 44 44 44 44 44 44 44 44 44 44 44 44 44 44 44 44 44 44 44 44 44 44 44 44 44 44 44 44 44 00 00 00 01 00 00 00 02 00 02 00 03 01 02 03 00 01 09
+
+# A group's picture asked for, sec 2265: CMD 13, SUBCMD 80, the group and the
+# hash of its bytes; and answered, SUBCMD 81, the hash and five bytes.
+
+fzn_group_picture_ask one 0D 50 AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77
+
+fzn_group_picture_bytes one 0D 51 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 00 05 89 50 4E 47 0D

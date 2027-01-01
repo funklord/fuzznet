@@ -247,7 +247,7 @@ static int lost_row(const fzn_node_groups_t *g, fzn_node_groups_lost_t *lost,
 	memcpy(row->subject, a.subject, FZN_PUBKEY_LEN);
 	row->value = a.value;
 	row->at = a.at;
-	/* A NAME GIVEN, sec 2142: a SET carries nothing longer. */
+	/* A NAME GIVEN, sec 2142, or a picture, sec 2265: a SET carries nothing longer. */
 	row->name_len = a.kind == FZN_GROUP_ACT_SET && a.payload_len <= sizeof(row->name) ? a.payload_len : 0u;
 	memcpy(row->name, a.payload, row->name_len);
 	memcpy(row->held, held, FZN_PUBKEY_LEN);
@@ -1575,6 +1575,18 @@ static size_t set_group_name(const fzn_node_groups_t *g, const uint8_t *id, cons
 		return log_refusal(reply, cap, err);
 	cerr = fzn_node_group_rename(g->log.store, id, plain, name_len);
 	return cerr == FZN_CONTACT_OK ? say(reply, cap, FZN_REPLY_OK, NULL) : contact_refusal(reply, cap, cerr);
+}
+
+fzn_group_log_err_t fzn_node_groups_picture(const fzn_node_groups_t *g, const uint8_t id[FZN_GROUP_ID_LEN],
+                                            const uint8_t hash[FZN_GROUP_PICTURE_LEN])
+{
+	uint8_t carried[1u + FZN_GROUP_PICTURE_LEN];
+
+	if (!id || !hash)
+		return FZN_GROUP_LOG_ERR_MALFORMED;
+	carried[0] = FZN_GROUP_PICTURE_VERSION;
+	memcpy(carried + 1, hash, FZN_GROUP_PICTURE_LEN);
+	return act_with(g, FZN_GROUP_ACT_SET, id, NULL, FZN_GROUP_SETTING_PICTURE, 0u, carried, sizeof(carried), 0u, NULL);
 }
 
 /* `remove group NAME`: left, if this user is still in it, and forgotten

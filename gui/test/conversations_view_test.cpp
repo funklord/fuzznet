@@ -1930,6 +1930,11 @@ int main(int argc, char **argv)
 		w.resize(800, 600);
 		app.processEvents();
 		CHECK(!w.flat() && on_row("bob") == QColor(0, 90, 0), "a desktop's list shows no picture");
+		/* A GROUP'S, sec 2265: its mark until an admin gives it one. */
+		CHECK(on_row("family") != QColor(120, 0, 0), "fixture: the family's mark");
+		pictures.add(QByteArray::fromHex(FAMILY), picture_bytes(QColor(120, 0, 0)));
+		w.picture_event(QString());
+		CHECK(picture_until([&]() { return on_row("family") == QColor(120, 0, 0); }), "the family's picture did not come to its row");
 		pictures.add(bob, picture_bytes(QColor(0, 0, 120)));
 		w.picture_event("bob");
 		CHECK(picture_until([&]() { return on_row("bob") == QColor(0, 0, 120); }), "told of a change, his row kept the picture before it");

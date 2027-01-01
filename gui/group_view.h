@@ -80,6 +80,14 @@ public:
 	 * lists name the group by it, and its open conversation is `@to`. */
 	void on_renamed(std::function<void(const QString &from, const QString &to)> renamed) { m_renamed = std::move(renamed); }
 	QString group() const { return m_group; }
+	/* THE GROUP'S PICTURE, sec 2265, for everyone in it: an admin's. Made small and
+	 * plain from the file, off the window's thread, as a person's own is; false with the
+	 * reason said where it was not begun. `picture_offered` is whether this user may
+	 * choose one here, `picture` the bytes shown. */
+	bool set_picture(const QString &path);
+	bool clear_picture();
+	bool picture_offered() const;
+	QByteArray picture() const;
 	/* THE FIRST DEVICE ITS PERSON TOOK OUT, taken out of the group, sec 2052. */
 	bool take_out_device();
 
@@ -109,6 +117,7 @@ private:
 
 	struct fzn_gui_rpc *m_rpc;
 	class fzn_faces *m_faces;
+	class fzn_ask_aside *m_giving; /* a picture being given */
 	void draw_faces();
 	std::function<void(const QString &)> m_left, m_members_changed;
 	std::function<QString(const QString &, bool *)> m_badge;
@@ -133,6 +142,8 @@ private:
 	QCheckBox *m_earlier;
 	QPushButton *m_leave;
 	QPushButton *m_name_ask;
+	QLabel *m_picture;
+	QPushButton *m_picture_choose, *m_picture_clear;
 	QWidget *m_name_row;
 	QLineEdit *m_name;
 	/* SEC 2052: what is said of them, the act, and each one's key in hex and its member. */

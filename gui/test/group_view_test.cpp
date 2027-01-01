@@ -19,6 +19,10 @@
 #include <QComboBox>
 #include <QAbstractItemView>
 #include <QPushButton>
+#include <QFile>
+#include <QImage>
+#include <QLabel>
+#include <QTemporaryDir>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -542,6 +546,48 @@ int main(int argc, char **argv)
 		CHECK(picture_until([&]() { return on_row(1) == QColor(120, 0, 0); }), "told of a change, his row kept the picture before it");
 		CHECK(!pictures.on_window, "the pictures were asked for on the window's thread");
 		fzn_test_shot(&w, "group_view_faces");
+		/* THE GROUP'S OWN PICTURE, sec 2265: at its head for everybody, and an admin's to
+		 * choose, made small and off the window's thread, and to take away. */
+		{
+			const QByteArray family = QByteArray::fromHex(FAMILY);
+			auto *shown = w.findChild<QLabel *>("group_picture");
+			QPushButton *choose = nullptr, *away = nullptr;
+			QTemporaryDir dir;
+			const QString file = dir.filePath("family.png");
+			QFile out(file);
+
+			for (QPushButton *b : w.findChildren<QPushButton *>()) {
+				choose = b->text().endsWith("picture...") ? b : choose;
+				away = b->text() == "Take the picture away" ? b : away;
+			}
+			CHECK(shown && choose && away && !shown->isVisible() && !choose->isVisible() && !away->isVisible()
+			              && !w.picture_offered() && !w.set_picture(file) && !w.clear_picture(),
+			      "one who is no admin is offered to choose the group's picture, or a group without one shows one");
+			pictures.add(family, picture_bytes(QColor(0, 90, 90)));
+			w.picture_event(QString());
+			CHECK(picture_until([&]() { return !w.picture().isEmpty() && shown->isVisible(); }) && !choose->isVisible() && !away->isVisible()
+			              && shown->accessibleName() == "The picture of family",
+			      "a member does not see the group's picture, or is offered to change it");
+			snprintf(members, sizeof members, "4 0 *" SELF " *bob carol " STRANGER);
+			CHECK(w.refresh() && choose->isVisible() && away->isVisible() && choose->text() == "Choose another picture...",
+			      "an admin is not offered to change the group's picture");
+			CHECK(out.open(QIODevice::WriteOnly) && out.write(picture_bytes(QColor(0, 0, 120), 900)) > 0, "fixture: a picture's file");
+			out.close();
+			CHECK(w.set_picture(file) && !w.set_picture(file) && w.status().startsWith("The picture before it"), "one was not begun, or two at once");
+			CHECK(picture_until([&]() { return w.status() == "family has the picture now, for everyone in it."
+			                                   && QImage::fromData(w.picture()).size() == QSize(256, 256); })
+			              && w.picture() == pictures.at(family) && !pictures.on_window,
+			      "the picture chosen was not given to the node small, or on the window's thread");
+			fzn_test_shot(&w, "group_view_picture");
+			CHECK(w.minimumSizeHint().width() <= 320, "with its picture the group is wider than a phone's screen");
+			pictures.refuses = true;
+			CHECK(w.set_picture(file) && picture_until([&]() { return w.status() == "The picture of family was not kept: not kept here"; }),
+			      "the node's refusal of a group's picture is not said");
+			pictures.refuses = false;
+			CHECK(w.clear_picture() && picture_until([&]() { return w.picture().isEmpty() && !shown->isVisible(); }) && !away->isVisible()
+			              && pictures.at(family).isEmpty() && w.status() == "family has no picture now.",
+			      "the group's picture was not taken away");
+		}
 	}
 	if (failures) {
 		fprintf(stderr, "gui group_view_test: %d of %d checks failed\n", failures, checks);

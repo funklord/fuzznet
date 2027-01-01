@@ -279,7 +279,12 @@ public:
 		icon.addPixmap(pm, QIcon::Selected);
 		return icon;
 	}
-	/* A LIST'S ROWS, each with the face said of it, or the mark of a group; the rows are left as
+	/* A GROUP'S, sec 2265: the picture an admin gave it, or the mark of a group. */
+	QIcon group_icon(const QByteArray &id, const QPalette &pal, int px, qreal dpr) const
+	{
+		return has(id) ? icon(QString(), id, px, dpr) : fzn_face_group(pal, px, dpr);
+	}
+	/* A LIST'S ROWS, each with the face said of it, or the group's by its id; the rows are left as
 	 * they are, and one nothing was said of has none. */
 	static void of_row(QListWidgetItem *item, const QString &name, const QByteArray &key, bool group = false)
 	{
@@ -297,7 +302,7 @@ public:
 			QListWidgetItem *item = list->item(i);
 
 			if (item->data(ROLE_FACE_GROUP).toBool())
-				item->setIcon(fzn_face_group(list->palette(), px, dpr));
+				item->setIcon(group_icon(item->data(ROLE_FACE_KEY).toByteArray(), list->palette(), px, dpr));
 			else if (item->data(ROLE_FACE_KEY).isValid())
 				item->setIcon(icon(item->data(ROLE_FACE_NAME).toString(), item->data(ROLE_FACE_KEY).toByteArray(), px, dpr));
 		}

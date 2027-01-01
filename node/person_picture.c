@@ -8,9 +8,12 @@
 #include "../wire/cmd.h"
 #include "../wire/generated/contact_devices_wire.h"
 #include "../wire/generated/contact_devices_wire_build.h"
+#include "../wire/generated/group_act_record.h"
+#include "../wire/generated/group_act_record_build.h"
 #include "../wire/generated/person_picture_row.h"
 #include "../wire/generated/person_picture_row_build.h"
 #include "contact_devices.h"
+#include "types.h"
 
 #define ROW_MAX (43u + FZN_PERSON_PICTURE_MAX)
 
@@ -147,6 +150,11 @@ static fzn_person_picture_t *row_new(fzn_person_pictures_t *t, const uint8_t key
 	return &t->row[t->n++];
 }
 
+static fzn_persist_slot_t slot_of(const fzn_person_pictures_t *t)
+{
+	return t->slot ? t->slot : FZN_PERSIST_PERSON_PICTURE;
+}
+
 /* THE ROW OF `key` AS KEPT, its view in `*v`; the bytes good until the next. */
 static int row_load(fzn_person_pictures_t *t, const uint8_t key[FZN_PUBKEY_LEN], situ_view_t *v)
 {
@@ -154,7 +162,7 @@ static int row_load(fzn_person_pictures_t *t, const uint8_t key[FZN_PUBKEY_LEN],
 	size_t len = 0;
 	situ_msg_t m;
 
-	if (!t->store->load(t->store->ctx, FZN_PERSIST_PERSON_PICTURE, key, blob, sizeof(blob), &len) || len > sizeof(blob))
+	if (!t->store->load(t->store->ctx, slot_of(t), key, blob, sizeof(blob), &len) || len > sizeof(blob))
 		return 0;
 	situ_msg_init(&m, blob, (uint32_t)len);
 	return fzn_person_picture_row_person_picture_view(&m, 0u, (uint32_t)len, v) == SITU_OK
@@ -188,7 +196,7 @@ fzn_person_picture_t *fzn_person_picture_of(fzn_person_pictures_t *t, const uint
 		return NULL;
 	if (!t->loaded) {
 		t->loaded = 1;
-		(void)fzn_persist_each(t->store, FZN_PERSIST_PERSON_PICTURE, row_read, t);
+		(void)fzn_persist_each(t->store, slot_of(t), row_read, t);
 	}
 	for (i = 0; i < t->n; i++)
 		if (memcmp(t->row[i].key, key, FZN_PUBKEY_LEN) == 0)
@@ -213,7 +221,7 @@ static int row_save(fzn_person_pictures_t *t, const uint8_t key[FZN_PUBKEY_LEN],
 	if (!blob)
 		return 0;
 	ok = fzn_person_picture_row_person_picture_build(blob, ROW_MAX, 1u, at, hash, bytes, (uint32_t)len, &wrote) == SITU_OK
-	     && t->store->save(t->store->ctx, FZN_PERSIST_PERSON_PICTURE, key, blob, wrote);
+	     && t->store->save(t->store->ctx, slot_of(t), key, blob, wrote);
 	free(blob);
 	return ok;
 }
@@ -221,7 +229,8 @@ static int row_save(fzn_person_pictures_t *t, const uint8_t key[FZN_PUBKEY_LEN],
 fzn_person_picture_err_t fzn_person_picture_keep(fzn_person_pictures_t *t, const uint8_t key[FZN_PUBKEY_LEN], uint64_t at,
                                                  const uint8_t hash[32], const uint8_t *bytes, size_t len)
 {
-	const int own = key && memcmp(key, fzn_person_picture_own, FZN_PUBKEY_LEN) == 0;
+	/* THIS PERSON'S OWN, and a group's: what the caller says stands. */
+	const int own = key && ((t && t->slot) || memcmp(key, fzn_person_picture_own, FZN_PUBKEY_LEN) == 0);
 	uint8_t *held = NULL;
 	size_t held_len = 0;
 	fzn_person_picture_t *r;
@@ -292,7 +301,7 @@ int fzn_person_picture_forget(fzn_person_pictures_t *t, const uint8_t key[FZN_PU
 
 	if (!r)
 		return 0;
-	if (r->kept && (!t->store->remove || !t->store->remove(t->store->ctx, FZN_PERSIST_PERSON_PICTURE, key)))
+	if (r->kept && (!t->store->remove || !t->store->remove(t->store->ctx, slot_of(t), key)))
 		return -1;
 	*r = t->row[--t->n];
 	return 1;
@@ -414,4 +423,199 @@ int fzn_person_picture_answer_read(const uint8_t *msg, size_t len, fzn_person_pi
 	said->bytes = fzn_contact_devices_wire_fzn_contact_devices_picture_bytes_ptr(v);
 	said->len = fzn_contact_devices_wire_fzn_contact_devices_picture_bytes_len(v);
 	return said_agrees(said);
+}
+
+/* ---- a group's, sec 2265 ------------------------------------------------- */
+
+size_t fzn_group_picture_ask(const uint8_t group[32], const uint8_t hash[32], uint8_t *out, size_t cap)
+{
+	uint32_t wrote = 0;
+
+	return group && hash && out && cap <= UINT32_MAX
+	                       && fzn_group_act_record_fzn_group_picture_ask_build(out, (uint32_t)cap, FZN_CMD_GROUPS,
+	                                                                           FZN_SUBCMD_GROUPS_PICTURE_ASK, group, hash, &wrote)
+	                                  == SITU_OK
+	               ? wrote
+	               : 0u;
+}
+
+int fzn_group_picture_ask_read(const uint8_t *msg, size_t len, const uint8_t **group, const uint8_t **hash)
+{
+	situ_msg_t m;
+	situ_view_t v;
+
+	if (!msg || len != FZN_GROUP_PICTURE_ASK_LEN)
+		return 0;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (fzn_group_act_record_fzn_group_picture_ask_view(&m, 0u, &v) != SITU_OK
+	    || fzn_group_act_record_fzn_group_picture_ask_validate(v) != SITU_OK)
+		return 0;
+	*group = fzn_group_act_record_fzn_group_picture_ask_group_ptr(v);
+	*hash = fzn_group_act_record_fzn_group_picture_ask_hash_ptr(v);
+	return 1;
+}
+
+size_t fzn_group_picture_answer(const uint8_t hash[32], const uint8_t *bytes, size_t bytes_len, uint8_t *out, size_t cap)
+{
+	uint32_t wrote = 0;
+
+	return hash && bytes && bytes_len && bytes_len <= FZN_PERSON_PICTURE_MAX && out && cap <= UINT32_MAX
+	                       && fzn_group_act_record_fzn_group_picture_bytes_build(out, (uint32_t)cap, FZN_CMD_GROUPS,
+	                                                                             FZN_SUBCMD_GROUPS_PICTURE, hash, bytes,
+	                                                                             (uint32_t)bytes_len, &wrote)
+	                                  == SITU_OK
+	               ? wrote
+	               : 0u;
+}
+
+int fzn_group_picture_answer_read(const uint8_t *msg, size_t len, const uint8_t **hash, const uint8_t **bytes, size_t *bytes_len)
+{
+	situ_msg_t m;
+	situ_view_t v;
+	uint32_t need = 0;
+
+	if (!msg || len > UINT32_MAX
+	    || fzn_group_act_record_fzn_group_picture_bytes_required(msg, (uint32_t)len, &need) != SITU_OK || need != len)
+		return 0;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (fzn_group_act_record_fzn_group_picture_bytes_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_group_act_record_fzn_group_picture_bytes_validate(v) != SITU_OK)
+		return 0;
+	*hash = fzn_group_act_record_fzn_group_picture_bytes_hash_ptr(v);
+	*bytes = fzn_group_act_record_fzn_group_picture_bytes_bytes_ptr(v);
+	*bytes_len = fzn_group_act_record_fzn_group_picture_bytes_bytes_len(v);
+	return !fzn_person_picture_none(*hash) && *bytes_len <= FZN_PERSON_PICTURE_MAX
+	       && fzn_person_picture_known(*bytes, *bytes_len); /* whose bytes a group's picture is */
+}
+
+/* A HOST'S ANSWER WAITED FOR, at most: the others are asked after it. */
+#define WANT_ASKED_MS 10000u
+/* NOBODY LEFT TO ASK: a minute, twice as long the next time, and eight at most, as whoever has
+ * it may be off. */
+#define WANT_DRY_MS 60000u
+#define WANT_DRY_TIMES 3u
+/* ROUNDS BROUGHT FORWARD for one picture, 3 s after it is wanted and each twice as long after. */
+#define WANT_ROUND_MS 3000u
+#define WANT_ROUNDS 5u
+
+static fzn_group_picture_want_t *want_of(const fzn_group_picture_wants_t *t, const uint8_t id[32])
+{
+	size_t i;
+
+	for (i = 0; t && id && i < t->n; i++)
+		if (memcmp(t->row[i].id, id, 32u) == 0)
+			return &t->row[i];
+	return NULL;
+}
+
+const fzn_group_picture_want_t *fzn_group_picture_wanted(const fzn_group_picture_wants_t *t, const uint8_t id[32])
+{
+	return want_of(t, id);
+}
+
+int fzn_group_picture_want(fzn_group_picture_wants_t *t, const uint8_t id[32], const uint8_t hash[32], uint64_t now)
+{
+	fzn_group_picture_want_t *w = want_of(t, id);
+
+	if (!t || !id || !hash)
+		return -1;
+	if (w && memcmp(w->hash, hash, sizeof(w->hash)) == 0)
+		return 0;
+	if (!w) {
+		if (t->n == t->cap) {
+			const size_t cap = t->cap ? t->cap * 2u : 8u;
+			fzn_group_picture_want_t *const more = realloc(t->row, cap * sizeof(*more));
+
+			if (!more)
+				return -1;
+			t->row = more;
+			t->cap = cap;
+		}
+		w = &t->row[t->n++];
+	} else {
+		free(w->vain);
+	}
+	memset(w, 0, sizeof(*w));
+	memcpy(w->id, id, sizeof(w->id));
+	memcpy(w->hash, hash, sizeof(w->hash));
+	w->round_ms = now + WANT_ROUND_MS;
+	return 1;
+}
+
+void fzn_group_picture_want_drop(fzn_group_picture_wants_t *t, const uint8_t id[32])
+{
+	fzn_group_picture_want_t *const w = want_of(t, id);
+
+	if (!w)
+		return;
+	free(w->vain);
+	*w = t->row[--t->n];
+}
+
+const uint8_t *fzn_group_picture_want_ask(fzn_group_picture_wants_t *t, const uint8_t id[32], const uint8_t host[FZN_PUBKEY_LEN],
+                                          uint64_t now)
+{
+	fzn_group_picture_want_t *const w = want_of(t, id);
+	size_t i;
+
+	if (!w || !host || now < w->next_ms || now < w->asked_until_ms)
+		return NULL;
+	for (i = 0; i < w->n_vain; i++)
+		if (memcmp(w->vain[i], host, FZN_PUBKEY_LEN) == 0)
+			return NULL;
+	w->asked = 1;
+	w->asked_until_ms = now + WANT_ASKED_MS;
+	return w->hash;
+}
+
+void fzn_group_picture_want_vain(fzn_group_picture_wants_t *t, const uint8_t id[32], const uint8_t host[FZN_PUBKEY_LEN])
+{
+	fzn_group_picture_want_t *const w = want_of(t, id);
+
+	if (!w || !host)
+		return;
+	w->asked_until_ms = 0;
+	if (w->n_vain == w->vain_cap) {
+		const size_t cap = w->vain_cap ? w->vain_cap * 2u : 8u;
+		uint8_t(*const more)[FZN_PUBKEY_LEN] = realloc(w->vain, cap * sizeof(*more));
+
+		if (!more)
+			return; /* asked again, before others */
+		w->vain = more;
+		w->vain_cap = cap;
+	}
+	memcpy(w->vain[w->n_vain++], host, FZN_PUBKEY_LEN);
+}
+
+void fzn_group_picture_wants_round(fzn_group_picture_wants_t *t, uint64_t now)
+{
+	size_t i;
+
+	for (i = 0; t && i < t->n; i++) {
+		fzn_group_picture_want_t *const w = &t->row[i];
+
+		/* EVERYBODY THERE WAS ASKED, none of them in the round now over. */
+		if (!w->asked && w->n_vain) {
+			w->n_vain = 0;
+			w->next_ms = now + ((uint64_t)WANT_DRY_MS << (w->dry < WANT_DRY_TIMES ? w->dry : WANT_DRY_TIMES));
+			w->dry++;
+		}
+		w->asked = 0;
+	}
+}
+
+int fzn_group_picture_wants_due(fzn_group_picture_wants_t *t, uint64_t now)
+{
+	size_t i;
+	int due = 0;
+
+	for (i = 0; t && i < t->n; i++) {
+		fzn_group_picture_want_t *const w = &t->row[i];
+
+		if (w->rounds < WANT_ROUNDS && now >= w->round_ms && now >= w->next_ms) {
+			w->round_ms = now + ((uint64_t)WANT_ROUND_MS << ++w->rounds);
+			due = 1;
+		}
+	}
+	return due;
 }

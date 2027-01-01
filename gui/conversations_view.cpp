@@ -930,7 +930,7 @@ QColor fzn_conversations_view::key_colour(const QByteArray &key) { return fzn_fa
 
 int fzn_conversations_view::face_px() const { return fzn_face_row_px(fontMetrics(), m_flat && qtkit_touch()); }
 
-/* EVERY CONTACT'S FACE DRAWN, the rows left where they are: what a picture that came changes. */
+/* EVERY CONTACT'S FACE DRAWN, and every group's, the rows left where they are: what a picture that came changes. */
 void fzn_conversations_view::draw_faces()
 {
 	for (QTreeWidgetItemIterator it(m_tree); *it; ++it) {
@@ -939,6 +939,8 @@ void fzn_conversations_view::draw_faces()
 		if (item->data(0, ROLE_KIND).toInt() == ROW_CONTACT && item->data(0, ROLE_KEY).toByteArray().size() == 32)
 			item->setIcon(0, m_faces->icon(item->text(0).left(item->data(0, ROLE_NAME_LEN).toInt()),
 			                               item->data(0, ROLE_KEY).toByteArray(), face_px(), devicePixelRatioF()));
+		else if (item->data(0, ROLE_KIND).toInt() == ROW_GROUP)
+			item->setIcon(0, m_faces->group_icon(item->data(0, ROLE_KEY).toByteArray(), palette(), face_px(), devicePixelRatioF()));
 	}
 }
 
@@ -1026,9 +1028,10 @@ void fzn_conversations_view::lay_out()
 		                               : new QTreeWidgetItem(is_group ? group_head : contacts, cells);
 		item->setTextAlignment(2, Qt::AlignRight | Qt::AlignVCenter);
 		item->setData(0, ROLE_NAME_LEN, r.name_len);
-		if (m_flat && is_group) {
-			item->setIcon(0, fzn_face_group(palette(), face_px(), devicePixelRatioF()));
-			item->setData(0, Qt::AccessibleDescriptionRole, tr("a group"));
+		if (is_group) {
+			item->setIcon(0, m_faces->group_icon(r.key, palette(), face_px(), devicePixelRatioF()));
+			if (m_flat)
+				item->setData(0, Qt::AccessibleDescriptionRole, tr("a group"));
 		} else if (!is_group && r.key.size() == 32) {
 			/* THE PICTURE THEY CHOSE, or their initial (secs 1264, 2225). */
 			item->setIcon(0, m_faces->icon(r.name, r.key, face_px(), devicePixelRatioF()));

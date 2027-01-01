@@ -175,7 +175,7 @@ typedef struct {
 		uint8_t subject[FZN_PUBKEY_LEN];
 		uint64_t value, at;
 		uint8_t held[FZN_PUBKEY_LEN]; /* its key on disk */
-		size_t name_len; /* a name given, its version first, sec 2142 */
+		size_t name_len; /* what a SET carries, a name or a picture's hash, its version first */
 		uint8_t name[1u + FZN_GROUP_NAME_MAX];
 	} *acts;
 	size_t n, cap;
@@ -260,6 +260,11 @@ long fzn_node_groups_lost_load(const fzn_node_groups_t *g, fzn_node_groups_lost_
  * shared with it, as it did there: ABSENT. */
 fzn_contact_err_t fzn_node_groups_name_learned(const fzn_node_groups_t *g,
                                                const uint8_t id[FZN_GROUP_ID_LEN]);
+
+/* GROUP `id`'S PICTURE IS THE ONE OF `hash`, zeros for none, sec 2265: an admin's act,
+ * MOOT where it is that one. The bytes are the caller's to keep and to give. */
+fzn_group_log_err_t fzn_node_groups_picture(const fzn_node_groups_t *g, const uint8_t id[FZN_GROUP_ID_LEN],
+                                            const uint8_t hash[FZN_GROUP_PICTURE_LEN]);
 
 /* ---- epochs, sec 627 ----------------------------------------------------- */
 

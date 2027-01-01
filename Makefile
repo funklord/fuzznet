@@ -10066,6 +10066,8 @@ endif
 	@# MET AGAIN WHERE LAST HEARD, after a start and a restore elsewhere, sec 2218.
 	@TMPDIR=/dev/shm timeout 620 python3 tool/live_last_way.py $(FUZZNETD)
 	@TMPDIR=/dev/shm timeout 900 python3 tool/live_picture.py $(BUILD_DIR)/faults/fuzznetd
+	@$(if $(GROUPS_ON),TMPDIR=/dev/shm timeout 840 python3 tool/live_group_picture.py $(FUZZNETD),echo \
+	  "livecheck: a group's picture SKIPPED -- this build has no groups")
 	@timeout 240 python3 tool/live_store_trouble.py $(FUZZNETD)
 	@timeout 240 python3 tool/live_full_disk.py $(FUZZNETD) $(BUILD_DIR)/fuzznet
 	@timeout 300 python3 tool/live_preset.py $(FUZZNETD) $(BUILD_DIR)/fuzznet

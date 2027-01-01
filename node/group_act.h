@@ -38,6 +38,9 @@
 /* THE FIRST BYTE of a payload that is a name, and the longest name. */
 #define FZN_GROUP_NAME_VERSION 1u
 #define FZN_GROUP_NAME_MAX 32u
+/* THE FIRST BYTE of a payload that is a picture's hash, and the hash's length. */
+#define FZN_GROUP_PICTURE_VERSION 1u
+#define FZN_GROUP_PICTURE_LEN 32u
 #define FZN_GROUP_ACT_HEAD_LEN                                                               \
 	(1u + 1u + 1u + 4u + FZN_GROUP_ID_LEN + 32u + FZN_PUBKEY_LEN + 1u + 8u + 8u + 2u + 2u)
 #define FZN_GROUP_ACT_MAX                                                                    \
@@ -86,7 +89,11 @@ typedef enum fzn_group_setting {
 	/* THE GROUP'S NAME, sec 2142, an admin's: the payload a version
 	 * (FZN_GROUP_NAME_VERSION) and then the name, as a CREATE carries its
 	 * maker's; `value` 0. */
-	FZN_GROUP_SETTING_NAME = 2u
+	FZN_GROUP_SETTING_NAME = 2u,
+	/* THE GROUP'S PICTURE, sec 2265, an admin's: the payload a version
+	 * (FZN_GROUP_PICTURE_VERSION) and the hash of its bytes, zeros for none;
+	 * `value` 0. The bytes are asked for apart (`fzn_group_picture_ask`). */
+	FZN_GROUP_SETTING_PICTURE = 3u
 } fzn_group_setting_t;
 
 typedef enum fzn_group_act_err {

@@ -1006,7 +1006,7 @@ int fzn_rpc_card_show(fzn_rpc_t *c, const char *display_name, size_t display_nam
  */
 #define FZN_RPC_PICTURE_MAX 49152u
 typedef struct fzn_rpc_picture_row {
-	uint8_t key[32]; /* zeros for this person's own */
+	uint8_t key[32]; /* zeros for this person's own; a group's id, sec 2265 */
 	uint8_t hash[32];
 	uint32_t len;
 } fzn_rpc_picture_row_t;
@@ -1014,6 +1014,11 @@ int fzn_rpc_picture_list(fzn_rpc_t *c, fzn_rpc_picture_row_t *rows, size_t cap, 
 int fzn_rpc_picture_get(fzn_rpc_t *c, const uint8_t key[32], uint8_t *out, size_t cap, size_t *len);
 int fzn_rpc_picture_set(fzn_rpc_t *c, const uint8_t *bytes, size_t len);
 int fzn_rpc_picture_clear(fzn_rpc_t *c);
+/* A GROUP'S PICTURE, sec 2265, for everyone in it: an admin's to set, as this person's
+ * own is, and to take away. GROUP its id, by which `_list` and `_get` have it too and
+ * `event picture` names it. A node from before answers FZN_RPC_ERR_UNKNOWN_MSG_TYPE. */
+int fzn_rpc_group_picture_set(fzn_rpc_t *c, const uint8_t group[32], const uint8_t *bytes, size_t len);
+int fzn_rpc_group_picture_clear(fzn_rpc_t *c, const uint8_t group[32]);
 /* An empty acknowledgement: FZN_RPC_OK means the daemon took it. `via` NULL or
  * empty sends directly. PEER a contact's name or its root key in 64 hex; a
  * key's line goes in binary, the text whole (fuzznet sec 1161), and a name's

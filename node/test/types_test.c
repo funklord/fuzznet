@@ -100,6 +100,8 @@ static const struct {
 	{ "group typing", FZN_CMD_GROUPS, FZN_SUBCMD_GROUPS_TYPING },
 	{ "group log ask", FZN_CMD_GROUPS, FZN_SUBCMD_GROUPS_LOG_ASK },
 	{ "group log part", FZN_CMD_GROUPS, FZN_SUBCMD_GROUPS_LOG_PART },
+	{ "group picture ask", FZN_CMD_GROUPS, FZN_SUBCMD_GROUPS_PICTURE_ASK },
+	{ "group picture", FZN_CMD_GROUPS, FZN_SUBCMD_GROUPS_PICTURE },
 	{ "stream query", FZN_CMD_STREAMS, FZN_SUBCMD_STREAMS_QUERY },
 	{ "stream records", FZN_CMD_STREAMS, FZN_SUBCMD_STREAMS_RECORDS },
 	{ "file refs want", FZN_CMD_FILES, FZN_SUBCMD_FILES_REFS_WANT },
@@ -168,7 +170,7 @@ static void test_no_two_subcmds_are_one(void)
 		if (shared[i].cmd == FZN_CMD_NOTES && (shared[i].subcmd == 13u || shared[i].subcmd == 14u))
 			retired++;
 	}
-	CHECK(SHARED_N == 82u, "the table is not the 82 SUBCMDs the registry lists");
+	CHECK(SHARED_N == 84u, "the table is not the 84 SUBCMDs the registry lists");
 	CHECK(clash == 0, "two SUBCMDs of one CMD are one number");
 	CHECK(extension == 0, "fuzznet allocated a SUBCMD in the extension's CMD");
 	CHECK(retired == 0, "a retired notes SUBCMD, 13 or 14, was reused");

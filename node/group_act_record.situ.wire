@@ -297,3 +297,16 @@ struct fzn_group_log_part size=81..67109969
 struct fzn_group_log_place size=36
   @0x0000   4         u32        place  big min=1
   @0x0004   32        u8         hash  big
+
+struct fzn_group_picture_ask size=66
+  @0x0000   1         u8         cmd  must_eq=13
+  @0x0001   1         u8         subcmd  must_eq=80
+  @0x0002   32        u8         group  big
+  @0x0022   32        u8         hash  big
+
+struct fzn_group_picture_bytes size=37..49188
+  @0x0000   1         u8         cmd  must_eq=13
+  @0x0001   1         u8         subcmd  must_eq=81
+  @0x0002   32        u8         hash  big
+  @0x0022   2         u16        bytes_len  big min=1 max=49152
+  @0x0024   1..49152  u8         bytes  sized-by=bytes_len

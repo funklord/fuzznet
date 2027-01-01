@@ -881,7 +881,7 @@ static void test_the_route_sends_each_slot_where_the_rule_says(void)
 		                                   FZN_PERSIST_HOST_HEARD, FZN_PERSIST_DRAFT,
 		                                   FZN_PERSIST_VISITED, FZN_PERSIST_POWER,
 		                                   FZN_PERSIST_RING_REFUSED, FZN_PERSIST_LAST_WAY, FZN_PERSIST_NOTE_ASKED,
-		                                   FZN_PERSIST_PERSON_PICTURE,
+		                                   FZN_PERSIST_PERSON_PICTURE, FZN_PERSIST_GROUP_PICTURE,
 		                                   FZN_PERSIST_LINE_FROM, FZN_PERSIST_RULE_LOAD,
 		                                   FZN_PERSIST_MESSAGE_LETGO,
 		                                   FZN_PERSIST_MESSAGE_SLIP,

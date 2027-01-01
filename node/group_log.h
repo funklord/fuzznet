@@ -161,6 +161,7 @@ typedef struct fzn_group {
 	 * -- the maker's is in the CREATE act. */
 	uint8_t name_len;
 	char name[FZN_GROUP_NAME_MAX];
+	uint8_t picture[FZN_GROUP_PICTURE_LEN]; /* its hash, sec 2265; zeros for none */
 	uint8_t members[FZN_GROUP_MEMBERS_MAX][FZN_PUBKEY_LEN];
 	size_t n_members;
 	uint8_t admins[FZN_GROUP_ADMINS_MAX][FZN_PUBKEY_LEN];

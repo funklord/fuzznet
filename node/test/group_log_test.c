@@ -951,7 +951,8 @@ static size_t group_row(const uint8_t *id)
 
 /* `g` KEPT AS A BUILD BEFORE THIS ONE KEPT IT, sec 2076: at version 3, the layout
  * 4 shares, or at 2, without the hosts taken out; none of them had the name an
- * admin gives (sec 2142), which 5 has at the end, nor what the line weighs (sec 2230). */
+ * admin gives (sec 2142), which 5 has at the end, nor what the line weighs (sec 2230),
+ * nor its picture's hash (sec 2265), which a 6 lacks too. */
 static void keep_as_before(const fzn_group_t *g, uint8_t version)
 {
 	size_t r;
@@ -961,6 +962,10 @@ static void keep_as_before(const fzn_group_t *g, uint8_t version)
 	if (r == ROWS)
 		return;
 	rows[r].bytes[0] = version;
+	if (version < 7u)
+		rows[r].len -= FZN_GROUP_PICTURE_LEN;
+	if (version == 6u)
+		return;
 	rows[r].len -= 2u * 4u;
 	if (version < 5u)
 		rows[r].len -= 1u + g->name_len;
@@ -1034,6 +1039,83 @@ static void test_an_admin_gives_a_group_a_name(void)
 	              && fzn_group_log_reread(&OPS, id, &was, &now, &reread, &at, &cut) == FZN_GROUP_LOG_OK
 	              && reread == FZN_GROUP_REREAD_READ && was.name_len == 0u && now.name_len == 3u,
 	      "a group kept at 4 did not read as one with no name given, or its acts did not name it");
+}
+
+/* THE PICTURE THE HASH OF `c`s IS OF, given by `user` as the next act on `g`. */
+static void picture_act(fzn_group_act_t *a, const fzn_group_t *g, uint8_t user, uint8_t c, size_t n, uint32_t value,
+                        uint8_t version)
+{
+	act(a, FZN_GROUP_ACT_SET, user, g->id, g->seq, g->head, NULL);
+	a->setting = FZN_GROUP_SETTING_PICTURE;
+	a->value = value;
+	a->payload[0] = version;
+	memset(a->payload + 1, c, n);
+	a->payload_len = 1u + n;
+	(void)fzn_group_act_sign(a, &SIGN);
+}
+
+/* THE PICTURE AN ADMIN GIVES, sec 2265: its hash kept with the group, by its length alone,
+ * and zeros for none; what a build before kept has none, and is not read anew for it. */
+static void test_an_admin_gives_a_group_a_picture(void)
+{
+	static const uint8_t none[FZN_GROUP_PICTURE_LEN];
+	fzn_group_act_t create, a;
+	static fzn_group_t g, was, now;
+	fzn_group_offer_t did;
+	fzn_group_reread_t reread;
+	uint8_t nonce[32], id[32], want[FZN_GROUP_PICTURE_LEN];
+	uint32_t at = 0, epoch;
+	size_t dropped, cut = 0;
+
+	memset(rows, 0, sizeof(rows));
+	memset(nonce, 0x43, sizeof(nonce));
+	memset(want, 0xa5, sizeof(want));
+	act(&create, FZN_GROUP_ACT_CREATE, 0x11u, NULL, 0u, NULL, nonce);
+	(void)offer(&create, &did, &dropped);
+	hash_of(&create, id);
+	(void)fzn_group_log_get(&STORE, id, &g);
+	act(&a, FZN_GROUP_ACT_ADD, 0x11u, id, g.seq, g.head, (const uint8_t[32]){ 0x22u });
+	root_of(a.subject, 0x22u);
+	(void)fzn_group_act_sign(&a, &SIGN);
+	(void)offer(&a, &did, &dropped);
+	(void)fzn_group_log_get(&STORE, id, &g);
+	epoch = g.epoch;
+	CHECK(g.n_members == 2u && memcmp(g.picture, none, sizeof(none)) == 0, "fixture: two members, no picture");
+	picture_act(&a, &g, 0x22u, 0xa5u, 32u, 0u, FZN_GROUP_PICTURE_VERSION);
+	CHECK(offer(&a, &did, &dropped) == FZN_GROUP_LOG_ERR_DENIED, "a member who is no admin gave the group a picture");
+	picture_act(&a, &g, 0x11u, 0xa5u, 31u, 0u, FZN_GROUP_PICTURE_VERSION);
+	CHECK(offer(&a, &did, &dropped) == FZN_GROUP_LOG_ERR_MALFORMED, "a hash cut short was taken");
+	picture_act(&a, &g, 0x11u, 0xa5u, 33u, 0u, FZN_GROUP_PICTURE_VERSION);
+	CHECK(offer(&a, &did, &dropped) == FZN_GROUP_LOG_ERR_MALFORMED, "a hash with more after it was taken");
+	picture_act(&a, &g, 0x11u, 0xa5u, 32u, 1u, FZN_GROUP_PICTURE_VERSION);
+	CHECK(offer(&a, &did, &dropped) == FZN_GROUP_LOG_ERR_MALFORMED, "a picture beside a value was taken");
+	picture_act(&a, &g, 0x11u, 0xa5u, 32u, 0u, FZN_GROUP_PICTURE_VERSION + 1u);
+	CHECK(offer(&a, &did, &dropped) == FZN_GROUP_LOG_ERR_MALFORMED, "a picture of a version not known was taken");
+	picture_act(&a, &g, 0x11u, 0u, 32u, 0u, FZN_GROUP_PICTURE_VERSION);
+	CHECK(offer(&a, &did, &dropped) == FZN_GROUP_LOG_ERR_MOOT, "none was taken away from a group with none");
+	picture_act(&a, &g, 0x11u, 0xa5u, 32u, 0u, FZN_GROUP_PICTURE_VERSION);
+	CHECK(offer(&a, &did, &dropped) == FZN_GROUP_LOG_OK && fzn_group_log_get(&STORE, id, &g) == FZN_GROUP_LOG_OK
+	              && memcmp(g.picture, want, sizeof(want)) == 0 && g.epoch == epoch && g.name_len == 0u,
+	      "a picture was not kept as given, or began an epoch");
+	picture_act(&a, &g, 0x11u, 0xa5u, 32u, 0u, FZN_GROUP_PICTURE_VERSION);
+	CHECK(offer(&a, &did, &dropped) == FZN_GROUP_LOG_ERR_MOOT, "the picture it has was given again");
+	/* KEPT AT 6 by a build before: none, and nothing read anew. */
+	keep_as_before(&g, 6u);
+	CHECK(fzn_group_log_get(&STORE, id, &g) == FZN_GROUP_LOG_OK && memcmp(g.picture, none, sizeof(none)) == 0
+	              && g.n_members == 2u
+	              && fzn_group_log_reread(&OPS, id, &was, &now, &reread, &at, &cut) == FZN_GROUP_LOG_OK
+	              && reread != FZN_GROUP_REREAD_READ,
+	      "a group kept at 6 did not read as one with no picture, or was read anew");
+	/* AND AT 4, whose acts give it. */
+	keep_as_before(&g, 4u);
+	CHECK(fzn_group_log_reread(&OPS, id, &was, &now, &reread, &at, &cut) == FZN_GROUP_LOG_OK && reread == FZN_GROUP_REREAD_READ
+	              && memcmp(now.picture, want, sizeof(want)) == 0,
+	      "its acts read anew did not give it its picture");
+	(void)fzn_group_log_get(&STORE, id, &g);
+	picture_act(&a, &g, 0x11u, 0u, 32u, 0u, FZN_GROUP_PICTURE_VERSION);
+	CHECK(offer(&a, &did, &dropped) == FZN_GROUP_LOG_OK && fzn_group_log_get(&STORE, id, &g) == FZN_GROUP_LOG_OK
+	              && memcmp(g.picture, none, sizeof(none)) == 0,
+	      "its picture was not taken away");
 }
 
 /* ACT `a` FILED AT ITS PLACE as a build before this one took it, unjudged. */
@@ -1335,6 +1417,7 @@ int main(void)
 	test_an_add_names_the_hosts_it_carries();
 	test_a_group_kept_before_is_read_anew();
 	test_an_admin_gives_a_group_a_name();
+	test_an_admin_gives_a_group_a_picture();
 	test_a_device_taken_out_acts_no_more();
 	test_every_group_held_is_listed();
 	if (failures) {

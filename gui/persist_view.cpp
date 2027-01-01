@@ -117,6 +117,8 @@ static QString slot_label(fzn_persist_slot_t slot)
 		return QStringLiteral("last way");
 	case FZN_PERSIST_PERSON_PICTURE:
 		return QStringLiteral("person picture");
+	case FZN_PERSIST_GROUP_PICTURE:
+		return QStringLiteral("group picture");
 	case FZN_PERSIST_ROUTING:
 		return QStringLiteral("routing");
 	case FZN_PERSIST_CONTACT_DEVICE:
