@@ -1943,6 +1943,8 @@ static int moment_of(const struct fzn_task_clock *c, uint64_t now, uint64_t *ms)
 	struct tm is;
 	time_t at;
 
+	/* THE ZONE READ AGAIN, as a device that travels changes it under a daemon that runs on. */
+	tzset();
 	if (!localtime_r(&t, &is))
 		return 0;
 	is.tm_hour = c->hour;

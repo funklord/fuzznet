@@ -115321,7 +115321,9 @@ person's keeps one promise is what an estate is for.
 - **By hand**, for an hour, until the morning or until it is ended, on all of them; or on one alone.
 - **By hours**, as 22:00 to 07:00, each day or on the days it begins on. They are by the clock on the wall of each device,
   so that the night is where its person is. Ended by hand in its hours, it stays off until they next begin; hours set after
-  that hold at once. A conversation has hours of its own too: a group of colleagues, at weekends.
+  that hold at once. A conversation has hours of its own too: a group of colleagues, at weekends. The zone is
+  read anew each time, as a daemon runs on while its device travels, and the seconds are those that pass, the nights the clocks
+  are moved too.
 - **Somebody let through is heard all the same**, by a mark on the conversation.
 - **A call from whom it keeps quiet does not ring**: it stands in the bar and may be answered, and is told as missed if it is
   not. A group's call goes by the group.

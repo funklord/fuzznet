@@ -27,6 +27,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <time.h>
 
 #include "../state/schema.h"
 #include "../state/setting.h"
@@ -106,6 +107,10 @@ size_t fzn_node_hours_write(char out[FZN_NODE_HOURS_LEN], const fzn_node_hours_t
  * they end, those of a day after that go on where these end among them, a week at the most, and
  * `*since` how long ago they began; else 0 and `*next` the seconds till they begin, 0 for never. */
 int fzn_node_hours_stand(const fzn_node_hours_t *h, unsigned weekday, uint32_t second, uint32_t *left, uint32_t *since, uint32_t *next);
+
+/* HOW MANY SECONDS PASS between `now`, which the clock on the wall shows as `t`, and that clock
+ * moved by `by` seconds: an hour more or fewer over a change of summer time. */
+uint64_t fzn_node_wall_away(const struct tm *t, uint64_t now, int64_t by);
 
 /* WHICH PICTURE A DEVICE'S PERSON LAST CHOSE THERE, `person/picture`, sec 2225, a
  * host's own cell read on every host of the user's: the picture's hash in hex, or

@@ -14,8 +14,10 @@ A1 and A2 are one person's, B a contact, and A and B are in a group.
     e  the group's own hours quiet the group alone
     f  on A1 alone: A2 is heard
     g  the command line says what holds, till when, and who is let through
+    h  in the hours, heard again on A1 alone, which says when they begin next; and quiet by hand
+       into hours that begin before it ends, it lasts till they do
 
-Every wait ends: 280 s for the whole. Daemons are ended by the script and die with it.
+Every wait ends: 330 s for the whole. Daemons are ended by the script and die with it.
 """
 
 import os
@@ -30,7 +32,7 @@ from live_rejoin import command, daemon, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 280.0
+live_trim.DEADLINE = time.monotonic() + 330.0
 WHO = ("a1", "a2", "b")
 ALL = "0" * 48
 
@@ -193,6 +195,22 @@ def main(argv):
 			settles("g: lifted", set())
 			if cli("quiet-show") != "heard\nheard all the same:\n(nothing let through)\n":
 				raise failed("g: lifted, it says %s" % cli("quiet-show"))
+
+			cli("quiet-hours", "--hours", around(5, 120))
+			settles("h", {bea, crew})
+			cli("quiet-off", "--here")
+			settles("h: heard again on A1 alone, in the hours", set(), ("a1",))
+			settles("h: heard again on A1 alone, and A2", {bea, crew}, ("a2",))
+			if not 21 * 3600 < int(said("a1")[2]) < 24 * 3600:
+				raise failed("h: said no to, A1 does not say when they begin again: %s" % said("a1"))
+			cli("quiet-hours", "--hours", around(-5, 60))
+			settles("h: not begun", set())
+			cli("quiet", "--for", "30m")
+			if said("a1")[0] != "hand" or not 50 * 60 < int(said("a1")[1]) <= 60 * 60:
+				raise failed("h: hours begin before it ends, and A1 says %s" % said("a1"))
+			cli("quiet-off")
+			cli("quiet-hours-off")
+			settles("h: lifted", set())
 			print("livecheck: do not disturb, on every device of a person's: passed")
 		except (failed, TimeoutError) as e:
 			print("FAILED: %s" % e)

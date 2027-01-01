@@ -421,6 +421,25 @@ int fzn_node_hours_stand(const fzn_node_hours_t *h, unsigned weekday, uint32_t s
 	return 1;
 }
 
+uint64_t fzn_node_wall_away(const struct tm *t, uint64_t now, int64_t by)
+{
+	const int64_t flat = by < 0 ? -by : by;
+	struct tm to = *t;
+	time_t then;
+
+	/* IN DAYS, HOURS AND MINUTES: `mktime` takes seconds past the minute as seconds that pass. */
+	by += (int64_t)t->tm_hour * 3600 + t->tm_min * 60 + (t->tm_sec > 59 ? 59 : t->tm_sec) + 8 * 86400;
+	to.tm_mday += (int)(by / 86400) - 8;
+	to.tm_hour = (int)(by % 86400 / 3600);
+	to.tm_min = (int)(by % 3600 / 60);
+	to.tm_sec = (int)(by % 60);
+	to.tm_isdst = -1;
+	then = mktime(&to);
+	if (then == (time_t)-1)
+		return (uint64_t)flat;
+	return (uint64_t)then > now ? (uint64_t)then - now : now - (uint64_t)then;
+}
+
 /* A LINE'S TIME IS ITS WRITER'S WORD, so any 64 bits: past this it is held at it. */
 #define AWAY_AFTER_MAX 999999999999999999ull
 #define AWAY_AT_MAX 99999999999999ull

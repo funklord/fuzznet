@@ -6063,6 +6063,9 @@ static int do_quiet_set(int on, const cli_opts_t *o) {
 	}
 	const int rc = fzn_rpc_quiet_set(&g_call, on, (uint32_t)for_s, o->here);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
+	/* AS IT WILL BE, which hours that hold by then make later than what was asked for. */
+	fzn_rpc_quiet_t q;
+	if (on && for_s && !o->here && fzn_rpc_quiet(&g_call, NULL, &q) == FZN_RPC_OK && q.left_s > for_s) for_s = q.left_s;
 	char end[48];
 	printf("%s%s on %s\n", on ? "do not disturb" : "heard again", mute_end(for_s, end, sizeof end), o->here ? "this device" : "all your devices");
 	return 0;

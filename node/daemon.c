@@ -28965,29 +28965,43 @@ struct quiet_now {
 
 /* THE HOURS `name` HAS, by the clock on this device's wall: 1 while they hold. Said no to since they
  * began -- somebody up before their night is over -- they do not, until the next. */
-static int hours_hold(const uint8_t name[48], uint64_t *left, uint64_t *next)
+static int hours_hold_at(const uint8_t name[48], uint64_t now, uint64_t *left, uint64_t *next)
 {
 	const struct mark_one *h = mark_of(MARK_HOURS, name), *all = mark_of(MARK_MUTE_ALL, name), *own = mark_of(MARK_MUTE_HERE, name);
-	const uint64_t now = estate_clock();
 	const time_t at = (time_t)now;
 	uint32_t ends = 0, since = 0, begins = 0;
+	uint64_t after = 0;
 	struct tm t;
 
 	*left = *next = 0;
+	/* THE ZONE READ AGAIN: a device that travels changes it under a daemon that runs on. */
+	tzset();
 	if (!h || !h->on || !localtime_r(&at, &t))
 		return 0;
 	if (!fzn_node_hours_stand(&h->hours, (unsigned)(t.tm_wday + 6) % 7u, (uint32_t)(t.tm_hour * 3600 + t.tm_min * 60 + (t.tm_sec > 59 ? 59 : t.tm_sec)),
 	                          &ends, &since, &begins)) {
-		*next = begins;
+		*next = fzn_node_wall_away(&t, now, (int64_t)begins);
 		return 0;
 	}
+	/* IN SECONDS THAT PASS, the night the clocks are moved as well. */
+	since = (uint32_t)fzn_node_wall_away(&t, now, -(int64_t)since);
+	ends = (uint32_t)fzn_node_wall_away(&t, now, (int64_t)ends);
 	/* WHICHEVER IS LATER, this no or the hours as they were last set: `mark_write` puts one after
 	 * the other. */
 	if ((all && all->off && all->at > now - since && all->at > h->at)
-	    || (own && own->off && own->at > now - since && own->at > h->at))
+	    || (own && own->off && own->at > now - since && own->at > h->at)) {
+		/* WHEN THEY BEGIN AGAIN, or a window that goes by it would not look till it is touched. */
+		if (!hours_hold_at(name, now + ends, &after, next) && *next)
+			*next += ends;
 		return 0;
+	}
 	*left = ends;
 	return 1;
+}
+
+static int hours_hold(const uint8_t name[48], uint64_t *left, uint64_t *next)
+{
+	return hours_hold_at(name, estate_clock(), left, next);
 }
 
 static void quiet_read(const uint8_t name[48], struct quiet_now *q)
@@ -29007,7 +29021,8 @@ static void quiet_read(const uint8_t name[48], struct quiet_now *q)
 		if (mark_muted(NAME_ALL, &ends, &here)) {
 			q->why = FZN_MESSAGES_LOCAL_QUIET_WHY_HAND;
 			q->here = here;
-			q->left = ends && hours && left > ends ? left : ends;
+			/* HOURS THAT HOLD AS IT ENDS go on from there, those not begun yet too. */
+			q->left = ends && hours_hold_at(NAME_ALL, estate_clock() + ends, &left, &next) ? ends + left : ends;
 		} else if (hours) {
 			q->why = FZN_MESSAGES_LOCAL_QUIET_WHY_HOURS;
 			q->left = left;
@@ -29332,6 +29347,7 @@ static size_t mark_setting(int on, const uint8_t *w, size_t n, const uint8_t *va
 	char text[FZN_SETTING_VALUE_MAX + 1u];
 	struct mark_one said;
 	uint8_t name[48];
+	uint64_t ends, begins;
 
 	if (kind < 0 || !contact_id || value_len >= sizeof(text) || !conversation_name(w + n - 48u, 48u, name))
 		return 0;
@@ -29348,8 +29364,9 @@ static size_t mark_setting(int on, const uint8_t *w, size_t n, const uint8_t *va
 	if (kind == MARK_MUTE_HERE) {
 		all = mark_of(MARK_MUTE_ALL, name);
 		/* THIS HOST'S OWN MUTE goes by being taken away, and one of every
-		 * host by this one saying no; beside that one, each is weighed by its time. */
-		if (!all || !all->on)
+		 * host by this one saying no; beside that one, each is weighed by its time. So it does
+		 * in its hours, which one taken away would leave holding. */
+		if ((!all || !all->on) && (on || !hours_hold(name, &ends, &begins)))
 			return 0;
 	} else if (!on) {
 		if (!last)

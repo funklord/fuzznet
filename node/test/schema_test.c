@@ -2,12 +2,15 @@
  * writer share, a family found and its edges, overlap, fuzznet's own
  * declarations each sound, an extension's refused where it claims a cell,
  * and the verbs paged within one reply. */
+#define _POSIX_C_SOURCE 200809L /* setenv, for the nights the clocks are moved */
 #include "../schema.h"
 #include "../../state/schema.h"
 #include "../../state/setting.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 static int failures;
 static int checks;
@@ -506,6 +509,44 @@ static void test_quiet_hours(void)
 	}
 }
 
+/* THE SECONDS THAT PASS over a change of summer time, sec 2288: in Stockholm the clocks go forward
+ * on 2027-03-28 at 02:00, and back on 2027-10-31 at 03:00. */
+static void test_the_clocks_are_moved(void)
+{
+	static const struct {
+		const char *what;
+		int month, day, hour, summer, by_min, passes_min;
+	} AT[] = {
+		{ "the night they go forward is no hour shorter", 3, 27, 22, 0, 9 * 60, 8 * 60 },
+		{ "what began before they went forward began an hour too early", 3, 28, 5, 1, -7 * 60, 6 * 60 },
+		{ "the night they go back is no hour longer", 10, 30, 22, 1, 9 * 60, 10 * 60 },
+		{ "what began before they went back began an hour too late", 10, 31, 5, 0, -7 * 60, 8 * 60 },
+		{ "an ordinary night is not nine hours", 6, 1, 22, 1, 9 * 60, 9 * 60 },
+		{ "the hours of a week on are not a week on", 6, 1, 22, 1, 7 * 1440, 7 * 1440 },
+		{ "over the new year", 12, 31, 22, 0, 9 * 60, 9 * 60 },
+	};
+	size_t i;
+
+	CHECK(setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1) == 0, "no time zone could be set");
+	tzset();
+	for (i = 0; i < sizeof(AT) / sizeof(AT[0]); i++) {
+		struct tm t;
+		time_t now;
+
+		memset(&t, 0, sizeof(t));
+		t.tm_year = 127;
+		t.tm_mon = AT[i].month - 1;
+		t.tm_mday = AT[i].day;
+		t.tm_hour = AT[i].hour;
+		t.tm_sec = 17;
+		t.tm_isdst = AT[i].summer;
+		now = mktime(&t);
+		CHECK(fzn_node_wall_away(&t, (uint64_t)now, AT[i].by_min * 60) == (uint64_t)AT[i].passes_min * 60u, AT[i].what);
+	}
+	(void)unsetenv("TZ");
+	tzset();
+}
+
 static void test_the_suite_can_tell_pass_from_fail(void)
 {
 	int before = failures;
@@ -523,6 +564,7 @@ int main(void)
 	test_fuzznets_declarations();
 	test_the_logins();
 	test_quiet_hours();
+	test_the_clocks_are_moved();
 	test_an_extensions();
 	test_the_verbs();
 	test_the_suite_can_tell_pass_from_fail();
