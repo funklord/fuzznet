@@ -144,7 +144,7 @@ def main(argv):
 			until = time.monotonic() + within if within else live_trim.DEADLINE
 			while time.monotonic() < min(until, live_trim.DEADLINE):
 				got = listed(root)
-				if got.get("printed") == "1":
+				if got.get("printed") in ("1", "2"):  # a picture's is the second, sec 2300
 					return got
 				time.sleep(0.2)
 			raise failed("%s: the file was never printed; it lists %r" % (what, listed(root)))

@@ -4,7 +4,7 @@
  *
  *     fuzznet-duplicates [--keep-root DIR]... [--ignore-root DIR]...
  *                        [--trump WORDS] [--jobs N] [--timeout S]
- *                        [--cache FILE | --no-cache] DIR...
+ *                        [--cache FILE | --no-cache] [--parts] DIR...
  *
  * The node finds duplicates among its library's files (`library-duplicates`);
  * a tree of files nobody imported -- a laptop's media copied to a NAS to be
@@ -28,6 +28,13 @@
  *   - another shot: a numbered set's neighbour (`shoot-0305.jpg`,
  *     `shoot-0307.jpg`), or a picture taken at another moment.
  *   - a file a playlist in the trees names.
+ *   - a picture turned or mirrored for good, whatever its own way up is worth.
+ *
+ * --parts LOOKS FOR CROPS TOO (sec 2300, media/picture_part.h): a picture that
+ * is a piece of another, turned or not, or another with a border put round
+ * it. They are said and never proposed: a crop is a picture somebody made.
+ * It reads every picture anew, keeps some 60 KB of each in memory, and takes
+ * a tenth of a second or so each to compare.
  *
  * WHAT IS NOT LOOKED AT: a --ignore-root and everything under it; a folder
  * whose name starts with a dot, `thumbnails`, `VIDEO_TS` (a DVD's VOBs are
@@ -46,6 +53,9 @@
  *     remove  PATH    BYTES
  *     with    PATH                      (a sidecar of the line above it)
  *     stays   PATH    WHY               (kept-root, member: ..., playlist)
+ *     part    PATH    WHOLE   LEFT TOP WIDTH HEIGHT TURNED   (--parts: PATH is that
+ *                                        piece of WHOLE, in per cent of its
+ *                                        sides, turned by EXIF's TURNED, 1 none)
  *     folder  DIR     BYTES   WHERE     (every file's twin in one kept folder;
  *                                        BYTES those not proposed above)
  * and a last line `total GROUPS REMOVABLE BYTES FOLDERS FOLDER_BYTES`. Exit 0, or 2 on a usage
@@ -72,6 +82,7 @@
 #include "../media/analysis.h"
 #include "../media/decode.h"
 #include "../media/fingerprint.h"
+#include "../media/picture_part.h"
 #include "../media/picture_print.h"
 #include "../media/tags.h"
 #include "../node/duplicates.h"
@@ -101,7 +112,7 @@ typedef struct found {
 	char album[ALBUM_MAX + 1u];
 	int has_sound, has_picture;
 	uint32_t sound[FZN_MEDIA_SOUND_PRINT_N];
-	fzn_media_picture_print_t picture;
+	fzn_media_picture_print_t picture, even;
 	size_t video_n;
 	fzn_media_picture_print_t video[FZN_MEDIA_VIDEO_PRINTS];
 } found_t;
@@ -112,6 +123,8 @@ static char **keep_roots, **ignore_roots, **playlists;
 static size_t n_keep, n_ignore, n_playlists, playlists_cap;
 static const char *walking; /* the root nftw is walking */
 static char **named;
+static int parts;                           /* --parts */
+static fzn_media_picture_marks_t **marks; /* by item, where it is */
 static size_t n_named, named_cap;
 
 static void *grow(void *p, size_t *cap, size_t n, size_t size)
@@ -325,7 +338,7 @@ static void tags_of(const char *path, found_t *f, int *orientation)
 	}
 }
 
-static void print_one(const item_t *it, found_t *f)
+static void print_one(const item_t *it, found_t *f, fzn_media_picture_marks_t *m)
 {
 	int orientation = 1;
 
@@ -351,7 +364,23 @@ static void print_one(const item_t *it, found_t *f)
 		}
 	}
 	if (it->kind == FZN_DUPLICATES_PICTURE) {
-		f->has_picture = fzn_media_picture_print_file(it->path, orientation, &f->picture) == FZN_MEDIA_PICTURE_OK;
+		uint32_t grid[FZN_MEDIA_PICTURE_GRID * FZN_MEDIA_PICTURE_GRID];
+
+		if (fzn_media_picture_grid_file(it->path, orientation, grid) == FZN_MEDIA_PICTURE_OK) {
+			fzn_media_picture_print_grid(grid, &f->picture);
+			fzn_media_picture_even_grid(grid, &f->even);
+			f->has_picture = 1;
+		}
+		if (m && f->has_picture) {
+			uint8_t *grey;
+			unsigned w, h;
+
+			if (fzn_media_picture_grey_file(it->path, orientation, 2u * FZN_MEDIA_PICTURE_MARKS_SIDE, &grey, &w, &h)
+			    == FZN_MEDIA_PICTURE_OK) {
+				(void)fzn_media_picture_marks_make(grey, w, h, w, m);
+				free(grey);
+			}
+		}
 	} else if (it->kind == FZN_DUPLICATES_VIDEO) {
 		f->has_picture = fzn_media_video_print_file(it->path, f->video, &f->video_n) == FZN_MEDIA_PICTURE_OK
 		                 && f->video_n;
@@ -391,7 +420,23 @@ struct running {
 	time_t since;
 	found_t f;
 	size_t got;
+	fzn_media_picture_marks_t *marks; /* after `f`, for a picture with --parts */
 };
+
+static int sent(int fd, const void *what, size_t left)
+{
+	const char *at = what;
+
+	while (left) {
+		const ssize_t w = write(fd, at, left);
+
+		if (w <= 0)
+			return 0;
+		at += w;
+		left -= (size_t)w;
+	}
+	return 1;
+}
 
 static pid_t start(size_t at, int *fd, unsigned timeout)
 {
@@ -408,25 +453,16 @@ static pid_t start(size_t at, int *fd, unsigned timeout)
 	if (!pid) {
 		struct rlimit cpu = { timeout, timeout + 5u }, mem = { FZN_DUPLICATES_IN_MEMORY, FZN_DUPLICATES_IN_MEMORY },
 		              core = { 0, 0 };
+		static fzn_media_picture_marks_t m;
+		const int and_marks = parts && items[at].kind == FZN_DUPLICATES_PICTURE;
 		found_t f;
-		const char *at_byte;
-		size_t left = sizeof(f);
 
 		(void)close(p[0]);
 		(void)setrlimit(RLIMIT_CPU, &cpu);
 		(void)setrlimit(RLIMIT_AS, &mem);
 		(void)setrlimit(RLIMIT_CORE, &core);
-		print_one(&items[at], &f);
-		at_byte = (const char *)&f;
-		while (left) {
-			const ssize_t w = write(p[1], at_byte, left);
-
-			if (w <= 0)
-				_exit(1);
-			at_byte += w;
-			left -= (size_t)w;
-		}
-		_exit(0);
+		print_one(&items[at], &f, and_marks ? &m : NULL);
+		_exit(sent(p[1], &f, sizeof(f)) && (!and_marks || sent(p[1], &m, sizeof(m))) ? 0 : 1);
 	}
 	(void)close(p[1]);
 	*fd = p[0];
@@ -449,6 +485,8 @@ static void take(size_t at, const found_t *f, fzn_duplicates_file_t *files, foun
 	if (items[at].kind == FZN_DUPLICATES_PICTURE) {
 		d->has_picture = f->has_picture;
 		d->picture = f->picture;
+		d->has_even = f->has_picture;
+		d->even = f->even;
 	} else if (items[at].kind == FZN_DUPLICATES_VIDEO && f->has_picture) {
 		d->video_n = f->video_n < FZN_MEDIA_VIDEO_PRINTS ? f->video_n : FZN_MEDIA_VIDEO_PRINTS;
 		memcpy(d->video, f->video, sizeof(d->video));
@@ -464,13 +502,20 @@ static void finish(struct running *r, fzn_duplicates_file_t *files, found_t *fou
 
 	(void)close(r->fd);
 	(void)waitpid(r->pid, &status, 0);
-	if (killed || r->got != sizeof(r->f) || !r->f.ok) {
+	if (killed || r->got < sizeof(r->f) || !r->f.ok) {
 		fprintf(stderr, "fuzznet-duplicates: %s: %s\n", items[r->at].path,
 		        killed ? "took too long, passed over" : "would not read, passed over");
+		free(r->marks);
+		r->marks = NULL;
 		r->pid = 0;
 		return;
 	}
 	take(r->at, &r->f, files, found);
+	if (r->marks && r->got == sizeof(r->f) + sizeof(*r->marks) && r->marks->count)
+		marks[r->at] = r->marks;
+	else
+		free(r->marks);
+	r->marks = NULL;
 	r->pid = 0;
 }
 
@@ -507,6 +552,11 @@ static void print_all(fzn_duplicates_file_t *files, found_t *found, unsigned job
 				run[i].fd = fd;
 				run[i].at = next++;
 				run[i].since = time(NULL);
+				if (parts && items[run[i].at].kind == FZN_DUPLICATES_PICTURE
+				    && !(run[i].marks = malloc(sizeof(*run[i].marks)))) {
+					fprintf(stderr, "fuzznet-duplicates: out of memory\n");
+					exit(1);
+				}
 				live++;
 			}
 		for (i = 0; i < jobs; i++) {
@@ -521,11 +571,14 @@ static void print_all(fzn_duplicates_file_t *files, found_t *found, unsigned job
 			if (!r->pid)
 				continue;
 			if (pfd[i].revents & (POLLIN | POLLHUP | POLLERR)) {
-				const ssize_t got = read(r->fd, (char *)&r->f + r->got, sizeof(r->f) - r->got);
+				const size_t all = sizeof(r->f) + (r->marks ? sizeof(*r->marks) : 0u);
+				const int first = r->got < sizeof(r->f);
+				const ssize_t got = read(r->fd, first ? (char *)&r->f + r->got : (char *)r->marks + (r->got - sizeof(r->f)),
+				                         first ? sizeof(r->f) - r->got : all - r->got);
 
 				if (got > 0)
 					r->got += (size_t)got;
-				if (got <= 0 || r->got == sizeof(r->f)) {
+				if (got <= 0 || r->got == all) {
 					finish(r, files, found, 0);
 					live--;
 					if (++done % 200u == 0u)
@@ -554,7 +607,7 @@ static void print_all(fzn_duplicates_file_t *files, found_t *found, unsigned job
  * than this build's, or not whole, is read as none. Written anew at the
  * end, through a file beside it renamed over it, keeping what it held of
  * files this run did not see. */
-#define CACHE_MAGIC "FZNDUPC1"
+#define CACHE_MAGIC "FZNDUPC2"
 
 static size_t dir_len(const char *path);
 
@@ -639,6 +692,9 @@ static size_t cache_take(fzn_duplicates_file_t *files, found_t *found)
 			continue;
 		memcpy(&f, c->found, sizeof(f)); /* the buffer's own alignment is a byte's */
 		if (!f.ok)
+			continue;
+		/* THE CACHE HAS NO CORNERS, 43 KB a picture. */
+		if (parts && items[i].kind == FZN_DUPLICATES_PICTURE)
 			continue;
 		/* READ AGAIN WHERE ITS SHAPE WAS NOT KNOWN: a cache from before the
 		 * container was asked (sec 1797). */
@@ -1080,13 +1136,142 @@ static const char *how_said(unsigned how)
 	return how == FZN_DUPLICATES_SOUND ? "sound" : how == FZN_DUPLICATES_LOOKS ? "looks" : "recording";
 }
 
-/* TWO PICTURES OF ONE SIZE, NEITHER WITH A CAMERA'S DATE -- screenshots,
- * renders, a program's pictures -- are mostly flat colour, and two
- * different ones land within sec 1704's 15 bits: a dialog with another
- * label. A copy saved again keeps its print within FZN_DUPLICATES_IN_SAME
- * bits; one further off is not shown to be a copy, and stays. A photograph
- * a camera dated, or a copy at another size, is judged as sec 1704 judges. */
-#define FZN_DUPLICATES_IN_SAME 3u
+/* ---- crops, sec 2300 ----------------------------------------------------------- */
+
+struct cut {
+	size_t part, whole;
+	fzn_media_picture_place_t place;
+};
+
+/* WHAT PICTURES first, first + step, ... are a piece of, or have a piece of,
+ * down `fd`: a child's work. Exit 1 where memory ran out. */
+static int cuts_of(const fzn_media_picture_parts_t *all, size_t first, size_t step, const fzn_duplicates_file_t *files,
+                   const size_t *group, int fd)
+{
+	size_t i, k;
+
+	for (i = first; i < n_items; i += step) {
+		fzn_media_picture_likely_t likely[FZN_MEDIA_PICTURE_LIKELY + 1u];
+		const size_t n = marks[i] && files[i].has_picture
+		                         ? fzn_media_picture_parts_likely(all, marks[i], 1, likely, FZN_MEDIA_PICTURE_LIKELY + 1u)
+		                         : 0u;
+
+		if (n == SIZE_MAX)
+			return 1;
+		for (k = 0; k < n; k++) {
+			const size_t j = likely[k].at;
+			struct cut c;
+			int which;
+
+			/* A COPY IS SAID ALREADY, and two moments are two pictures. */
+			if (j == i || group[j] == group[i] || !files[j].has_picture
+			    || (files[i].taken && files[j].taken && files[i].taken != files[j].taken))
+				continue;
+			memset(&c, 0, sizeof(c));
+			if (!(which = fzn_media_picture_cut(marks[i], marks[j], likely[k].orientation, &c.place)))
+				continue;
+			c.part = which == 1 ? i : j;
+			c.whole = which == 1 ? j : i;
+			if (!sent(fd, &c, sizeof(c)))
+				return 1;
+		}
+	}
+	return 0;
+}
+
+static int cut_order(const void *a, const void *b)
+{
+	const struct cut *x = a, *y = b;
+
+	if (x->part != y->part)
+		return x->part < y->part ? -1 : 1;
+	if (x->whole != y->whole)
+		return x->whole < y->whole ? -1 : 1;
+	return x->place.distance < y->place.distance ? -1 : x->place.distance > y->place.distance;
+}
+
+/* EVERY CROP, said once: 0 where some could not be looked for. */
+static int say_parts(const fzn_duplicates_file_t *files, const size_t *group, unsigned jobs)
+{
+	fzn_media_picture_parts_t *all = fzn_media_picture_parts_make((const fzn_media_picture_marks_t *const *)marks, n_items);
+	struct pollfd *pfd = calloc(jobs, sizeof(*pfd));
+	pid_t *pid = calloc(jobs, sizeof(*pid));
+	struct {
+		struct cut c;
+		size_t got;
+	} *in = calloc(jobs, sizeof(*in));
+	struct cut *cuts = NULL;
+	size_t n = 0, cap = 0, i;
+	unsigned k, live = 0;
+	int ok = all && pfd && pid && in;
+
+	(void)fflush(stdout);
+	for (k = 0; ok && k < jobs; k++) {
+		int p[2];
+
+		pfd[k].fd = -1;
+		pfd[k].events = POLLIN;
+		if (pipe2(p, O_CLOEXEC) < 0) {
+			ok = 0;
+			break;
+		}
+		if (!(pid[k] = fork())) {
+			(void)close(p[0]);
+			_exit(cuts_of(all, k, jobs, files, group, p[1]));
+		}
+		(void)close(p[1]);
+		if (pid[k] < 0) {
+			(void)close(p[0]);
+			ok = 0;
+			break;
+		}
+		pfd[k].fd = p[0];
+		live++;
+	}
+	while (live) {
+		(void)poll(pfd, jobs, 1000);
+		for (k = 0; k < jobs; k++) {
+			ssize_t got;
+			int status = 0;
+
+			if (pfd[k].fd < 0 || !(pfd[k].revents & (POLLIN | POLLHUP | POLLERR)))
+				continue;
+			got = read(pfd[k].fd, (char *)&in[k].c + in[k].got, sizeof(in[k].c) - in[k].got);
+			if (got > 0) {
+				in[k].got += (size_t)got;
+				if (in[k].got == sizeof(in[k].c)) {
+					cuts = grow(cuts, &cap, n, sizeof(*cuts));
+					cuts[n++] = in[k].c;
+					in[k].got = 0;
+				}
+				continue;
+			}
+			(void)close(pfd[k].fd);
+			pfd[k].fd = -1;
+			live--;
+			if (waitpid(pid[k], &status, 0) != pid[k] || !WIFEXITED(status) || WEXITSTATUS(status))
+				ok = 0;
+		}
+	}
+	if (n)
+		qsort(cuts, n, sizeof(*cuts), cut_order);
+	for (i = 0; i < n; i++) {
+		const fzn_media_picture_place_t *p = &cuts[i].place;
+
+		/* FOUND FROM BOTH ENDS, as most are: said once. */
+		if (i && cuts[i].part == cuts[i - 1u].part && cuts[i].whole == cuts[i - 1u].whole)
+			continue;
+		printf("part\t%s\t%s\t%.0f %.0f %.0f %.0f %d\n", items[cuts[i].part].path, items[cuts[i].whole].path,
+		       p->left * 100.0, p->top * 100.0, p->width * 100.0, p->height * 100.0, p->orientation);
+	}
+	fzn_media_picture_parts_free(all);
+	free(pfd);
+	free(pid);
+	free(in);
+	free(cuts);
+	return ok;
+}
+
 /* TWO SHOTS, NOT TWO COPIES (sec 1797): a camera's date differs between
  * them -- a copy, edited or made smaller, keeps the date it was taken on --
  * or they are neighbours in one folder's numbered set, their names the same
@@ -1139,19 +1324,29 @@ static int set_neighbour_in(size_t k, size_t head, const size_t *group, const fz
 	return 0;
 }
 
-static int unproven(const fzn_duplicates_file_t *a, const fzn_duplicates_file_t *b)
+/* WHY A PICTURE ITS GROUP JOINED IS NOT SHOWN TO BE A COPY, or NULL
+ * (fzn_duplicates_sure). Two of one size with no camera's date --
+ * screenshots, renders, a program's pictures -- are mostly flat colour, and
+ * two different ones land within sec 1704's 15 bits: a dialog with another
+ * label. */
+static const char *unproven(const fzn_duplicates_file_t *f, const fzn_duplicates_file_t *kept)
 {
-	return !a->taken && !b->taken && a->width && a->width == b->width && a->height == b->height
-	       && a->has_picture && b->has_picture
-	       && fzn_media_picture_distance(&a->picture, &b->picture) > FZN_DUPLICATES_IN_SAME;
+	if (!f->has_picture || !kept->has_picture || fzn_duplicates_sure(f, kept)
+	    || (f->taken && kept->taken && f->taken != kept->taken))
+		return NULL;
+	return fzn_media_picture_distance(&f->picture, &kept->picture) <= FZN_DUPLICATES_PICTURE_NEAR
+	               ? "alike, not shown to be a copy: one size, no camera date"
+	               : "alike, turned or mirrored, or by way of another copy";
 }
 
 static int usage(void)
 {
 	fprintf(stderr, "usage: fuzznet-duplicates [--keep-root DIR]... [--ignore-root DIR]... [--trump WORDS]\n"
-	                "                          [--jobs N] [--timeout SECONDS] [--cache FILE | --no-cache] DIR...\n"
+	                "                          [--jobs N] [--timeout SECONDS] [--cache FILE | --no-cache]\n"
+	                "                          [--parts] DIR...\n"
 	                "  lists duplicate pictures, tunes and videos under DIR and the --keep-roots,\n"
 	                "  which copy trumps each group, and which could go; it removes nothing.\n"
+	                "  --parts: say also which pictures are a piece cut out of another.\n"
 	                "  --trump: words of \"" FZN_DUPLICATES_TRUMP_DEFAULT " larger smaller\",\n"
 	                "  default \"" FZN_DUPLICATES_TRUMP_DEFAULT "\".\n");
 	return 2;
@@ -1226,6 +1421,8 @@ int main(int argc, char **argv)
 			i++;
 		} else if (!strcmp(a, "--no-cache")) {
 			no_cache = 1;
+		} else if (!strcmp(a, "--parts")) {
+			parts = 1;
 		} else if (!strcmp(a, "--trump")) {
 			if (!v || !(order_n = fzn_duplicates_trump_read(v, strlen(v), order)))
 				return usage();
@@ -1281,7 +1478,9 @@ int main(int argc, char **argv)
 	group = calloc(n_items ? n_items : 1u, sizeof(*group));
 	how = calloc(n_items ? n_items : 1u, sizeof(*how));
 	keep_of = calloc(n_items ? n_items : 1u, sizeof(*keep_of));
-	if (!files || !album_of || !group || !how || !keep_of) {
+	if (parts)
+		marks = calloc(n_items ? n_items : 1u, sizeof(*marks));
+	if (!files || !album_of || !group || !how || !keep_of || (parts && !marks)) {
 		fprintf(stderr, "fuzznet-duplicates: out of memory\n");
 		return 1;
 	}
@@ -1389,7 +1588,7 @@ int main(int argc, char **argv)
 			else if (items[k].named)
 				printf("stays\t%s\tnamed by a playlist\n", items[k].path);
 			else if (items[k].kind == FZN_DUPLICATES_PICTURE && unproven(&files[k], &files[keep]))
-				printf("stays\t%s\talike, not shown to be a copy: one size, no camera date\n", items[k].path);
+				printf("stays\t%s\t%s\n", items[k].path, unproven(&files[k], &files[keep]));
 			else if (items[k].kind == FZN_DUPLICATES_PICTURE && other_shot(k, keep, &files[k], &files[keep]))
 				printf("stays\t%s\talike, another shot: %s\n", items[k].path,
 				       files[k].taken && files[keep].taken && files[k].taken != files[keep].taken
@@ -1438,11 +1637,16 @@ int main(int argc, char **argv)
 			folder_bytes += sum;
 		}
 	}
+	if (parts && !say_parts(files, group, jobs))
+		fprintf(stderr, "fuzznet-duplicates: not every picture was looked for as a piece of another\n");
 	printf("total\t%zu\t%zu\t%llu\t%zu\t%llu\n", groups, removable, (unsigned long long)bytes, folders,
 	       (unsigned long long)folder_bytes);
 	for (i = 0; i < n_items; i++)
 		free(items[i].path);
 	free(items);
+	for (i = 0; parts && i < n_items; i++)
+		free(marks[i]);
+	free(marks);
 	free(files);
 	free(album_of);
 	free(group);

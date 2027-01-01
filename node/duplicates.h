@@ -23,6 +23,11 @@
  * whose length differs by more than FZN_DUPLICATES_LENGTH_MS. Only files of
  * one kind are compared: a tune and its music video are not duplicates.
  *
+ * TURNED OR MIRRORED FOR GOOD, sec 2300: a picture is looked up all eight
+ * ways round. A BLANK PICTURE, or one smooth shade, is like nothing: all of
+ * them print alike. WHAT MAY BE REMOVED without a person is less than what
+ * is shown them, `fzn_duplicates_sure`.
+ *
  * A PERSON'S WORD COMES FIRST: a copy they chose to keep (`kept`) trumps
  * its group whatever the order says; between two so chosen, the order.
  *
@@ -42,6 +47,8 @@
 #include "../media/picture_print.h"
 
 #define FZN_DUPLICATES_PICTURE_NEAR 15u      /* of 144 bits */
+#define FZN_DUPLICATES_TURNED_NEAR 12u       /* and of a picture turned, looked for seven ways more */
+#define FZN_DUPLICATES_PICTURE_SAME 3u       /* of two of one size, neither dated, to be one for sure */
 #define FZN_DUPLICATES_SOUND_NEAR 0.15       /* of fzn_media_sound_print_distance */
 #define FZN_DUPLICATES_SOUND_SHARED 4u       /* sub-fingerprints two windows share to be compared */
 #define FZN_DUPLICATES_LENGTH_MS 2000u       /* a tune's or a video's, between copies */
@@ -79,6 +86,8 @@ typedef struct fzn_duplicates_file {
 	uint32_t sound[FZN_MEDIA_SOUND_PRINT_N];
 	int has_picture;
 	fzn_media_picture_print_t picture;
+	int has_even;
+	fzn_media_picture_print_t even; /* its equal cells, for a caller that has the picture (picture_print.h) */
 	size_t video_n;
 	fzn_media_picture_print_t video[FZN_MEDIA_VIDEO_PRINTS];
 	int media, printed;      /* the caller's, for its count of what is not compared yet (sec 2206) */
@@ -113,6 +122,15 @@ int fzn_duplicates_lossless(const char *kind, size_t len);
 /* A NUMBER FOR media type `kind`, `len` bytes, the same for the same type
  * and never 0: `fzn_duplicates_file_t.format` (sec 1797). */
 unsigned fzn_duplicates_format(const char *kind, size_t len);
+
+/* WHETHER `f` IS THE COPY THAT TRUMPS ITS GROUP for sure enough to be
+ * removed with nobody asked. A group may be joined by a third, and is shown
+ * to a person for less: a picture is sure only where its own print is near
+ * the trump's the same way up -- one turned or mirrored may have been meant
+ * -- and not where both are of one size with no camera's date and more than
+ * FZN_DUPLICATES_PICTURE_SAME bits apart, as two screenshots or two pages
+ * of one book are. Any other kind, and a recording's copies, always. */
+int fzn_duplicates_sure(const fzn_duplicates_file_t *f, const fzn_duplicates_file_t *trump);
 
 /* THE GROUPS of `files`, by `methods`: `group[i]`, for each file, the index
  * of the file that trumps its group -- itself where it does, or where it is

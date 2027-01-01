@@ -223,6 +223,67 @@ static void pictures(void)
 	      "pictures were joined with their method off");
 }
 
+/* TURNED, MIRRORED AND BLANK, and what may go with nobody asked, sec 2300. */
+static void turned(void)
+{
+	fzn_duplicates_file_t f[9];
+	size_t group[9];
+	unsigned how[9], i;
+	int o;
+
+	for (i = 0; i < 9; i++) {
+		named(&f[i], i, FZN_DUPLICATES_PICTURE);
+		f[i].has_picture = 1;
+		f[i].width = 4000u - 400u * i;
+		f[i].height = 3000u - 300u * i;
+	}
+	random_picture(&f[0].picture);
+	for (o = 2; o <= 8; o++) {
+		fzn_media_picture_print_turned(&f[0].picture, NULL, o, &f[o - 1].picture);
+		turn_bits(&f[o - 1].picture, 6);
+	}
+	random_picture(&f[8].picture);
+	CHECK(find(f, 9, FZN_DUPLICATES_ALL, group, how), "the finder ran out");
+	for (i = 1; i < 8; i++)
+		CHECK(group[i] == 0 && !fzn_duplicates_sure(&f[i], &f[0]),
+		      "a copy turned by %u was not found, or may go unasked: %zu", i + 1u, group[i]);
+	CHECK(group[8] == 8 && !how[8], "another picture joined its turned copies");
+	/* TOO FAR, TURNED, though near enough for a copy the same way up. */
+	for (i = 12; i < 16u; i += 3u) {
+		fzn_media_picture_print_turned(&f[0].picture, NULL, 2, &f[1].picture);
+		turn_bits(&f[1].picture, i);
+		CHECK(find(f, 2, FZN_DUPLICATES_ALL, group, how) && (how[1] != 0) == (i == 12u),
+		      "a mirrored copy %u bits off was %s", i, how[1] ? "joined" : "not joined");
+	}
+
+	/* BLANK PAGES, all alike: none is a copy of another. */
+	memset(&f[0].picture, 0, sizeof(f[0].picture));
+	f[1].picture = f[0].picture;
+	memset(&f[2].picture, 0xff, sizeof(f[2].picture));
+	f[3].picture = f[2].picture;
+	CHECK(find(f, 4, FZN_DUPLICATES_ALL, group, how) && !how[0] && !how[1] && !how[2] && !how[3],
+	      "blank pictures were taken for copies");
+
+	/* SURE: a copy at another size to 15 bits; at one size and undated to 3. */
+	random_picture(&f[0].picture);
+	f[1].picture = f[0].picture;
+	turn_bits(&f[1].picture, 15);
+	CHECK(fzn_duplicates_sure(&f[1], &f[0]), "a smaller copy 15 bits off is not sure");
+	f[1].width = f[0].width;
+	f[1].height = f[0].height;
+	CHECK(!fzn_duplicates_sure(&f[1], &f[0]), "two of one size, undated and 15 bits apart, are sure");
+	f[0].taken = f[1].taken = 1700000000;
+	CHECK(fzn_duplicates_sure(&f[1], &f[0]), "two of one size of one moment are not sure");
+	f[1].taken++;
+	CHECK(!fzn_duplicates_sure(&f[1], &f[0]), "two moments are sure");
+	f[0].taken = f[1].taken = 0;
+	f[1].picture = f[0].picture;
+	turn_bits(&f[1].picture, 3);
+	CHECK(fzn_duplicates_sure(&f[1], &f[0]), "one saved again at its own size is not sure");
+	f[2].kind = f[3].kind = FZN_DUPLICATES_TUNE;
+	CHECK(fzn_duplicates_sure(&f[2], &f[3]), "a tune's copy is not sure");
+}
+
 static void tunes(void)
 {
 	fzn_duplicates_file_t f[6];
@@ -383,6 +444,7 @@ static void kept(void)
 				f[r].has_picture = 1;
 				f[r].picture = model[m].picture;
 				turn_bits(&f[r].picture, (unsigned)(next() % 13u));
+				fzn_media_picture_print_turned(&f[r].picture, NULL, 1 + (int)(next() % 8u), &f[r].picture);
 			} else if (model[m].kind == FZN_DUPLICATES_TUNE) {
 				/* BY ITS SOUND, its recording, or both. */
 				if ((f[r].has_sound = next() % 4u != 0u))
@@ -431,6 +493,7 @@ int main(void)
 	trump_words();
 	trumping();
 	pictures();
+	turned();
 	tunes();
 	videos();
 	many();

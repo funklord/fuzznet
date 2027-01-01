@@ -447,7 +447,7 @@ NODE_SERVE_OBJS := $(BUILD_DIR)/node/serve.o $(BUILD_DIR)/node/ages.o $(BUILD_DI
                    $(BUILD_DIR)/constant_time/constant_time.o $(GEN_OBJS)
 HDRS      := constant_time/constant_time.h session/commitment.h \
              local/peer.h local/vocabulary.h local/line.h local/socket.h \
-             local/client.h local/escape.h local/estate.h hex/hex.h hex/base32.h location/geo.h net/own_address.h media/ulaw.h media/jitter.h media/conceal.h media/screen.h media/tags.h media/analysis.h media/decode.h media/fingerprint.h media/voice.h media/voice_decode.h media/placeless.h media/picture_print.h media/av.h \
+             local/client.h local/escape.h local/estate.h hex/hex.h hex/base32.h location/geo.h net/own_address.h media/ulaw.h media/jitter.h media/conceal.h media/screen.h media/tags.h media/analysis.h media/decode.h media/fingerprint.h media/voice.h media/voice_decode.h media/placeless.h media/picture_print.h media/picture_part.h media/av.h \
              local/rpc.h local/rpc_types.h local/rpc_err.h local/rpc_capability.h \
              local/rpc_limits.h local/rpc_encoding.h \
              local/rpc_compat.h local/rpc_sticker_read.h local/rpc_media.h local/rpc_binary.h local/call_sound.h local/deploy.h local/notes_out.h \
@@ -531,7 +531,7 @@ CORE_SRCS := $(SRCS)
 MATHS_SRCS := location/geo.c
 # AND A TUNE HEARD, sec 1457, for the same reason: the detector is
 # arithmetic, and its decoder links FFmpeg where the build has one.
-MATHS_SRCS += media/analysis.c media/decode.c media/fingerprint.c media/picture_print.c media/av.c media/voice.c media/voice_decode.c
+MATHS_SRCS += media/analysis.c media/decode.c media/fingerprint.c media/picture_print.c media/picture_part.c media/av.c media/voice.c media/voice_decode.c
 # AND THE LIBRARY'S DUPLICATES, sec 1704, which read those prints.
 MATHS_SRCS += node/duplicates.c
 SRCS       += $(MATHS_SRCS)
@@ -548,7 +548,7 @@ TEST_SRCS := chain/test/chain_test.c chain/test/revocation_test.c \
              chain/test/chain_store_test.c chain/test/service_test.c \
              claim/test/claim_test.c claim/test/claim_walk_test.c \
              record/test/store_test.c \
-             qr/test/qr_test.c hex/test/hex_test.c location/test/geo_test.c net/test/own_address_test.c media/test/media_test.c media/test/tags_test.c media/test/analysis_test.c media/test/decode_test.c media/test/fingerprint_test.c media/test/picture_print_test.c media/test/voice_test.c media/test/voice_decode_test.c media/test/placeless_test.c \
+             qr/test/qr_test.c hex/test/hex_test.c location/test/geo_test.c net/test/own_address_test.c media/test/media_test.c media/test/tags_test.c media/test/analysis_test.c media/test/decode_test.c media/test/fingerprint_test.c media/test/picture_print_test.c media/test/picture_part_test.c media/test/voice_test.c media/test/voice_decode_test.c media/test/placeless_test.c \
              local/test/rpc_test.c local/test/rpc_threads_test.c local/test/call_sound_test.c \
              blob/test/blob_test.c blob/test/levels_test.c ratchet/test/ratchet_test.c \
              ratchet/test/ratchet_fuzz.c session/test/session_fuzz.c \
@@ -699,6 +699,7 @@ TEST_BINS := $(BUILD_DIR)/chain/test/chain_test \
              $(BUILD_DIR)/media/test/decode_test \
              $(BUILD_DIR)/media/test/fingerprint_test \
              $(BUILD_DIR)/media/test/picture_print_test \
+             $(BUILD_DIR)/media/test/picture_part_test \
              $(BUILD_DIR)/media/test/voice_test $(BUILD_DIR)/media/test/voice_decode_test $(BUILD_DIR)/media/test/placeless_test \
              $(BUILD_DIR)/local/test/rpc_test \
              $(BUILD_DIR)/local/test/rpc_threads_test \
@@ -4317,6 +4318,12 @@ $(BUILD_DIR)/media/test/picture_print_test: $(BUILD_DIR)/media/test/picture_prin
                                            $(BUILD_DIR)/media/av.o
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ $(MEDIA_LOAD_LIBS) -lm -o $@
+# A PICTURE THAT IS A PIECE OF ANOTHER, sec 2300: made here, no decoder.
+$(BUILD_DIR)/media/test/picture_part_test: $(BUILD_DIR)/media/test/picture_part_test.o \
+                                          $(BUILD_DIR)/media/picture_part.o $(BUILD_DIR)/media/picture_print.o \
+                                          $(BUILD_DIR)/media/av.o
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $^ $(MEDIA_LOAD_LIBS) -lm -o $@
 # WHICH RECORDING A TUNE IS, sec 1459: AcoustID's answer read, and with
 # FFmpeg's Chromaprint a tune printed near itself and far from another.
 $(BUILD_DIR)/media/test/fingerprint_test: $(BUILD_DIR)/media/test/fingerprint_test.o $(BUILD_DIR)/media/fingerprint.o \
@@ -7065,8 +7072,8 @@ $(BUILD_DIR)/node/test/buckets_test: $(BUILD_DIR)/node/test/buckets_test.o \
 # trump order over trees no library holds, removing nothing. Its own program,
 # so the client archive's users do not link FFmpeg for it.
 $(BUILD_DIR)/fuzznet-duplicates: $(BUILD_DIR)/tool/duplicates_in.o $(BUILD_DIR)/node/duplicates.o \
-                                 $(BUILD_DIR)/media/picture_print.o $(BUILD_DIR)/media/fingerprint.o \
-                                 $(BUILD_DIR)/media/decode.o $(BUILD_DIR)/media/av.o $(MEDIA_TAGS_OBJS) $(JSON_WALK_OBJS) \
+                                 $(BUILD_DIR)/media/picture_print.o $(BUILD_DIR)/media/picture_part.o \
+                                 $(BUILD_DIR)/media/fingerprint.o $(BUILD_DIR)/media/decode.o $(BUILD_DIR)/media/av.o $(MEDIA_TAGS_OBJS) $(JSON_WALK_OBJS) \
                                  $(BUILD_DIR)/wire/generated/situ.o
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(LDFLAGS_GC) $^ $(MEDIA_LOAD_LIBS) -lm -o $@
@@ -12124,6 +12131,7 @@ manifest:
 	@echo "link media/analysis.c -lm"
 	@echo "link media/fingerprint.c -lm"
 	@echo "link media/picture_print.c -lm"
+	@echo "link media/picture_part.c -lm"
 	@$(if $(LOG_FILE_ON),echo "backend log/logger.c FZN_LOG_FILE_ON";)
 	@$(if $(LOG_FILE_ON),echo "backend log/gather.c FZN_LOG_FILE_ON";)
 	@$(if $(LOG_PACK_ON),for c in $(LOG_PACK_SRCS); do echo "backend $$c FZN_LOG_PACK_ON"; done;)

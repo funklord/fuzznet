@@ -44330,6 +44330,9 @@ static size_t tags_local(fzn_origin_t origin, const fzn_request_t *request, char
  * video held is printed by the same child, once for the estate, and
  * `printed` says which printing did it. */
 #define SOUND_PRINTING "1"
+/* AND A PICTURE'S, sec 2300: its print is of every pixel since, and one made
+ * before is made again, by whichever host's turn it is. */
+#define PICTURE_PRINTING "2"
 #define SOUND_SWEEP_PAGE 64u
 #define SOUND_SWEEP_EVERY_S 30u
 /* ONE OF ITS HOLDERS LISTENS TO A FILE, sec 2213: the next where the ones before it have said
@@ -44490,6 +44493,13 @@ static int sound_what(const uint8_t root[FZN_PUBKEY_LEN])
 	return catalog_first(root, "duration", length, sizeof(length)) ? SOUND_TUNE : SOUND_NONE;
 }
 
+/* WHETHER `root` IS PRINTED as this build prints one that is `what`, by any
+ * host of the estate. */
+static int sound_printed(const uint8_t root[FZN_PUBKEY_LEN], int what)
+{
+	return catalog_said(root, "printed", what == SOUND_PICTURE ? PICTURE_PRINTING : SOUND_PRINTING, 1u);
+}
+
 /* WHEN EACH HOST LAST SAID WHAT IT FOUND in any file, by its key: one that works through a
  * library is there and at it, however long its own part takes. Read from the catalogue once it
  * has moved, ten seconds apart at least. */
@@ -44604,7 +44614,7 @@ static int sound_wanted(const uint8_t root[FZN_PUBKEY_LEN])
 		return 0;
 	/* PRINTED, sec 1704, and a picture is no more; a tune or a video heard
 	 * too, and named where it may be -- by any host of the estate, sec 2213. */
-	if (catalog_said(root, "printed", SOUND_PRINTING, sizeof(SOUND_PRINTING) - 1u)
+	if (sound_printed(root, what)
 	    && (what == SOUND_PICTURE
 	        || (catalog_said(root, "heard", SOUND_ANALYSIS, sizeof(SOUND_ANALYSIS) - 1u)
 	            && (!sound_key_set() || !sound_identifiable(root) || catalog_said(root, "identified", "1", 1u)
@@ -44986,7 +44996,7 @@ static void sound_assert(const uint8_t root[FZN_PUBKEY_LEN], const struct sound_
 		SOUND_PUT("print_picture", f->print_picture, strlen(f->print_picture));
 	if (f && f->print_video[0])
 		SOUND_PUT("print_video", f->print_video, strlen(f->print_video));
-	SOUND_PUT("printed", SOUND_PRINTING, sizeof(SOUND_PRINTING) - 1u);
+	SOUND_PUT("printed", sound_kind == SOUND_PICTURE ? PICTURE_PRINTING : SOUND_PRINTING, 1u);
 	if (sound_kind != SOUND_PICTURE)
 		SOUND_PUT("heard", SOUND_ANALYSIS, sizeof(SOUND_ANALYSIS) - 1u);
 #undef SOUND_PUT
@@ -45322,6 +45332,20 @@ static int duplicates_length(const uint8_t root[FZN_PUBKEY_LEN], uint64_t *lengt
 	return 1;
 }
 
+/* 1 where the host that is `issuer` says, among a file's `n` claims, that it
+ * printed the picture as this build does. */
+static int picture_printing_of(const fzn_catalog_assertion_t *set, size_t n, const uint8_t *issuer, size_t issuer_len)
+{
+	size_t i;
+
+	for (i = 0; i < n; i++)
+		if (set[i].live && set[i].name_len == 7u && !memcmp(set[i].name, "printed", 7u) && set[i].value_len == 1u
+		    && set[i].value[0] == PICTURE_PRINTING[0] && set[i].issuer_len == issuer_len
+		    && !memcmp(set[i].issuer, issuer, issuer_len))
+			return 1;
+	return 0;
+}
+
 /* One file's claims, as the finder reads them: 0 where they say nothing of
  * one. A file with no reference here, or a conversation's, is compared with
  * none, and counted. */
@@ -45334,7 +45358,8 @@ static int duplicates_read(const uint8_t root[FZN_PUBKEY_LEN], fzn_duplicates_fi
 	size_t n = fzn_node_catalog_count_of(&node_catalog, root), i, k;
 	uint64_t length = 0;
 	unsigned seen = 0;
-	int apart = 0;
+	unsigned printings = 0;
+	int apart = 0, picture_now = 0;
 
 	if (n > set_cap) {
 		fzn_catalog_assertion_t *more = realloc(set, n * sizeof(*set));
@@ -45362,7 +45387,7 @@ static int duplicates_read(const uint8_t root[FZN_PUBKEY_LEN], fzn_duplicates_fi
 		if (IS("from")) {
 			apart = 1;
 		} else if (IS("printed")) {
-			f->printed |= a->value_len == sizeof(SOUND_PRINTING) - 1u && !memcmp(a->value, SOUND_PRINTING, a->value_len);
+			printings |= a->value_len != 1u ? 0u : a->value[0] == PICTURE_PRINTING[0] ? 2u : a->value[0] == SOUND_PRINTING[0];
 		} else if (IS("kind")) {
 			f->kind = a->value_len > 6u && !memcmp(a->value, "audio/", 6u)   ? FZN_DUPLICATES_TUNE
 			          : a->value_len > 6u && !memcmp(a->value, "image/", 6u) ? FZN_DUPLICATES_PICTURE
@@ -45392,7 +45417,15 @@ static int duplicates_read(const uint8_t root[FZN_PUBKEY_LEN], fzn_duplicates_fi
 		} else if (IS("print_sound")) {
 			f->has_sound = fzn_media_sound_print_read((const char *)a->value, a->value_len, f->sound);
 		} else if (IS("print_picture")) {
-			f->has_picture = fzn_media_picture_print_read((const char *)a->value, a->value_len, &f->picture);
+			/* ONE OF A HOST THAT PRINTS AS THIS ONE before one of a host
+			 * that has not been updated, which stands beside it. */
+			const int now = picture_printing_of(set, n < set_cap ? n : set_cap, a->issuer, a->issuer_len);
+
+			if ((!f->has_picture || now > picture_now)
+			    && fzn_media_picture_print_read((const char *)a->value, a->value_len, &f->picture)) {
+				f->has_picture = 1;
+				picture_now = now;
+			}
 		} else if (IS("print_video") && a->value_len % FZN_MEDIA_PICTURE_PRINT_TEXT == 0
 		           && a->value_len / FZN_MEDIA_PICTURE_PRINT_TEXT <= FZN_MEDIA_VIDEO_PRINTS) {
 			for (k = 0; k < a->value_len / FZN_MEDIA_PICTURE_PRINT_TEXT; k++)
@@ -45412,6 +45445,7 @@ static int duplicates_read(const uint8_t root[FZN_PUBKEY_LEN], fzn_duplicates_fi
 	/* NO KIND, AND A LENGTH: a tune, as the hearing takes one. */
 	if (f->kind == FZN_DUPLICATES_OTHER && f->lossless < 0 && f->duration_ms && f->has_sound)
 		f->kind = FZN_DUPLICATES_TUNE;
+	f->printed = (printings & (sound_what(root) == SOUND_PICTURE ? 2u : 1u)) != 0;
 	f->media = sound_what(root) != SOUND_NONE;
 	if (apart)
 		f->kind = FZN_DUPLICATES_OTHER;
@@ -45726,6 +45760,19 @@ static size_t held_by_one_heard(const uint8_t root[FZN_PUBKEY_LEN], size_t *afte
 	return n;
 }
 
+/* WHETHER THE COPY AT `i` GOES, another trumping it: where the estate
+ * removes them and it is one for sure (fzn_duplicates_sure, sec 2300) -- a
+ * turned copy, or a page much like another, is listed and stays -- or where
+ * a person who saw the group said to keep one copy only. */
+static int duplicates_goes(size_t i, int mode)
+{
+	const size_t trump = dups.ix.group[i];
+
+	return trump != i
+	       && (dups.ix.files[trump].kept == 2
+	           || (mode == DUPLICATES_REMOVE && fzn_duplicates_sure(&dups.ix.files[i], &dups.ix.files[trump])));
+}
+
 /* 1 where `library/duplicates` is remove and another copy trumps `root`:
  * the keep tick (sec 1473) fetches no such file, which the next pass here
  * would only remove. */
@@ -45736,7 +45783,7 @@ static inline int duplicates_trumped(const uint8_t root[FZN_PUBKEY_LEN])
 
 	if (mode == DUPLICATES_OFF || !dups.on || (at = fzn_duplicates_index_at(&dups.ix, root)) == SIZE_MAX)
 		return 0;
-	return dups.ix.group[at] != at && (mode == DUPLICATES_REMOVE || dups.ix.files[dups.ix.group[at]].kept == 2);
+	return duplicates_goes(at, mode);
 }
 
 /* THE COPY THAT TRUMPS IS THERE TO BE HAD, sec 2216: whole here, or with a host heard of late. */
@@ -45807,7 +45854,7 @@ static void duplicates_tick(void)
 		}
 		/* EVERY TRUMPED COPY where the estate removes them; where it lists
 		 * them, those of a group a person said to keep one copy only of. */
-		if (dups.ix.group[i] == i || (mode != DUPLICATES_REMOVE && dups.ix.files[dups.ix.group[i]].kept != 2)
+		if (!duplicates_goes(i, mode)
 		    || fzn_node_files_status(&files, dups.ix.files[i].root, &st) != FZN_NODE_FILES_OK
 		    || !st.whole || !trump_safe(dups.ix.files[dups.ix.group[i]].root))
 			continue;
@@ -45835,6 +45882,7 @@ static void duplicates_printed(size_t *media, size_t *printed)
 {
 	uint8_t (*roots)[FZN_PUBKEY_LEN] = NULL;
 	size_t count = 0, cap = 0, i;
+	int what;
 
 	*media = *printed = 0;
 	/* AS THE DUPLICATES KEEP THEM, sec 2206; gone through where they are off, or not all read. */
@@ -45870,10 +45918,11 @@ static void duplicates_printed(size_t *media, size_t *printed)
 		if (i && !memcmp(roots[i], roots[i - 1u], FZN_PUBKEY_LEN))
 			continue;
 		/* A LENGTH ON A FILE OF ANOTHER KIND is no tune's. */
-		if (sound_what(roots[i]) == SOUND_NONE)
+		what = sound_what(roots[i]);
+		if (what == SOUND_NONE)
 			continue;
 		++*media;
-		*printed += (size_t)catalog_said(roots[i], "printed", SOUND_PRINTING, sizeof(SOUND_PRINTING) - 1u);
+		*printed += (size_t)sound_printed(roots[i], what);
 	}
 	free(roots);
 }
@@ -47855,8 +47904,7 @@ static size_t jobs_said(char *out, size_t cap)
 		size_t waiting = 0;
 
 		for (i = 0; i < dups.ix.n; i++)
-			waiting += dups.ix.group[i] != i
-			           && (mode == DUPLICATES_REMOVE || dups.ix.files[dups.ix.group[i]].kept == 2)
+			waiting += duplicates_goes(i, mode)
 			           && fzn_node_files_status(&files, dups.ix.files[i].root, &st) == FZN_NODE_FILES_OK && st.whole;
 		if (waiting)
 			at = jobs_line(out, cap, at, "removing", 0u, waiting, "files", 0u,

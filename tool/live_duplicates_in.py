@@ -33,6 +33,9 @@ one, or with a build that has no decoder, the run says SKIP):
        of a folder numbered as tracks stays though a better copy is loose;
        a FLAC trumps an AIFF of the same audio; a series folder whose every
        episode has its twin in one kept folder is proposed whole
+    k  with --parts (sec 2300): a crop, a crop turned a quarter and the picture
+       in a border are said, and where, the larger the whole; a mirrored copy
+       stays, and no part is proposed; without --parts none is said
 
 Exit 0 on a pass, 1 on a failure, 0 with SKIP said where it cannot run.
 """
@@ -270,6 +273,39 @@ def main(argv):
 			return fail("a file changed since was taken from the cache, or the rest were not: %r" % held3)
 		print("livecheck: i: a second run took all %s prints from the cache and said the same; a file "
 		      "changed since was read again" % held[0].split()[1])
+		# k: CROPS, sec 2300, in a tree of their own.
+		if not (ffmpeg("-i", p("scan", "pics", "a.png"), p("cut", "one", "whole.png"))
+		        and ffmpeg("-i", p("scan", "pics", "a.png"), "-vf", "crop=560:420:60:90", "-q:v", "3",
+		                   p("cut", "two", "crop.jpg"))
+		        and ffmpeg("-i", p("scan", "pics", "a.png"), "-vf", "crop=560:420:60:90,transpose=1,scale=300:400", "-q:v",
+		                   "3", p("cut", "three", "turned.jpg"))
+		        and ffmpeg("-i", p("scan", "pics", "a.png"), "-vf", "pad=900:700:50:50:white", p("cut", "four", "border.png"))
+		        and ffmpeg("-i", p("scan", "pics", "a.png"), "-vf", "hflip,scale=640:480", "-q:v", "3",
+		                   p("cut", "five", "mirror.jpg"))):
+			return fail("k: ffmpeg made no crops")
+		said_by = []
+		for more in ([], ["--parts"]):
+			cut = subprocess.run([prog, "--no-cache"] + more + [p("cut", "one", "whole.png")[:-len("/one/whole.png")]],
+			                     capture_output=True, text=True, timeout=DEADLINE_S)
+			if cut.returncode:
+				return fail("k: %r ended %d: %s" % (more, cut.returncode, cut.stderr))
+			said_by.append([row.split("\t") for row in cut.stdout.splitlines()])
+		if [row for row in said_by[0] if row[0] == "part"] \
+		   or [row for row in said_by[1] if row[0] != "part"] != said_by[0]:
+			return fail("k: parts said unasked, or the rest said otherwise with them: %r" % said_by)
+		if any(row[0] == "remove" for row in said_by[1]):
+			return fail("k: a crop or a mirrored copy was proposed: %r" % said_by[1])
+		if not any(row[0] == "stays" and row[1].endswith("mirror.jpg") and "mirrored" in row[2] for row in said_by[1]):
+			return fail("k: the mirrored copy is not said to stay: %r" % said_by[1])
+		where = {(os.path.basename(row[1]), os.path.basename(row[2])): [int(x) for x in row[3].split()]
+		         for row in said_by[1] if row[0] == "part"}
+		for pair, want in ((("crop.jpg", "whole.png"), [8, 15, 70, 70, 1]),
+		                   (("turned.jpg", "whole.png"), [8, 15, 70, 70, 8]),
+		                   (("whole.png", "border.png"), [6, 7, 89, 86, 1])):
+			got = where.get(pair)
+			if not got or got[4] != want[4] or any(abs(a - b) > 2 for a, b in zip(got[:4], want[:4])):
+				return fail("k: %s in %s was said %r, not %r, of %r" % (pair[0], pair[1], got, want, where))
+		print("livecheck: k: a crop, one turned and a border found where they were cut, none proposed")
 		total = [row for row in rows if row[0] == "total"]
 		print("livecheck: g: nothing removed; %s" % "\t".join(total[0][1:] if total else ["no total"]))
 	return 0

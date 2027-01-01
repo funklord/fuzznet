@@ -85537,9 +85537,8 @@ holds the bytes:
 
 Rejected: a perceptual DCT hash (pHash), which needs a transform and
 measures no better at telling a copy from another picture; comparing
-under all eight orientations instead of reading the file's, which a
-difference hash cannot do exactly, since a mirror turns "brighter" into
-"not brighter" and a flat region's equal cells into a difference;
+under all eight orientations instead of reading the file's (since
+2027-01-01 done besides it, sec 2300, for copies turned for good);
 carrying the whole Chromaprint print, sec 1459's reason; libswscale for
 the picture's grid, a fifth FFmpeg library where libavutil's own
 description of each pixel format reads them all, 1-bit scans included.
@@ -115642,3 +115641,63 @@ where the ask for keys says as much and is sealed.
 *Left:* a word said between the start and the ask, a second or so, is lost, as any on a lossy way is.
 
 **Tests:** `live_typing` g. Sabotage: `session-held-past-a-start`.
+
+## 2300. Copies turned or mirrored, blank pictures, crops, and what may be removed unasked, 2027-01-01 {#picture-parts}
+
+Status:  settled 2027-01-01
+Decides: picture-parts
+
+**One detector.** qtview had grown a second, GQView's 32 by 32 colour grid and a corner finder for crops, ten days after sec
+1704 was settled, by nobody having looked here. The holder, 2027-01-01: "we are only supposed to have the one in fuzznet. Take
+anything of value put there and use it, fix any outstanding issues remaining." Its grid found less than sec 1704's print and
+matched 53 of 7,381 pairs of different photographs at the setting people use; it goes. Its finding of turned copies and of
+crops is of value, and is here.
+
+**Measured** on 122 photographs and 41 alterations of each, and for wrong matches on 143 pages of documents, 23 screenshots
+and plain and shaded pictures besides. Sec 1704's print found 99 to 100% of copies in another format, size or quality or
+blurred, 92% of those 30% brighter and every one 30% darker, and no wrong one among the photographs. It did not find a copy
+turned or mirrored for good, nor a crop beyond a few per cent; and it took **every blank page for every other**: white, black
+and one smooth shade print alike, so `remove` would have kept one of them.
+
+- **Turned or mirrored for good**: a print's own bits say the print of the picture turned, but for cells that are equal
+  (`fzn_media_picture_print_turned`), so the catalogue needs no other value and the prints of before are compared as they are.
+  Within 12 bits rather than 15, since a picture is looked for seven ways more; the nearest two different pictures turned
+  were 17. Of photographs every one is found. **Of screenshots and pages most are not**, in the library: their many equal
+  cells turn the wrong way, 16 to 29 bits at the middle. `fuzznet-duplicates`, and a program with the picture at hand, give
+  the equal cells (`fzn_media_picture_even_grid`) and have it exactly.
+- **A print that says nothing is like nothing**: fewer than 20 of its bits or of their opposites set, along either way
+  (`fzn_media_picture_print_says`). Photographs said 23 or more, screenshots 49, blank pages 16 at the most. A video needs two
+  points that say something.
+- **What is removed unasked is less than what is shown** (`fzn_duplicates_sure`). A copy turned or mirrored may be meant; one
+  that joined its group by a third may be far from the trump; and two of one size with no camera's date, over 3 bits apart,
+  are as likely two pages of one book or two screenshots, which sec 1790 had found for plain folders and the library did not
+  ask. All are listed and stay, until a person keeps one copy only.
+- **Every pixel is averaged into the grid**, where 288 rows and columns were read. A page's lines of text fell on those rows
+  or between them by the page's size: of 162 pages and screenshots made half as large and saved as JPEG 79 were found, and
+  156 are. Photographs' prints move by 1.3 bits, 8 at most. It costs a 48-megapixel JPEG nothing to be seen, its light lying
+  a byte a pixel. **So a picture's `printed` is `2`**, and one printed before is printed again, by the host whose turn it is
+  (sec 2213); until then, and where a host is not yet updated, a file may have both, and the later printing's is taken.
+  Tunes' and videos' stay `1`: five frames of a video are not pages, and hearing every tune again is hours.
+- **Crops and borders**, `media/picture_part.h`: corners, ORB's way, with 32 pairs of points each in all eight orientations so
+  that a turned picture's corners are its own with bits in another order; a place two corners propose and others vote for; and
+  then the print of that piece against the part's, which decides. Found: crops to 50% of the sides and more 97 to 100%, to
+  35% 45%, to 25% 29%; turned, mirrored, grey, darker or in a border 100%, brighter 94%, blurred 84%, tilted two degrees 100%.
+  Tilted five, none. Wrong: none among those 288 pictures. `fuzznet-duplicates --parts` says them and never proposes one: a
+  crop is a picture somebody made.
+
+**Cost**: 20,000 pictures grouped in 1.7 s on the NAS, 50,000 in 7 s; one more taken in by a library of 20,000 in 0.16 ms.
+Two prints are compared in 9 ns, where it was 55, for qtview compares every pair at a likeness of the person's choosing. A
+crop looked for among 2,800 pictures takes some 50 ms.
+
+*Rejected:* cells counted equal unless an eighth of a grey level apart or more: pages saved again were found a little better (324
+of 324 for 318), photographs a little worse (686 of 732 for 693), and different pages of one book matched oftener. An
+equal-cells value in the catalogue beside the print: it would make a turned screenshot found, which is rare,
+at 36 digits a picture on every host. Removing turned copies. ORB's own turning of each corner to its own angle, which finds any angle and
+costs what makes corners tell pictures apart; pictures are turned by quarters.
+
+*Left:* crops in the library itself. A picture's corners are 20 to 40 KB, no catalogue value, so a host could look only among
+the pictures it holds; that wants a design of its own.
+
+**Tests:** `picture_part_test`, `picture_print_test`, `duplicates_test`, `live_duplicates` g2, `live_duplicates_in` k.
+Sabotage: `duplicates-unsure-removed`, `duplicates-sure-of-any`, `duplicates-never-turned`, `duplicates-turned-as-near`,
+`duplicates-blank-alike`, `picture-print-even-unheard`, `picture-part-*`.

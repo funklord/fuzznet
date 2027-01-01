@@ -41,6 +41,9 @@ library does:
        trumped copy it holds -- the JPEG, the FLAC, the MP3, the copy of the
        other picture -- and keeps every trump and every file in no group;
        `list duplicates` then finds none, and the host says why it removed
+    g2 a mirrored copy and a true one put while the estate still removes
+       (sec 2300): both are listed with the PNG, the true copy goes and the
+       mirrored one stays, until a person says to keep the PNG only
 
 And, a run of its own of a faults build with FZN_TUNE_DUPLICATES_GAP_MS=5000:
 
@@ -128,13 +131,13 @@ def main(argv):
 				if rows >= int(reply[1]) or len(reply) == 3:
 					return out
 
-		def printed(roots, what):
+		def printed(roots, what, none_gone=True):
 			while time.monotonic() < live_trim.DEADLINE:
-				if all(listed(r).get("printed") == "1" for r in roots):
+				if all(listed(r).get("printed") in ("1", "2") for r in roots):
 					return
 				# A COPY REMOVED HAS NO PRINT TO WAIT FOR, and the deadline said nothing of why.
 				gone = REMOVED_RE.search(started[0].log())
-				if gone:
+				if gone and none_gone:
 					raise failed("%s: a copy was removed though the estate only lists duplicates: %s"
 					             % (what, gone.group(0)))
 				time.sleep(0.3)
@@ -153,7 +156,9 @@ def main(argv):
 			    and ffmpeg("-i", made("a.png"), "-vf", "scale=320:240", "-q:v", "20", made("a_small.jpg")) \
 			    and ffmpeg("-f", "lavfi", "-i", "testsrc2=s=640x480", "-frames:v", "1", made("b.png")) \
 			    and ffmpeg("-f", "lavfi", "-i", "testsrc2=s=640x480", "-frames:v", "1", "-vf", "scale=480:360",
-			               "-q:v", "6", made("b_copy.jpg"))
+			               "-q:v", "6", made("b_copy.jpg")) \
+			    and ffmpeg("-i", made("a.png"), "-vf", "hflip,scale=400:300", "-q:v", "4", made("a_mirror.jpg")) \
+			    and ffmpeg("-i", made("a.png"), "-vf", "scale=360:270", "-q:v", "4", made("a_later.jpg"))
 			write_tune(made("tune.wav"))
 			write_tune(made("other.wav"), up=5)
 			tunes = ffmpeg("-i", made("tune.wav"), "-c:a", "flac", made("tune.flac")) \
@@ -326,9 +331,9 @@ def main(argv):
 				got = binary(sock, bytes([0x01, 0x97]) + bytes.fromhex(jpg) + bytes([kept]))
 				if got != [bytes([0x13, 0, 0])]:
 					raise failed("f2: the JPEG's word %d in binary answered %r" % (kept, got))
-				_, listed = groups()
-				if ["looks", first, png if first == jpg else jpg] not in listed:
-					raise failed("f2: the word %d said in binary did not turn the group: %r" % (kept, listed))
+				_, now = groups()
+				if ["looks", first, png if first == jpg else jpg] not in now:
+					raise failed("f2: the word %d said in binary did not turn the group: %r" % (kept, now))
 			got = binary(sock, bytes([0x01, 0x97]) + bytes.fromhex("ab" * 32) + bytes([1]))
 			if len(got) != 1 or got[0][:2] != bytes([0x13, 3]):
 				raise failed("f2: a file in no group kept in binary answered %r" % got)
@@ -396,6 +401,48 @@ def main(argv):
 			started[0].wait_for(REMOVED_RE, "the host saying why it removed a copy", within=5.0)
 			print("livecheck: g: library/duplicates remove: four trumped copies removed in %.1f s, every trump "
 			      "and every other file kept, none found after" % took)
+
+			# g2: MIRRORED, listed and let stay. The true copy's going says a
+			# pass has been.
+			expect(sock, "g2", "set setting estate library/duplicates list", "ok")
+			expect(sock, "g2", "remove duplicates kept %s" % png, "ok")
+			mirror = put(made("a_mirror.jpg"), "image/jpeg")
+			later = put(made("a_later.jpg"), "image/jpeg")
+			for r in (mirror, later):
+				if not ask(sock, "add sound " + r).startswith("ok 1 "):
+					raise failed("g2: a copy's print was not asked for")
+			printed([mirror, later], "g2", none_gone=False)
+			# AS A HOST OF BEFORE PRINTED IT: made again, by every pixel.
+			if listed(mirror).get("printed") != "2":
+				raise failed("g2: a picture's printing is %r" % listed(mirror))
+			expect(sock, "g2", "add catalog %s printed 1" % mirror, "ok")
+			ask(sock, "add sound " + mirror)
+			while listed(mirror).get("printed") != "2":
+				time.sleep(0.3)
+			total, got = groups()
+			if total != 1 or got[0][:2] != ["looks", png] or sorted(got[0][2:]) != sorted([mirror, later]):
+				raise failed("g2: a mirrored copy and another were not grouped with their PNG: %d %r" % (total, got))
+
+			def went(root, what):
+				began = time.monotonic()
+				while held(root):
+					try:
+						os.unlink(made("out-" + root[:8]))
+					except OSError:
+						pass
+					if time.monotonic() - began > 40:
+						raise failed("g2: 40 s on, %s is still held" % what)
+					time.sleep(0.5)
+
+			expect(sock, "g2", "set setting estate library/duplicates remove", "ok")
+			went(later, "the true copy")
+			time.sleep(3.0)
+			if not held(mirror) or groups() != (1, [["looks", png, mirror]]):
+				raise failed("g2: the mirrored copy went, or is listed no more: %r" % (groups(),))
+			expect(sock, "g2", "set duplicates kept %s only" % png, "ok")
+			went(mirror, "the mirrored copy of a picture kept only")
+			print("livecheck: g2: a mirrored copy is listed and stays where a true one goes, until a person "
+			      "keeps the PNG only")
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			return 1

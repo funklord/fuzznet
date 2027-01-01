@@ -15,6 +15,7 @@
  * hold one or two pictures a value rather than hundreds. */
 #define PIECES 8u
 #define PIECE_BITS 18u
+#define KEYS ((size_t)PIECES << PIECE_BITS)
 /* A tune's sub-fingerprint indexed by its top 20 bits: a copy's lossy
  * coding turns a few bits of each, and the top 20 survive in enough of the
  * 64. A value held by more windows than this says nothing of any. */
@@ -259,45 +260,90 @@ static int may_be_one(const fzn_duplicates_file_t *a, const fzn_duplicates_file_
 	return !a->duration_ms || !b->duration_ms || apart(a->duration_ms, b->duration_ms) <= slack;
 }
 
-static int looks_alike(const fzn_duplicates_file_t *a, const fzn_duplicates_file_t *b)
-{
-	size_t i, n;
+/* HOW A PICTURE OR A VIDEO LOOKS, one way round. */
+#define WAYS 8
+struct looks {
+	size_t n; /* 0 where it looks like nothing that could be told from another */
+	unsigned near;
+	fzn_media_picture_print_t at[FZN_MEDIA_VIDEO_PRINTS];
+};
 
-	if (a->kind == FZN_DUPLICATES_PICTURE)
-		return a->has_picture && b->has_picture
-		       && fzn_media_picture_distance(&a->picture, &b->picture) <= FZN_DUPLICATES_PICTURE_NEAR;
-	n = a->video_n < b->video_n ? a->video_n : b->video_n;
+static void looks_of(const fzn_duplicates_file_t *f, int way, struct looks *l)
+{
+	const int picture = f->kind == FZN_DUPLICATES_PICTURE;
+	const fzn_media_picture_print_t *from = picture ? &f->picture : f->video;
+	const size_t n = picture ? (f->has_picture ? 1u : 0u) : f->kind == FZN_DUPLICATES_VIDEO ? f->video_n : 0u;
+	size_t say = 0, i;
+
+	l->n = 0;
+	l->near = way == 1 ? FZN_DUPLICATES_PICTURE_NEAR : FZN_DUPLICATES_TURNED_NEAR;
 	/* AT LEAST THREE POINTS, each alike: a video's opening alone is no
 	 * proof. */
-	if (n < 3u || a->video_n != b->video_n)
+	if (n > FZN_MEDIA_VIDEO_PRINTS || (!picture && n < 3u))
+		return;
+	for (i = 0; i < n; i++) {
+		say += fzn_media_picture_print_says(&from[i]) >= FZN_MEDIA_PICTURE_PLAIN;
+		fzn_media_picture_print_turned(&from[i], picture && f->has_even ? &f->even : NULL, way, &l->at[i]);
+	}
+	/* AND SOMETHING TO SEE in two of them: one that fades to black is black
+	 * there in every video. */
+	if (say >= (picture ? 1u : 2u))
+		l->n = n;
+}
+
+static int looks_alike(const struct looks *l, const fzn_duplicates_file_t *f)
+{
+	const int picture = f->kind == FZN_DUPLICATES_PICTURE;
+	const fzn_media_picture_print_t *at = picture ? &f->picture : f->video;
+	size_t i;
+
+	if (!l->n || l->n != (picture ? (f->has_picture ? 1u : 0u) : f->video_n))
 		return 0;
-	for (i = 0; i < n; i++)
-		if (fzn_media_picture_distance(&a->video[i], &b->video[i]) > FZN_DUPLICATES_PICTURE_NEAR)
+	for (i = 0; i < l->n; i++)
+		if (fzn_media_picture_distance(&l->at[i], &at[i]) > l->near)
 			return 0;
 	return 1;
 }
 
-/* The print a picture or a video is looked up by: a video's middle point. */
-static const fzn_media_picture_print_t *looked_up_by(const fzn_duplicates_file_t *f)
+int fzn_duplicates_sure(const fzn_duplicates_file_t *f, const fzn_duplicates_file_t *trump)
 {
-	if (f->kind == FZN_DUPLICATES_PICTURE)
-		return f->has_picture ? &f->picture : NULL;
-	if (f->kind == FZN_DUPLICATES_VIDEO && f->video_n >= 3u)
-		return &f->video[f->video_n / 2u];
-	return NULL;
+	unsigned apart_by;
+
+	if (f->kind != FZN_DUPLICATES_PICTURE)
+		return 1;
+	if (!f->has_picture || !trump->has_picture || (f->taken && trump->taken && f->taken != trump->taken))
+		return 0;
+	apart_by = fzn_media_picture_distance(&f->picture, &trump->picture);
+	if (!f->taken && !trump->taken && f->width && f->width == trump->width && f->height == trump->height)
+		return apart_by <= FZN_DUPLICATES_PICTURE_SAME;
+	return apart_by <= FZN_DUPLICATES_PICTURE_NEAR;
+}
+
+/* The print a picture or a video is looked up by: a video's middle point. */
+static const fzn_media_picture_print_t *looked_up_by(const struct looks *l)
+{
+	return l->n ? &l->at[l->n / 2u] : NULL;
 }
 
 static int by_looks(const fzn_duplicates_file_t *files, size_t n, size_t *parent, unsigned *how)
 {
 	struct key *keys = malloc(n * PIECES * sizeof(*keys));
-	size_t count = 0, i;
+	size_t *first = malloc((KEYS + 1u) * sizeof(*first)); /* where each key's begin, its end the next's */
+	size_t count = 0, i, key;
 	unsigned k, b;
+	int way;
 
-	if (!keys && n)
+	if ((!keys && n) || !first) {
+		free(keys);
+		free(first);
 		return 0;
+	}
 	for (i = 0; i < n; i++) {
-		const fzn_media_picture_print_t *p = looked_up_by(&files[i]);
+		const fzn_media_picture_print_t *p;
+		struct looks l;
 
+		looks_of(&files[i], 1, &l);
+		p = looked_up_by(&l);
 		for (k = 0; p && k < PIECES; k++) {
 			keys[count].key = (uint32_t)k << PIECE_BITS | piece(p, k);
 			keys[count++].file = (uint32_t)i;
@@ -306,25 +352,37 @@ static int by_looks(const fzn_duplicates_file_t *files, size_t n, size_t *parent
 	/* NONE TO SORT: keys may be NULL, which qsort must never be given. */
 	if (count)
 		qsort(keys, count, sizeof(*keys), key_order);
-	for (i = 0; i < n; i++) {
-		const fzn_media_picture_print_t *p = looked_up_by(&files[i]);
+	/* A PICTURE ASKS 1,216 TIMES, each way round: looked up, not searched for. */
+	for (key = 0, i = 0; key <= KEYS; key++) {
+		while (i < count && keys[i].key < key)
+			i++;
+		first[key] = i;
+	}
+	for (i = 0; i < n; i++)
+		for (way = 1; way <= WAYS; way++) {
+			const fzn_media_picture_print_t *p;
+			struct looks l;
 
-		for (k = 0; p && k < PIECES; k++) {
-			const uint32_t v = piece(p, k);
+			looks_of(&files[i], way, &l);
+			p = looked_up_by(&l);
+			for (k = 0; p && k < PIECES; k++) {
+				const uint32_t v = piece(p, k);
 
-			for (b = 0; b <= PIECE_BITS; b++) {
-				const uint32_t key = near_piece(k, v, b);
-				size_t at;
+				for (b = 0; b <= PIECE_BITS; b++) {
+					const uint32_t near = near_piece(k, v, b);
+					size_t at;
 
-				for (at = lower(keys, count, key); at < count && keys[at].key == key; at++) {
-					const size_t j = keys[at].file;
+					for (at = first[near]; at < first[near + 1u]; at++) {
+						const size_t j = keys[at].file;
 
-					if (j > i && may_be_one(&files[i], &files[j], FZN_DUPLICATES_LENGTH_MS) && looks_alike(&files[i], &files[j]))
-						join(parent, how, i, j, FZN_DUPLICATES_LOOKS);
+						if (j > i && may_be_one(&files[i], &files[j], FZN_DUPLICATES_LENGTH_MS)
+						    && looks_alike(&l, &files[j]))
+							join(parent, how, i, j, FZN_DUPLICATES_LOOKS);
+					}
 				}
 			}
 		}
-	}
+	free(first);
 	free(keys);
 	return 1;
 }
@@ -602,9 +660,13 @@ static uint32_t recording_key(const char *id)
 /* Everything `f` is looked up by. */
 static size_t keys_of(const struct fzn_duplicates_inside *in, const fzn_duplicates_file_t *f, uint32_t keys[KEYS_MOST])
 {
-	const fzn_media_picture_print_t *p = in->methods & FZN_DUPLICATES_LOOKS ? looked_up_by(f) : NULL;
+	const fzn_media_picture_print_t *p;
+	struct looks l = { 0 };
 	size_t n = 0, w;
 
+	if (in->methods & FZN_DUPLICATES_LOOKS)
+		looks_of(f, 1, &l);
+	p = looked_up_by(&l);
 	for (w = 0; p && w < PIECES; w++)
 		keys[n++] = (uint32_t)w << PIECE_BITS | piece(p, (unsigned)w);
 	if (f->kind != FZN_DUPLICATES_TUNE)
@@ -739,23 +801,30 @@ static int known(const fzn_duplicates_index_t *ix, uint32_t a, uint32_t b, unsig
 static void match_looks(fzn_duplicates_index_t *ix, uint32_t at)
 {
 	struct fzn_duplicates_inside *in = ix->in;
-	const fzn_media_picture_print_t *p = looked_up_by(&ix->files[at]);
 	unsigned k, b;
+	int way;
 
-	for (k = 0; p && k < PIECES; k++) {
-		const uint32_t v = piece(p, k);
+	for (way = 1; way <= WAYS; way++) {
+		const fzn_media_picture_print_t *p;
+		struct looks l;
 
-		for (b = 0; b <= PIECE_BITS; b++) {
-			const uint32_t key = near_piece(k, v, b);
-			uint32_t e;
+		looks_of(&ix->files[at], way, &l);
+		p = looked_up_by(&l);
+		for (k = 0; p && k < PIECES; k++) {
+			const uint32_t v = piece(p, k);
 
-			for (e = in->heads[head_of(in, key)]; e != NONE; e = in->entries[e].next) {
-				const uint32_t j = in->entries[e].file;
+			for (b = 0; b <= PIECE_BITS; b++) {
+				const uint32_t key = near_piece(k, v, b);
+				uint32_t e;
 
-				if (in->entries[e].key == key && j != at && !known(ix, at, j, FZN_DUPLICATES_LOOKS)
-				    && may_be_one(&ix->files[at], &ix->files[j], FZN_DUPLICATES_LENGTH_MS)
-				    && looks_alike(&ix->files[at], &ix->files[j]))
-					joined(ix, at, j, FZN_DUPLICATES_LOOKS);
+				for (e = in->heads[head_of(in, key)]; e != NONE; e = in->entries[e].next) {
+					const uint32_t j = in->entries[e].file;
+
+					if (in->entries[e].key == key && j != at && !known(ix, at, j, FZN_DUPLICATES_LOOKS)
+					    && may_be_one(&ix->files[at], &ix->files[j], FZN_DUPLICATES_LENGTH_MS)
+					    && looks_alike(&l, &ix->files[j]))
+						joined(ix, at, j, FZN_DUPLICATES_LOOKS);
+				}
 			}
 		}
 	}

@@ -135,6 +135,79 @@ static void grids(void)
 	CHECK(!fzn_media_picture_print_read(NULL, 36u, &q), "nothing read");
 }
 
+static uint32_t state = 2463534242u;
+
+static uint32_t next(void)
+{
+	state ^= state << 13;
+	state ^= state >> 17;
+	state ^= state << 5;
+	return state;
+}
+
+/* TURNED FROM ITS PRINT ALONE, sec 2300: as the grid turned prints, where its
+ * equal cells are given; and without them too where there are none. And what
+ * a print says: nothing for a blank picture or one smooth shade. */
+static void turned(void)
+{
+	uint32_t g[G * G], h[G * G];
+	fzn_media_picture_print_t p, e, want, got;
+	unsigned i, round, missed = 0;
+	int o;
+
+	/* HOW FAR APART, by every bit of them. */
+	memset(&p, 0, sizeof(p));
+	memset(&e, 0, sizeof(e));
+	for (i = 0; i < FZN_MEDIA_PICTURE_PRINT_BITS; i++) {
+		p.bits[i / 8u] |= (uint8_t)(1u << i % 8u);
+		CHECK(fzn_media_picture_distance(&p, &e) == i + 1u && fzn_media_picture_distance(&e, &p) == i + 1u,
+		      "%u bits apart are %u", i + 1u, fzn_media_picture_distance(&p, &e));
+	}
+	for (round = 0; round < 200u; round++) {
+		/* EVERY OTHER ONE MUCH ALIKE, a page: three shades. */
+		for (i = 0; i < G * G; i++)
+			g[i] = round % 2u ? next() % 3u : i * 1000u + next() % 1000u * 1000u;
+		fzn_media_picture_print_grid(g, &p);
+		fzn_media_picture_even_grid(g, &e);
+		for (o = 1; o <= 8; o++) {
+			memcpy(h, g, sizeof(h));
+			fzn_media_picture_upright(h, o);
+			fzn_media_picture_print_grid(h, &want);
+			fzn_media_picture_print_turned(&p, &e, o, &got);
+			CHECK(fzn_media_picture_distance(&want, &got) == 0, "turned by %d, a print is %u bits out", o,
+			      fzn_media_picture_distance(&want, &got));
+			fzn_media_picture_print_turned(&p, NULL, o, &got);
+			missed += fzn_media_picture_distance(&want, &got) != 0;
+			CHECK(round % 2u || fzn_media_picture_distance(&want, &got) < 5u,
+			      "with no equal cells to speak of, turned by %d it is %u bits out", o,
+			      fzn_media_picture_distance(&want, &got));
+		}
+		CHECK(fzn_media_picture_print_says(&p) >= FZN_MEDIA_PICTURE_PLAIN, "a picture of much says %u",
+		      fzn_media_picture_print_says(&p));
+	}
+	CHECK(missed, "equal cells were never told from darker ones");
+	for (i = 0; i < G * G; i++)
+		g[i] = 9u;
+	fzn_media_picture_print_grid(g, &p);
+	CHECK(fzn_media_picture_print_says(&p) == 0, "a blank picture says %u", fzn_media_picture_print_says(&p));
+	/* AND A BLANK ONE OF PIXELS, at sizes whose cells end inside one. */
+	for (i = 20u; i < 300u; i += 7u) {
+		static uint8_t white[300u * 300u];
+
+		memset(white, 255, sizeof(white));
+		CHECK(fzn_media_picture_grid_grey(white, 300u, i, 300u, 0.0, 0.0, 1.0, 1.0, g) && g[0] == 65535u, "no grid");
+		fzn_media_picture_print_grid(g, &p);
+		CHECK(fzn_media_picture_print_says(&p) == 0, "300 by %u white pixels say %u", i, fzn_media_picture_print_says(&p));
+	}
+	for (o = 1; o <= 8; o++) {
+		numbered(g);
+		fzn_media_picture_upright(g, o);
+		fzn_media_picture_print_grid(g, &p);
+		CHECK(fzn_media_picture_print_says(&p) < FZN_MEDIA_PICTURE_PLAIN, "one smooth shade, turned by %d, says %u",
+		      o, fzn_media_picture_print_says(&p));
+	}
+}
+
 static int run(char *const argv[])
 {
 	pid_t pid = fork();
@@ -219,6 +292,58 @@ static void pictures(const char *dir)
 	      "a missing file printed");
 }
 
+/* A PAGE OF TEXT and the page half as large, sec 2300: lines of words some
+ * pixels high, which reading some rows only takes or misses by its size. */
+#define PAGE_W 496u
+#define PAGE_H 702u
+
+static int put_page(const char *path, const uint8_t *grey, unsigned w, unsigned h)
+{
+	FILE *f = fopen(path, "wb");
+	int ok = f && fprintf(f, "P5\n%u %u\n255\n", w, h) > 0 && fwrite(grey, 1, (size_t)w * h, f) == (size_t)w * h;
+
+	return f && fclose(f) == 0 && ok;
+}
+
+static void pages(const char *dir)
+{
+	static uint8_t page[PAGE_W * PAGE_H], half[PAGE_W / 2u * (PAGE_H / 2u)];
+	fzn_media_picture_print_t a, b;
+	char path[300];
+	unsigned n, x, y, d, worst = 0;
+
+	(void)snprintf(path, sizeof(path), "%s/page.pgm", dir);
+	for (n = 0; n < 12u; n++) {
+		const unsigned line = 9u + n % 5u;
+
+		memset(page, 255, sizeof(page));
+		for (y = 40u; y + line < PAGE_H - 40u; y += line)
+			for (x = 40u; x < PAGE_W - 40u - next() % 200u;) {
+				const unsigned word = 8u + next() % 40u;
+				unsigned i, k;
+
+				for (k = 0; k < 4u; k++)
+					for (i = x; i < x + word && i < PAGE_W - 40u; i += 2u)
+						page[(y + k) * PAGE_W + i] = 0;
+				x += word + 5u;
+			}
+		for (y = 0; y < PAGE_H / 2u; y++)
+			for (x = 0; x < PAGE_W / 2u; x++)
+				half[y * (PAGE_W / 2u) + x] = (uint8_t)((page[2u * y * PAGE_W + 2u * x] + page[2u * y * PAGE_W + 2u * x + 1u]
+				                                         + page[(2u * y + 1u) * PAGE_W + 2u * x]
+				                                         + page[(2u * y + 1u) * PAGE_W + 2u * x + 1u]) / 4u);
+		CHECK(put_page(path, page, PAGE_W, PAGE_H) && fzn_media_picture_print_file(path, 1, &a) == FZN_MEDIA_PICTURE_OK,
+		      "a page did not print");
+		CHECK(put_page(path, half, PAGE_W / 2u, PAGE_H / 2u)
+		              && fzn_media_picture_print_file(path, 1, &b) == FZN_MEDIA_PICTURE_OK, "half a page did not print");
+		d = fzn_media_picture_distance(&a, &b);
+		worst = d > worst ? d : worst;
+	}
+	(void)unlink(path);
+	printf("picture_print_test: a page of text half as large: at most %u bits\n", worst);
+	CHECK(worst <= 15u, "a page half as large differed by %u bits", worst);
+}
+
 static void videos(const char *dir)
 {
 	fzn_media_picture_print_t a[FZN_MEDIA_VIDEO_PRINTS], b[FZN_MEDIA_VIDEO_PRINTS], c[FZN_MEDIA_VIDEO_PRINTS];
@@ -277,6 +402,7 @@ int main(void)
 	fzn_media_picture_print_t p, five[FZN_MEDIA_VIDEO_PRINTS];
 
 	grids();
+	turned();
 	if (!fzn_media_decode_available()) {
 		size_t n = 9;
 
@@ -294,13 +420,16 @@ int main(void)
 		CHECK(fzn_media_picture_print_file("media/test/fixture/plain.jpg", 1, &p) == FZN_MEDIA_PICTURE_OK,
 		      "a 17 by 9 picture did not print");
 		(void)snprintf(dir, sizeof(dir), "%s/fzn-picture-XXXXXX", tmp && *tmp ? tmp : "/tmp");
-		if (!run(version)) {
-			fprintf(stderr, "picture_print_test: no ffmpeg program; the made pictures not printed\n");
-		} else if (!mkdtemp(dir)) {
+		if (!mkdtemp(dir)) {
 			CHECK(0, "no scratch directory");
 		} else {
-			pictures(dir);
-			videos(dir);
+			pages(dir);
+			if (run(version)) {
+				pictures(dir);
+				videos(dir);
+			} else {
+				fprintf(stderr, "picture_print_test: no ffmpeg program; the made pictures not printed\n");
+			}
 			CHECK(rmdir(dir) == 0, "the scratch directory was left with something in it");
 		}
 	}

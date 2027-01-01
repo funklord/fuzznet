@@ -54,6 +54,7 @@
 /media/test/decode_test
 /media/test/fingerprint_test
 /media/test/picture_print_test
+/media/test/picture_part_test
 /media/test/voice_test
 /media/test/voice_decode_test
 /media/test/placeless_test

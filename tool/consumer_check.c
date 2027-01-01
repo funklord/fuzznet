@@ -309,6 +309,7 @@
 #include <fuzznet/media/decode.h>
 #include <fuzznet/media/fingerprint.h>
 #include <fuzznet/media/picture_print.h>
+#include <fuzznet/media/picture_part.h>
 #include <fuzznet/media/av.h>
 #include <fuzznet/media/voice.h>
 #include <fuzznet/media/voice_decode.h>
@@ -677,6 +678,7 @@
 #include "media/decode.h"
 #include "media/fingerprint.h"
 #include "media/picture_print.h"
+#include "media/picture_part.h"
 #include "media/voice.h"
 #include "media/voice_decode.h"
 #include "media/placeless.h"
