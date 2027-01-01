@@ -364,6 +364,19 @@ static void test_a_session_relayed(void)
 		              && memcmp(seen_owner, owner, sizeof(owner)) == 0,
 		      "a session's way did not name who asked for it");
 	}
+	/* NOT WITH ANOTHER HOST'S ADDRESS on the ask, sec 2276, nor from the far end to itself. */
+	{
+		uint8_t mine[FZN_PUBKEY_LEN], other[FZN_PUBKEY_LEN];
+
+		memset(mine, 0x5a, sizeof(mine));
+		memset(other, 0x44, sizeof(other));
+		fzn_node_relay_saw(&r, other, &a, 100u);
+		CHECK(!fzn_node_relay_session(&r, &a, 0xa1u, &b, 0xb1u, 100u, mine), "a session's way goes to where another host is");
+		CHECK(fzn_node_relay_session(&r, &a, 0xa1u, &b, 0xb1u, 101u + FZN_NODE_RELAY_ANOTHERS_S, mine)
+		              && fzn_node_relay_session(&r, &a, 0xa1u, &b, 0xb1u, 100u, other),
+		      "nor where one was long ago, or for that host itself");
+		CHECK(!fzn_node_relay_session(&r, &b, 0xa1u, &b, 0xb1u, 100u, NULL), "a session is relayed from a host to itself");
+	}
 	CHECK(fzn_node_relay_session(&r, &a, 0xa1u, &b, 0xb1u, 100u, NULL), "a session was not relayed");
 	CHECK(fzn_node_relay_session_to(&r, &a, 0xb1u, 101u, &got, NULL) && same(&got, &b),
 	      "a frame from A for B's handle did not go to B");

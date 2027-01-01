@@ -40,11 +40,12 @@
 int fzn_stream_listen(uint16_t port);
 
 /* THE FAR END: connections taken on `listen_fd`, each towards UDP port `udp_port` of
- * 127.0.0.1. One the node has answered nothing on is closed after FZN_STREAM_STRANGER_MS, the
- * oldest such first where no more sockets are to be had. Returns when `alive_fd` ends. */
+ * 127.0.0.1. One the node has answered nothing on that is `known` for an answer to somebody it
+ * knows (sec 2276; NULL takes any) is closed after `stranger_ms`, FZN_STREAM_STRANGER_MS in a node, the oldest such
+ * first where no more sockets are to be had. Returns when `alive_fd` ends. */
 #define FZN_STREAM_STRANGER_MS 20000u
 #define FZN_STREAM_IDLE_MS 900000u
-void fzn_stream_serve(int listen_fd, uint16_t udp_port, int alive_fd);
+void fzn_stream_serve(int listen_fd, uint16_t udp_port, int alive_fd, unsigned stranger_ms, int (*known)(const uint8_t *frame, size_t len));
 
 /* THIS END: what is sent to `udp_fd` carried to `host` (an address, not a name) and TCP
  * port `port`, and the answers back to the socket each asking one came from. A connection is

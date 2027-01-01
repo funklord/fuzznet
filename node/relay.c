@@ -148,13 +148,28 @@ static fzn_node_relay_session_t *way_place(fzn_node_relay_t *r, const fzn_udp_ad
 	return pick;
 }
 
+/* WHETHER `at` IS WHERE A HOST OTHER THAN `key` has said hello from of late, sec 2276: an ask
+ * for a session's ways that came from there has that host's address forged on it. Two relays
+ * each told that the other asked sent one frame back and forth without end, a session's frame
+ * having no hop count to end it. */
+static int anothers(const fzn_node_relay_t *r, const uint8_t key[FZN_PUBKEY_LEN], const fzn_udp_addr_t *at, uint64_t now)
+{
+	size_t i;
+
+	for (i = 0; key && i < r->seen_cap; i++)
+		if (r->seen[i].used && r->seen[i].when + FZN_NODE_RELAY_ANOTHERS_S >= now && same_at(&r->seen[i].at, at)
+		    && memcmp(r->seen[i].key, key, FZN_PUBKEY_LEN) != 0)
+			return 1;
+	return 0;
+}
+
 int fzn_node_relay_session(fzn_node_relay_t *r, const fzn_udp_addr_t *a, uint32_t a_handle,
                            const fzn_udp_addr_t *b, uint32_t b_handle, uint64_t now,
                            const uint8_t owner[FZN_PUBKEY_LEN])
 {
 	fzn_node_relay_session_t *one, *two;
 
-	if (!r || !a || !b || !a->len || !b->len)
+	if (!r || !a || !b || !a->len || !b->len || same_at(a, b) || anothers(r, owner, a, now))
 		return 0;
 	one = way_place(r, a, b_handle, now, NULL);
 	one->from = *a;

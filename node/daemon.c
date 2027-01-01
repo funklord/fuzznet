@@ -29309,7 +29309,7 @@ static void near_probe(void)
 {
 	static struct key_room room;
 	uint8_t (*hosts)[FZN_PUBKEY_LEN] = NULL;
-	const fzn_node_state_t *st = running_admin ? running_admin->state : NULL;
+	fzn_node_state_t *st = running_admin ? running_admin->state : NULL;
 	uint8_t probe[FZN_NODE_PROBE_LEN], mine[MACHINE_LEN], its[MACHINE_LEN];
 	uint16_t ports[FZN_PORTS_ALL], own = 0;
 	size_t n = 0, i, some = 0;
@@ -29327,6 +29327,7 @@ static void near_probe(void)
 	memcpy(probe + FZN_NODE_PROBE_OFF_KEY, contact_id->pubkey, FZN_PUBKEY_LEN);
 	if (!some || !contact_rng_ops->fill(contact_rng_ops->ctx, probe + FZN_NODE_PROBE_OFF_NONCE, 8u))
 		return;
+	fzn_node_probe_sent(st, probe + FZN_NODE_PROBE_OFF_NONCE);
 	fzn_put_be64(probe + FZN_NODE_PROBE_OFF_CLOCK, wall_ms());
 	(void)fzn_udp_local_port(st->udp_fd, &own);
 	n = fzn_ports_scan(ports);
@@ -70028,7 +70029,7 @@ static size_t relay_session_remote(const uint8_t *sender, const uint8_t *request
 	                                   fzn_get_be32(request + 2 + FZN_PUBKEY_LEN), &to,
 	                                   fzn_get_be32(request + 2 + FZN_PUBKEY_LEN + 4u), now,
 	                                   sender))
-		no = "the session's ways would not keep";
+		no = "the session's ways would not keep, or are asked from where another host is";
 	if (no) {
 		say(refused_level(no), "node/peer", "a relay for %02x%02x%02x%02x refused: %s",
 		    sender[0], sender[1], sender[2], sender[3], no);
@@ -71215,7 +71216,9 @@ static void lan_probe_heard(void *ctx, const uint8_t *probe, size_t len,
 	c.hash = contact_hash_ops;
 	c.aead = contact_aead_ops;
 	c.rng = contact_rng_ops;
-	(void)fzn_caller_hello(&c, st->udp_fd, now + 60u);
+	/* WITH THE PROBE'S OWN BYTES, sec 2276, so that it is good to whoever sent that and to
+	 * nobody it is carried to. */
+	(void)fzn_caller_hello_asked(&c, st->udp_fd, now + 60u, probe + FZN_NODE_PROBE_OFF_NONCE);
 	fzn_wipe(&pairing, sizeof(pairing));
 	fzn_wipe(&c, sizeof(c));
 }
@@ -71251,7 +71254,7 @@ static size_t lan_probe(const char **why, char *out, size_t out_cap)
 	static struct key_room hosts_room;
 	uint8_t (*hosts)[FZN_PUBKEY_LEN] = NULL;
 	static struct devices_room room;
-	const fzn_node_state_t *st = running_admin ? running_admin->state : NULL;
+	fzn_node_state_t *st = running_admin ? running_admin->state : NULL;
 	uint8_t probe[FZN_NODE_PROBE_LEN], value[FZN_SETTING_VALUE_MAX];
 	char address[FZN_UDP_HOST_MAX] = "255.255.255.255", host[FZN_NODE_SETTINGS_HOST_MAX + 1u];
 	/* EVERY PORT A SIBLING OR A CONTACT'S HOST ADVERTISES, grown as they
@@ -71319,6 +71322,7 @@ static size_t lan_probe(const char **why, char *out, size_t out_cap)
 		return 0;
 	}
 	/* THIS HOST'S CLOCK, sec 758, so the answer is stamped in its terms. */
+	fzn_node_probe_sent(st, probe + FZN_NODE_PROBE_OFF_NONCE);
 	fzn_put_be64(probe + FZN_NODE_PROBE_OFF_CLOCK, wall_ms());
 	(void)fzn_udp_broadcast(st->udp_fd);
 	for (i = 0; i < nports; i++) {
@@ -77753,7 +77757,7 @@ static void tcp_tend(void)
 	}
 	if ((tcp_serving.pid = fork()) == 0) {
 		tcp_child_keeps(fd, -1);
-		fzn_stream_serve(fd, udp, tcp_alive[0]);
+		fzn_stream_serve(fd, udp, tcp_alive[0], FZN_STREAM_STRANGER_MS, fzn_node_answers_known);
 		_exit(0);
 	}
 	(void)close(fd);

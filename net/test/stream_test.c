@@ -78,13 +78,18 @@ static ssize_t heard(int fd, uint8_t *out, size_t cap, struct sockaddr_in *from,
 	return recvfrom(fd, out, cap, 0, (struct sockaddr *)from, from ? &len : NULL);
 }
 
-static pid_t serve_begun(int listen_fd, uint16_t node, const int alive[2])
+static int says_known(const uint8_t *frame, size_t len)
+{
+	return len > 5u && !memcmp(frame, "known:", 6u);
+}
+
+static pid_t serve_begun(int listen_fd, uint16_t node, const int alive[2], unsigned stranger_ms)
 {
 	const pid_t pid = fork();
 
 	if (pid == 0) {
 		(void)close(alive[1]);
-		fzn_stream_serve(listen_fd, node, alive[0]);
+		fzn_stream_serve(listen_fd, node, alive[0], stranger_ms, says_known);
 		_exit(0);
 	}
 	return pid;
@@ -149,7 +154,7 @@ int main(void)
 	for (i = 0, again = -1; i < 20u && again < 0; i++)
 		again = fzn_stream_listen(tcp_port);
 	CHECK(again >= 0, "the port could not be listened on again");
-	far = serve_begun(again, node_port, alive);
+	far = serve_begun(again, node_port, alive, FZN_STREAM_STRANGER_MS);
 	(void)close(again);
 
 	/* EACH SENDER IS ONE ADDRESS at the far node, and is answered at its own socket. */
@@ -218,13 +223,52 @@ int main(void)
 	(void)waitpid(far, NULL, 0);
 	for (i = 0, again = -1; i < 20u && again < 0; i++)
 		again = fzn_stream_listen(tcp_port);
-	far = serve_begun(again, node_port, alive);
+	far = serve_begun(again, node_port, alive, FZN_STREAM_STRANGER_MS);
 	(void)close(again);
 	for (i = 0, n = -1; i < 12u && n < 0; i++) {
 		(void)send_to(one, way_port, "once more", 9u);
 		n = heard(node, got, sizeof(got), NULL, 500);
 	}
 	CHECK(n == 9 && !memcmp(got, "once more", 9u), "the way was not found again after the far end started again");
+
+	/* A STRANGER THE NODE SAYS SOMETHING TO, sec 2276, that it says to anybody, is a stranger
+	 * still and let go of in time; one it answers as somebody it knows stays. */
+	{
+		const int strange = fzn_stream_listen(0);
+		const uint16_t at = strange < 0 ? 0 : port_of(strange);
+		const pid_t third = serve_begun(strange, node_port, alive, 600u);
+		const uint8_t asks[] = { 0xc0u, 0xfau, 'a', 's', 'k', 's', '!', 0xc0u };
+		int s[2], left[2] = { 0, 0 };
+
+		(void)close(strange);
+		for (i = 0; i < 2u; i++) {
+			const char *says = i ? "known: you" : "word to anybody";
+			struct sockaddr_in a;
+
+			s[i] = socket(AF_INET, SOCK_STREAM, 0);
+			memset(&a, 0, sizeof(a));
+			a.sin_family = AF_INET;
+			a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+			a.sin_port = htons(at);
+			CHECK(connect(s[i], (struct sockaddr *)&a, sizeof(a)) == 0
+			              && send(s[i], asks, sizeof(asks), MSG_NOSIGNAL) == (ssize_t)sizeof(asks),
+			      "fixture: two come in");
+			CHECK(heard(node, got, sizeof(got), &from, 5000) > 0
+			              && sendto(node, says, strlen(says), 0, (struct sockaddr *)&from, sizeof(from)) == (ssize_t)strlen(says),
+			      "fixture: each is answered");
+		}
+		for (i = 0; i < 2u; i++) {
+			struct pollfd p = { s[i], POLLIN, 0 };
+
+			while (!left[i] && poll(&p, 1u, 2500) == 1)
+				left[i] = recv(s[i], got, sizeof(got), 0) <= 0;
+			(void)close(s[i]);
+		}
+		CHECK(left[0], "a stranger keeps a connection for as long as it likes, by a word said to anybody");
+		CHECK(!left[1], "one the node knows is let go of as a stranger");
+		(void)kill(third, SIGKILL);
+		(void)waitpid(third, NULL, 0);
+	}
 
 	/* BOTH END WITH THE ONE THAT BEGAN THEM. */
 	(void)close(alive[1]);

@@ -16,6 +16,8 @@
 
 /* Notices of this host's generation sent in one second. */
 #define FZN_NODE_NOTICES_A_SECOND 32u
+/* AND HOW OFTEN ONE HOST IS TOLD that its frame did not open. */
+#define FZN_NODE_UNOPENED_A_SECOND 4u
 
 #include <stddef.h>
 #include <stdint.h>
@@ -35,9 +37,9 @@
 #include "fresh.h"
 
 /* A LAN PROBE'S FIRST BYTE, sec 624: a frame's is its version, 1, and a
- * box's 0xFB (`session/box.h`). A probe is padded to the length of the
- * sealed hello that answers it, so an answer is never larger than what
- * asked for it. */
+ * box's 0xFB (`session/box.h`). A probe is padded to the length of a
+ * sealed hello; the one that answers it is eight bytes longer since sec 2276,
+ * which is one part in eighteen more than was asked with. */
 #define FZN_NODE_PROBE_MARK 0xFCu
 #define FZN_NODE_PROBE_LEN 144u
 /* ITS LAYOUT: the mark, its version, the prober's key, eight bytes drawn
@@ -49,6 +51,9 @@
 #define FZN_NODE_PROBE_OFF_KEY 2u
 #define FZN_NODE_PROBE_OFF_NONCE 34u
 #define FZN_NODE_PROBE_OFF_CLOCK 42u
+#define FZN_NODE_PROBE_NONCE_LEN 8u
+/* HOW LONG AN ANSWER TO ONE IS TAKEN, sec 2276. */
+#define FZN_NODE_PROBE_ANSWER_MS 60000u
 
 /* The reply buffer the node provides when a consumer supplies none.
  *
@@ -153,6 +158,13 @@ typedef struct fzn_node_state {
 	 * -- a probe is answered there or not at all. NULL drops every probe. */
 	void (*on_probe)(void *ctx, const uint8_t *probe, size_t len, const fzn_udp_addr_t *from);
 	void *on_probe_ctx;
+	/* THE LAST TWO PROBES THIS NODE SENT, sec 2276 (`fzn_node_probe_sent`): the random bytes a
+	 * hello must carry to be the answer to one, until when by the monotonic clock. A hello that
+	 * carries others was drawn by somebody else's probe and says nothing of where its sender is. */
+	struct {
+		uint8_t nonce[FZN_NODE_PROBE_NONCE_LEN];
+		uint64_t until_ms;
+	} probed[2];
 	/* A HOST'S ANSWER TO THIS DEVICE'S JOIN PROBE, sec 1288: a datagram
 	 * marked 0xFE (`node/offer.h`), handed over before any frame check, as
 	 * a LAN probe is. NULL drops it. */
@@ -167,6 +179,14 @@ typedef struct fzn_node_state {
 	void *on_age_ctx;
 	uint64_t notices_at;
 	unsigned notices;
+	/* AND THE WORD THAT A FRAME DID NOT OPEN, sec 2245, on a count of its own for each host it
+	 * is said to (sec 2276): on the one above, 32 datagrams of rubbish a second, which need
+	 * name nobody, left every host here untold. */
+	struct fzn_node_untold {
+		uint8_t sender[FZN_PUBKEY_LEN];
+		uint64_t at;
+		unsigned n;
+	} unopened[FZN_NODE_NOTICES_A_SECOND];
 	/* A PEER'S CLOCK OFF BY MORE THAN THE WINDOW ALLOWS, sec 714: a frame
 	 * that opened under `sender`'s session -- its own, so this cannot be a
 	 * stranger's -- refused for its expiry, `expires_at` against `now`:
@@ -435,5 +455,14 @@ int fzn_node_wait_answering(fzn_node_state_t *state, int fd, unsigned timeout_ms
  * fzn_node_run_once forever with no timeout; nothing here stops it, which is
  * what a daemon is, so a caller that needs to stop drives run_once itself. */
 void fzn_node_run(fzn_node_state_t *state);
+
+/* A PROBE SENT with these random bytes, whose answers `s` takes from now on, sec 2276. */
+void fzn_node_probe_sent(fzn_node_state_t *s, const uint8_t nonce[FZN_NODE_PROBE_NONCE_LEN]);
+
+/* WHETHER A DATAGRAM THIS NODE SENT says that it knows whom it is sent to, sec 2276: a frame
+ * under a pairing, or an answer to a visitor at the door. Not the words anybody can draw from
+ * it: that a frame is of another generation or did not open, a hello in answer to a probe, and
+ * what comes in a box. By the length alone where it is sealed. */
+int fzn_node_answers_known(const uint8_t *frame, size_t len);
 
 #endif

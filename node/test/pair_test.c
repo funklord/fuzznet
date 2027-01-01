@@ -2114,6 +2114,27 @@ static void test_paired_stores_talk(struct node *node, struct node *device,
 		                         != FZN_CALLER_OK,
 		      "a hello was answered, handed to the handler, or not noted");
 
+		/* ONE THAT ANSWERS A PROBE, sec 2276: taken from where it came only by the host that
+		 * sent the probe, and not by one it was carried to. */
+		{
+			static const uint8_t ours[8] = { 1, 2, 3, 4, 5, 6, 7, 8 }, later[8] = { 9 }, last[8] = { 10 };
+
+			fzn_node_relay_init(&tbl);
+			CHECK(fzn_caller_hello_asked(&caller, dev_fd, 3500u, ours) == FZN_CALLER_OK && fzn_node_run_once(&state, 1000) == 1
+			              && !fzn_node_relay_where(&tbl, device->id.pubkey, &at, &when),
+			      "a hello drawn by somebody else's probe says where a host is");
+			fzn_node_probe_sent(&state, ours);
+			fzn_node_probe_sent(&state, later);
+			CHECK(fzn_caller_hello_asked(&caller, dev_fd, 3500u, ours) == FZN_CALLER_OK && fzn_node_run_once(&state, 1000) == 1
+			              && fzn_node_relay_where(&tbl, device->id.pubkey, &at, &when),
+			      "the answer to this host's own probe is not taken");
+			fzn_node_relay_init(&tbl);
+			fzn_node_probe_sent(&state, last);
+			CHECK(fzn_caller_hello_asked(&caller, dev_fd, 3500u, ours) == FZN_CALLER_OK && fzn_node_run_once(&state, 1000) == 1
+			              && !fzn_node_relay_where(&tbl, device->id.pubkey, &at, &when),
+			      "the answer to a probe long past is taken");
+		}
+
 		/* A ROUTE BACK: a frame from the device under a routed message,
 		 * sealed for somebody else -- the asker the relay carried for --
 		 * goes to where the route says, unread, and no handler sees it.

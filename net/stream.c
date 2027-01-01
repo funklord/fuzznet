@@ -28,7 +28,7 @@ struct conn {
 	struct sockaddr_storage from; /* this end: whose frames these are */
 	socklen_t from_len;
 	int up;             /* connected */
-	int answered;       /* the node has sent something back */
+	int answered;       /* the node has answered as somebody it knows */
 	uint64_t began_ms, used_ms;
 	fzn_slip_reader_t reader;
 	fzn_bearer_join_t join;
@@ -258,7 +258,7 @@ static int towards_node(const struct sockaddr_storage *from, uint64_t seed, uint
 	return fd;
 }
 
-void fzn_stream_serve(int listen_fd, uint16_t udp_port, int alive_fd)
+void fzn_stream_serve(int listen_fd, uint16_t udp_port, int alive_fd, unsigned stranger_ms, int (*known)(const uint8_t *frame, size_t len))
 {
 	struct conn **all = NULL;
 	struct pollfd *p = NULL;
@@ -298,7 +298,7 @@ void fzn_stream_serve(int listen_fd, uint16_t udp_port, int alive_fd)
 			p[3u + 2u * i] = watched(all[i]->udp, 1, 0);
 		}
 		polled = n;
-		if (poll(p, (nfds_t)(2u + 2u * n), 5000) < 0 && errno != EINTR)
+		if (poll(p, (nfds_t)(2u + 2u * n), stranger_ms < 20000u ? (int)(stranger_ms / 4u) : 5000) < 0 && errno != EINTR)
 			break;
 		if (p[0].revents)
 			break;
@@ -321,13 +321,13 @@ void fzn_stream_serve(int listen_fd, uint16_t udp_port, int alive_fd)
 
 					if (got <= 0)
 						break;
-					c->answered = 1;
+					c->answered |= !known || known(frame, (size_t)got);
 					if ((size_t)got <= FZN_BEARER_FRAME_MAX)
 						stands = frame_out(c, frame, (size_t)got);
 				}
 			}
 			if (stands && (c->answered ? now - c->used_ms > FZN_STREAM_IDLE_MS && now > c->used_ms
-			                           : now - c->began_ms > FZN_STREAM_STRANGER_MS && now > c->began_ms))
+			                           : now - c->began_ms > stranger_ms && now > c->began_ms))
 				stands = 0;
 			if (!stands) {
 				conn_end(c);

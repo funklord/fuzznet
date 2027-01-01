@@ -114940,3 +114940,39 @@ code ends.
 
 **Tests:** `groups_test`, `group_code_test`, `live_group_code` c and d. Sabotage: `group-code-*`, `group-lost-*`,
 `group-went-counts-a-removal`.
+
+## 2276. What somebody unknown can draw from a host is good to nobody else, 2027-01-01 {#strangers-draw-nothing}
+
+Status:  settled 2027-01-01
+Decides: strangers-draw-nothing
+
+**A reading of everything a host does for a datagram before it knows whom it is from** found four ways to use one host
+against another, with no place on the path between them:
+
+- **A hello drawn by a probe turned another host's way to whoever drew it.** A probe on the LAN (sec 624) names a host and is
+  not signed. Whoever knew two hosts' keys sent one of them a probe in the other's name, was given a true hello sealed for
+  that other, and sent it on from an address of its own. The other then asked for the first there. Sec 624 judged that a
+  forged probe buys only a hello its receiver cannot open, which did not think of handing it to the one who can. **A hello in
+  answer to a probe carries the probe's random bytes**, and is taken only by the host that sent a probe with them, within a
+  minute. A host of before takes it as it took every hello, and one's own probe is still answered by a host of before.
+- **Two relays could be made to send one frame back and forth without end.** A session's frame has no hop count, being
+  small, and the way for it was made to wherever its ask came from. Two asks with forged addresses, one to each relay, each
+  naming the other, and one frame more, made both spend their day's allowance. **No way is made to where another host has
+  said hello from in two minutes, nor from a host to itself.**
+- **A stranger held connections on a TCP port for good** (sec 1898). Any answer from the node made a connection somebody's,
+  and the node says to anybody that a frame is of another generation. What is said to anybody counts no more
+  (`fzn_node_answers_known`), so a stranger is let go of in twenty seconds whatever it was told.
+- **Thirty-two datagrams of rubbish a second kept every host here from being told that its frames do not open** (sec 2245),
+  one count being kept of both words. That word has its own count now, four a second for each host it is said to.
+
+*Left,* each needing a key this host already knows, and none of them new:
+
+- An answer of many frames goes to the address the ask came from, which a member of a group can forge: about 270 bytes for
+  one. What would end it is the asker repeating something from the first frames before the rest is sent, which is a change
+  to both ends and costs each first ask of a large thing one more crossing.
+- The window against repeated frames is one for all hosts and is read through for each frame. One contact sending many
+  thousands of frames good for ten minutes makes every frame slower for as long.
+- Thirty-two probes a minute in others' names use up what is answered on the LAN.
+
+**Tests:** `pair_test`, `relay_test`, `serve_test`, `stream_test`, `live_lan`. Sabotage: `hello-*`, `probe-answered-for-anybody`,
+`relay-session-*`, `stranger-known-*`, `unopened-told-*`.

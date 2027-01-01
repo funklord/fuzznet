@@ -1062,9 +1062,52 @@ static void test_an_unopened_frame(void)
 	(void)fzn_node_run_once(&state, 1000);
 	ok(fzn_udp_recv_ready(sfd, got, sizeof(got), &got_len, NULL, NULL) == FZN_UDP_ERR_AGAIN,
 	   "a word that a frame did not open is answered with another, for good");
+	/* TOLD STILL, sec 2276, after a second's worth of rubbish of no known generation, which
+	 * names nobody; and four times a second at most, whoever put its name on them. */
+	{
+		const uint8_t rubbish[40] = { 0xEEu };
+		unsigned i, told = 0;
+
+		for (i = 0; i < FZN_NODE_NOTICES_A_SECOND + 4u; i++)
+			if (fzn_udp_send(sfd, &to_node, rubbish, sizeof(rubbish)) == FZN_UDP_OK)
+				(void)fzn_node_run_once(&state, 1000);
+		while (fzn_udp_recv_ready(sfd, got, sizeof(got), &got_len, NULL, NULL) == FZN_UDP_OK)
+			;
+		for (i = 0; i < 9u; i++) {
+			ok(fzn_node_seal_reply(&other, peer.sender, payload, sizeof(payload), 6u + i, 0u, &hash, &rng, &aead, frame,
+			                       sizeof(frame), &flen)
+			                   == 0
+			           && fzn_udp_send(sfd, &to_node, frame, flen) == FZN_UDP_OK,
+			   "fixture: more frames under other keys");
+			(void)fzn_node_run_once(&state, 1000);
+			told += fzn_udp_recv_ready(sfd, got, sizeof(got), &got_len, NULL, NULL) == FZN_UDP_OK;
+		}
+		ok(told > 0u, "rubbish that names nobody keeps every host here untold");
+		ok(told <= FZN_NODE_UNOPENED_A_SECOND, "whoever names a host in rubbish has it told without end");
+	}
 	fzn_node_serve_release(&state);
 	fzn_udp_close(ufd);
 	fzn_udp_close(sfd);
+}
+
+/* WHAT A STRANGER CAN DRAW FROM A NODE is not an answer to somebody it knows, sec 2276. */
+static void test_answers_known(void)
+{
+	static uint8_t frame[FZN_UDP_DATAGRAM_MAX] = { 1u };
+	size_t i;
+
+	ok(fzn_node_answers_known(frame, FZN_SEAL_OVERHEAD + 30u) && fzn_node_answers_known(frame, 1100u),
+	   "a frame under a pairing passes for a stranger's");
+	ok(!fzn_node_answers_known(frame, FZN_SEAL_OVERHEAD + 2u + FZN_AEAD_NONCE_LEN) && !fzn_node_answers_known(frame, FZN_SEAL_OVERHEAD)
+	           && !fzn_node_answers_known(frame, FZN_SEAL_OVERHEAD + FZN_NODE_PROBE_NONCE_LEN),
+	   "the word that a frame did not open, or a hello, passes for an answer to somebody known");
+	for (i = 0; i < 2u; i++) {
+		frame[0] = i ? 0xF9u : 0xFBu;
+		ok(!fzn_node_answers_known(frame, i ? 19u : 400u), "a notice of a generation, or a box, passes for an answer to somebody known");
+	}
+	frame[0] = 0xFAu;
+	ok(fzn_node_answers_known(frame, 60u) && !fzn_node_answers_known(NULL, 60u) && !fzn_node_answers_known(frame, 0u),
+	   "a session's frame passes for a stranger's");
 }
 
 int main(void)
@@ -1080,6 +1123,7 @@ int main(void)
 	test_wait_answering_own_fds();
 	test_an_unserved_frame();
 	test_an_unopened_frame();
+	test_answers_known();
 	printf("serve_test: %d checks, %d failure(s)\n", checks, failures);
 	return failures ? 1 : 0;
 }

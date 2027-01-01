@@ -41,6 +41,8 @@
 /* A SESSION RELAYED, sec 1045: its frames forwarded both ways while either end
  * keeps talking -- each frame forwarded moves its route's end this far on. */
 #define FZN_NODE_RELAY_SESSION_S 60u
+/* HOW LONG where a host said hello from is its own and nobody else's, sec 2276. */
+#define FZN_NODE_RELAY_ANOTHERS_S 120u
 #define FZN_NODE_RELAY_SESSIONS_MAX 32u
 
 typedef struct fzn_node_relay_route {

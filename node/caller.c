@@ -812,7 +812,7 @@ uint32_t fzn_caller_number(fzn_caller_t *caller)
 
 /* UNDER THE LASTING KEY, sec 2245, as it says nothing but where its sender is: one that a host
  * started again could not open would leave it not knowing that. */
-fzn_caller_err_t fzn_caller_hello(fzn_caller_t *caller, int fd, uint64_t expires_at)
+static fzn_caller_err_t hello_send(fzn_caller_t *caller, int fd, uint64_t expires_at, const uint8_t *asked, size_t len)
 {
 	uint8_t frame[FZN_UDP_DATAGRAM_MAX];
 	size_t frame_len = 0;
@@ -828,6 +828,8 @@ fzn_caller_err_t fzn_caller_hello(fzn_caller_t *caller, int fd, uint64_t expires
 	what.msg = caller->next_msg++;
 	what.chunks = 1;
 	what.kind = FZN_KIND_NOP;
+	what.payload = asked;
+	what.payload_len = (uint16_t)len;
 	what.hops = 0;
 	if (fzn_seal_build(frame, sizeof(frame), &frame_len, &what, caller->send_key,
 	                   caller->send_ckey, caller->hash, caller->rng, caller->aead)
@@ -836,4 +838,14 @@ fzn_caller_err_t fzn_caller_hello(fzn_caller_t *caller, int fd, uint64_t expires
 	return fzn_udp_send(fd, &caller->node, frame, frame_len) == FZN_UDP_OK
 	               ? FZN_CALLER_OK
 	               : FZN_CALLER_ERR_SEND;
+}
+
+fzn_caller_err_t fzn_caller_hello(fzn_caller_t *caller, int fd, uint64_t expires_at)
+{
+	return hello_send(caller, fd, expires_at, NULL, 0u);
+}
+
+fzn_caller_err_t fzn_caller_hello_asked(fzn_caller_t *caller, int fd, uint64_t expires_at, const uint8_t asked[8])
+{
+	return asked ? hello_send(caller, fd, expires_at, asked, 8u) : FZN_CALLER_ERR_MALFORMED;
 }

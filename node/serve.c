@@ -470,6 +470,60 @@ static void serve_fresh_ask(fzn_node_state_t *state, const fzn_node_peer_t *peer
 	send_reply(state, peer, from, opened, grant, sizeof(grant), 0);
 }
 
+/* WHETHER `who` MAY BE TOLD ONCE MORE THIS SECOND that a frame did not open. */
+static int may_be_told(fzn_node_state_t *state, const uint8_t who[FZN_PUBKEY_LEN], uint64_t now)
+{
+	struct fzn_node_untold *row = NULL;
+	size_t i;
+
+	for (i = 0; i < FZN_NODE_NOTICES_A_SECOND; i++) {
+		if (state->unopened[i].n && state->unopened[i].at == now && memcmp(state->unopened[i].sender, who, FZN_PUBKEY_LEN) == 0) {
+			row = &state->unopened[i];
+			break;
+		}
+		if (!row && (!state->unopened[i].n || state->unopened[i].at != now))
+			row = &state->unopened[i];
+	}
+	if (!row)
+		return 0;
+	if (i == FZN_NODE_NOTICES_A_SECOND) {
+		memcpy(row->sender, who, FZN_PUBKEY_LEN);
+		row->at = now;
+		row->n = 0;
+	}
+	return row->n++ < FZN_NODE_UNOPENED_A_SECOND;
+}
+
+/* WHETHER A HELLO IS TAKEN, sec 2276: one that answers a probe only where this node sent it. */
+static int hello_taken(const fzn_node_state_t *state, const fzn_opened_t *o)
+{
+	size_t i;
+
+	if (!o->payload_len)
+		return 1;
+	for (i = 0; o->payload_len == FZN_NODE_PROBE_NONCE_LEN && i < 2u; i++)
+		if (monotonic_ms() < state->probed[i].until_ms && memcmp(o->payload, state->probed[i].nonce, FZN_NODE_PROBE_NONCE_LEN) == 0)
+			return 1;
+	return 0;
+}
+
+void fzn_node_probe_sent(fzn_node_state_t *s, const uint8_t nonce[FZN_NODE_PROBE_NONCE_LEN])
+{
+	if (!s || !nonce)
+		return;
+	s->probed[1] = s->probed[0];
+	memcpy(s->probed[0].nonce, nonce, FZN_NODE_PROBE_NONCE_LEN);
+	s->probed[0].until_ms = monotonic_ms() + FZN_NODE_PROBE_ANSWER_MS;
+}
+
+int fzn_node_answers_known(const uint8_t *frame, size_t len)
+{
+	return frame && len
+	       && (frame[0] == FZN_SESSION_FRAME_MARK || frame[0] == FZN_VISIT_MARK || frame[0] == FZN_VISIT_OUTSIDE_MARK
+	           || (frame[0] < 0xF0u && len > FZN_SEAL_OVERHEAD + FZN_NODE_PROBE_NONCE_LEN
+	               && len != FZN_SEAL_OVERHEAD + 2u + FZN_AEAD_NONCE_LEN));
+}
+
 /* A PEER'S FRAME UNDER A KEY THIS NODE HAS NOT, sec 2245: having started again, most likely.
  * Told so under the lasting key, with the frame's nonce, by which the peer knows it for one
  * it sent; and a few a second at most, as anybody may name a peer in a frame of rubbish. */
@@ -489,13 +543,8 @@ static void fresh_unopened(fzn_node_state_t *state, const fzn_node_peer_t *peer,
 	/* ONCE A MESSAGE, by its first piece, which is also all the asker remembers. */
 	if (!state->fresh || !state->rng || fzn_seal_peek(frame, flen, &head) != FZN_SEAL_OK || head.index != 0u)
 		return;
-	if (state->notices_at != now) {
-		state->notices_at = now;
-		state->notices = 0;
-	}
-	if (state->notices >= FZN_NODE_NOTICES_A_SECOND)
+	if (!may_be_told(state, peer->sender, now))
 		return;
-	state->notices++;
 	said[0] = FZN_CMD_SESSION;
 	said[1] = FZN_SUBCMD_SESSION_FRESH_UNOPENED;
 	memcpy(said + 2, head.nonce, FZN_AEAD_NONCE_LEN);
@@ -810,6 +859,10 @@ static void serve_ready_datagram(fzn_node_state_t *state)
 	/* HEARD, whatever the frame asks (sec 1826). */
 	if (result != FZN_NODE_REMOTE_DROPPED && state->on_heard)
 		state->on_heard(state->on_heard_ctx, peer->sender);
+	if (result != FZN_NODE_REMOTE_DROPPED && opened.kind == FZN_KIND_NOP && !hello_taken(state, &opened)) {
+		state->asking_hops = 0;
+		return;
+	}
 	if (result != FZN_NODE_REMOTE_DROPPED && state->on_heard_at && !state->asking_hops)
 		state->on_heard_at(state->on_heard_ctx, peer->sender, &from);
 	/* A HELLO, sec 622: a NOP that opened says where its sender is, from

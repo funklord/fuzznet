@@ -257,6 +257,11 @@ fzn_caller_err_t fzn_caller_seal_as(fzn_caller_t *caller, const uint8_t *payload
  * where to send what it relays. Nothing answers it. */
 fzn_caller_err_t fzn_caller_hello(fzn_caller_t *caller, int fd, uint64_t expires_at);
 
+/* THE SAME IN ANSWER TO A LAN PROBE, sec 2276, whose random bytes `asked` it carries: of use
+ * only to the host that sent that probe. A probe names whom it likes, and an answer good for
+ * anybody was one to carry to that host from elsewhere, which then asked for this one there. */
+fzn_caller_err_t fzn_caller_hello_asked(fzn_caller_t *caller, int fd, uint64_t expires_at, const uint8_t asked[8]);
+
 /* Read the whole answer to `msg`, however many datagrams it takes. */
 fzn_caller_err_t fzn_caller_recv(fzn_caller_t *caller, uint32_t msg,
                                  uint8_t *reply, size_t reply_cap,
