@@ -115463,3 +115463,28 @@ been on origin/master has been shipped, whoever is known to have taken it, and a
 *Left:* somebody on the first build who had left the group since a week ago, and uses a code again, is told to use it again.
 
 **Tests:** `group_code_test`. Sabotage: `group-code-ask-first-form-unread`, `group-code-ask-later-form-unsaid`.
+
+## 2294. What was done once stays done, whatever the clock says, 2027-01-01 {#done-once}
+
+Status:  settled 2027-01-01
+Decides: done-once
+
+Five faults a hunt through the daemon's tables found, each a word remembered too little or too much.
+
+- **A machine turned off went off again at its next start.** Which turn-off it had obeyed was held in memory alone, and a
+  machine whose clock starts hours behind -- a flat battery -- finds yesterday's stamped after its own start. It went off under
+  whoever had switched it on, at every start. The request it obeyed last is now kept beside when it stopped, in
+  `hostup-stopped`; a file from before has none, and a build from before reads the two it knows.
+- **A machine whose way off is to sleep** was taken for one that never went, with an alarm, and was put to sleep again under
+  whoever opened it: waking after its own switching off is now as a start, and who woke it is found anew.
+- **Five refused suspensions hid every later one.** Of the rules other hosts suspended alone, a host took up five a walk and
+  counted those it refused, always the same first five: five made-up alarms of a stolen device kept a rule too heavy for the
+  estate running. What is written counts, 256 are judged a walk, and the next walk goes on where one stopped. One refused is
+  said once, and not every half minute.
+- **A name learned of somebody else while a host was asked** was marked as told to that host, which heard of it an hour late.
+- **A clock set back** set aside every kept copy under way for an hour, held off letting go of what was streamed, and kept two
+  of the alarms about a stolen device standing for as long as it had been ahead. A time later than now is now.
+
+*Left:* the last four are not pinned by a test.
+
+**Tests:** `live_hostup` p. Sabotage: `off-obeyed-at-each-start`, `login1-silent-loses-the-turn-off`.

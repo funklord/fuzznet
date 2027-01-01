@@ -14858,8 +14858,8 @@ SABOTAGES = [
 	(
 		"on-by-hand-outlives-the-off",
 		"node/daemon.c",
-		"\tif (on_since && (off_at > on_since || off_asked))\n",
-		"\tif (on_since && off_at > on_since)\n",
+		"\tif (on_since && (off_asked || (off_at > on_since && ",
+		"\tif (on_since && (0 || (off_at > on_since && ",
 		"a machine started by hand with its clock ahead is kept on through a turn-off; live_hostup p -- sec 1950",
 	),
 	(
@@ -36711,9 +36711,16 @@ SABOTAGES = [
 		"a bus that misses its two seconds once keeps an idle machine on for its whole idle time; records_test -- sec 2269",
 	),
 	(
+		"off-obeyed-at-each-start",
+		"node/daemon.c",
+		"\t\t\thostup_off_done_ms = strtoull(rest + 1, NULL, 10);\n",
+		"\t\t\t;\n",
+		"a machine whose clock starts hours behind goes off at every start; live_hostup p -- sec 2294",
+	),
+	(
 		"login1-silent-loses-the-turn-off",
 		"node/daemon.c",
-		"\t\t\toff_done_at = off_before;\n",
+		"\t\t\thostup_off_done_ms = off_before;\n",
 		"\t\t\t;\n",
 		"a machine turned off while its bus is slow stays on for good; live_hostup n -- sec 2269",
 	),

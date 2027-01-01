@@ -39,7 +39,8 @@
        (sec 666): the face is stopped, the other takes the face over, and R turned off is
        switched off by the store's start.conf -- hostup goes on whichever program serves
     p  R started again with its clock an hour ahead of A's, as a guest keeping local time is,
-       and turned off from A: switched off all the same (sec 1950)
+       and turned off from A: switched off all the same (sec 1950); on again two hours behind,
+       the turn-off it obeyed already is not obeyed again (sec 2294)
     q  two programs of A's machine on stores named apart, B joined now, both find R held and
        silent: one holds the claim `wake` and sends every packet, the other says it is another's
        and sends none; the one waking stopped, the other takes the claim and wakes R (sec 1947)
@@ -650,6 +651,23 @@ def main(argv):
 					time.sleep(0.5)
 				print("livecheck: p: R's clock an hour ahead of A's, turned off from A, it switched off in %.0f s"
 				      % (time.monotonic() - began))
+				# AND SWITCHED ON WITH ITS CLOCK TWO HOURS BEHIND, sec 2294: that turn-off, obeyed
+				# already, is stamped after this start, and is not obeyed again.
+				started.pop("r").stop()
+				os.unlink(r_off)
+				os.environ["FZN_MACHINE_ID"] = "live-hostup-r"
+				started["r"] = daemon(run, "r8", dirs["r"], socks["r"], fake="-7200s",
+				                      extra=["--udp-port=" + port["r"]])
+				polled("r", "status", lambda g: g.startswith("ok "), "not answering", 30.0)
+				began = time.monotonic()
+				while time.monotonic() - began < 30.0:
+					if os.path.exists(r_off):
+						raise failed("p: R, switched on with its clock behind, went off for a turn-off it had obeyed")
+					time.sleep(0.5)
+				if "caught up: switched on by hand" not in started["r"].log():
+					raise failed("p: R, its clock behind, did not say how it was switched on: %r"
+					             % [l[-200:] for l in started["r"].log().splitlines() if "node/hostup" in l][-6:])
+				print("livecheck: p: R on again with its clock two hours behind: the turn-off it obeyed is not obeyed again")
 			# q: TWO PROGRAMS OF A's MACHINE, stores named apart (sec 1950), both finding R held and
 			# silent at once: one sends the wakes, the other says the claim is another's (sec 1947);
 			# the one waking stopped, the other takes the claim and wakes. B joins only now, so no

@@ -15162,6 +15162,10 @@ static void woken_for_one(void *ctx, const fzn_node_hostup_hold_t *h)
  * the daemon stops and as it runs --switch-off, read once at start. An `on`
  * made since then woke it or came while it ran; one before it did not. */
 static uint64_t hostup_stopped_ms, hostup_stopped_next_ms;
+/* THE TURN-OFF THIS HOST OBEYED LAST, its request's own stamp, kept beside it: a machine whose
+ * clock was hours behind as it started took the one of yesterday for newer than its start, and
+ * went off under whoever had switched it on, at every start (sec 2294). */
+static uint64_t hostup_off_done_ms;
 static int hostup_stopped_read;
 
 static void hostup_stopped_path(char *out, size_t cap)
@@ -15172,7 +15176,7 @@ static void hostup_stopped_path(char *out, size_t cap)
 
 static void hostup_stopped_load(void)
 {
-	char path[4200], text[32] = "";
+	char path[4200], text[72] = "";
 	FILE *f;
 
 	hostup_stopped_read = 1;
@@ -15185,7 +15189,9 @@ static void hostup_stopped_load(void)
 		hostup_stopped_ms = strtoull(text, &rest, 10);
 		/* AND WHEN ITS CLOCK WAS SET TO WAKE IT, where it was. */
 		if (rest && *rest == ' ')
-			hostup_stopped_next_ms = strtoull(rest + 1, NULL, 10);
+			hostup_stopped_next_ms = strtoull(rest + 1, &rest, 10);
+		if (rest && *rest == ' ')
+			hostup_off_done_ms = strtoull(rest + 1, NULL, 10);
 	}
 	fclose(f);
 }
@@ -15195,11 +15201,16 @@ static void hostup_stopped_save(uint64_t now, uint64_t next)
 	char path[4200], fresh[4300];
 	FILE *f;
 
+	/* HELD HERE TOO: what only sleeps runs on with it (sec 2294). */
+	if (now) {
+		hostup_stopped_ms = now;
+		hostup_stopped_next_ms = next;
+	}
 	hostup_stopped_path(path, sizeof(path));
 	if (!path[0] || !now || snprintf(fresh, sizeof(fresh), "%s.new", path) >= (int)sizeof(fresh)
 	    || !(f = store_file_new(fresh)))
 		return;
-	(void)fprintf(f, "%llu %llu\n", (unsigned long long)now, (unsigned long long)next);
+	(void)fprintf(f, "%llu %llu %llu\n", (unsigned long long)now, (unsigned long long)next, (unsigned long long)hostup_off_done_ms);
 	if (fclose(f) == 0)
 		(void)store_file_moved(fresh, path);
 }
@@ -15337,7 +15348,7 @@ static void hostup_idle(uint64_t now)
 	fzn_setting_rank_t rank;
 	fzn_node_hostup_state_t st;
 	uint64_t idle_s = 0, off_at = 0, on_at = 0, last_off = 0;
-	static uint64_t off_done_at, off_unable_at, on_since, by_hand, off_at_caught;
+	static uint64_t off_unable_at, on_since, by_hand, off_at_caught;
 	static int off_caught;
 	static int on_decided;
 	int status, off_asked, off_now, woken, held;
@@ -15345,7 +15356,7 @@ static void hostup_idle(uint64_t now)
 	/* AWAKE AGAIN IS AS A START, sec 2214, for a turn-off sent meanwhile. */
 	const uint64_t back_at = node_idle.woke ? node_idle.woke : node_idle.started;
 	static uint64_t woke_seen, off_known;
-	static int off_slept;
+	static int off_slept, went_off;
 	static uint64_t unsaid_ms, off_before;
 	static unsigned off_tries;
 	char by[256];
@@ -15418,6 +15429,9 @@ static void hostup_idle(uint64_t now)
 		woke_seen = node_idle.woke;
 		off_caught = 0;
 		off_slept = 1;
+		/* THIS PROGRAM PUT IT TO SLEEP, sec 2294, where that is what switching it off does:
+		 * whoever opens it is found as at a start, and so it is not put to sleep under them. */
+		went_off = switch_off_ran_ms && node_idle.woke >= switch_off_ran_ms;
 	}
 	if (node_idle.caught_up && !off_caught) {
 		/* TURNED OFF WHILE IT SLEPT, and opened since: obeyed now it went off under whoever
@@ -15425,15 +15439,17 @@ static void hostup_idle(uint64_t now)
 		if (off_slept && off_at > off_known && off_at < back_at) {
 			say(FZN_ENTRY_NOTE, "node/hostup", "turned off while this machine slept, and awake since: it is not switched "
 			    "off for that now");
-			on_decided = 0;
+			went_off = 1;
 		}
+		if (went_off)
+			on_decided = went_off = 0;
 		off_at_caught = off_at;
 		off_caught = 1;
 		off_slept = 0;
 	}
 	if (off_caught)
 		off_known = off_at;
-	off_asked = off_at > off_done_at && node_idle.started
+	off_asked = off_at > hostup_off_done_ms && node_idle.started
 	            && (off_at >= back_at || (off_caught && off_at > off_at_caught));
 	/* ONE PROGRAM OF THE MACHINE DECIDES, sec 1943: the claim's, taken by the first with a way
 	 * off and something to act on, and kept; another does nothing, and uses nothing up. */
@@ -15450,8 +15466,8 @@ static void hostup_idle(uint64_t now)
 	 * stopped, or it started near the time its own clock was set for. */
 	woke_at = fzn_node_hostup_woken(&node_hostup, node_hostup.self);
 	woken = woke_at > last_off
-	        || (hostup_stopped_next_ms && node_idle.started + 600000u >= hostup_stopped_next_ms
-	            && node_idle.started <= hostup_stopped_next_ms + 900000u);
+	        || (hostup_stopped_next_ms && back_at + 600000u >= hostup_stopped_next_ms
+	            && back_at <= hostup_stopped_next_ms + 900000u);
 	if (by_hand && on_since == by_hand && woken) {
 		say(FZN_ENTRY_NOTE, "node/hostup", "woken by the estate, not switched on by hand: its holds rule it");
 		on_since = by_hand = 0;
@@ -15484,8 +15500,9 @@ static void hostup_idle(uint64_t now)
 	if (node_idle.caught_up && on_at > last_off && on_at > on_since)
 		on_since = on_at;
 	/* AN OFF ENDS IT, one asked since this start by the rule above too: on by hand is dated by
-	 * this host's clock, a turn-off by its writer's (sec 1950). */
-	if (on_since && (off_at > on_since || off_asked))
+	 * this host's clock, a turn-off by its writer's (sec 1950) -- but not one obeyed before it
+	 * was switched on, which a clock behind takes for newer (sec 2294). */
+	if (on_since && (off_asked || (off_at > on_since && !(on_since == by_hand && off_at <= hostup_off_done_ms))))
 		on_since = 0;
 	/* TURNED OFF: once, now, when nothing holds it -- a request, never a
 	 * hold of its own, so it never switches the machine off later at a
@@ -15493,8 +15510,8 @@ static void hostup_idle(uint64_t now)
 	off_now = 0;
 	if (off_asked && node_idle.caught_up && !on_since
 	    && (!unsaid_ms || now < unsaid_ms || now - unsaid_ms >= LOGIN1_AGAIN_MS)) {
-		off_before = off_done_at;
-		off_done_at = off_at;
+		off_before = hostup_off_done_ms;
+		hostup_off_done_ms = off_at;
 		if (st.holding)
 			say(FZN_ENTRY_NOTE, "node/hostup", "turned off while %zu hold(s) stand: kept up for them",
 			    st.holding);
@@ -15554,7 +15571,7 @@ static void hostup_idle(uint64_t now)
 		unsaid_ms = now;
 		fzn_node_idle_unsaid(&node_idle, now, idle_s * 1000u, LOGIN1_AGAIN_MS);
 		if (off_now && ++off_tries < LOGIN1_OFF_TRIES) {
-			off_done_at = off_before;
+			hostup_off_done_ms = off_before;
 		} else if (off_now) {
 			off_tries = 0;
 			say(FZN_ENTRY_WARNING, "node/hostup", "turned off, and not switched off: the system bus answered none of %u askings",
@@ -16827,7 +16844,7 @@ static void hostup_alarms(uint64_t now)
 	/* STILL UP after switching itself off, and held by nothing since. */
 	if (switch_off_ran_ms && now > switch_off_ran_ms
 	    && now - switch_off_ran_ms >= FZN_TUNE("SWITCH_OFF_ALARM_MS", FZND_SWITCH_OFF_ALARM_MS, 86400000u)
-	    && node_idle.since <= switch_off_ran_ms)
+	    && node_idle.since <= switch_off_ran_ms && node_idle.woke < switch_off_ran_ms)
 		fzn_node_alarms_pass_say("fzn.hostup.switch-off", FZN_NODE_ALARM_ERROR,
 		                         "this machine ran --switch-off %llu min ago and is still running",
 		                         (unsigned long long)((now - switch_off_ran_ms) / 60000u));
@@ -16996,6 +17013,8 @@ static void wave1_alarms(uint64_t now)
 			fzn_contact_t c;
 			char subject[48];
 
+			if (told_fights[i].at > wall_clock())
+				told_fights[i].at = wall_clock();
 			if (!told_fights[i].at || told_fights[i].at + FZND_TOLD_FIGHT_S < wall_clock())
 				continue;
 			if (fzn_contact_get(node_apply.store, told_fights[i].contact, &c) != FZN_CONTACT_OK)
@@ -17021,6 +17040,8 @@ static void wave1_alarms(uint64_t now)
 			fzn_contact_t c;
 			char subject[48];
 
+			if (told_lines[i].at > wall_clock())
+				told_lines[i].at = wall_clock();
 			if (!told_lines[i].at || told_lines[i].at + FZND_TOLD_LINES_S < wall_clock())
 				continue;
 			(void)snprintf(subject, sizeof(subject), "fzn.messages.taken-out.%.2x%.2x%.2x%.2x", told_lines[i].key[0],
@@ -37691,6 +37712,7 @@ static void group_names_answered(const uint8_t id[FZN_GROUP_ID_LEN], const uint8
 	static fzn_contact_device_t mine;
 	fzn_group_t *const g = group_room(&g_room);
 	struct names_taking w = { g, mine.owner, 0, 0 };
+	const uint64_t knew = person_names.gen;
 	struct names_asked *a;
 	int more = 0;
 
@@ -37701,8 +37723,10 @@ static void group_names_answered(const uint8_t id[FZN_GROUP_ID_LEN], const uint8
 		return;
 	names_taken_say(&w, id, host);
 	if ((a = names_asked_of(host, id, 0)) != NULL) {
-		/* WHAT CAME FROM IT IS NOT NEWS TO IT; and the rest are asked for in the next round. */
-		a->gen = person_names.gen;
+		/* WHAT CAME FROM IT IS NOT NEWS TO IT, unless more was learned of others since it was
+		 * asked, which it has not been told (sec 2294); and the rest are asked for in the next round. */
+		if (a->gen == knew)
+			a->gen = person_names.gen;
 		if (more && w.taken)
 			a->at_ms = 0;
 	}
@@ -47331,6 +47355,11 @@ static void keep_begun_tick(uint64_t now)
 				k->since = kept_copies.moved = now;
 				k->dry = 0;
 			}
+			/* THE CLOCK SET BACK since, and neither is later than now (sec 2294). */
+			if (k->since > now)
+				k->since = now;
+			if (kept_copies.moved > now)
+				kept_copies.moved = now;
 			/* STANDING STILL IS NOT WAITING ITS TURN: one asked for that nobody has,
 			 * or none of them moving. */
 			if (now - k->since < stall || (!k->dry && now - kept_copies.moved < stall)) {
@@ -47514,6 +47543,8 @@ static void keep_tick(void)
 	const int sweep = now >= kept_copies.swept + (node_catalog.changed != kept_copies.swept_changed ? 1u : KEEP_EVERY_S);
 	unsigned classes;
 
+	if (kept_copies.swept > now)
+		kept_copies.swept = now;
 	/* EVERY FEW SECONDS, at once when the catalogue has changed -- a file
 	 * catalogued is looked at as it arrives -- or a fetch has ended, and each
 	 * pass while the catalogue is walked. */
@@ -68515,6 +68546,7 @@ static void rule_taken_out(void *ctx, const fzn_retain_rule_t *rule)
  * is told, `fzn.rule.untaken.ID.HOST`, naming the device and the rule. Never taken up: a rule kept
  * running, or one that lets go as this host holds it. */
 #define RULE_UNTAKEN_MAX 16u
+#define RULE_JUDGED_MAX 256u
 struct rule_heard {
 	uint8_t id[FZN_RULE_ID_LEN];
 	uint8_t host[FZN_NODE_ALARM_ID_LEN];
@@ -68566,10 +68598,14 @@ static void rule_adopt(const struct rule_force *force, size_t n_force, const fzn
 {
 	struct rule_adopt a = { NULL, 0, 0 };
 	fzn_setting_rank_t rank;
-	size_t i, j, k, tried = 0;
+	static struct rule_heard before[RULE_UNTAKEN_MAX];
+	static size_t from;
+	const size_t n_before = rule_untaken_n;
+	size_t i, j, k, at, tried = 0, judged = 0;
 	int may;
 
 	(void)fzn_node_alarms_each(&node_alarms, rule_adopt_one, &a);
+	memcpy(before, rule_untaken, sizeof(before));
 	rule_untaken_n = 0;
 	/* A RESUME'S NOTES GO with the alarms they name: one no longer at ERROR with that since has
 	 * been said again since the resume, and what it says from now is newer than it. */
@@ -68590,8 +68626,11 @@ static void rule_adopt(const struct rule_force *force, size_t n_force, const fzn
 	}
 	may = contact_id && node_settings.estate
 	      && fzn_node_apply_rank(&node_apply, contact_id->pubkey, FZN_SCOPE_ESTATE, node_settings.estate, &rank) == 1;
-	for (i = 0; i < a.n && tried < 5u; i++) {
-		const struct rule_heard *h = &a.rows[i];
+	/* FIVE WRITTEN A WALK, and RULE_JUDGED_MAX judged, the next walk going on where this one
+	 * stopped: a refused one counted as written, and five of a stolen device's, made up, hid
+	 * every later one for good (sec 2294). */
+	for (at = 0; at < a.n && tried < 5u && judged < RULE_JUDGED_MAX; at++) {
+		const struct rule_heard *h = &a.rows[i = (from + at) % a.n];
 		const fzn_rule_load_row_t *row;
 		fzn_rule_measured_t own;
 		char hex[FZN_RULE_ID_HEX + 1u], key[sizeof(RULE_SUSPENDED_KEY) + FZN_RULE_ID_HEX], why[48];
@@ -68625,9 +68664,14 @@ static void rule_adopt(const struct rule_force *force, size_t n_force, const fzn
 		row = fzn_rule_load_get(&rule_load, h->id);
 		if (row)
 			fzn_rule_budget_measure(row, wall_clock(), &own);
-		tried++;
+		judged++;
 		if (!fzn_rule_budget_confirms(row ? &own : NULL, budget, others)) {
-			say(FZN_ENTRY_WARNING, "node/rule-budget", "%02x%02x%02x%02x suspended the rule %s alone for its load, "
+			for (k = 0; k < n_before; k++)
+				if (before[k].since == h->since && !memcmp(before[k].id, h->id, FZN_RULE_ID_LEN)
+				    && !memcmp(before[k].host, h->host, FZN_NODE_ALARM_ID_LEN))
+					break;
+			/* SAID ONCE, and not at each walk while it stands. */
+			say(k < n_before ? FZN_ENTRY_TRACE : FZN_ENTRY_WARNING, "node/rule-budget", "%02x%02x%02x%02x suspended the rule %s alone for its load, "
 			    "and this host does not take it up for the estate: the rule is %s here in its own day, and no other "
 			    "host says it heavy; it runs on, and the person is told: %s", h->host[0], h->host[1], h->host[2],
 			    h->host[3], hex, row ? "within its budget" : "not counted", h->text);
@@ -68635,6 +68679,7 @@ static void rule_adopt(const struct rule_force *force, size_t n_force, const fzn
 				rule_untaken[rule_untaken_n++] = *h;
 			continue;
 		}
+		tried++;
 		(void)snprintf(why, sizeof(why), "auto by %02x%02x%02x%02x", h->host[0], h->host[1], h->host[2], h->host[3]);
 		(void)snprintf(key, sizeof(key), RULE_SUSPENDED_KEY "%s", hex);
 		if (fzn_node_settings_write_now(&node_settings, FZN_SCOPE_ESTATE, node_settings.estate, (const uint8_t *)key,
@@ -68651,6 +68696,7 @@ static void rule_adopt(const struct rule_force *force, size_t n_force, const fzn
 		    "it there alone for its load and this host %s: %s", hex, h->host[0], h->host[1], h->host[2], h->host[3],
 		    others ? "hears another host say it heavy" : "finds it past its budget in its own day", h->text);
 	}
+	from = a.n ? (from + at) % a.n : 0u;
 	free(a.rows);
 }
 
