@@ -394,6 +394,10 @@ typedef enum fzn_rpc_line_state {
 	                                   out sent it, not they (fuzznet sec 2062) */
 } fzn_rpc_line_state_t;
 
+/* NOT SAID BY WHOM IT NAMES, sec 2295: a line of these states is from a device its person took
+ * out. A vote, a poll's end, a reaction or an edit in one is passed over by whoever counts them. */
+#define FZN_RPC_LINE_NOT_THEIRS(state) ((state) == FZN_RPC_LINE_TAKEN_OUT || (state) == FZN_RPC_LINE_DISOWNED)
+
 
 #define FZN_RPC_LOG_LINE_MAX 240 /* matches daemon/log_retention.c's own per-line truncation
                                  budget (a 20-digit seq prefix + a space eat a fixed ~21

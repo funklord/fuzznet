@@ -20078,7 +20078,9 @@ void fzn_rpc_line_people_release(fzn_rpc_line_people_t *p) {
 static int reaction_seen(fzn_rpc_line_people_t *out, size_t *room, const fzn_rpc_inbox_entry_t *e, const uint8_t id[16]) {
 	uint8_t to[16];
 	size_t at = 0, len = 0;
-	if (!fzn_message_reaction_parse(e->text, e->text_len, to, &at, &len) || memcmp(to, id, 16) != 0) return 1;
+	if (FZN_RPC_LINE_NOT_THEIRS(e->state) || !fzn_message_reaction_parse(e->text, e->text_len, to, &at, &len) ||
+	    memcmp(to, id, 16) != 0)
+		return 1;
 	for (size_t i = 0; i < out->reaction_count; i++) {
 		const fzn_rpc_line_reaction_t *r = &out->reactions[i];
 		if (r->self == (e->outgoing ? 1 : 0) &&
@@ -20247,6 +20249,8 @@ struct polling {
 static int poll_said_keep(struct polling *p, const fzn_rpc_inbox_entry_t *e, const uint8_t id[16]) {
 	uint8_t of[16];
 	uint32_t choices = 0;
+	/* FROM A DEVICE TAKEN OUT: a stolen phone answered, or ended, its owner's poll for good. */
+	if (FZN_RPC_LINE_NOT_THEIRS(e->state)) return 1;
 	const int end = fzn_message_poll_end_parse(e->text, e->text_len, of);
 	if ((!end && !fzn_message_vote_parse(e->text, e->text_len, of, &choices)) || memcmp(of, id, 16) != 0) return 1;
 	if (p->n == p->room) {

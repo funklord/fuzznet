@@ -830,6 +830,9 @@ static void gather(const QVector<const fzn_rpc_inbox_entry_t *> &oldest_first, a
 	for (const fzn_rpc_inbox_entry_t *l : oldest_first) {
 		QByteArray to, reaction;
 
+		/* WHAT A DEVICE TAKEN OUT SAID OF OTHER LINES is not its person's word, sec 2295. */
+		if (FZN_RPC_LINE_NOT_THEIRS(l->state) && fzn_message_folded(l->text, l->text_len))
+			continue;
 		/* AN EDIT, sec 1783: the newest standing; its line is told after. */
 		if (edit_of(l, &to, &reaction)) {
 			a->edits[to + writer_of(l, a->group)] = { reaction, l->stime };

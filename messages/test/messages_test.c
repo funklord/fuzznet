@@ -6248,6 +6248,12 @@ static void test_a_line_pinned(void)
 	                      == FZN_MESSAGES_OK
 	              && written && pinned_is(&A, X, FZN_MESSAGE_IN, 1u),
 	      "a word of a time not come yet pinned a line");
+	/* FROM A DEVICE OF THIS USER'S TAKEN OUT, sec 2295, told back by the contact: marked so
+	 * before it is kept, and not their word. */
+	clock_ms += 1000u;
+	CHECK(mark(&A, X, FZN_MESSAGE_OUT, 20u, FZN_MESSAGE_TAKEN_OUT) && write_pin(&A, X, FZN_MESSAGE_OUT, 20u, 2u)
+	              && pinned_is(&A, X, FZN_MESSAGE_IN, 1u),
+	      "a device taken out pinned a line");
 	/* ONE BEFORE ITS LINE, sought in vain till the line is here. */
 	clock_ms += 1000u;
 	CHECK(write_pin(&A, X, FZN_MESSAGE_IN, 7u, 8u) && pinned_is(&A, X, 0u, 0u) && pinned_is(&A, X, 0u, 0u),

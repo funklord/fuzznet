@@ -3963,6 +3963,41 @@ static void line_onto(struct bscript *s, size_t i, uint8_t first, uint8_t group,
 	framed(s, i, m, n);
 }
 
+/* WHAT A DEVICE TAKEN OUT SAID OF A POLL OR A LINE, sec 2295, is not its person's word: this
+ * user's stolen phone votes and carol's, disowned, ends the poll; dave's own vote counts, and
+ * of the reactions dave's alone. */
+static void test_a_device_taken_out_answers_no_poll(void)
+{
+#define THE_POLL "54545454545454545454545454545454"
+	static struct bscript votes, marks;
+	fzn_rpc_line_people_t people;
+	fzn_rpc_poll_t poll;
+	const uint8_t id[16] = { 0x54, 0x54, 0x54, 0x54, 0x54, 0x54, 0x54, 0x54, 0x54, 0x54, 0x54, 0x54, 0x54, 0x54, 0x54, 0x54 };
+
+	line_onto(&votes, 0, 0x01, 1, 1, FZN_RPC_LINE_TAKEN_OUT, "team", "", "fzn:vote/" THE_POLL " 1");
+	line_onto(&votes, 0, 0x02, 1, 0, FZN_RPC_LINE_DISOWNED, "team", "carol", "fzn:poll-end/" THE_POLL);
+	line_onto(&votes, 0, 0x03, 1, 0, 0, "team", "dave", "fzn:vote/" THE_POLL " 2");
+	line_onto(&votes, 0, 0xab, 1, 0, 0, "team", "carol", "fzn:poll/one Lunch?\nPizza\nSushi");
+	place_onto(&votes, 0, 2, 0, 0, 0, 0);
+	status_onto(&votes, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &votes);
+	CHECK(fzn_rpc_poll(&c, "@team", 5, id, &poll) == FZN_RPC_OK && !poll.ended && poll.votes[0] == 0 && poll.votes[1] == 1
+	              && poll.voter_count == 1 && strcmp(poll.voters[0].name, "dave") == 0,
+	      "a device taken out voted in a poll, or ended it");
+	fzn_rpc_poll_release(&poll);
+	line_onto(&marks, 0, 0x01, 1, 1, FZN_RPC_LINE_TAKEN_OUT, "team", "", "fzn:react/" THE_POLL " no");
+	line_onto(&marks, 0, 0x03, 1, 0, 0, "team", "dave", "fzn:react/" THE_POLL " yes");
+	line_onto(&marks, 0, 0xab, 1, 0, 0, "team", "carol", "lunch at one");
+	place_onto(&marks, 0, 2, 0, 0, 0, 0);
+	status_onto(&marks, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &marks);
+	CHECK(fzn_rpc_line_people(&c, "@team", 5, id, &people) == FZN_RPC_OK && people.reaction_count == 1
+	              && strcmp(people.reactions[0].name, "dave") == 0,
+	      "a device taken out reacted to a line");
+	fzn_rpc_line_people_release(&people);
+#undef THE_POLL
+}
+
 /* A CONVERSATION'S LINES IN BINARY, sec 1159: asked by key as
  * FZN_CMD_MESSAGES lines, a row each read into an inbox entry with its
  * name, id, mark and times in seconds; a group's line left out as the text
@@ -10427,6 +10462,7 @@ int main(void)
 	test_catalog_calls();
 	test_deliveries_in_binary();
 	test_lines_after_a_place();
+	test_a_device_taken_out_answers_no_poll();
 	test_roster_in_binary();
 	test_transfers_in_binary();
 	test_siblings_in_binary();

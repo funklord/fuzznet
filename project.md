@@ -115488,3 +115488,19 @@ Five faults a hunt through the daemon's tables found, each a word remembered too
 *Left:* the last four are not pinned by a test.
 
 **Tests:** `live_hostup` p. Sabotage: `off-obeyed-at-each-start`, `login1-silent-loses-the-turn-off`.
+
+## 2295. A stolen phone answers no poll, 2027-01-01 {#taken-out-says-nothing-of-lines}
+
+Status:  settled 2027-01-01
+Decides: taken-out-says-nothing-of-lines
+
+A line sent from a device its person took out is marked (secs 2043, 2062) and shown as not theirs, but what such a line said of
+*other* lines counted: a vote, and the end of a poll, which is for good; a reaction; an edit, in the conversation as it is drawn;
+and, in the store of the person's own devices, which line is pinned and how long lines stay. fuzzypickles found the polls in
+reading. None of it is heard now: `FZN_RPC_LINE_NOT_THEIRS` in `local/rpc_types.h` is the one question, asked by
+`fzn_rpc_poll`, `fzn_rpc_line_people` and the conversation view, and a client that gathers the lines itself asks it too.
+
+*Left:* a contact's device disowned after it pinned a line, or said how long lines stay: that stands at the others until
+somebody says otherwise, as anybody in the conversation can.
+
+**Tests:** `rpc_test`, `messages_test`, `conversation_view_test`. Sabotage: `taken-out-*`.

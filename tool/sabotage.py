@@ -16377,8 +16377,8 @@ SABOTAGES = [
 	(
 		"fade-word-far-ahead-stands",
 		"messages/messages.c",
-		"\tif (s->direction == FZN_MESSAGE_IN && s->stime > m->now() + FZN_MESSAGE_AHEAD_MAX_MS)\n\t\treturn 1;\n\t(void)fading_load",
-		"\tif (0)\n\t\treturn 1;\n\t(void)fading_load",
+		"\tif (s->direction == FZN_MESSAGE_IN && s->stime > m->now() + FZN_MESSAGE_AHEAD_MAX_MS)\n\t\treturn 1;\n\tif (not_theirs(m, s))\n\t\treturn 1;\n\t(void)fading_load",
+		"\tif (0)\n\t\treturn 1;\n\tif (not_theirs(m, s))\n\t\treturn 1;\n\t(void)fading_load",
 		"a word of how long lines stay stamped years ahead stands over every later one; messages_test -- sec 2203",
 	),
 	(
@@ -36718,6 +36718,34 @@ SABOTAGES = [
 		"a machine whose clock starts hours behind goes off at every start; live_hostup p -- sec 2294",
 	),
 	(
+		"taken-out-votes",
+		"local/rpc.c",
+		"\tif (FZN_RPC_LINE_NOT_THEIRS(e->state)) return 1;\n",
+		"",
+		"a stolen phone votes in its owner's polls and ends them: rpc_test -- sec 2295",
+	),
+	(
+		"taken-out-reacts",
+		"local/rpc.c",
+		"\tif (FZN_RPC_LINE_NOT_THEIRS(e->state) || !fzn_message_reaction_parse(",
+		"\tif (!fzn_message_reaction_parse(",
+		"a stolen phone's reaction is said as its owner's: rpc_test -- sec 2295",
+	),
+	(
+		"taken-out-counted-in-a-view",
+		"gui/conversation_view.cpp",
+		"\t\tif (FZN_RPC_LINE_NOT_THEIRS(l->state) && fzn_message_folded(",
+		"\t\tif (0 && fzn_message_folded(",
+		"the conversation counts a stolen phone's vote: conversation_view_test -- sec 2295",
+	),
+	(
+		"taken-out-pins",
+		"messages/messages.c",
+		"\tif (not_theirs(m, s))\n\t\treturn 1;\n\t(void)pinned_load(",
+		"\t(void)pinned_load(",
+		"a stolen phone pins a line for everybody: messages_test -- sec 2295",
+	),
+	(
 		"login1-silent-loses-the-turn-off",
 		"node/daemon.c",
 		"\t\t\thostup_off_done_ms = off_before;\n",
@@ -37203,8 +37231,8 @@ SABOTAGES = [
 	(
 		"pin-of-a-time-to-come",
 		"messages/messages.c",
-		"if (s->direction == FZN_MESSAGE_IN && s->stime > m->now() + FZN_MESSAGE_AHEAD_MAX_MS)\n\t\treturn 1;\n\t(void)pinned_load",
-		"if (0)\n\t\treturn 1;\n\t(void)pinned_load",
+		"if (s->direction == FZN_MESSAGE_IN && s->stime > m->now() + FZN_MESSAGE_AHEAD_MAX_MS)\n\t\treturn 1;\n\tif (not_theirs(m, s))\n\t\treturn 1;\n\t(void)pinned_load",
+		"if (0)\n\t\treturn 1;\n\tif (not_theirs(m, s))\n\t\treturn 1;\n\t(void)pinned_load",
 		"a line pinned with a stamp years ahead stays pinned whatever anybody says; messages_test -- sec 2277",
 	),
 	(

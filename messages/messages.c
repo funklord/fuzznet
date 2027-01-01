@@ -8075,6 +8075,15 @@ static int fading_save(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY
 	       && m->store->save(m->store->ctx, FZN_PERSIST_MESSAGE_LETGO, row, b, len);
 }
 
+/* FROM A DEVICE ITS PERSON TOOK OUT, marked so before it is kept (sec 2043): what it says of the
+ * conversation is not their word, sec 2295. */
+static int not_theirs(const fzn_messages_t *m, const struct stored *s)
+{
+	const uint8_t state = (uint8_t)fzn_messages_state(m, s->contact, s->direction, s->id);
+
+	return state == FZN_MESSAGE_TAKEN_OUT || state == FZN_MESSAGE_DISOWNED;
+}
+
 /* WHAT A SIDE SAYS of how long lines stay, by a line, kept once it is read: the last
  * by its writer's stamp, however late it comes. */
 static int fade_heard(const fzn_messages_t *m, const struct stored *s)
@@ -8088,6 +8097,8 @@ static int fade_heard(const fzn_messages_t *m, const struct stored *s)
 	 * one far ahead -- a clock years off, or a group's line sealed in an admin's name --
 	 * would stand over every later word. */
 	if (s->direction == FZN_MESSAGE_IN && s->stime > m->now() + FZN_MESSAGE_AHEAD_MAX_MS)
+		return 1;
+	if (not_theirs(m, s))
 		return 1;
 	(void)fading_load(m, s->contact, &f);
 	if (s->stime <= (s->direction == FZN_MESSAGE_OUT ? f.ours_at : f.theirs_at))
@@ -8176,6 +8187,8 @@ static int pin_heard(const fzn_messages_t *m, const struct stored *s)
 	/* ONE OF A TIME NOT COME YET would stand over every later word, as with how long lines
 	 * stay (sec 2203). */
 	if (s->direction == FZN_MESSAGE_IN && s->stime > m->now() + FZN_MESSAGE_AHEAD_MAX_MS)
+		return 1;
+	if (not_theirs(m, s))
 		return 1;
 	(void)pinned_load(m, s->contact, &p);
 	if (s->stime < p.at || (s->stime == p.at && memcmp(s->id, p.word, FZN_MESSAGE_ID_LEN) <= 0))
@@ -9419,7 +9432,8 @@ int fzn_messages_line_now(const fzn_messages_t *m, const uint8_t contact[FZN_PUB
 		if (!s.opened || !fzn_message_edit_parse((const char *)s.text, s.text_len, named, &at)
 		    || (memcmp(named, own, FZN_MESSAGE_ID_LEN) != 0
 		        && (!has_shared || memcmp(named, shared, FZN_MESSAGE_ID_LEN) != 0))
-		    || (same && !same(ctx, contact, own, e.id)) || head + s.text_len - at > FZN_MESSAGE_TEXT_MAX)
+		    || (same && !same(ctx, contact, own, e.id)) || head + s.text_len - at > FZN_MESSAGE_TEXT_MAX
+		    || not_theirs(m, &s))
 			continue;
 		memcpy(text + head, s.text + at, s.text_len - at);
 		*len = head + s.text_len - at;

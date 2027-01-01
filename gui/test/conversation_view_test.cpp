@@ -988,12 +988,17 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	 * user has voted; at 7 bob has said it over, which is not his to say; at 8 anna has,
 	 * and bob votes after. */
 	if (crew_on >= 5 && crew_on <= 8 && !strcmp(line, "list message @crew 0")) {
-		char more[1200] = "";
-		int n = 7;
+		char more[1600] = "";
+		int n = 9;
 
+		/* FROM DEVICES TAKEN OUT, sec 2295: this user's stolen phone votes, and anna's, disowned
+		 * since, ends the poll. Neither counts. */
+		snprintf(more, sizeof more,
+		         BOB ",@crew,%032d,out,taken-out,1700005996000,1700005996000,1,fzn:vote/" ID1 "%%201 "
+		         BOB ",@crew:anna,%032d,in,disowned,1700005995000,1700005995000,1,fzn:poll-end/" ID1 " ", 80, 79);
 		if (crew_on >= 8) {
 			n += 2;
-			snprintf(more, sizeof more,
+			snprintf(more + strlen(more), sizeof more - strlen(more),
 			         BOB ",@crew:bob,%032d,in,-,1700005990000,1700005990000,1,fzn:vote/" ID1 "%%202 "
 			         BOB ",@crew:anna,%032d,in,-,1700005980000,1700005980000,1,fzn:poll-end/" ID1 " ", 78, 77);
 		}
