@@ -343,6 +343,13 @@ static void test_calls(void)
 	CHECK(t.n == 1u && up->used, "the call heard at 130 did not stay");
 	fzn_live_end(&t, up);
 	CHECK(t.n == 0u, "an ended call stays counted");
+	/* WHO SPEAKS ON in a call no longer held, sec 2304: one that has just ended here crossed
+	 * with the word of its end; one never heard of here did not. */
+	memset(id, 2, sizeof(id));
+	CHECK(fzn_live_ended(&t, id), "a call just ended is not known to have been");
+	memset(id, 99, sizeof(id));
+	CHECK(!fzn_live_ended(&t, id) && !fzn_live_ended(NULL, id) && !fzn_live_ended(&t, NULL),
+	      "a call never heard of reads as one that ended");
 	/* ENDED AND REMEMBERED, sec 1039: a ring said again after a decline opens
 	 * nothing; a new call opens; the oldest is forgotten past FZN_LIVE_ENDED. */
 	memset(id, 2, sizeof(id));

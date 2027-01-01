@@ -1,17 +1,22 @@
 #!/usr/bin/env python3
 """A host stopped, started again or put back from a copy, and what the others go on
-believing of it: `make livecheck`, sec 2303.
+believing of it: `make livecheck`, secs 2303 and 2304.
 
-D and P are two devices of one person.
+D and P are two devices of one person; B and C are two other people's hosts.
 
     a  P, put back to a copy from before it took a file, says within 20 s that it has
        not got it, where its own words of before told both devices that it had; what the
        file is called stays. Of two files P takes again what it keeps
        (`library/keep`), and says so again once it is there. Started again, or started
        without its files' disk, it takes nothing back
+    b  B, its program killed in a call that D speaks in, is gone from it within 45 s,
+       though D goes on speaking, whichever of the two had called
+    c  and where B is started again, D's call is over within 20 s
+    d  a call of three goes on between two when the third's program is killed, and is
+       over when one of the two hangs up
 
 Against a daemon from before these, a: both said P held the file for as long as it was
-watched.
+watched; b and c: D held the call up for ever; d: it stood with nobody in it.
 
 BOUNDED FROM INSIDE as live_rejoin.py is, whose daemon handling this reuses.
 
@@ -36,8 +41,10 @@ import live_trim  # noqa: E402
 
 live_trim.DEADLINE = time.monotonic() + 840.0
 
-WHO = ("d", "p")
+WHO = ("d", "p", "b", "c")
 FILES = "files"  # of a store, where its files lie
+PASSES = re.compile(r"contact pass: \d+ contact\(s\) asked, \d+ kept from members, \d+ paired, ([1-9]\d*) host\(s\) "
+                    r"to deliver to")
 
 
 def until(what, test, within=60.0, step=0.1):
@@ -100,6 +107,28 @@ class hosts:
 		if not got.startswith("ok"):
 			raise failed("%s: %r answered %r" % (w, line[:80], got[:160]))
 		return got
+
+	def befriend(self, a, b):
+		card = self.does(b, "get card n" + b).split(" ", 1)[1]
+		self.does(a, "add contact n%s %s" % (b, card))
+		until("%s never kept %s's request" % (b, a),
+		      lambda: self.ask(b, "grant request %s n%s" % (self.key[a], a)) == "ok")
+
+	def calls(self, w):
+		rows = self.ask(w, "list call").split()
+		return {r.split(",")[0]: r.split(",")[1] for r in rows[2:]} if rows[:1] == ["ok"] else {}
+
+	def speak(self, who, call, within, over):
+		"""`who` speak in `call`, four frames a second, until `over()`: after how long, or None."""
+		began, n = time.monotonic(), 0
+		while time.monotonic() - began < within:
+			if over():
+				return time.monotonic() - began
+			n += 1
+			for w in who:
+				self.ask(w, "add frame %s 1 %d %d 0 1 ab" % (call, n, n * 20))
+			time.sleep(0.25)
+		return None
 
 
 def phase_a(h):
@@ -184,20 +213,92 @@ def phase_a(h):
 	      "P took the one it keeps again" % (took["p"], took["d"]), flush=True)
 
 
+def rung(h, tag, callees):
+	call = h.does("d", "add call %s audio" % ",".join("n" + w for w in callees)).split()[1]
+	for w in callees:
+		until("%s: %s never held the ring" % (tag, w.upper()), lambda: h.calls(w).get(call) == "ringing-in")
+		h.does(w, "set call %s answer" % call)
+		until("%s: D never heard %s answer" % (tag, w.upper()),
+		      lambda: ("%d," % (callees.index(w) + 1)) in h.ask("d", "get call %s participants" % call)
+		      and h.calls("d").get(call) == "up")
+	if h.speak(["d"] + list(callees), call, 4.0, lambda: call not in h.calls("d")) is not None:
+		raise failed("%s: the call did not last" % tag)
+	return call
+
+
+def phases_bcd(h):
+	"""A call whose end is gone."""
+	call = rung(h, "b", ["b"])
+	h.kill("b")
+	took = h.speak(["d"], call, 45.0, lambda: call not in h.calls("d"))
+	if took is None or h.ask("d", "get call " + call) != "ok ended gone":
+		raise failed("b: B killed, and 45 s on D says of its call %r" % h.ask("d", "get call " + call))
+	if took < 25.0:
+		raise failed("b: D let a call go after %.1f s, which a short outage would end too" % took)
+	h.start("b")
+	# AND WHERE THE ONE WHO PLACED IT IS GONE, the end that answered speaking on.
+	until("b: B, started again, knew D no more", lambda: h.ask("b", "list message nd").startswith("ok"))
+	call = h.does("b", "add call nd audio").split()[1]
+	until("b: D never held B's ring", lambda: h.calls("d").get(call) == "ringing-in")
+	h.does("d", "set call %s answer" % call)
+	until("b: B never heard D answer", lambda: h.calls("b").get(call) == "up")
+	if h.speak(["d", "b"], call, 4.0, lambda: call not in h.calls("d")) is not None:
+		raise failed("b: the call B placed did not last")
+	h.kill("b")
+	back = h.speak(["d"], call, 45.0, lambda: call not in h.calls("d"))
+	if back is None or back < 25.0:
+		raise failed("b: B, which had called, killed, and D says of its call %r after %s s" % (h.ask("d", "get call " + call), back))
+	print("livecheck: b: B killed in a call, D speaking on was told after %.1f s, and after %.1f s where B had called"
+	      % (took, back), flush=True)
+	h.start("b")
+
+	call = rung(h, "c", ["b"])
+	h.kill("b")
+	h.start("b")
+	took = h.speak(["d"], call, 20.0, lambda: call not in h.calls("d"))
+	if took is None:
+		raise failed("c: B started again knows nothing of the call, and D holds it up 20 s on")
+	print("livecheck: c: B killed and started again, D's call was over after %.1f s" % took, flush=True)
+
+	call = rung(h, "d", ["b", "c"])
+	h.kill("b")
+	if h.speak(["d", "c"], call, 42.0, lambda: call not in h.calls("d") or call not in h.calls("c")) is not None:
+		raise failed("d: a call of three ended for the two that were left")
+	h.does("c", "set call %s hangup" % call)
+	took = h.speak(["d"], call, 10.0, lambda: call not in h.calls("d"))
+	if took is None:
+		raise failed("d: C hung up, B was killed, and D's call stands with nobody in it")
+	print("livecheck: d: of three in a call one was killed, the others went on, and it was over %.1f s after the last "
+	      "hung up" % took, flush=True)
+	h.start("b")
+
+
 def main(argv):
-	if len(argv) != 2:
-		print("usage: live_started_again.py PATH_TO_FUZZNETD", file=sys.stderr)
+	if len(argv) not in (2, 3):
+		print("usage: live_started_again.py PATH_TO_FUZZNETD [PHASES]", file=sys.stderr)
 		return 2
+	phases = argv[2] if len(argv) == 3 else "abcd"
 	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
 	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:
 		h = hosts(os.path.abspath(argv[1]), scratch, sock_dir)
 		try:
-			h.root("d")
+			for w in ("d", "b", "c"):
+				h.root(w)
 			h.join("d", "p")
 			for w in WHO:
 				h.start(w)
 				h.does(w, "set setting host net/address 127.0.0.1 " + h.port[w])
-			phase_a(h)
+			if "a" in phases:
+				phase_a(h)
+			if set(phases) - {"a"}:
+				for w in ("b", "c"):
+					h.befriend("d", w)
+				for w in ("d", "b", "c"):
+					h.up[w].wait_for(PASSES, "%s holding its contact's host" % w.upper(), within=200)
+				for w in ("b", "c"):
+					until("P never heard of its person's contact", lambda: h.ask("p", "list message n" + w).startswith("ok"), 120.0)
+			if set(phases) & set("bcd"):
+				phases_bcd(h)
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e, file=sys.stderr)
 			for w, one in h.up.items():

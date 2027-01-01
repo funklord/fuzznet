@@ -16713,8 +16713,8 @@ SABOTAGES = [
 	(
 		"call-path-heard-unmarked",
 		"node/daemon.c",
-		"\t\telse if (memcmp(c->host, host, FZN_PUBKEY_LEN) == 0)\n\t\t\tk->path.any_ms = wall_ms();\n",
-		"",
+		"\t\tif (g) {\n\t\t\tg->any_ms = wall_ms();\n",
+		"\t\tif (g) {\n\t\t\tif (p)\n\t\t\t\tg->any_ms = wall_ms();\n",
 		"whoever is called asks a session anew every few seconds of every call; live_call_path only, by its log -- sec 1875",
 	),
 	(
@@ -52350,6 +52350,41 @@ SABOTAGES = [
 		"\tclaims_left = fzn_node_files_list(&files, NULL, 0u, &held) != FZN_NODE_FILES_OK || !held;\n",
 		"\tclaims_left = 0;\n",
 		"a host started without its files' disk takes back its word of every file; live_started_again a -- sec 2303",
+	),
+	(
+		"call-own-words-heard",
+		"node/daemon.c",
+		"\tif (!says)\n\t\tc->heard_s = wall_clock();\n",
+		"\tc->heard_s = wall_clock();\n",
+		"a call whose other program died stands for as long as this end speaks; live_started_again b -- sec 2304",
+	),
+	(
+		"call-unknown-untold",
+		"node/daemon.c",
+		"\tif (!c)\n\t\tlive_unknown(host, &w);\n",
+		"",
+		"a host started again leaves the other end speaking to nobody; live_started_again c -- sec 2304",
+	),
+	(
+		"call-unknown-though-ended",
+		"node/live.c",
+		"\t\tif (memcmp(t->ended[i], call, FZN_LIVE_CALL_LEN) == 0)\n\t\t\treturn 1;\n\treturn 0;\n",
+		"\t\tif (memcmp(t->ended[i], call, FZN_LIVE_CALL_LEN) == 0)\n\t\t\treturn 0;\n\treturn 0;\n",
+		"a call just ended reads as one never heard of; live_test -- sec 2304",
+	),
+	(
+		"call-silent-one-stays",
+		"node/daemon.c",
+		"\t\tif (!p->joined || !p->path.says || now_ms < p->path.any_ms + most)\n",
+		"\t\tif (1 || !p->joined || !p->path.says || now_ms < p->path.any_ms + most)\n",
+		"a call of several whose last end died stands with nobody in it; live_started_again d -- sec 2304",
+	),
+	(
+		"call-silent-device-stays",
+		"node/daemon.c",
+		"\tif (!k->has_sibling || !k->sibling_says || now_ms < k->sibling_ms + most)\n",
+		"\tif (1 || !k->has_sibling || !k->sibling_says || now_ms < k->sibling_ms + most)\n",
+		"a call on a device that is gone stands for the other end; live_sibling_call g -- sec 2304",
 	),
 ]
 

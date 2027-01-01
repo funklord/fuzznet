@@ -50801,6 +50801,10 @@ struct live_path {
 	 * 1875; the session there was then, by what this end hears as. */
 	uint64_t any_ms, asked_ms;
 	uint32_t asked_of;
+	/* WHETHER IT SAYS IT IS THERE while it has nothing to say, sec 2304: a RINGING or a
+	 * REPORT heard of it in the call that is up. One that never did, a host from before
+	 * sec 1875, is not taken for gone by its silence while this end speaks. */
+	uint8_t says;
 	fzn_way_t way; /* sec 1880, at the end that called */
 };
 static struct live_kept {
@@ -50825,6 +50829,7 @@ static struct live_kept {
 		 * whether its session was asked anew for want of one */
 		uint64_t first_ms, heard_ms;
 		uint8_t renewed;
+		uint8_t lost; /* out of the call for its silence, sec 2304 */
 #ifdef FZN_TEST_FAULTS
 		uint64_t first_heard_ms; /* its first RINGING, for FZN_TUNE_OTHERS_LATE_MS */
 #endif
@@ -50843,6 +50848,9 @@ static struct live_kept {
 	 * call or answered it. None when a fuzznet client on the local socket has it. */
 	uint8_t sibling[FZN_PUBKEY_LEN];
 	uint8_t has_sibling;
+	/* WHEN IT WAS LAST HEARD, and whether it says it is there, as a path's (sec 2304). */
+	uint64_t sibling_ms;
+	uint8_t sibling_says;
 	/* THE GROUP WHOSE CALL IT IS, sec 1984: rung as `add call @GROUP`, named in
 	 * each ring, and kept at a callee that holds the group with the caller and
 	 * itself among its members -- so it is listed, and kept in the history, as
@@ -60297,6 +60305,8 @@ static int local_binary_answer(void *ctx, int fd, fzn_origin_t origin, const fzn
 }
 
 /* A WHOLE FRAME FROM THE CLIENT, split and sent as `add frame` sends a piece. */
+static void live_spoke(fzn_live_call_t *c);
+
 static void media_channel_send(fzn_live_call_t *c, const fzn_live_word_t *whole)
 {
 	uint8_t word[FZN_SESSION_FRAME_PAYLOAD_MAX];
@@ -60323,7 +60333,7 @@ static void media_channel_send(fzn_live_call_t *c, const fzn_live_word_t *whole)
 		else
 			(void)say_frame(c->host, word, n, lw.stream);
 	}
-	c->heard_s = wall_clock();
+	live_spoke(c);
 }
 
 /* WHAT A CHANNEL SAID: whole frames, each sent while its call is up. 1 when
@@ -60442,6 +60452,21 @@ static size_t media_channel_fds(int *fds, size_t cap)
 	for (i = 0; i < n_media_channels && n < cap; i++)
 		fds[n++] = media_channels[i]->fd;
 	return n;
+}
+
+/* THIS END SPOKE in `c`, sec 2304. Its own sound said the other end was there: a call whose
+ * other program had died stood for as long as anybody spoke into it. So it says so only of
+ * one that never says of itself that it is there, which its silence tells nothing of. */
+static void live_spoke(fzn_live_call_t *c)
+{
+	const struct live_kept *const k = kept_of(c->call, 0);
+	int says = k && !k->n_participants && k->path.says;
+	size_t m;
+
+	for (m = 0; k && m < k->n_participants && !says; m++)
+		says = k->participants[m].joined && k->participants[m].path.says;
+	if (!says)
+		c->heard_s = wall_clock();
 }
 
 /* WHO THE HUB NUMBERS `index`, said to `to` in a PARTICIPANT word. sec 1024. */
@@ -60997,6 +61022,44 @@ static uint32_t live_ring_s(void)
 static int contact_host(const uint8_t who[FZN_PUBKEY_LEN], uint8_t host[FZN_PUBKEY_LEN]);
 static void live_pump(void);
 
+/* A CALL THIS HOST KNOWS NOTHING OF, sec 2304: its program was started again since, and the
+ * other end goes on in the call, its microphone open to nobody. Told it is over, as a
+ * hang-up, which every host reads. Not of one that ended here just now: a word of it
+ * crossed this end's own. Once a second a call and FZND_LIVE_UNKNOWN of them, so nobody has
+ * this host send more than it is sent. */
+#define FZND_LIVE_UNKNOWN 8u
+
+static void live_unknown(const uint8_t host[FZN_PUBKEY_LEN], const fzn_live_word_t *w)
+{
+	static struct {
+		uint8_t call[FZN_LIVE_CALL_LEN];
+		uint64_t at_ms; /* mono; 0 for a place unused */
+	} told[FZND_LIVE_UNKNOWN];
+	const uint64_t now = mono_ms();
+	uint8_t word[FZN_LIVE_HEAD_LEN];
+	size_t i, at = FZND_LIVE_UNKNOWN, n;
+
+	if ((w->kind != FZN_LIVE_FRAME && w->kind != FZN_LIVE_REPORT && w->kind != FZN_LIVE_RINGING
+	     && w->kind != FZN_LIVE_ANSWER && w->kind != FZN_LIVE_PARTICIPANT)
+	    || fzn_live_ended(&node_calls, w->call))
+		return;
+	for (i = 0; i < FZND_LIVE_UNKNOWN; i++) {
+		const int old = !told[i].at_ms || now - told[i].at_ms >= 1000u;
+
+		if (!old && !memcmp(told[i].call, w->call, FZN_LIVE_CALL_LEN))
+			return;
+		if (old && at == FZND_LIVE_UNKNOWN)
+			at = i;
+	}
+	if (at == FZND_LIVE_UNKNOWN || !(n = live_bare(FZN_LIVE_HANGUP, w->call, word)))
+		return;
+	memcpy(told[at].call, w->call, FZN_LIVE_CALL_LEN);
+	told[at].at_ms = now ? now : 1u;
+	say(FZN_ENTRY_INFO, "node/call", "%02x%02x%02x%02x speaks in call %02x%02x%02x%02x, in which it is not here: told it is "
+	    "over", host[0], host[1], host[2], host[3], w->call[0], w->call[1], w->call[2], w->call[3]);
+	(void)fzn_daemon_say(host, word, n);
+}
+
 /* A CALL'S WORD from a sibling on a session with this host, sec 1025. */
 static void live_from_sibling(const uint8_t sibling[FZN_PUBKEY_LEN], const fzn_live_word_t *w,
                               const uint8_t *bytes, size_t len, fzn_live_call_t *c)
@@ -61006,6 +61069,13 @@ static void live_from_sibling(const uint8_t sibling[FZN_PUBKEY_LEN], const fzn_l
 	uint8_t host[FZN_PUBKEY_LEN];
 	size_t n, m;
 
+	if (!c)
+		live_unknown(sibling, w);
+	else if (k && k->has_sibling && !memcmp(k->sibling, sibling, FZN_PUBKEY_LEN)) {
+		k->sibling_ms = wall_ms();
+		if (c->state == FZN_LIVE_UP && (w->kind == FZN_LIVE_RINGING || w->kind == FZN_LIVE_REPORT))
+			k->sibling_says = 1;
+	}
 	switch (w->kind) {
 	case FZN_LIVE_RING:
 		/* PLACED by the sibling: a contact's user, rung at the contact's host. */
@@ -61069,7 +61139,7 @@ static void live_from_sibling(const uint8_t sibling[FZN_PUBKEY_LEN], const fzn_l
 				return;
 			/* AS THE CALLER'S, or this end's: 0, whatever it came with. */
 			fzn_put_be16(word + FZN_LIVE_FRAME_FROM_AT, 0u);
-			c->heard_s = wall_clock();
+			live_spoke(c);
 		}
 		if (k->n_participants) {
 			for (m = 0; m < k->n_participants; m++)
@@ -61104,11 +61174,17 @@ static void live_heard(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *bytes,
 	/* HEARD, whatever it was: the way to them stands, sec 1875. */
 	if (c && c->state == FZN_LIVE_UP && (k = kept_of(w.call, 0)) != NULL) {
 		struct live_participant *const p = participant_at(k, host);
+		struct live_path *const g = p                                             ? &p->path
+		                            : !memcmp(c->host, host, FZN_PUBKEY_LEN) ? &k->path
+		                                                                     : NULL;
 
-		if (p)
-			p->path.any_ms = wall_ms();
-		else if (memcmp(c->host, host, FZN_PUBKEY_LEN) == 0)
-			k->path.any_ms = wall_ms();
+		if (g) {
+			g->any_ms = wall_ms();
+			/* A PARTICIPANT STILL RUNG says RINGING to each ring, which hosts from
+			 * before sec 1875 do too. */
+			if ((!p || p->joined) && (w.kind == FZN_LIVE_RINGING || w.kind == FZN_LIVE_REPORT))
+				g->says = 1;
+		}
 	}
 	/* TAKEN OR TURNED AWAY ON ANOTHER HOST of this user, sec 1090, fuzzypickles':
 	 * from the caller (sec 1071) or from a sibling (sec 1025), a call ringing in
@@ -61208,6 +61284,14 @@ static void live_heard(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *bytes,
 
 		if (!m)
 			return;
+		/* ONE THAT IS IN IT NO MORE, sec 2304, and speaks on: its silence was taken for its
+		 * going, and it was told so into that. */
+		if (!m->joined && !m->ringing && c->state == FZN_LIVE_UP
+		    && (w.kind == FZN_LIVE_FRAME || w.kind == FZN_LIVE_REPORT || w.kind == FZN_LIVE_RINGING)) {
+			if (m->lost)
+				live_unknown(host, &w);
+			return;
+		}
 		c->heard_s = wall_clock();
 		switch (w.kind) {
 		case FZN_LIVE_RINGING:
@@ -61233,6 +61317,7 @@ static void live_heard(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *bytes,
 			}
 			m->ringing = 0;
 			m->joined = 1;
+			m->lost = 0;
 			/* THE USER'S OTHER HOSTS, rung beside this one, told it is over, sec 1071:
 			 * the first to answer takes the call for its user -- told it was
 			 * answered elsewhere, sec 1090, which no missed call is. */
@@ -61350,6 +61435,8 @@ static void live_heard(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *bytes,
 		}
 		return;
 	}
+	if (!c)
+		live_unknown(host, &w);
 	if (!c || memcmp(c->host, host, FZN_PUBKEY_LEN) != 0)
 		return;
 	c->heard_s = wall_clock();
@@ -61514,6 +61601,49 @@ static void live_say_others(struct live_kept *k, size_t m, uint64_t now_ms)
 		    "call %02x%02x%02x%02x: who else it rings, %zu of %zu, not said to %02x%02x%02x%02x",
 		    k->call[0], k->call[1], k->call[2], k->call[3], n, total, k->participants[m].host[0],
 		    k->participants[m].host[1], k->participants[m].host[2], k->participants[m].host[3]);
+}
+
+/* THOSE OF CALL `c` NOT HEARD FOR FZN_LIVE_IDLE_S, sec 2304, each by what itself last said:
+ * the others' words kept a call of several standing for one whose program had died, and
+ * once they had hung up it stood with nobody in it. 1 where that ended the call. */
+static int live_silent_go(struct live_kept *k, fzn_live_call_t *c, uint64_t now_ms)
+{
+	const uint64_t most = FZN_LIVE_IDLE_S * 1000u;
+	uint8_t word[FZN_LIVE_HEAD_LEN];
+	const size_t n = live_bare(FZN_LIVE_HANGUP, k->call, word);
+	size_t m, lost = 0;
+
+	for (m = 0; m < k->n_participants; m++) {
+		struct live_participant *const p = &k->participants[m];
+
+		if (!p->joined || !p->path.says || now_ms < p->path.any_ms + most)
+			continue;
+		say(FZN_ENTRY_NOTE, "node/call", "%02x%02x%02x%02x is out of a call: nothing heard of it for %u s", p->host[0],
+		    p->host[1], p->host[2], p->host[3], FZN_LIVE_IDLE_S);
+		p->joined = 0;
+		p->lost = 1;
+		lost++;
+		if (n)
+			live_say_ending(p->host, word, n);
+	}
+	if (lost && participants_gone(k)) {
+		live_end(c, "gone");
+		return 1;
+	}
+	if (lost)
+		live_told(k->call, "left");
+	/* THE DEVICE OF THIS USER'S THE CALL IS ON, whose own frames come this way. */
+	if (!k->has_sibling || !k->sibling_says || now_ms < k->sibling_ms + most)
+		return 0;
+	say(FZN_ENTRY_NOTE, "node/call", "a call is ended: nothing heard for %u s of %02x%02x%02x%02x, this user's device it is on",
+	    FZN_LIVE_IDLE_S, k->sibling[0], k->sibling[1], k->sibling[2], k->sibling[3]);
+	for (m = 0; n && m < k->n_participants; m++)
+		if (k->participants[m].joined || k->participants[m].ringing)
+			live_say_ending(k->participants[m].host, word, n);
+	if (n && !k->n_participants)
+		live_say_ending(c->host, word, n);
+	live_end(c, "unattended");
+	return 1;
 }
 
 /* EACH PASS: a ring said again until its session stands, and calls past their time
@@ -61829,9 +61959,15 @@ static void live_pump(void)
 				live_path_tend(&k->participants[m].path, k->participants[m].host, 1, now_ms);
 				live_path_better(&k->participants[m].path, k->participants[m].host, now_ms);
 			}
+		if (live_silent_go(k, c, now_ms))
+			continue;
 		if (now_ms < k->reported_ms + FZND_LIVE_REPORT_MS)
 			continue;
 		k->reported_ms = now_ms;
+		/* AND TO THE DEVICE IT IS ON, sec 2304: all it hears of the call comes from here, and
+		 * where the other end is muted that was nothing. */
+		if (k->has_sibling)
+			live_ringing(k->sibling, k->call);
 		/* STILL HERE, where there is nothing to report: two people saying nothing are so told
 		 * from a way gone, and no session is asked for. RINGING in a call that is up, which
 		 * an older host takes as nothing. */
@@ -62349,7 +62485,7 @@ static const char *call_frame_put(fzn_live_call_t *c, uint8_t stream, uint32_t s
 		*malformed = 1;
 		return "a piece past its pieces";
 	}
-	c->heard_s = wall_clock();
+	live_spoke(c);
 	/* A PLACED CALL'S FRAME to every participant joined (sec 1022). */
 	k = kept_of(c->call, 0);
 	*sent = k && k->n_participants ? say_participants(k, NULL, word, n, lw.stream) != 0

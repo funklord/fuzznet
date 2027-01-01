@@ -301,11 +301,15 @@ fzn_live_call_t *fzn_live_find(fzn_live_calls_t *t, const uint8_t call[FZN_LIVE_
  * or for a call among the last FZN_LIVE_ENDED ended here. */
 fzn_live_call_t *fzn_live_open(fzn_live_calls_t *t, const uint8_t call[FZN_LIVE_CALL_LEN]);
 
+/* WHETHER `call` IS AMONG the last FZN_LIVE_ENDED ended here: 1, or 0 for one up, ringing or
+ * never heard of. */
+int fzn_live_ended(const fzn_live_calls_t *t, const uint8_t call[FZN_LIVE_CALL_LEN]);
+
 /* `c` ENDED, its row free, its id kept among the ended. */
 void fzn_live_end(fzn_live_calls_t *t, fzn_live_call_t *c);
 
 /* ROWS PAST THEIR TIME at `now_s` ended -- ringing past its ring_s, or up
- * and heard of by neither end for FZN_LIVE_IDLE_S -- each told to `gone`
+ * and its other end not heard for FZN_LIVE_IDLE_S -- each told to `gone`
  * first; how many. */
 size_t fzn_live_expire(fzn_live_calls_t *t, uint64_t now_s,
                        void (*gone)(void *ctx, const fzn_live_call_t *c), void *ctx);

@@ -115753,3 +115753,38 @@ all gone, and nothing else of it, goes on being believed: it says so in its log 
 
 **Tests:** `live_started_again` a. Sabotage: `claims-never-looked-at`, `claims-of-a-file-here-taken-back`, `claims-name-lost`,
 `claims-of-a-disk-not-there`.
+
+## 2304. A call whose other end is silent is over, whoever speaks, 2027-01-01 {#call-silent-end}
+
+Status:  settled 2027-01-01
+Decides: call-silent-end
+
+**A call to a program that had died lasted for as long as one talked into it.** A call is ended when its other end was not heard
+for 30 s (sec 1997), and this end's own sound counted as hearing it. B's program killed, A speaking: the call was up at 45 s, and
+40 s after B had been started again, whose list of calls was empty. In a call of three every word of any counted for all: B killed,
+C hung up, and A's call stood with nobody in it. And where a call is on the person's other device, its host held it for that device
+as long as either end spoke.
+
+- **Only hearing is hearing**, of an end that says each second that it is there, as every host since sec 1875 does in a call that is
+  up. Of one that never said so this end's own words count as they did, for its silence says nothing: a person listening, perhaps.
+- **Each of several by what itself last said**: silent for 30 s it is out of the call, the others are told that it left, and where
+  nobody is left the call is over, `gone`. It is told too, so one whose way came back knows.
+- **The device the call is on likewise**, and the other end is told, `unattended` here. The host now says to that device each second
+  that the call stands, for all the device hears of it comes from there, and a muted other end was nothing.
+- **A word of a call this host holds not is answered with a hang-up**: a frame, a report, a still-here. That is a program started
+  again, and the other end knows in a second what took 30. Once a second for a call and for eight of them, so nobody has this host
+  send more than it is sent; only to a host it has a session with; and not for a call that has just ended here, whose last frames
+  cross the hang-up.
+
+Measured after: B killed and A speaking, over after 29.0 to 30.1 s; B started again, 0.3 to 0.5 s after; in the call of three, as C
+hung up (0.0 to 0.3 s), and the two went on meanwhile. A gap shorter than 30 s ends nothing, as before (sec 1997).
+
+*Rejected:* a shorter wait than 30 s, which would end calls that come back: the hang-up does what a shorter wait would, and only
+where it is so. Going on counting one's own words where somebody speaks: they say nothing of whether anybody hears. A new word for "I
+do not hold that call": a hang-up says it to every host there is.
+
+*Left:* the host started again has no row in its own history that the call was. Its other end's says it ended as any does that
+the other hung up.
+
+**Tests:** `live_test`, `live_started_again` b to d, `live_sibling_call` g and h. Sabotage: `call-own-words-heard`,
+`call-unknown-untold`, `call-unknown-though-ended`, `call-silent-one-stays`, `call-silent-device-stays`.

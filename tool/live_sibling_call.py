@@ -16,6 +16,9 @@ each word it hears).
     f  A rings B and C at once: D, listening, hears the RING and then who else
        is rung, an OTHERS word naming C (sec 2063), so a phone answering for its
        host can say the call is not A's and B's alone; A hangs up
+    g  D answers, says once that it is there, and is gone: the call is over within 45 s
+       though A speaks on (sec 2304)
+    h  D speaks of a call that B knows nothing of, and is told that it is over
 
 Against a daemon that rings no sibling, a never hears the RING; against one that
 takes no sibling's word, b never holds the call up; against one that passes
@@ -53,6 +56,7 @@ HOSTS_RE = re.compile(r"contact pass: \d+ contact\(s\) asked, \d+ kept from memb
 # A CALL'S WORDS, node/live.h: version 2, type 61, kind, call 8.
 RING, ANSWER, DECLINE, HANGUP, FRAME = 1, 2, 3, 4, 5
 OTHERS = 13
+RINGING = 8
 
 
 def word(kind, call, rest=b""):
@@ -262,6 +266,46 @@ def main(argv):
 			running.remove(listening)
 			print("livecheck: f: A rang B and C, and D, B's device, heard the ring and C "
 			      "named as rung too")
+
+			# g: D ANSWERS, SAYS IT IS THERE, AND IS HEARD NO MORE, sec 2304, A speaking on.
+			listening = device(run, [], 12)
+			running.append(listening)
+			time.sleep(2.0)
+			rung = ask(socks["a"], "add call bea audio").split()
+			if len(rung) != 2 or rung[0] != "ok":
+				raise failed("g: add call answered %r" % rung)
+			call = bytes.fromhex(rung[1])
+			until("g: D never heard the RING",
+			      lambda: any(h[:len(word(RING, call))] == word(RING, call) for h in listening.heard()))
+			listening.finish()
+			running.remove(listening)
+			going = device(run, [word(ANSWER, call), word(RINGING, call)], 6)
+			running.append(going)
+			until("g: A never held the call up", lambda: calls(socks["a"]).get(rung[1]) == "up")
+			until("g: B never said to D that the call stands",
+			      lambda: any(h == word(RINGING, call) for h in going.heard()))
+			going.finish()
+			running.remove(going)
+			began = time.monotonic()
+			n = 0
+			while rung[1] in calls(socks["a"]) or rung[1] in calls(socks["b"]):
+				if time.monotonic() - began > 45.0:
+					raise failed("g: D gone for 45 s, and A speaks on to nobody")
+				n += 1
+				ask(socks["a"], "add frame %s 1 %d %d 0 1 ab" % (rung[1], n, n * 20))
+				time.sleep(0.25)
+			print("livecheck: g: D, which the call was on, was gone, and the call was over after %.1f s"
+			      % (time.monotonic() - began))
+
+			# h: D SPEAKS OF A CALL B KNOWS NOTHING OF: told that it is over.
+			mine = secrets.token_bytes(8)
+			asking = device(run, [word(RINGING, mine)], 6)
+			running.append(asking)
+			until("h: D was never told that its call is over",
+			      lambda: any(h == word(HANGUP, mine) for h in asking.heard()))
+			asking.finish()
+			running.remove(asking)
+			print("livecheck: h: D spoke of a call B knows nothing of, and was told it is over")
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e, file=sys.stderr)
 			return 1

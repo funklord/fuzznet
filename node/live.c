@@ -315,9 +315,8 @@ fzn_live_call_t *fzn_live_open(fzn_live_calls_t *t, const uint8_t call[FZN_LIVE_
 		return NULL;
 	if ((c = fzn_live_find(t, call)) != NULL)
 		return c;
-	for (i = 0; i < FZN_LIVE_ENDED; i++)
-		if (memcmp(t->ended[i], call, FZN_LIVE_CALL_LEN) == 0)
-			return NULL;
+	if (fzn_live_ended(t, call))
+		return NULL;
 	for (i = 0; i < t->cap && t->rows[i].used; i++)
 		;
 	if (i == t->cap) {
@@ -334,6 +333,16 @@ fzn_live_call_t *fzn_live_open(fzn_live_calls_t *t, const uint8_t call[FZN_LIVE_
 	c->used = 1;
 	t->n++;
 	return c;
+}
+
+int fzn_live_ended(const fzn_live_calls_t *t, const uint8_t call[FZN_LIVE_CALL_LEN])
+{
+	size_t i;
+
+	for (i = 0; t && call && i < FZN_LIVE_ENDED; i++)
+		if (memcmp(t->ended[i], call, FZN_LIVE_CALL_LEN) == 0)
+			return 1;
+	return 0;
 }
 
 void fzn_live_end(fzn_live_calls_t *t, fzn_live_call_t *c)
