@@ -14119,6 +14119,8 @@ static int sibling_listed_at(void *ctx, size_t i, const uint8_t issuer[FZN_PUBKE
 static struct frame_heard {
 	uint8_t key[FZN_PUBKEY_LEN];
 	uint64_t at_ms;
+	uint64_t back_ms;   /* `contact_back` ran for it, 0 for never */
+	uint32_t back_rest; /* and does not before this long after */
 } *frames_heard;
 static size_t n_frames_heard, frames_heard_cap;
 
@@ -14262,6 +14264,8 @@ static void quiet_missed(const uint8_t key[FZN_PUBKEY_LEN])
 /* ONE UNHEARD THIS LONG was gone, whether anything was asked of it meanwhile or not. */
 #define FZND_GONE_HEARD_MS 120000u
 static void contact_back(const uint8_t sender[FZN_PUBKEY_LEN]);
+#define FZND_BACK_REST_MS 5000u
+#define FZND_BACK_REST_MAX_MS 60000u
 
 static void frame_heard(void *ctx, const uint8_t sender[FZN_PUBKEY_LEN])
 {
@@ -14280,8 +14284,19 @@ static void frame_heard(void *ctx, const uint8_t sender[FZN_PUBKEY_LEN])
 		if (memcmp(frames_heard[k].key, sender, FZN_PUBKEY_LEN) == 0) {
 			if (now - frames_heard[k].at_ms >= FZND_FIRST_HEARD_MS)
 				heard_again(sender);
-			if (gone || now - frames_heard[k].at_ms >= FZND_GONE_HEARD_MS)
+			/* ONE HEARD AND NEVER ANSWERING, sec 2287, a way open to here alone, is found gone and
+			 * heard again every few seconds: each time, all that waits for anybody was tried. So
+			 * it rests, longer each time, until it has truly been away. */
+			if (now - frames_heard[k].at_ms >= FZND_GONE_HEARD_MS)
+				frames_heard[k].back_ms = frames_heard[k].back_rest = 0;
+			if ((gone && now - frames_heard[k].back_ms >= frames_heard[k].back_rest)
+			    || now - frames_heard[k].at_ms >= FZND_GONE_HEARD_MS) {
+				frames_heard[k].back_ms = now;
+				frames_heard[k].back_rest = frames_heard[k].back_rest >= FZND_BACK_REST_MAX_MS / 2u ? FZND_BACK_REST_MAX_MS
+				                            : frames_heard[k].back_rest                                 ? 2u * frames_heard[k].back_rest
+				                                                                                        : FZND_BACK_REST_MS;
 				contact_back(sender);
+			}
 			frames_heard[k].at_ms = now;
 			return;
 		}
@@ -14296,6 +14311,7 @@ static void frame_heard(void *ctx, const uint8_t sender[FZN_PUBKEY_LEN])
 			if (frames_heard[k].at_ms < frames_heard[old].at_ms)
 				old = k;
 		memcpy(frames_heard[old].key, sender, FZN_PUBKEY_LEN);
+		frames_heard[old].back_ms = frames_heard[old].back_rest = 0;
 		frames_heard[old].at_ms = now;
 		return;
 	}
@@ -14309,6 +14325,7 @@ static void frame_heard(void *ctx, const uint8_t sender[FZN_PUBKEY_LEN])
 		frames_heard_cap = cap;
 	}
 	memcpy(frames_heard[n_frames_heard].key, sender, FZN_PUBKEY_LEN);
+	frames_heard[n_frames_heard].back_ms = frames_heard[n_frames_heard].back_rest = 0;
 	frames_heard[n_frames_heard++].at_ms = now;
 }
 
@@ -27312,6 +27329,7 @@ static void shares_pass(int alone)
 
 /* A GROUP LEFT, or a grantee gone: ended for every device, and the rows here go. */
 static void location_grant_gone(const uint8_t key[FZN_PUBKEY_LEN], const char *why);
+static void line_waits_note(const uint8_t contact[FZN_PUBKEY_LEN], int waits);
 
 static int shares_forget(void *ctx, const uint8_t *id)
 {
@@ -40158,6 +40176,7 @@ static void contact_gone(void *ctx, const uint8_t key[FZN_PUBKEY_LEN])
 	(void)ctx;
 	contact_checked_gone(key);
 	picture_gone(key);
+	line_waits_note(key, 0);
 	/* WHAT THEY WERE ASKED, sec 2286: it went on to them for a week, and whoever said yes was
 	 * answered by nobody. */
 	if (fzn_contact_asked_drop(node_apply.store, key) != FZN_CONTACT_REQUEST_OK)
@@ -72335,6 +72354,8 @@ struct deliver_talk {
 	uint8_t request[FZN_NODE_MESSAGES_DELIVER_MAX];
 	size_t request_len; /* what a relayed send carries, for its resend */
 	unsigned oks;       /* the relay's oks for it, each starting a wait (sec 756) */
+	int left;           /* it was sent at all */
+	char via[FZN_UDP_HOST_MAX]; /* the relay's name as it was, said once it is found gone too */
 };
 static struct deliver_talk *deliver_talks; /* ct_cap + FZN_NODE_RECEIVED_MAX */
 static size_t n_deliver_talks;
@@ -72657,6 +72678,19 @@ static void contact_back(const uint8_t sender[FZN_PUBKEY_LEN])
 
 static void deliver_over(struct deliver_talk *dt)
 {
+	/* NOTHING WAS BEGUN: every host of theirs was known to be gone, and no friend's carried. What
+	 * waits for them is looked at all the same, or it went at the next round though they were back
+	 * long before. Nobody is there to try again in a few seconds, as below. */
+	if (!dt->d.nm) {
+		size_t len = 0;
+		int done = 0;
+
+		line_waits_note(dt->contact, fzn_node_messages_deliver_begin(&dt->d, &node_messages, dt->contact, dt->settle, dt->request,
+		                                                             sizeof(dt->request), &len, &done) == FZN_MESSAGES_OK && !done);
+		if (round_pending)
+			round_pending--;
+		return;
+	}
 	line_waits_note(dt->contact, dt->err == FZN_MESSAGES_OK && dt->d.tally.unanswered && !dt->d.tally.delivered);
 	if (dt->err == FZN_MESSAGES_OK && dt->d.tally.unanswered && !dt->d.tally.delivered) {
 		deliver_again.left = 1;
@@ -72819,13 +72853,10 @@ static void deliver_host_done(struct deliver_talk *dt)
 		return;
 	}
 	if (dt->err == FZN_MESSAGES_OK && d->sent) {
-		const char *through = "?";
-
-		(void)deliver_relay_pt(dt, &through);
 		say(FZN_ENTRY_INFO, "messages/deliver",
 		    "%zu line(s) offered to %s through %s: %zu delivered, %zu settled, %zu refused, "
 		    "%zu unanswered",
-		    d->sent, dt->hosts[dt->at].name, through ? through : "?", d->delivered,
+		    d->sent, dt->hosts[dt->at].name, dt->via, d->delivered,
 		    d->settled, d->refused, d->unanswered);
 		/* REACHED THROUGH IT, sec 756, by any line: one that came through
 		 * proves the relay is the way, though another was lost -- marked
@@ -72926,6 +72957,7 @@ static void deliver_send(struct deliver_talk *dt, size_t len)
 		const char *name = NULL;
 		struct pull_target *relay = deliver_relay_pt(dt, &name);
 
+		(void)snprintf(dt->via, sizeof(dt->via), "%s", name ? name : "?");
 		dt->request_len = len;
 		dt->oks = 0;
 		/* ITS CLOCK ASKED THROUGH THE RELAY TOO, sec 757, when not known:
@@ -72941,6 +72973,7 @@ static void deliver_send(struct deliver_talk *dt, size_t len)
 			say(FZN_ENTRY_DEBUG, "messages/deliver", "a line to %s through %s could not leave",
 			    dt->hosts[dt->at].name, name ? name : "no relay");
 	}
+	dt->left = sent;
 	if (!sent)
 		deliver_answered(dt, NULL, 0);
 }
@@ -72982,7 +73015,7 @@ static void deliver_answered(void *ctx, const uint8_t *reply, size_t reply_len)
 			    dt->hosts[dt->at].name, status_said(reply, reply_len, said, sizeof(said)));
 			reply = NULL;
 			reply_len = 0;
-		} else if (!reply && !dt->oks) {
+		} else if (!reply && !dt->oks && dt->left) {
 			/* NOT ITS WORD THAT IT SENT IT ON EITHER, sec 2287: the relay is what is gone, and
 			 * another is asked for. Taken for the target's silence, a friend's machine switched
 			 * off was sent every line for the ten minutes it had said yes for. */
@@ -73146,6 +73179,10 @@ static void deliver_start(uint64_t now)
 		dt->relaying = 0;
 		dt->own_tried = 0;
 		dt->asked = dt->more = 0;
+		/* NOT THE TALK BEFORE'S: its tally, perhaps another contact's, was taken for this one's
+		 * where nothing could be begun. */
+		memset(&dt->d, 0, sizeof(dt->d));
+		dt->err = FZN_MESSAGES_OK;
 		round_pending++;
 		deliver_host(dt);
 	}

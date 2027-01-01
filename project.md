@@ -115298,6 +115298,11 @@ that gives no answer and none ended by hearing from it, measured with the waits 
   of the one the line was for. *Rejected:* giving a friend up whenever a carried line goes unanswered: the one meant may be off,
   the friend would say yes again, and each yes begins a round.
 - **TCP is tried from anew on another network, or awake again.** Without a network each round counted as the far host being off.
+- **A line written to somebody already found gone waits too**, and is sent as they are back: with all of a contact's hosts known
+  to be off nothing is begun, and that was read as nothing waiting, which is the ordinary case of somebody away for more than a
+  round (44 s after they were back; 1 s now).
+- **One heard who never answers**, a way open in one direction alone, brings this about 5 s after it last did, then 10, up to a
+  minute, until it has been unheard for two: every line that waits for anybody was tried each time, without end.
 
 *Left:* an introduced address gone dead is held for its ten minutes (sec 698), and a list shared with one is asked for at most
 a minute late (sec 2195).

@@ -37607,6 +37607,13 @@ SABOTAGES = [
 		"one put back by hand reads that they were taken out: live_left_behind f -- sec 2286",
 	),
 	(
+		"back-none-begun-none-waits",
+		"node/daemon.c",
+		"	if (!dt->d.nm) {\n		size_t len = 0;\n",
+		"	if (0) {\n		size_t len = 0;\n",
+		"a line written to somebody known to be gone waits for the timed round though they are back; live_back_at_once found -- sec 2287",
+	),
+	(
 		"back-friend-left-to-its-wait",
 		"node/daemon.c",
 		"\t\t(void)fzn_caller_hello(&contact_targets[t].pt.caller, node_udp_fd, wall_clock() + 60u);\n\tfriends_ask_anew();\n",

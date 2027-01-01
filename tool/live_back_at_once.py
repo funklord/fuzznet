@@ -7,6 +7,7 @@ Every wait is the shipped one. Each phase has hosts of its own, and they run sid
 
     direct   B is off while A writes to them, until the quick tries are spent and a timed round
              has just gone by: B back, the line comes at once and not at the next round
+    found    B has been off for two rounds as A writes to them, so nothing is even tried
     friend   no datagram passes between A and B, and C, a friend of both who relays, is off as A
              writes: C back, the line comes by them
     carrier  C and D both relay between A and B; the one that carries is switched off, and the
@@ -28,9 +29,9 @@ from live_rejoin import command, daemon, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-PHASES = {"direct": "ab", "friend": "abc", "carrier": "abcd"}
+PHASES = {"direct": "ab", "found": "ab", "friend": "abc", "carrier": "abcd"}
 # AT MOST THIS LONG from being back to the line read: 50, 68 and 634 s before, and 63 with the carrier found gone by a round alone.
-WITHIN = {"direct": 20.0, "friend": 35.0, "carrier": 48.0}
+WITHIN = {"direct": 20.0, "found": 20.0, "friend": 35.0, "carrier": 48.0}
 
 
 def phase(fuzznetd, which):
@@ -111,10 +112,10 @@ def phase(fuzznetd, which):
 				until("no device known", lambda: key(other) in ask(socks[one], "list device " + other), 90.0)
 			write("first-word")
 			came("first-word", 90.0)
-			back = "b" if which == "direct" else "c"
+			back = "b" if which in ("direct", "found") else "c"
 			if which != "carrier":
 				up[back].stop()
-			if which != "direct":
+			if which in ("friend", "carrier"):
 				for host, other in (("a", "b"), ("b", "a")):
 					with open(mute[host], "w") as f:
 						f.write(port[other])
@@ -126,8 +127,11 @@ def phase(fuzznetd, which):
 				up["c" if key("c").startswith(by) else "d"].stop()
 				write("waiting-word")
 			else:
+				if which == "found":
+					ended = up["a"].log().count("a round's end")
+					until("A began no two rounds", lambda: up["a"].log().count("a round's end") > ended + 1, 200.0)
 				write("waiting-word")
-				time.sleep(85.0 if which == "direct" else 20.0)
+				time.sleep(85.0 if which == "direct" else 15.0 if which == "found" else 20.0)
 				if which == "direct":
 					ended = up["a"].log().count("a round's end")
 					until("A began no round", lambda: up["a"].log().count("a round's end") > ended, 100.0)
@@ -140,7 +144,7 @@ def phase(fuzznetd, which):
 
 def main(argv):
 	if len(argv) < 2 or any(w not in PHASES for w in argv[2:]):
-		print("usage: live_back_at_once.py PATH_TO_FUZZNETD_WITH_FAULTS [direct|friend|carrier]", file=sys.stderr)
+		print("usage: live_back_at_once.py PATH_TO_FUZZNETD_WITH_FAULTS [direct|found|friend|carrier]", file=sys.stderr)
 		return 2
 	if len(argv) == 3:
 		try:
