@@ -59,8 +59,9 @@ ASKED_RE = re.compile(r"a sibling in this round's turn: 127\.0\.0\.1 port (\d+)"
 # root 4396 to 4524, so 4736 -- the root's most and some 200 KiB, and the
 # least daemon with the ways made whole (5048) still over it. By sec 2194 a
 # member held 4384 and the root 4708 to 4788, master's of 2026-12-28 as much, of
-# tables many sections brought: 4992.
-MEMORY_KIB = 4992 + 64 * max(0, MEMBERS - 11)
+# tables many sections brought: 4992. By sec 2264 a daemon held 4764 to 5056, no table
+# of it over 264 KiB, in master's of 2026-12-31 as well: 5248, the ways' table still over it.
+MEMORY_KIB = 5248 + 64 * max(0, MEMBERS - 11)
 FFMPEG_RE = re.compile(r"/lib(avcodec|avformat|avutil|swresample)\.so")
 
 
