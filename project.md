@@ -114550,3 +114550,24 @@ twice where it asked once.
 *Left:* any other procedure that fills its answer to the last byte meets the same refusal, which names the bound.
 
 **Tests:** `hostup_user_test`. Sabotage: `hostup-page-past-a-caller`, `hostup-page-cut-unsaid`.
+
+## 2263. A store is read and written with no file descriptor to be had, 2027-01-01 {#store-spare}
+
+Status:  settled 2027-01-01
+Decides: store-spare
+
+**A row that could not be opened read as a row not there**, and much of the code begins anew what is not there: a month of
+records with its count nought, a group's lines at number one, signed by this host a second time. A program that runs a node
+beside much else can be out of descriptors for a moment; the store said so in the log and went on.
+
+- **The file store keeps one descriptor back**, /dev/null, one for a process's stores together, and gives it up when there is
+  no other to be had: the row is read or written with that one, and it is taken again.
+- **A read that fails part way is a failure**, and no shorter row.
+- **A month's bucket that could not be read is not begun anew.**
+
+*Rejected:* each of some hundred callers told apart a failed read from none: the store can see to it that it does not fail.
+
+*Left:* a disk that will not give a row back (EIO) still reads as none to all but the buckets, which ask
+(`FZN_PERSIST_LOAD_FAILED`, sec 2261); writing it anew is what mends such a row.
+
+**Tests:** `persist_file_test` (no descriptor left), `buckets_test`. Sabotage: `store-*`, `bucket-unread-begun-anew`.

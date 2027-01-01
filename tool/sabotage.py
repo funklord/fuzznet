@@ -36235,6 +36235,27 @@ SABOTAGES = [
 		"the holds past a page cut short are on none; hostup_user_test -- sec 2262",
 	),
 	(
+		"store-keeps-no-descriptor-back",
+		"persist/persist_file.c",
+		"\tif (err != EMFILE && err != ENFILE)\n\t\treturn 0;\n",
+		"\treturn 0;\n",
+		"a program out of descriptors reads its rows as not there, and begins them anew; persist_file_test -- sec 2263",
+	),
+	(
+		"store-descriptor-not-taken-again",
+		"persist/persist_file.c",
+		"\tclosed = errno;\n\tspare_take();\n",
+		"\tclosed = errno;\n",
+		"out of descriptors, a store is read and written once and then no more; persist_file_test -- sec 2263",
+	),
+	(
+		"bucket-unread-begun-anew",
+		"node/buckets.c",
+		"\t\treturn len == FZN_PERSIST_LOAD_FAILED ? -1 : 0;\n\treturn bucket_is",
+		"\t\treturn 0;\n\treturn bucket_is",
+		"a month of records is begun anew, its count nought, where its row could not be read; buckets_test -- sec 2263",
+	),
+	(
 		"machine-named-a-minute-late",
 		"node/daemon.c",
 		"\t\tnext = now + MACHINE_ALONE_MS;\n",

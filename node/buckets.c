@@ -185,8 +185,9 @@ static int bucket_load(const fzn_buckets_t *b, fzn_buckets_kind_t kind,
 
 	if (!row_of(b, "fuzznet.bucket", kind, subject, 1, month, 0, 0u, row))
 		return -1;
+	/* ONE THAT COULD NOT BE READ is not begun anew, its count nought, sec 2263. */
 	if (!b->store->load(b->store->ctx, FZN_PERSIST_BUCKET, row, bytes, B_LEN, &len))
-		return 0;
+		return len == FZN_PERSIST_LOAD_FAILED ? -1 : 0;
 	return bucket_is(bytes, len, kind, subject, 1, month) ? 1 : -1;
 }
 

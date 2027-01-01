@@ -2010,7 +2010,9 @@ static int load_fails(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject
 {
 	if (load_failing && slot == FZN_PERSIST_BUCKET_IDS && !row_of((struct mem *)ctx, slot, subject, 0))
 		return 0;
-	if (load_failing && slot == (load_failing == 1 ? FZN_PERSIST_BUCKET_IDS : FZN_PERSIST_BUCKET_ITEM)) {
+	if (load_failing && slot == (load_failing == 1   ? FZN_PERSIST_BUCKET_IDS
+	                             : load_failing == 2 ? FZN_PERSIST_BUCKET_ITEM
+	                                                 : FZN_PERSIST_BUCKET)) {
 		*len = FZN_PERSIST_LOAD_FAILED;
 		return 0;
 	}
@@ -2023,7 +2025,7 @@ static void test_a_store_that_fails_to_read(void)
 {
 	static const fzn_persist_ops_t failing = { load_fails, mem_save, mem_list, mem_remove, &mem_a, NULL, NULL };
 	static const fzn_buckets_t b = { &failing, &HASH };
-	uint8_t s[FZN_PUBKEY_LEN], id[2][FZN_BUCKETS_ID_LEN];
+	uint8_t s[FZN_PUBKEY_LEN], id[2][FZN_BUCKETS_ID_LEN], other[FZN_BUCKETS_ID_LEN];
 	fzn_bucket_t k;
 	size_t items = 0;
 	unsigned one = 1u;
@@ -2042,6 +2044,10 @@ static void test_a_store_that_fails_to_read(void)
 	              && fzn_buckets_add_ref(&b, FZN_BUCKETS_LOGS, s, 800u, id[1], 9u, (const uint8_t *)&one, sizeof(one), NULL) == FZN_BUCKETS_BACKEND
 	              && fzn_buckets_has(&b, FZN_BUCKETS_LOGS, id[1]),
 	      "an item that cannot be read was taken for none");
+	load_failing = 3;
+	shared_id(other, 2u);
+	CHECK(fzn_buckets_add_ref(&b, FZN_BUCKETS_LOGS, s, 800u, other, 9u, (const uint8_t *)&one, sizeof(one), NULL) == FZN_BUCKETS_BACKEND,
+	      "a bucket that cannot be read was begun anew");
 	load_failing = 0;
 	CHECK(shared_has(0u, 2u, &items) == 2u && items == 1u && fzn_buckets_bucket(&A, FZN_BUCKETS_LOGS, s, 800u, &k) == FZN_BUCKETS_OK
 	              && k.count == 2u,

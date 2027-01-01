@@ -89,6 +89,11 @@ uint64_t fzn_persist_file_index_reads(const fzn_persist_file_t *store);
 
 void fzn_persist_file_index_off(fzn_persist_file_t *store);
 
+/* OUT OF DESCRIPTORS, sec 2263, a store is read and written all the same: the first
+ * `fzn_persist_file_init` of a process opens /dev/null, one for all its stores, closed when
+ * there is no other to be had and opened again after. A program that closes every
+ * descriptor it did not open may close it: there is none kept back then, and no harm. */
+
 /*
  * Give this store somewhere to say what happened, or NULL to silence it.
  *

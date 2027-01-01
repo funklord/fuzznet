@@ -42,6 +42,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <dirent.h>
@@ -154,6 +155,65 @@ static void say_failed(const fzn_persist_file_t *store, const char *what, const 
 	            strerror(err));
 }
 
+/* ONE DESCRIPTOR KEPT BACK, for the process, sec 2263. With none to be had a row that is there
+ * reads as none: whoever asked begins it anew, and a group's next line takes a number that is
+ * taken. So /dev/null is held open, closed when there is no other to be had, and taken again
+ * once the row is read or written. One store or ten, one descriptor. */
+static atomic_int spare = -1;
+static dev_t spare_is;
+
+static void spare_take(void)
+{
+	struct stat st;
+	int none = -1, fd;
+
+	if (atomic_load(&spare) >= 0)
+		return;
+	fd = open("/dev/null", O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+		return;
+	if (fd > 2 && fstat(fd, &st) == 0 && S_ISCHR(st.st_mode)) {
+		spare_is = st.st_rdev;
+		if (atomic_compare_exchange_strong(&spare, &none, fd))
+			return;
+	}
+	(void)close(fd);
+}
+
+/* After an open that failed: 1 where it is worth another try. Errno stands where it is not. */
+static int spare_give(void)
+{
+	const int err = errno;
+	struct stat st;
+	int fd;
+
+	if (err != EMFILE && err != ENFILE)
+		return 0;
+	fd = atomic_exchange(&spare, -1);
+	/* STILL OURS: a program that closed every descriptor it had, going to the background, may
+	 * have been given this number for something of its own. */
+	if (fd < 0 || fstat(fd, &st) != 0 || !S_ISCHR(st.st_mode) || st.st_rdev != spare_is) {
+		errno = err;
+		return 0;
+	}
+	(void)close(fd);
+	return 1;
+}
+
+static FILE *open_row(const char *path)
+{
+	FILE *f = fopen(path, "rb");
+
+	return f || !spare_give() ? f : fopen(path, "rb");
+}
+
+static DIR *open_dir(const char *path)
+{
+	DIR *d = opendir(path);
+
+	return d || !spare_give() ? d : opendir(path);
+}
+
 static int file_load(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject, uint8_t *out,
                      size_t cap, size_t *len)
 {
@@ -161,7 +221,7 @@ static int file_load(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject,
 	char path[PATH_MAX_LEN];
 	FILE *f;
 	size_t got;
-	int extra;
+	int extra, failed;
 
 	if (!store || !out || !len)
 		return 0;
@@ -173,7 +233,7 @@ static int file_load(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject,
 		return 0;
 	}
 
-	f = fopen(path, "rb");
+	f = open_row(path);
 	if (!f) {
 		int err = errno;
 
@@ -199,7 +259,15 @@ static int file_load(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject,
 	 * found it, and a caller sizing at FZN_PERSIST_MAX should never see
 	 * this unless the file is not ours. */
 	extra = fgetc(f) != EOF;
+	failed = ferror(f) ? errno : 0;
 	fclose(f);
+	spare_take();
+	/* A READ THAT FAILED PART WAY is no shorter row, sec 2263. */
+	if (failed) {
+		say_failed(store, "read", path, failed);
+		*len = FZN_PERSIST_LOAD_FAILED;
+		return 0;
+	}
 	if (extra || got == 0u) {
 		/* A FILE THIS LIBRARY DID NOT WRITE, in this store's directory
 		 * and under this store's naming. The refusal above says a
@@ -246,7 +314,7 @@ static int file_save(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject,
 	FILE *f;
 	const char *what;
 	int fd;
-	int ok;
+	int ok, closed;
 
 	if (!store || !bytes || len == 0u)
 		return 0;
@@ -268,12 +336,13 @@ static int file_save(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject,
 	 * reads alike. A row larger than the buffer is written as before. */
 	if (len <= SAME_MAX) {
 		static uint8_t held[SAME_MAX + 1u];
-		FILE *g = fopen(path, "rb");
+		FILE *g = open_row(path);
 
 		if (g) {
 			size_t got = fread(held, 1u, len + 1u, g);
 
 			fclose(g);
+			spare_take();
 			if (got == len && memcmp(held, bytes, len) == 0)
 				return 1;
 		}
@@ -285,7 +354,9 @@ static int file_save(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject,
 	/* 0600 AT CREATION. `fopen` would use the umask, which a daemon does
 	 * not control and which has left secrets group-readable in worse
 	 * places than this. */
-	fd = open(temp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+	do
+		fd = open(temp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+	while (fd < 0 && spare_give());
 	if (fd < 0) {
 		say_failed(store, "create at mode 0600", temp, errno);
 		return 0;
@@ -328,6 +399,9 @@ static int file_save(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject,
 			what = "close";
 		ok = 0;
 	}
+	closed = errno;
+	spare_take();
+	errno = closed;
 
 	if (!ok) {
 		int err = errno;
@@ -498,7 +572,7 @@ static int index_read(fzn_persist_file_t *store)
 		x->slots[s].known = 0;
 	}
 	x->reads++;
-	if (!dir_time_of(store, &x->dir_time) || !(d = opendir(store->dir)))
+	if (!dir_time_of(store, &x->dir_time) || !(d = open_dir(store->dir)))
 		return 0;
 	while ((ent = readdir(d)) != NULL) {
 		uint8_t subject[FZN_PUBKEY_LEN];
@@ -810,7 +884,7 @@ static int file_list(void *ctx, fzn_persist_slot_t slot, uint8_t *out, size_t ma
 		*count = held->n;
 		return 1;
 	}
-	d = opendir(store->dir);
+	d = open_dir(store->dir);
 	if (!d)
 		return 0;
 	while ((ent = readdir(d)) != NULL) {
@@ -881,7 +955,7 @@ static int file_each(void *ctx, fzn_persist_slot_t slot,
 			return 1;
 		}
 	}
-	d = opendir(store->dir);
+	d = open_dir(store->dir);
 	if (!d)
 		return 0;
 	while ((ent = readdir(d)) != NULL) {
@@ -962,6 +1036,7 @@ const fzn_persist_ops_t *fzn_persist_file_init(fzn_persist_file_t *store, const 
 		return NULL;
 
 	store->dir = dir;
+	spare_take();
 	/* Quiet unless somebody asks. The header says why an init failure
 	 * above cannot be reported through this field. */
 	store->log = NULL;

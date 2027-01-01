@@ -237,6 +237,36 @@ static void test_the_filesystem_refusing(const char *scratch)
 		}
 	}
 
+	/* ---- NO DESCRIPTOR LEFT, sec 2263: a row there is read, and one written, twice over. */
+	{
+		struct rlimit old, few;
+		int taken[256], n_taken = 0, fd;
+		uint8_t more[sizeof(bytes)];
+
+		memset(more, 0x6b, sizeof(more));
+		expect(ops->save(ops->ctx, FZN_PERSIST_OWN_PREKEY, NULL, bytes, sizeof(bytes)), "fixture: a row");
+		if (getrlimit(RLIMIT_NOFILE, &old) == 0) {
+			few = old;
+			few.rlim_cur = 128u;
+			expect(setrlimit(RLIMIT_NOFILE, &few) == 0, "fixture: few descriptors");
+			while (n_taken < 256 && (fd = open("/dev/null", O_RDONLY)) >= 0)
+				taken[n_taken++] = fd;
+			expect(n_taken > 0 && n_taken < 256, "fixture: none left");
+			for (i = 0; i < 2u; i++) {
+				expect(ops->load(ops->ctx, FZN_PERSIST_OWN_PREKEY, NULL, out, sizeof(out), &len)
+				               && len == sizeof(bytes) && !memcmp(out, i ? more : bytes, len),
+				       "with no descriptor left a row that is there was not read");
+				expect(ops->save(ops->ctx, FZN_PERSIST_OWN_PREKEY, NULL, more, sizeof(more)),
+				       "with no descriptor left a row was not written");
+				expect(open("/dev/null", O_RDONLY) < 0, "the store gave away the one it keeps back");
+			}
+			while (n_taken)
+				(void)close(taken[--n_taken]);
+			expect(setrlimit(RLIMIT_NOFILE, &old) == 0, "the limit could not be restored");
+		}
+		expect(ops->remove(ops->ctx, FZN_PERSIST_OWN_PREKEY, NULL), "fixture: the row gone");
+	}
+
 	/* ---- A DIRECTORY THAT FITS THE PATH AND NOT THE TEMPORARY. The
 	 * window is four characters wide: `path_for` is called twice, once
 	 * bare and once with ".tmp", and a directory long enough for the
