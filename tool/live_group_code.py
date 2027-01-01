@@ -7,7 +7,8 @@ are reached, as a phone at home does not.
 
     a  bob, in charge of nothing, gets no code; alice does. carol looks at it: whose group it
        is, and nobody is asked. Asked by with a name, she is in, and has the group within
-       60 s; alice and bob read the name she gave, and a line each way arrives
+       60 s; alice and bob read the name she gave, and a line each way arrives. Who asked
+       carol's host for its events is told that she is in it
     b  alice off, dan asks by the same code; alice back, he is let in within 90 s: the asking
        outlives both
     c  dan leaves, and what his device asked before that, sent again, does not put him back.
@@ -34,6 +35,7 @@ import time
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from live_events import subscriber  # noqa: E402
 from live_groups import PREKEY_HOST  # noqa: E402
 from live_member_name import names  # noqa: E402
 from live_rejoin import command, daemon, free_slot  # noqa: E402
@@ -140,11 +142,21 @@ def main(argv):
 				raise failed("a: half a code was asked by")
 			if "what you call yourself" not in cli("carol", "group-join", "--code", code):
 				raise failed("a: carol asked with no name")
+			told = subscriber(socks["carol"], "carol's own")
 			got = cli("carol", "group-join", "--code", code, "--propose-name", "Carol C")
 			if "asking" not in got:
 				raise failed("a: carol's asking answered %r" % got)
 			took = until("a: carol has not the group", lambda: has_group("carol"), 60.0)
 			print("livecheck: a: carol has the group %.1f s after asking" % took)
+			heard = []
+			while not any(re.fullmatch(r"event group-joined [0-9a-f]{64}", w) for w in heard):
+				try:
+					heard.append(told.any_line())
+				except failed:
+					raise failed("a: nobody was told that carol is in it: %r" % heard)
+			if not any(w.startswith("event group-join ") for w in heard):
+				raise failed("a: nobody was told that carol was let in: %r" % heard)
+			told.s.close()
 			for k in ("alice", "bob"):
 				took = until("a: %s does not read carol's name" % k, lambda: names(socks[k]).get(keys["carol"]) == "Carol C", 60.0)
 				print("livecheck: a: %s reads her name after %.1f s" % (k, took))

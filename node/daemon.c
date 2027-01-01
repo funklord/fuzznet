@@ -573,17 +573,32 @@ static fzn_node_events_t node_events;
  * never told. The end of a pass tells what is still untold. */
 static int catalog_untold;
 
+/* ONE THE EVENTS DO NOT TAKE is said here: twice now it reached nobody and nothing told
+ * (secs 2189, 2279). */
+static void event_numbered(uint64_t next, const char *subject, const char *name)
+{
+	if (node_events.next == next)
+		say(FZN_ENTRY_WARNING, "node/events", "an event was told to nobody: `%s %s` is not a subject and one name",
+		    subject ? subject : "-", name ? name : "-");
+}
+
 static void publish(const char *subject, const char *name)
 {
+	const uint64_t next = node_events.next;
+
 	if (strcmp(subject, "catalog") == 0)
 		catalog_untold = 0;
 	(void)fzn_node_events_publish(&node_events, subject, name);
+	event_numbered(next, subject, name);
 }
 /* BY A WORD where no item has an id, `event join refused`: `publish` tells hex alone, and what was
  * said so by it reached nobody (sec 2189). */
 static void publish_word(const char *subject, const char *word)
 {
+	const uint64_t next = node_events.next;
+
 	(void)fzn_node_events_publish_word(&node_events, subject, word);
+	event_numbered(next, subject, word);
 }
 /* THIS HOST'S OWN WORD of how it reaches another, sec 1906, below. */
 static void way_said(const fzn_request_t *request);
@@ -49869,13 +49884,14 @@ static void join_soon(void)
 	join_asks = 0;
 }
 
-static void join_said(const char *how, const uint8_t id[FZN_GROUP_ID_LEN])
+/* TOLD AS `subject GROUP`: an event is a subject and one name, and the how of it in the name
+ * reached nobody (fuzzypickles, sec 2279). */
+static void join_said(const char *subject, const uint8_t id[FZN_GROUP_ID_LEN])
 {
-	char word[2u * FZN_GROUP_ID_LEN + 16u], hex[2u * FZN_GROUP_ID_LEN + 1u];
+	char hex[2u * FZN_GROUP_ID_LEN + 1u];
 
 	hex_of(id, FZN_GROUP_ID_LEN, hex);
-	(void)snprintf(word, sizeof(word), "%s %s", how, hex);
-	publish_word("group-join", word);
+	publish(subject, hex);
 }
 
 /* WHETHER this user is a member of group `id` as it is held here; the group into `g`. */
@@ -50059,7 +50075,7 @@ static void group_code_box(const uint8_t *plain, size_t len, const fzn_udp_addr_
 		say(FZN_ENTRY_WARNING, "node/groups", "what a group's code was answered was not kept: it is asked by again");
 	say(FZN_ENTRY_NOTE, "node/groups", "group %02x%02x%02x%02x, asked to join by a code: %s", w.join.code.group[0], w.join.code.group[1],
 	    w.join.code.group[2], w.join.code.group[3], w.how == 1 ? "let in" : w.join.why);
-	join_said(w.how == 1 ? "let-in" : "refused", w.join.code.group);
+	join_said("group-join", w.join.code.group);
 	join_soon();
 	news_round_due = 1;
 }
@@ -50162,7 +50178,7 @@ static void group_code_tick(void)
 		if (t.over) {
 			say(FZN_ENTRY_NOTE, "node/groups", "group %02x%02x%02x%02x, asked to join by a code: %s", t.at.code.group[0],
 			    t.at.code.group[1], t.at.code.group[2], t.at.code.group[3], t.over == 1 ? "in it" : t.at.why);
-			join_said(t.over == 1 ? "in" : "refused", t.at.code.group);
+			join_said(t.over == 1 ? "group-joined" : "group-join", t.at.code.group);
 		}
 	} while (t.over);
 	if (t.waiting && join_asks < JOIN_ASK_SOON_N) {
@@ -50374,7 +50390,7 @@ static int local_group_codes(int fd, const uint8_t *msg, size_t len)
 		if (!fzn_group_join_drop(node_apply.store, fzn_contacts_local_keyed_key_ptr(b)))
 			why = "no such group is asked to join";
 		else
-			join_said("ended", fzn_contacts_local_keyed_key_ptr(b));
+			join_said("group-join", fzn_contacts_local_keyed_key_ptr(b));
 		return local_binary_status(fd, why ? FZN_STATUS_ERROR : FZN_STATUS_OK, why ? why : ""), 0;
 	default:
 		break;

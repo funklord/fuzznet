@@ -115041,3 +115041,18 @@ of hundreds. A store read at a start applies them all before the host answers.
 **Tests:** `apply_test` (a round cut after each act ends where a whole one does), `buckets_test` (a hundred and twenty buckets
 each way, with an older host, and with one whose answers hold few), `messages_test`; `reconcile_wire.vectors`. Sabotage:
 `lists-*`, `apply-never-cut`, `apply-cut-and-done`, `messages-cursor-held-past-a-write`.
+
+## 2279. That one is in a group joined by a code is told to who listens, 2027-01-01 {#group-joined-told}
+
+Status:  settled 2027-01-01
+Decides: group-joined-told
+
+**`event group-join in ID` was never sent** (fuzzypickles, 2027-01-01). An event is a subject and one name with no space in
+it, so an event of two words is refused, and was refused in silence. Now `event group-joined ID` says that this user is in
+the group, and `event group-join ID` that how the asking goes has changed: let in, refused or given up, as `group-join-list`
+says it. The window hid the fault, as it asks for the list itself while it waits.
+
+**It was the second of its kind** (sec 2189 had `event join`, published by what takes only hex). So the daemon now says an
+event it could not send, at WARNING, with its words.
+
+**Tests:** `live_group_code` a listens as the one who asks. Sabotage: `group-joined-told-as-two-words`.

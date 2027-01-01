@@ -46,7 +46,7 @@ public:
 	bool join(const QString &self);
 	bool end(int row);
 	/* The groups asked to join, read anew: by itself while any is waiting, and by a host told
-	 * of `event group-join`. */
+	 * of `event group-join` or `group-joined`. */
 	bool refresh();
 
 	/* IN A GROUP, by its name as its maker gave it: a host refreshes its list of groups. */

@@ -37250,6 +37250,13 @@ SABOTAGES = [
 		"how far a device was taken in is read as it was before the last line; messages_test -- sec 2278",
 	),
 	(
+		"group-joined-told-as-two-words",
+		"node/daemon.c",
+		"\thex_of(id, FZN_GROUP_ID_LEN, hex);\n\tpublish(subject, hex);",
+		"\thex_of(id, FZN_GROUP_ID_LEN, hex);\n\thex[3] = ' ';\n\tpublish(subject, hex);",
+		"that one is in a group joined by a code is told to nobody; live_group_code a -- sec 2279",
+	),
+	(
 		"machine-named-a-minute-late",
 		"node/daemon.c",
 		"\t\tnext = now + MACHINE_ALONE_MS;\n",

@@ -1047,7 +1047,8 @@ int fzn_rpc_name_set(fzn_rpc_t *c, const char *name, size_t name_len);
  * `_group_join` is a code somebody was given: looked at with `ask` 0, or asked by, `self` what
  * this user calls themselves, which everybody in the group reads, or empty for what they said
  * before (`fzn_rpc_name_set`). The node goes on asking until it is answered or the code has run
- * out; `event group-join WORD GROUP` tells of it, WORD `let-in`, `refused`, `in` or `ended`.
+ * out; `event group-joined GROUP` says it is in, `event group-join GROUP` that how it goes has changed:
+ * let in, refused or given up, as `_group_join_list` has it.
  * `_group_join_list` is each one not over, `*count` how many, the first `cap` written;
  * `_group_join_end` stops the asking, or lets go of a refusal. A node from before answers
  * FZN_RPC_ERR_UNKNOWN_MSG_TYPE. */
