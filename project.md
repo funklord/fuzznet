@@ -115133,3 +115133,19 @@ and base is sec 2178's.
 
 **Tests:** `start_rows_test`, `start_rows_record.vectors`, `live_start_rows` (stopped, killed, put back from a copy, an older
 program between, no secret in it). Sabotage: `start-rows-*`.
+
+## 2282. Unread lines that all fit are read, and the list names whom the conversation names, 2027-01-01 {#unread-that-fit}
+
+Status:  settled 2027-01-01
+Decides: unread-that-fit
+
+Both from fuzzypickles, seen in a group with three unread lines by somebody who is no contact.
+
+- **"3 new lines below" stood over lines that were all in sight**, for good, and they were never marked read. A conversation
+  opens where its unread begin (sec 2154), and the end was known to be in sight only by the scroll bar's moving. Where
+  everything fits it has nowhere to move, so the same is asked once the lines are laid out.
+- **The list of conversations named that person by digits** where the conversation says ~Bodil (sec 2267). It uses the same
+  names now, and is drawn again when they come after it.
+
+**Tests:** `conversation_view_test`, `conversations_view_test`. Sabotage: `gui-unread-that-fit-never-read`,
+`gui-list-stranger-by-digits`, `gui-list-name-come-late`.

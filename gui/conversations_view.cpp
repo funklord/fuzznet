@@ -203,8 +203,9 @@ static QString mute_words(uint32_t now, uint32_t left, bool here = false)
 }
 
 /* WHAT THE NEWEST LINE SAYS, with who wrote it where that is not plain;
- * a file not to be had in `hidden`'s words (sec 2089). */
-static QString line_words(const fzn_rpc_newest_entry_t *e, const fzn_hidden_file_words_t &hidden)
+ * a file not to be had in `hidden`'s words (sec 2089), and a group's writer who is no contact
+ * by what they call themselves, as `faces` has it (sec 2282). */
+static QString line_words(const fzn_rpc_newest_entry_t *e, const fzn_hidden_file_words_t &hidden, const fzn_faces &faces)
 {
 	QString what;
 	switch ((fzn_rpc_newest_kind_t)e->kind) {
@@ -284,7 +285,7 @@ static QString line_words(const fzn_rpc_newest_entry_t *e, const fzn_hidden_file
 	if (e->outgoing)
 		return QObject::tr("you: %1").arg(what);
 	if (e->sender_len)
-		return QStringLiteral("%1: %2").arg(said(e->sender, e->sender_len), what);
+		return QStringLiteral("%1: %2").arg(faces.writer(said(e->sender, e->sender_len)), what);
 	return what;
 }
 
@@ -937,6 +938,12 @@ int fzn_conversations_view::face_px() const { return fzn_face_row_px(fontMetrics
 /* EVERY CONTACT'S FACE DRAWN, and every group's, the rows left where they are: what a picture that came changes. */
 void fzn_conversations_view::draw_faces()
 {
+	/* WHAT SOMEBODY CALLS THEMSELVES came after the lines that name them. */
+	if (m_names_drawn != m_faces->names_drawn()) {
+		m_names_drawn = m_faces->names_drawn();
+		if (m_tree->topLevelItemCount())
+			QTimer::singleShot(0, this, [this]() { (void)refresh(); });
+	}
 	for (QTreeWidgetItemIterator it(m_tree); *it; ++it) {
 		QTreeWidgetItem *item = *it;
 
@@ -1465,7 +1472,7 @@ bool fzn_conversations_view::refresh()
 		row r;
 		r.name = name;
 		const QString shown_name = said(name.toUtf8().constData(), (size_t)name.toUtf8().size());
-		r.text = QStringLiteral("%1 -- %2").arg(shown_name, line_words(e, m_hidden_file_words));
+		r.text = QStringLiteral("%1 -- %2").arg(shown_name, line_words(e, m_hidden_file_words, *m_faces));
 		if (e->kind == FZN_RPC_NEWEST_NONE && !is_group && waiting.contains(key))
 			r.text = QStringLiteral("%1 -- %2").arg(shown_name, tr("waiting for them to answer"));
 		r.name_len = shown_name.size();

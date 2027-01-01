@@ -692,6 +692,7 @@ private:
 	bool m_mark_owed = false;
 	QPushButton *m_below = nullptr;
 	void back_at_end();
+	void end_in_sight();
 	/* WHOM A GROUP'S LINES NAME, sec 2156: its people by this user's names,
 	 * read as a line names somebody or an `@` is typed; the members offered for
 	 * it; and THE LINES THAT NAME THIS USER not yet come to, oldest first, with

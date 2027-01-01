@@ -2866,7 +2866,23 @@ bool fzn_conversation_view::refresh_lines()
 	m_below->setText(tr("%n new line(s) below", nullptr, m_unseen));
 	m_below->setVisible(m_unseen > 0);
 	naming_seen();
+	/* LINES THAT ALL FIT NEVER MOVE THE BAR, sec 2282, so nothing else would
+	 * tell that the end is in sight. */
+	if (!m_follow)
+		QTimer::singleShot(0, this, [this]() { end_in_sight(); });
 	return r;
+}
+
+/* THE END IN SIGHT ALREADY with the reader taken to be further back: read, as
+ * if it had been scrolled to. */
+void fzn_conversation_view::end_in_sight()
+{
+	const QScrollBar *bar = m_lines->verticalScrollBar();
+
+	if (m_follow || m_filling || !isVisible() || !m_lines->count() || bar->value() < bar->maximum())
+		return;
+	m_follow = true;
+	back_at_end();
 }
 
 /* BACK AT THE END, sec 1518: the lines that came while the reader was

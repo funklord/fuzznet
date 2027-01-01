@@ -313,6 +313,7 @@ private:
 
 	struct fzn_gui_rpc *m_rpc;
 	class fzn_faces *m_faces; /* their pictures */
+	unsigned m_names_drawn = 0; /* as `m_faces` counts what people call themselves */
 	int face_px() const;
 	void draw_faces();
 	std::function<void(const QString &)> m_open;

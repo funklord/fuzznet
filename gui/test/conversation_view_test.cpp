@@ -4760,6 +4760,31 @@ int main(int argc, char **argv)
 		      "turned and back, the conversation left its newest line, or the line chosen");
 	}
 
+	/* THREE UNREAD THAT ALL FIT, sec 2282, in a window on the screen and in one that comes to
+	 * it with them: in sight, so read, and nothing says there are more below. */
+	for (int late = 0; late < 2; late++) {
+		fzn_conversation_view u(node, nullptr);
+
+		una_n = una_said = 3;
+		una_unread = 3;
+		last_set[0] = '\0';
+		u.set_now(NOW);
+		u.set_watch_ms(0);
+		u.resize(400, 700);
+		if (!late) {
+			u.show();
+			app.processEvents();
+		}
+		CHECK(u.open("una") && u.lines().size() == 3, "una's three lines were not shown");
+		if (late)
+			u.show();
+		for (int i = 0; i < 5; i++)
+			app.processEvents();
+		CHECK(u.below().isEmpty(), qPrintable(QStringLiteral("with every line in sight it says: %1").arg(u.below())));
+		CHECK(strstr(last_set, "set message una read "), "three unread lines in sight were not marked read");
+		una_n = una_said = 40;
+		una_unread = 0;
+	}
 	/* THE DAYS, AND WHERE THE UNREAD BEGIN, sec 2154. */
 	{
 		fzn_conversation_view u(node, nullptr);

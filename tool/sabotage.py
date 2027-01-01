@@ -37348,6 +37348,27 @@ SABOTAGES = [
 		"a count goes into another name's row; metric_test -- sec 2280",
 	),
 	(
+		"gui-unread-that-fit-never-read",
+		"gui/conversation_view.cpp",
+		"\tif (m_follow || m_filling || !isVisible() || !m_lines->count() || bar->value() < bar->maximum())",
+		"\tif (m_follow || m_filling || !isVisible() || !m_lines->count() || bar->value() <= bar->maximum())",
+		"unread lines that all fit stand under \"new lines below\" and are never marked read; conversation_view_test -- sec 2282",
+	),
+	(
+		"gui-list-stranger-by-digits",
+		"gui/conversations_view.cpp",
+		"arg(faces.writer(said(e->sender, e->sender_len)), what);",
+		"arg(said(e->sender, e->sender_len), what);",
+		"the list names by digits whom the conversation names; conversations_view_test -- sec 2282",
+	),
+	(
+		"gui-list-name-come-late",
+		"gui/conversations_view.cpp",
+		"\t\tif (m_tree->topLevelItemCount())\n\t\t\tQTimer::singleShot(0, this, [this]() { (void)refresh(); });\n",
+		"",
+		"a stranger's name that came after the list is never in it; conversations_view_test -- sec 2282",
+	),
+	(
 		"machine-named-a-minute-late",
 		"node/daemon.c",
 		"\t\tnext = now + MACHINE_ALONE_MS;\n",

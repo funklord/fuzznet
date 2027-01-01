@@ -61,6 +61,7 @@
 #define UNREAD_FIELDS                                                    \
 	"0303030303030303030303030303030303030303030303030303030303030303/" \
 	"0404040404040404040404040404040404040404040404040404040404040404"
+static const char *stranger; /* who wrote the family's newest, by digits, in place of carol */
 static int about_line; /* bob's newest: 1 a reaction, 2 a reply, 3 one taken back, 5 an edit,
                         * 6 a file whose name hides (sec 2089), 7 a reply with one, 8 a file
                         * whose size cannot be read (sec 2094), 9 a reply with one whose name is
@@ -475,6 +476,10 @@ static size_t node(void *ctx, const char *asked_line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap,
 		                        "ok 3 0 3 " BOB ",1700005800000,in,-,text,see%%20you%%20at%%208 " FAMILY
 		                        ",1700005700000,in,carol,file,photo.jpg " DAN ",1700005900000,in,-,text,hi\n");
+	if (!strcmp(line, "list message newest") && stranger)
+		return (size_t)snprintf(reply, cap,
+		                        "ok 3 0 3 " BOB ",1700005800000,in,-,text,see%%20you%%20at%%208 " FAMILY
+		                        ",1700005700000,in,%s,text,line%%20three " DAN ",0,-,-,none,\n", stranger);
 	if (!strcmp(line, "list message newest"))
 		return (size_t)snprintf(reply, cap,
 		                        "ok 3 0 3 " BOB ",1700005800000,in,-,text,see%%20you%%20at%%208 " FAMILY
@@ -1914,6 +1919,29 @@ int main(int argc, char **argv)
 			place->click();
 		CHECK(went == "bob" && !w.later()->opened(), "a line that waits did not lead to its chat");
 		later_waits = 0;
+	}
+	/* A GROUP'S LINE BY ONE WHO IS NO CONTACT, sec 2282: by digits until what they call
+	 * themselves has come, and then by that. */
+	{
+		fzn_conversations_view w(node, nullptr);
+		picture_node pictures;
+		const auto says = [&](const QString &what) {
+			for (const QString &t : w.shown())
+				if (t.contains(what))
+					return true;
+			return false;
+		};
+
+		stranger = "01a9c84f316f931f";
+		pictures.call(QByteArray::fromHex("01a9c84f316f931f0000000000000000000000000000000000000000000000aa"), "Bodil");
+		w.answer_binary(picture_node::answer, &pictures);
+		w.resize(800, 600);
+		w.show();
+		CHECK(w.refresh() && says("01a9c84f316f931f: line three"), "fixture: the family's line by digits");
+		CHECK(picture_until([&]() { return says("~Bodil: line three"); }),
+		      qPrintable("what a stranger calls themselves never came to the list: " + w.shown().join(" | ")));
+		CHECK(!says("01a9c84f"), "and the digits stand beside it");
+		stranger = nullptr;
 	}
 	/* THE PICTURE BOB CHOSE on his row, at a phone's width and at a desktop's, sec 2225, the
 	 * rows left where they are; another contact keeps the initial. */
