@@ -36753,6 +36753,20 @@ SABOTAGES = [
 		"one press and the code already sent out lets nobody in: group_code_view_test -- sec 2270",
 	),
 	(
+		"unopened-word-answered",
+		"node/serve.c",
+		"\tif (flen == FZN_SEAL_OVERHEAD + sizeof(said))\n\t\treturn;\n",
+		"",
+		"two hosts that open nothing of each other say so to each other for good, and no third is told anything: serve_test -- sec 2271",
+	),
+	(
+		"call-gone-though-it-asks",
+		"node/daemon.c",
+		"\t\t\t    && wall_ms() - frames_heard[k].at_ms <= CALL_SAID_MS) {",
+		"\t\t\t    && 0) {",
+		"a host that is back and asks this one is refused every call until the next round: live_apart f, three runs in ten -- sec 2271",
+	),
+	(
 		"machine-named-a-minute-late",
 		"node/daemon.c",
 		"\t\tnext = now + MACHINE_ALONE_MS;\n",

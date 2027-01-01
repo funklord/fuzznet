@@ -61255,7 +61255,10 @@ static size_t call_said(const uint8_t *answer, size_t n, char *reply, size_t cap
  * AND HEARD IN ITS SESSION, sec 1953: a host whose words arrive is there, though
  * a call of its went unanswered and its rounds missed -- over a line that loses
  * some, every call to it was refused for the minute to its next round (vscp).
- * One that said anything within CALL_SAID_MS is asked. */
+ * One that said anything within CALL_SAID_MS is asked.
+ *
+ * AND ASKED US, sec 2271: so is one whose own frame opened here within CALL_SAID_MS, unless a
+ * call of its went unanswered within CALL_AWAY_MS. */
 #define CALL_AWAY_MS 30000u
 #define CALL_HEARD_MS 10000u
 #define CALL_SAID_MS 15000u
@@ -61343,7 +61346,7 @@ static void heard_again(const uint8_t sender[FZN_PUBKEY_LEN])
 static int call_gone(size_t i)
 {
 	uint64_t answered, said;
-	size_t m;
+	size_t m, k;
 
 	if (!silent_peer(&loop_pulls[i]))
 		return 0;
@@ -61355,6 +61358,18 @@ static int call_gone(size_t i)
 		    (unsigned long long)(mono_ms() - said));
 		return 0;
 	}
+	/* ITS OWN ASKS COME, sec 2271: `heard_again` says so once in FZND_FIRST_HEARD_MS only, so
+	 * a host found silent within that of its last frame, and back, asked this one for a
+	 * round's worth while every call to it was refused. One that asks and answers nothing
+	 * costs a call its 3 s once in CALL_AWAY_MS. */
+	if (!call_memory[m].away || mono_ms() - call_memory[m].away >= CALL_AWAY_MS)
+		for (k = 0; k < n_frames_heard; k++)
+			if (memcmp(frames_heard[k].key, loop_pulls[i].pairing.node, FZN_PUBKEY_LEN) == 0
+			    && wall_ms() - frames_heard[k].at_ms <= CALL_SAID_MS) {
+				say(FZN_ENTRY_DEBUG, "node/call", "a host the rounds call silent asked this one something %llu ms ago, "
+				    "so it is asked", (unsigned long long)(wall_ms() - frames_heard[k].at_ms));
+				return 0;
+			}
 	return !answered || mono_ms() - answered > CALL_HEARD_MS;
 }
 

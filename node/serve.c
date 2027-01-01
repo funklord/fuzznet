@@ -480,6 +480,12 @@ static void fresh_unopened(fzn_node_state_t *state, const fzn_node_peer_t *peer,
 	size_t out_len = 0;
 	fzn_peek_t head;
 
+	/* NEVER TO ONE OF THESE, sec 2271, known by its length, what it says being sealed: two
+	 * hosts that open nothing of each other answered each other's for good, 32 a second, and
+	 * no third host was told anything meanwhile. One datagram with a host's address forged on
+	 * it was enough to begin it. */
+	if (flen == FZN_SEAL_OVERHEAD + sizeof(said))
+		return;
 	/* ONCE A MESSAGE, by its first piece, which is also all the asker remembers. */
 	if (!state->fresh || !state->rng || fzn_seal_peek(frame, flen, &head) != FZN_SEAL_OK || head.index != 0u)
 		return;

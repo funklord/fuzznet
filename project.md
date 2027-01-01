@@ -114794,3 +114794,31 @@ coming in can reach a member after a minute, at their next round. A host from be
 **Tests:** `group_code_test`, `group_code_record_vectors`, `rpc_test`, `group_code_view_test`, `group_view_test`,
 `new_group_view_test`, `contacts_view_test`, `live_group_code`. Sabotage: `group-code-*`, `group-stranger-*`,
 `gui-group-join-*`, `gui-group-code-*`.
+
+## 2271. A word that a frame did not open is answered by nothing, and a host that asks is called, 2027-01-01 {#unopened-said-once}
+
+Status:  settled 2027-01-01
+Decides: unopened-said-once
+
+**Two hosts could tell each other "I cannot open this" for good, 32 times a second.** A host that cannot open a peer's frame
+says so (sec 2245), sealed under the key of that pairing. Said to the socket the other serves on, and not openable there
+either, as after one of them had left the estate, the word was itself a frame that did not open, and was answered with
+another. The 32 a second that a host allows itself were all spent on it, so a third host that had started again was told
+nothing, went on under keys that were gone, and was silent to a call for its 3 s. One datagram with a host's address forged
+on it was enough to set two hosts going.
+
+- **A frame of exactly such a word's length is answered with none.** The length is all there is to know it by, what it says
+  being sealed. A request of the same length, 26 bytes, that does not open is told by the next frame of another length, or by
+  the ten seconds' silence sec 2245 has for hosts that cannot say it.
+- One new host of the two is enough to end it.
+
+**A host back after a silence was refused every call although it was asking this one.** A frame of a host the rounds call
+silent ends that (sec 2008), but only the first in ten seconds does, so that one which asks and answers nothing holds no
+round's every step. One found silent within ten seconds of its last frame came back without being noticed: it asked this
+host for all that was new, while a person's call to it was told that it did not answer its last rounds.
+
+- **One whose own frame opened here within 15 s is asked**, unless it left a call unanswered within 30.
+
+*Found* by `live_apart`, which failed in 3 to 5 of 10 runs side by side, and in none of 14 with both.
+
+**Tests:** `serve_test`, `live_apart`. Sabotage: `unopened-word-answered`, `call-gone-though-it-asks`.

@@ -108,6 +108,8 @@ def main(argv):
 
 			# a
 			asks = "rrpc ask at %s auth none" % said("c", "get prekey").split()[1][4:68]
+			# WHERE IT IS HAS REACHED B, or B has no host to find silent.
+			polled("b", asks, lambda g: "not one this node reaches" not in g, "without C's address", 60.0)
 			started["c"].stop()
 			polled("b", asks, lambda g: "did not answer its last rounds" in g, "not gone", 130.0)
 			before = started["b"].log().count("a round's end, ")

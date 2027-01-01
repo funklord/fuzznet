@@ -1010,6 +1010,63 @@ out:
 	fzn_node_serve_release(&state);
 }
 
+/* TOLD THAT A FRAME DID NOT OPEN, sec 2245, and never told so of such a word itself, sec 2271:
+ * two hosts that open nothing of each other would say it to each other for good. */
+static void test_an_unopened_frame(void)
+{
+	static uint8_t payload[2u + FZN_AEAD_NONCE_LEN + 1u];
+	fzn_node_state_t state;
+	fzn_node_peer_t peer, other;
+	fzn_node_fresh_t rows = { NULL, 0 };
+	fzn_hash_ops_t hash;
+	fzn_random_ops_t rng;
+	fzn_aead_ops_t aead;
+	fzn_udp_addr_t to_node, to_sender;
+	uint8_t frame[FZN_UDP_DATAGRAM_MAX], got[FZN_UDP_DATAGRAM_MAX];
+	size_t flen, got_len = 0;
+	int ufd = -1, sfd = -1;
+
+	fzn_hash_monocypher_init(&hash);
+	fzn_random_system_init(&rng);
+	fzn_aead_monocypher_init(&aead);
+	if (!bound(&ufd, &to_node) || !bound(&sfd, &to_sender)) {
+		ok(0, "the unopened frame's sockets would not bind");
+		return;
+	}
+	memset(&state, 0, sizeof(state));
+	memset(&peer, 0x31, sizeof(peer));
+	other = peer;
+	memset(other.recv_key, 0x77, sizeof(other.recv_key));
+	memset(other.recv_ckey, 0x78, sizeof(other.recv_ckey));
+	state.listen_fd = -1;
+	state.udp_fd = ufd;
+	state.peers = &peer;
+	state.peer_count = 1;
+	state.hash = &hash;
+	state.rng = &rng;
+	state.aead = &aead;
+	state.fresh = &rows;
+	memset(state.node_pubkey, 0x55, sizeof(state.node_pubkey));
+	ok(fzn_node_seal_reply(&other, peer.sender, payload, sizeof(payload), 5u, 0u, &hash, &rng, &aead, frame, sizeof(frame), &flen) == 0
+	           && fzn_udp_send(sfd, &to_node, frame, flen) == FZN_UDP_OK,
+	   "fixture: a frame under other keys");
+	(void)fzn_node_run_once(&state, 1000);
+	ok(fzn_udp_recv_ready(sfd, got, sizeof(got), &got_len, NULL, NULL) == FZN_UDP_OK
+	           && got_len == FZN_SEAL_OVERHEAD + 2u + FZN_AEAD_NONCE_LEN,
+	   "a host is not told that its frame did not open");
+	/* THE SAME WORD, OF ANOTHER PAIR OF KEYS, back at the host. */
+	ok(fzn_node_seal_reply(&other, peer.sender, payload, 2u + FZN_AEAD_NONCE_LEN, 5u, 0u, &hash, &rng, &aead, frame, sizeof(frame), &flen)
+	                   == 0
+	           && fzn_udp_send(sfd, &to_node, frame, flen) == FZN_UDP_OK,
+	   "fixture: a word that a frame did not open");
+	(void)fzn_node_run_once(&state, 1000);
+	ok(fzn_udp_recv_ready(sfd, got, sizeof(got), &got_len, NULL, NULL) == FZN_UDP_ERR_AGAIN,
+	   "a word that a frame did not open is answered with another, for good");
+	fzn_node_serve_release(&state);
+	fzn_udp_close(ufd);
+	fzn_udp_close(sfd);
+}
+
 int main(void)
 {
 	test_find_peer();
@@ -1022,6 +1079,7 @@ int main(void)
 	test_run_once_own_fds();
 	test_wait_answering_own_fds();
 	test_an_unserved_frame();
+	test_an_unopened_frame();
 	printf("serve_test: %d checks, %d failure(s)\n", checks, failures);
 	return failures ? 1 : 0;
 }
