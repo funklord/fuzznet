@@ -122,7 +122,7 @@ static void test_the_table_is_made_from_the_registry(void)
 		                               "remote/permit", "local/events",  "pressure/rank/",
 		                               "group/member",   "log/level",     "log/scope",
 		                               "library/keep", "library/duplicates", "library/duplicates-by",
-		                               "library/trump", "message/mute/", "message/muteall/", "message/away/", "auth/decide", "auth/method/", "visit/audience", "visit/admin",
+		                               "library/trump", "message/mute/", "message/muteall/", "message/hours/", "message/away/", "auth/decide", "auth/method/", "visit/audience", "visit/admin",
 		                               "visit/permit/", "visit/rule/", "visit/default", "visit/member/",
 		                               "host/beside", "ring/refused/", "ring/let/", "host/wake", "person/picture", "person/name" };
 	const fzn_schema_entry_t *own = fzn_node_schema_own();

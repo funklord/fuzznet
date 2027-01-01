@@ -337,6 +337,90 @@ int fzn_node_mute_stands(const uint8_t *value, size_t len, uint64_t now, uint64_
 	return 1;
 }
 
+static const char HOURS_DAYS[] = "mtwtfss";
+
+/* `HH:MM` at `at`, as minutes after midnight, or -1. */
+static int day_minute(const uint8_t *at)
+{
+	const int ok = at[0] >= '0' && at[0] <= '2' && at[1] >= '0' && at[1] <= '9' && at[2] == ':' && at[3] >= '0' && at[3] <= '5'
+	               && at[4] >= '0' && at[4] <= '9';
+	const int hour = (at[0] - '0') * 10 + (at[1] - '0');
+
+	return ok && hour < 24 ? hour * 60 + (at[3] - '0') * 10 + (at[4] - '0') : -1;
+}
+
+int fzn_node_hours_read(const uint8_t *value, size_t len, fzn_node_hours_t *out)
+{
+	int from, to;
+	size_t i;
+
+	memset(out, 0, sizeof(*out));
+	if (value && len == 3u && !memcmp(value, "off", 3u))
+		return 0;
+	if (!value || (len != 11u && len != 19u) || (from = day_minute(value)) < 0 || value[5] != '-'
+	    || (to = day_minute(value + 6)) < 0 || (len == 19u && value[11] != ' '))
+		return -1;
+	out->days = len == 11u ? 0x7fu : 0u;
+	for (i = 0; len == 19u && i < 7u; i++) {
+		if (value[12u + i] == (uint8_t)HOURS_DAYS[i])
+			out->days |= (uint8_t)(1u << i);
+		else if (value[12u + i] != '-')
+			return -1;
+	}
+	out->from = (uint16_t)from;
+	out->to = (uint16_t)to;
+	return out->days ? 1 : -1;
+}
+
+size_t fzn_node_hours_write(char out[FZN_NODE_HOURS_LEN], const fzn_node_hours_t *h)
+{
+	size_t n, i;
+
+	if (!h->days || h->days > 0x7fu || h->from >= 1440u || h->to >= 1440u)
+		return 0;
+	n = (size_t)snprintf(out, FZN_NODE_HOURS_LEN, "%02u:%02u-%02u:%02u", h->from / 60u % 24u, h->from % 60u, h->to / 60u % 24u,
+	                     h->to % 60u);
+	if (h->days == 0x7fu)
+		return n;
+	out[n++] = ' ';
+	for (i = 0; i < 7u; i++)
+		out[n++] = h->days >> i & 1u ? HOURS_DAYS[i] : '-';
+	out[n] = '\0';
+	return n;
+}
+
+int fzn_node_hours_stand(const fzn_node_hours_t *h, unsigned weekday, uint32_t second, uint32_t *left, uint32_t *since, uint32_t *next)
+{
+	const int64_t from = (int64_t)h->from * 60, now = second,
+	              length = ((h->to + 1440 - h->from) % 1440 ? (h->to + 1440 - h->from) % 1440 : 1440) * (int64_t)60;
+	int64_t begun = -1, ends = -1;
+	int day, held = 0;
+
+	*left = *since = *next = 0;
+	/* FROM YESTERDAY'S, which may run on into today, to the same day next week. */
+	for (day = -1; day <= 7; day++) {
+		const int64_t begin = (int64_t)day * 86400 + from;
+
+		if (!(h->days >> ((weekday + 7u + (unsigned)(day + 7)) % 7u) & 1u))
+			continue;
+		if (held && begin <= ends)
+			ends = begin + length;
+		else if (!held && begin <= now && now < begin + length) {
+			held = 1;
+			begun = begin;
+			ends = begin + length;
+		} else if (!held && begin > now) {
+			*next = (uint32_t)(begin - now);
+			return 0;
+		}
+	}
+	if (!held)
+		return 0;
+	*left = (uint32_t)(ends - now);
+	*since = (uint32_t)(now - begun);
+	return 1;
+}
+
 /* A LINE'S TIME IS ITS WRITER'S WORD, so any 64 bits: past this it is held at it. */
 #define AWAY_AFTER_MAX 999999999999999999ull
 #define AWAY_AT_MAX 99999999999999ull
@@ -465,6 +549,15 @@ static const char *mute_check(const uint8_t *value, size_t len)
 	               : NULL;
 }
 
+static const char *hours_check(const uint8_t *value, size_t len)
+{
+	fzn_node_hours_t h;
+
+	return fzn_node_hours_read(value, len, &h) < 0
+	               ? "HH:MM-HH:MM, each day, or on the days said after it, as 22:00-07:00 mtwtf-- from Monday; or off"
+	               : NULL;
+}
+
 static const char *beside_check(const uint8_t *value, size_t len)
 {
 	size_t i;
@@ -513,7 +606,7 @@ static const struct {
 	{ "library/keep", keep_check },           { "library/duplicates", duplicates_check },
 	{ "library/duplicates-by", duplicates_by_check }, { "library/trump", trump_check },
 	{ "message/mute/", mute_check },          { "message/away/", away_check },
-	{ "message/muteall/", mute_check },
+	{ "message/muteall/", mute_check },       { "message/hours/", hours_check },
 	{ "auth/decide", decide_check },         { "auth/method/", method_check },
 	{ "host/beside", beside_check },         { "ring/refused/", ring_held_check },
 	{ "ring/let/", ring_let_check },         { "host/wake", wake_check },

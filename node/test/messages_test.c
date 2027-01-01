@@ -2816,6 +2816,15 @@ static int names_tell(void *ctx, const uint8_t group[FZN_PUBKEY_LEN])
 	return group[0] == 0x9c && names_told;
 }
 
+/* EVERY CONVERSATION KEPT QUIET, and how often that was read. */
+static int quiet_read;
+static int group_quiet(void *ctx, const uint8_t *key)
+{
+	(void)ctx;
+	quiet_read += !key;
+	return key != NULL;
+}
+
 /* A LINE OF WORDS AND ONE MARK, `@` at `at` for `len` bytes, standing for
  * `key`, filed as a member's or a contact's at a stamp a second later. */
 static int named_in(const uint8_t *conversation, uint8_t id_byte, const char *words, uint16_t at, uint8_t len,
@@ -2874,6 +2883,15 @@ static void test_lines_that_name_this_user(void)
 	CHECK(verb(&S, FZN_ORIGIN_SAME_USER, "list message named 9") && replied("ok 2 9")
 	              && verb(&S, FZN_ORIGIN_SAME_USER, "list message named x") && replied("malformed "),
 	      "a page past the last, or from no number, was not said so");
+	/* KEPT QUIET, sec 2288: none of it to be told of, whatever this user's choice for the group. */
+	names_told = 1;
+	S.nm.quiet = group_quiet;
+	quiet_read = 0;
+	CHECK(verb(&S, FZN_ORIGIN_SAME_USER, "list message named 1") && replied("ok 2 1 ") && strstr(reply, ",0\n")
+	              && quiet_read == 1,
+	      "a line in a group kept quiet was to be told of, or what is quiet was not read once first");
+	S.nm.quiet = NULL;
+	names_told = 0;
 	/* NAMED SINCE ONE TIME, sec 2168, which brings back a group muted and put away: read or
 	 * not, by this user's choice for the group, and never by a contact's line. */
 	{

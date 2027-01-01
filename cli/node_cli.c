@@ -291,6 +291,19 @@ static const char *const usage_pieces[] = {
 	      "                which it is muted no longer)\n"
 	      "  message-muted                              (what is muted here, with its key and\n"
 	      "                                              until when)\n"
+	      "  quiet [--for TIME] [--here]                (do not disturb: everybody quiet on all\n"
+	      "                your devices, calls too, or with --here on this one only)\n"
+	      "  quiet-off [--here]                         (heard again; in quiet hours, until\n"
+	      "                                              they next begin)\n"
+	      "  quiet-show                                 (whether it is quiet, till when, the\n"
+	      "                                              hours, and who is heard all the same)\n"
+	      "  quiet-hours --hours 22:00-07:00 [--days weekdays | weekend | mon,tue]\n"
+	      "              [--to NAME | --to-group NAME]  (quiet by itself, from the days said;\n"
+	      "                                              with a name, that conversation alone)\n"
+	      "  quiet-hours-off [--to NAME | --to-group NAME]\n"
+	      "  quiet-through (--to NAME | --to-group NAME)\n"
+	      "  quiet-not-through (--to NAME | --to-group NAME)\n"
+	      "                (heard though everybody is quiet, or no longer)\n"
 	      "  message-pin (--to NAME | --to-group NAME)\n"
 	      "  message-unpin (--to NAME | --to-group NAME)\n"
 	      "                (kept at the top of a window's list, on all your devices)\n"
@@ -2969,6 +2982,7 @@ typedef struct cli_opts {
 	const char *every;           /* hostup-hold: a hold again each period */
 	int dismiss;
 	int here; /* message-mute's, on this device alone: sec 2180 */
+	const char *hours, *days; /* quiet-hours', sec 2288 */
 	int force, estate; /* retention-add past the estate's bounds, and the estate's rules: sec 2069;
 	                    * rule-load: every host of the estate, summed (sec 2068) */
 	int help; /* --help after a command: its lines alone, sec 1982 */
@@ -5963,7 +5977,7 @@ static int do_message_away(const char *cmd, const cli_opts_t *o) {
 	return 0;
 }
 
-enum { FLAGGED_MUTED, FLAGGED_PINNED, FLAGGED_AWAY };
+enum { FLAGGED_MUTED, FLAGGED_PINNED, FLAGGED_AWAY, FLAGGED_THROUGH };
 
 /* WHAT IS MUTED HERE, or kept at the top or put away, a line each: the contact's name, or a group's as @NAME,
  * then the key it is kept by. One nobody here is named for -- a contact since
@@ -5976,7 +5990,7 @@ static int do_message_flagged(int what) {
 	size_t count = 0;
 	int rc;
 	while ((rc = what == FLAGGED_AWAY ? fzn_rpc_away_list(&g_call, keys, room, &count)
-	             : pinned ? fzn_rpc_marked_list(&g_call, FZN_RPC_MARK_PINNED, keys, room, &count)
+	             : pinned ? fzn_rpc_marked_list(&g_call, what == FLAGGED_THROUGH ? FZN_RPC_MARK_THROUGH : FZN_RPC_MARK_PINNED, keys, room, &count)
 	                      : fzn_rpc_mutes_list(&g_call, mutes, room, &count)) == FZN_RPC_OK && count > room) {
 		void *grown = pinned ? realloc(keys, count * sizeof *keys) : realloc(mutes, count * sizeof *mutes);
 		if (!grown) {
@@ -5999,7 +6013,7 @@ static int do_message_flagged(int what) {
 		free(here);
 		return call_failed(rc);
 	}
-	if (count == 0) printf("(nothing %s)\n", what == FLAGGED_AWAY ? "put away" : pinned ? "pinned" : "muted");
+	if (count == 0) printf("(nothing %s)\n", what == FLAGGED_AWAY ? "put away" : what == FLAGGED_THROUGH ? "let through" : pinned ? "pinned" : "muted");
 	for (size_t k = 0; k < count; k++) {
 		const uint8_t *key = pinned ? keys[k] : mutes[k].key;
 		const char *name = NULL;
@@ -6018,6 +6032,93 @@ static int do_message_flagged(int what) {
 	}
 	free(here);
 	return 0;
+}
+
+/* DO NOT DISTURB, sec 2288. */
+
+static const char *const DAY_WORDS[7] = {"mon", "tue", "wed", "thu", "fri", "sat", "sun"};
+
+/* `weekdays`, `weekend` or `mon,tue`, every day where none is said; 0 for what is none. */
+static unsigned days_said(const char *s) {
+	unsigned days = 0;
+	if (!s) return 0x7fu;
+	if (strcmp(s, "weekdays") == 0) return 0x1fu;
+	if (strcmp(s, "weekend") == 0) return 0x60u;
+	for (;;) {
+		unsigned i;
+		for (i = 0; i < 7 && strncmp(s, DAY_WORDS[i], 3) != 0; i++)
+			;
+		if (i == 7 || (s[3] && s[3] != ',')) return 0;
+		days |= 1u << i;
+		if (!s[3]) return days;
+		s += 4;
+	}
+}
+
+static int do_quiet_set(int on, const cli_opts_t *o) {
+	uint64_t for_s = 0;
+	if (o->audience && (!on || !fzn_schema_duration((const uint8_t *)o->audience, strlen(o->audience), 1, FZN_RPC_MUTE_FOR_MAX, &for_s))) {
+		say(on ? "quiet --for takes a time such as 1h, 8h, 30m or 7d, a year at the most\n" : "quiet-off takes no --for\n");
+		return 2;
+	}
+	const int rc = fzn_rpc_quiet_set(&g_call, on, (uint32_t)for_s, o->here);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	char end[48];
+	printf("%s%s on %s\n", on ? "do not disturb" : "heard again", mute_end(for_s, end, sizeof end), o->here ? "this device" : "all your devices");
+	return 0;
+}
+
+static int do_quiet_hours(int on, const cli_opts_t *o) {
+	uint8_t key[32];
+	const int one = o->to || o->to_group;
+	unsigned a = 0, b = 0, c = 0, d = 0;
+	char past;
+	const unsigned days = on ? days_said(o->days) : 0u;
+	if (on && (!o->hours || sscanf(o->hours, "%2u:%2u-%2u:%2u%c", &a, &b, &c, &d, &past) != 4 || a > 23 || b > 59 || c > 23 || d > 59)) {
+		say("quiet-hours takes --hours HH:MM-HH:MM, as 22:00-07:00\n");
+		return 2;
+	}
+	if (on && !days) {
+		say("quiet-hours --days takes weekdays, weekend, or days such as mon,tue\n");
+		return 2;
+	}
+	const int bad = one ? conversation_key(o, on ? "quiet-hours" : "quiet-hours-off", key) : 0;
+	if (bad) return bad;
+	const int rc = fzn_rpc_quiet_hours(&g_call, one ? key : NULL, a * 60 + b, c * 60 + d, days);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	cli_safe_t n;
+	printf("%s%s %s\n", o->to_group ? "@" : "", one ? cli_safe(o->to ? o->to : o->to_group, &n) : "everybody",
+	       on ? "is quiet in those hours on all your devices" : "has no quiet hours");
+	return 0;
+}
+
+static int do_quiet_through(int on, const cli_opts_t *o) {
+	uint8_t key[32];
+	const int bad = conversation_key(o, on ? "quiet-through" : "quiet-not-through", key);
+	if (bad) return bad;
+	const int rc = fzn_rpc_mark(&g_call, FZN_RPC_MARK_THROUGH, key, on);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	cli_safe_t n;
+	printf("%s%s is %s\n", o->to_group ? "@" : "", cli_safe(o->to ? o->to : o->to_group, &n),
+	       on ? "heard though everybody is quiet" : "quiet when everybody is");
+	return 0;
+}
+
+static int do_quiet_show(void) {
+	fzn_rpc_quiet_t q;
+	char end[48];
+	const int rc = fzn_rpc_quiet(&g_call, NULL, &q);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (q.why == FZN_RPC_QUIET_HEARD) printf("heard%s\n", q.next_s ? mute_end(q.next_s, end, sizeof end) : "");
+	else printf("do not disturb%s%s\n", mute_end(q.left_s, end, sizeof end), q.why == FZN_RPC_QUIET_HOURS ? ", by its hours" : q.here ? ", this device only" : "");
+	if (q.days) {
+		printf("hours %02u:%02u-%02u:%02u", q.from / 60, q.from % 60, q.to / 60, q.to % 60);
+		for (unsigned i = 0; q.days != 0x7fu && i < 7; i++)
+			if (q.days >> i & 1u) printf(" %s", DAY_WORDS[i]);
+		printf("\n");
+	}
+	printf("heard all the same:\n");
+	return do_message_flagged(FLAGGED_THROUGH);
 }
 
 /* TYPING TO A CONTACT, or stopped (sec 1785): said once, as a client says it
@@ -10410,6 +10511,8 @@ static int parse_options(int argc, char **argv, const char *cmd, cli_opts_t *o) 
 		{"--later", &o->later},
 		{"--name", &o->name},
 		{"--for", &o->audience},
+		{"--hours", &o->hours},
+		{"--days", &o->days},
 		{"--carries", &o->carries},
 		{"--address", &o->address},
 		{"--to-group", &o->to_group},
@@ -11485,6 +11588,11 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "group-lines") == 0) return do_group_lines(o);
 	if (strcmp(cmd, "message-mute") == 0 || strcmp(cmd, "message-unmute") == 0) return do_message_mute(cmd, o);
 	if (strcmp(cmd, "message-muted") == 0) return do_message_flagged(FLAGGED_MUTED);
+	if (strcmp(cmd, "quiet") == 0 || strcmp(cmd, "quiet-off") == 0) return do_quiet_set(!cmd[5], o);
+	if (strcmp(cmd, "quiet-show") == 0) return do_quiet_show();
+	if (strcmp(cmd, "quiet-hours") == 0 || strcmp(cmd, "quiet-hours-off") == 0) return do_quiet_hours(!cmd[11], o);
+	if (strcmp(cmd, "quiet-through") == 0) return do_quiet_through(1, o);
+	if (strcmp(cmd, "quiet-not-through") == 0) return do_quiet_through(0, o);
 	if (strcmp(cmd, "message-pinned") == 0) return do_message_flagged(FLAGGED_PINNED);
 	if (strcmp(cmd, "message-away") == 0) return do_message_flagged(FLAGGED_AWAY);
 	if (strcmp(cmd, "message-put-away") == 0 || strcmp(cmd, "message-bring-back") == 0) return do_message_away(cmd, o);

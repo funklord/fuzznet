@@ -2701,12 +2701,36 @@ int fzn_rpc_mutes_list(fzn_rpc_t *c, fzn_rpc_mute_row_t *rows, size_t cap, size_
 int fzn_rpc_mute_all(fzn_rpc_t *c, const uint8_t key[32], int on, uint32_t for_s, int *here);
 int fzn_rpc_muted_here_list(fzn_rpc_t *c, uint8_t (*keys)[24], size_t cap, size_t *count);
 /*
+ * DO NOT DISTURB, sec 2288: every conversation kept quiet, and the calls of each, on every
+ * device of this user's (`here` 1, this one alone), `for_s` as above; and the hours each day it is
+ * so by itself. `key` NULL is everything; a conversation's own key has hours of its own. What a
+ * mark FZN_RPC_MARK_THROUGH stands on is heard all the same. `fzn_rpc_muted_list` names what is
+ * quiet now beside what is muted, so a program that asks it before it notifies needs
+ * nothing of this; one that rings asks `fzn_rpc_quiet` of the caller, or the group called in.
+ *
+ * `on` 0 lifts it, and during its hours has them not hold until they next begin.
+ */
+enum { FZN_RPC_QUIET_HEARD = 0, FZN_RPC_QUIET_HAND = 1, FZN_RPC_QUIET_HOURS = 2, FZN_RPC_QUIET_OWN = 3 /* hours of its own */ };
+typedef struct fzn_rpc_quiet {
+	int why;             /* FZN_RPC_QUIET_*, HEARD where it is not quiet now */
+	uint32_t left_s;     /* till it ends, 0 for no end */
+	uint32_t next_s;     /* HEARD: till hours that hold for it begin, 0 for none */
+	unsigned from, to;   /* KEY's own hours, minutes after midnight on the device's clock */
+	unsigned days;       /* the days they begin on, Monday the lowest bit; 0 for none */
+	int here;            /* by hand on this device alone */
+	int through;         /* KEY is let through */
+} fzn_rpc_quiet_t;
+int fzn_rpc_quiet(fzn_rpc_t *c, const uint8_t key[32], fzn_rpc_quiet_t *out);
+int fzn_rpc_quiet_set(fzn_rpc_t *c, int on, uint32_t for_s, int here);
+/* `days` 0 takes them away; of two times the same they are a whole day. */
+int fzn_rpc_quiet_hours(fzn_rpc_t *c, const uint8_t key[32], unsigned from, unsigned to, unsigned days);
+/*
  * A CONVERSATION KEPT AT THE TOP OF THE LIST, OR MARKED UNREAD BY HAND, sec
  * 2145, on every host of this user's (sec 2180; a node of before it, on that one
  * alone): `key` and `keys` as for a mute. It changes nothing of what was read: a program shows the mark, and lets it go as the conversation
  * is opened. A mark that is not there is let go without an error.
  */
-enum { FZN_RPC_MARK_PINNED = 0, FZN_RPC_MARK_UNREAD = 1 };
+enum { FZN_RPC_MARK_PINNED = 0, FZN_RPC_MARK_UNREAD = 1, FZN_RPC_MARK_THROUGH = 2 /* below */ };
 int fzn_rpc_mark(fzn_rpc_t *c, int what, const uint8_t key[32], int on);
 int fzn_rpc_marked_list(fzn_rpc_t *c, int what, uint8_t (*keys)[24], size_t cap, size_t *count);
 /*

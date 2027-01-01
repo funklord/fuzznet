@@ -783,8 +783,8 @@ SABOTAGES = [
 	(
 		'mute-heard-within-the-second',
 		'node/daemon.c',
-		'\tif (other && other->at > after)\n',
-		'\tif (0 && other)\n',
+		'\t\tif ((other = mark_of(k, name)) && other->at > after)\n',
+		'\t\tif (0 && (other = mark_of(k, name)))\n',
 		'a device told to be heard in the second all were muted in stays quiet; live_rpc m only -- sec 2180',
 	),
 	(
@@ -853,8 +853,8 @@ SABOTAGES = [
 	(
 		'mute-all-value-unchecked',
 		'node/schema.c',
-		'\t{ "message/muteall/", mute_check },\n',
-		'',
+		'\t{ "message/muteall/", mute_check },       { "message/hours/", hours_check },\n',
+		'\t{ "message/hours/", hours_check },\n',
 		'what is no mute is taken for one of every device; schema_test -- sec 2180',
 	),
 	(
@@ -993,7 +993,7 @@ SABOTAGES = [
 	(
 		'away-again-by-a-mute',
 		'node/daemon.c',
-		'\tif (kind == MARK_UNREAD || !contact_id || !node',
+		'\tif (kind == MARK_UNREAD || kind == MARK_THROUGH || kind == MARK_HOURS || !contact_id || !node',
 		'\tif (kind != MARK_PIN || !contact_id || !node',
 		'muting one that came back hides it again; live_rpc m2 only -- sec 2168',
 	),
@@ -37649,6 +37649,69 @@ SABOTAGES = [
 		"the same, in the way itself; tcp_way_test -- sec 2287",
 	),
 	(
+		"quiet-night-ends-at-midnight",
+		"node/schema.c",
+		"\tfor (day = -1; day <= 7; day++) {\n",
+		"\tfor (day = 0; day <= 7; day++) {\n",
+		"everybody is heard from midnight on; schema_test -- sec 2288",
+	),
+	(
+		"quiet-days-part-at-midnight",
+		"node/schema.c",
+		"\t\tif (held && begin <= ends)\n\t\t\tends = begin + length;\n",
+		"\t\tif (held && begin <= ends)\n\t\t\t;\n",
+		"a whole weekend is said to end as Saturday does; schema_test -- sec 2288",
+	),
+	(
+		"quiet-off-in-its-hours-forgotten",
+		"node/daemon.c",
+		"\tif ((all && all->off && all->at > now - since && all->at > h->at)\n",
+		"\tif ((0 && all->off && all->at > now - since && all->at > h->at)\n",
+		"Turn off does nothing in quiet hours; live_quiet d -- sec 2288",
+	),
+	(
+		"quiet-off-outlives-new-hours",
+		"node/daemon.c",
+		"all->at > now - since && all->at > h->at)\n",
+		"all->at > now - since)\n",
+		"hours set the same evening it was turned off do not hold; live_quiet d -- sec 2288",
+	),
+	(
+		"quiet-not-told-to-notifiers",
+		"node/messages.c",
+		"\t\t         && !(nm->quiet && nm->quiet(nm->quiet_ctx, w.key));\n",
+		"\t\t         ;\n",
+		"a phone sounds for each line with its person's name, all night; messages_test -- sec 2288",
+	),
+	(
+		"quiet-call-rings",
+		"gui/call_bar.cpp",
+		"\t\t\thushed = rc == FZN_RPC_OK && q.why != FZN_RPC_QUIET_HEARD;\n",
+		"\t\t\thushed = 0 && q.why != FZN_RPC_QUIET_HEARD && rc;\n",
+		"a call rings at night on every device; call_bar_test -- sec 2288",
+	),
+	(
+		"quiet-groups-call-by-who-rang",
+		"gui/call_bar.cpp",
+		"e->has_group ? e->group : e->has_user",
+		"0 ? e->group : e->has_user",
+		"a group's call rings though the group is kept quiet; call_bar_test -- sec 2288",
+	),
+	(
+		"quiet-not-said-of-each",
+		"gui/conversations_view.cpp",
+		"\t\t\treturn r.muted || r.hushed;\n",
+		"\t\t\treturn r.muted;\n",
+		"an app that asks the list who is muted sounds all night; conversations_view_test -- sec 2288",
+	),
+	(
+		"quiet-end-not-seen",
+		"gui/conversations_view.cpp",
+		"\t\tuint32_t soonest = m_quiet->changes_in();\n",
+		"\t\tuint32_t soonest = 0;\n",
+		"the window goes on saying do not disturb in the morning; conversations_view_test -- sec 2288",
+	),
+	(
 		"machine-named-a-minute-late",
 		"node/daemon.c",
 		"\t\tnext = now + MACHINE_ALONE_MS;\n",
@@ -39394,8 +39457,8 @@ SABOTAGES = [
 	(
 		"call-bar-prefers-up",
 		"gui/call_bar.cpp",
-		"\t\t\treturn state == FZN_RPC_RINGING_IN ? 3 : state == FZN_RPC_UP ? 2 : 1;\n",
-		"\t\t\treturn state == FZN_RPC_UP ? 3 : state == FZN_RPC_RINGING_IN ? 2 : 1;\n",
+		"\t\t\t       : of->state == FZN_RPC_UP       ? 2\n",
+		"\t\t\t       : of->state == FZN_RPC_UP       ? 5\n",
 		"a call ringing here is hidden behind one already up -- sec 1238",
 	),
 	(

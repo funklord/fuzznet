@@ -9,6 +9,7 @@
  */
 
 #include "../conversations_view.h"
+#include "../quiet_page.h"
 #include "keyboard.h"
 #include "../contrast.h"
 #include "../later_lines.h"
@@ -155,6 +156,9 @@ static unsigned bob_left, bob_for;
 /* ON EVERY DEVICE OR ON THIS ONE ALONE, sec 2180: whether his mute is this
  * device's; heard here while the others are quiet; and a node of before, which
  * mutes on its own alone. */
+/* DO NOT DISTURB, sec 2288: known, the seconds left of it or -1 for off, and bob let through. */
+static int quiet_known, quiet_all = -1, bob_through;
+static QString quiet_hours;
 static int bob_here, bob_heard, no_mute_all;
 
 /* DAN WAS ASKED AND HAS NOT ANSWERED (fuzzypickles' Android walk, item 5). */
@@ -202,6 +206,32 @@ static size_t drafts_and_mutes(const char *line, char *reply, size_t cap)
 	if (dan_asked && !strcmp(line, "list asked 0"))
 		return (size_t)snprintf(reply, cap, "ok 1 %s,4102444800\n", DAN);
 
+	if (quiet_known && !strncmp(line, "get quiet ", 10))
+		return quiet_all >= 0 ? (size_t)snprintf(reply, cap, "ok hand %d 0 0 0 0 0 %d\n", quiet_all, bob_through)
+		                      : (size_t)snprintf(reply, cap, "ok heard 0 0 0 0 0 0 %d\n", bob_through);
+	if (quiet_known && !strncmp(line, "set mute 0000", 13)) {
+		quiet_all = strstr(line, " for ") ? atoi(strstr(line, " for ") + 5) : 0;
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (quiet_known && !strncmp(line, "remove mute 0000", 16)) {
+		quiet_all = -1;
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (quiet_known && !strcmp(line, "list through 0"))
+		return bob_through ? (size_t)snprintf(reply, cap, "ok 1 0 %s\n", BOB_24) : (size_t)snprintf(reply, cap, "ok 0 0\n");
+	if (quiet_known && !strcmp(line, "list mutes 0"))
+		return (size_t)snprintf(reply, cap, "ok 0 0\n");
+	if (quiet_known && quiet_all >= 0 && !strcmp(line, "list muted 0"))
+		return bob_through ? (size_t)snprintf(reply, cap, "ok 1 0 %.48s\n", FAMILY)
+		                   : (size_t)snprintf(reply, cap, "ok 2 0 %s %.48s\n", BOB_24, FAMILY);
+	if (strstr(line, "setting host message/through/")) {
+		bob_through = line[0] == 's';
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (!strncmp(line, "set setting host message/hours/", 31) || !strncmp(line, "remove setting host message/hours/", 34)) {
+		quiet_hours = line[0] == 's' ? QString::fromUtf8(line + 31 + 49) : QString("gone");
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
 	if (!strcmp(line, "list draft 0"))
 		return (size_t)snprintf(reply, cap, drafts_wait ? "ok 3 0 chat/bob,7,12 chat/dan,8,4000 note/x,9,3\n"
 		                                               : "ok 0 0\n");
@@ -792,6 +822,49 @@ int main(int argc, char **argv)
 		              && v.act(0, 0, "Unmute") && !v.muted("bob"),
 		      qPrintable("of a node of before, a mute was not said to be of its own device: " + v.status()));
 		no_mute_all = 0;
+		/* DO NOT DISTURB, sec 2288: a node that knows nothing of it is offered none; kept quiet, it
+		 * is said over the list with the way out, its rows say nothing of it, and a host is told
+		 * that each is not to be heard, but one let through. */
+		CHECK(!v.open_quiet() && !v.quiet() && !v.actions(0, 0).contains("When it is quiet..."),
+		      "do not disturb was offered of a node that has none");
+		quiet_known = 1;
+		CHECK(v.refresh() && !v.quiet() && v.actions(0, 0).contains("When it is quiet...") && v.quiet_page()->strip_words().isEmpty(),
+		      "do not disturb was not offered, or was said to hold");
+		CHECK(v.open_quiet() && v.quiet_page()->said() == "Do not disturb is off." && v.quiet_page()->turn(true, 3600u) && v.quiet()
+		              && v.muted("bob") && v.muted("@family") && v.unread_total() == 2
+		              && v.quiet_page()->said() == "Do not disturb until 00:47.",
+		      qPrintable("everybody was not kept quiet: " + v.quiet_page()->said()));
+		v.quiet_page()->close_it();
+		CHECK(v.quiet_page()->strip_words() == "Do not disturb until 00:47." && !v.shown().value(1).contains("quiet"),
+		      qPrintable("do not disturb was not said over the list: " + v.quiet_page()->strip_words()));
+		CHECK(v.act(0, 0, "When it is quiet...") && v.quiet_page()->said() == "When bob is quiet" && v.quiet_page()->let_through(true)
+		              && !v.muted("bob") && v.muted("@family") && v.quiet_page()->said() == "bob is heard though everybody is quiet.",
+		      qPrintable("bob was not let through: " + v.quiet_page()->said()));
+		v.quiet_page()->close_it();
+		CHECK(v.open_quiet() && v.quiet_page()->through() == "Heard all the same: bob.",
+		      qPrintable("who is let through was not said: " + v.quiet_page()->through()));
+		v.quiet_page()->choose_hours(true, QTime(22, 30), QTime(6, 0), 0u);
+		CHECK(!v.quiet_page()->set_hours() && quiet_hours.isEmpty(), "hours of no day were set");
+		v.quiet_page()->choose_hours(true, QTime(22, 30), QTime(6, 0), 0x1fu);
+		CHECK(v.quiet_page()->set_hours() && quiet_hours == "22:30-06:00 mtwtf--",
+		      qPrintable("the hours were not set as chosen: " + quiet_hours));
+		v.quiet_page()->choose_hours(false, QTime(22, 30), QTime(6, 0), 0x1fu);
+		CHECK(v.quiet_page()->set_hours() && quiet_hours == "gone", "the hours were not taken away");
+		CHECK(v.quiet_page()->turn(false, 0u) && !v.quiet() && !v.muted("@family"), "do not disturb was not turned off");
+		v.quiet_page()->close_it();
+		/* ENDED BY ITSELF, with nothing else said. */
+		quiet_all = 1;
+		CHECK(v.refresh() && v.quiet(), "a second left of it was none");
+		quiet_all = -1;
+		{
+			QElapsedTimer over;
+			over.start();
+			while (v.quiet() && over.elapsed() < 20000)
+				QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+			CHECK(!v.quiet() && v.quiet_page()->strip_words().isEmpty(), "do not disturb that ended was still said");
+		}
+		quiet_known = bob_through = 0;
+		(void)v.refresh();
 		/* ENDED BY ITSELF: asked again as it does, with nothing else said. */
 		bob_left = 1;
 		CHECK(v.refresh() && v.muted("bob"), "a mute with a second left was none");

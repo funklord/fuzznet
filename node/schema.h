@@ -89,6 +89,24 @@ int fzn_node_mute_read(const uint8_t *value, size_t len, uint64_t *until, uint64
  * wrong: an hour's mute is never past two. */
 int fzn_node_mute_stands(const uint8_t *value, size_t len, uint64_t now, uint64_t *left);
 
+/* QUIET HOURS, `message/hours/KEY`, sec 2288: `HH:MM-HH:MM`, each day or on the days after it, as
+ * `22:00-07:00 mtwtf--`, a letter or `-` for each from Monday; or `off`. They begin on the days
+ * named and may run past midnight; of two times the same they are a whole day. */
+typedef struct fzn_node_hours {
+	uint16_t from, to; /* minutes after midnight */
+	uint8_t days;      /* Monday the lowest bit; 0 for none */
+} fzn_node_hours_t;
+/* The longest value, with its NUL. */
+#define FZN_NODE_HOURS_LEN 20u
+/* 1 for hours, 0 for `off`, -1 for neither. */
+int fzn_node_hours_read(const uint8_t *value, size_t len, fzn_node_hours_t *out);
+/* Its length in `out`, or 0 where `h` is no hours. */
+size_t fzn_node_hours_write(char out[FZN_NODE_HOURS_LEN], const fzn_node_hours_t *h);
+/* WHETHER THEY HOLD `second` of the day `weekday`, 0 for Monday: 1 and `*left` the seconds till
+ * they end, those of a day after that go on where these end among them, a week at the most, and
+ * `*since` how long ago they began; else 0 and `*next` the seconds till they begin, 0 for never. */
+int fzn_node_hours_stand(const fzn_node_hours_t *h, unsigned weekday, uint32_t second, uint32_t *left, uint32_t *since, uint32_t *next);
+
 /* WHICH PICTURE A DEVICE'S PERSON LAST CHOSE THERE, `person/picture`, sec 2225, a
  * host's own cell read on every host of the user's: the picture's hash in hex, or
  * `none`, zeros in `hash`. 1 where it reads as one. */

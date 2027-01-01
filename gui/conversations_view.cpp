@@ -16,6 +16,7 @@
 #include <qtkit/qtkit_contrast.h>
 #include <qtkit/qtkit_list.h>
 #include "later_lines.h"
+#include "quiet_page.h"
 #include <qtkit/qtkit_refill.h>
 
 #include "rpc_ask.h"
@@ -375,7 +376,12 @@ fzn_conversations_view::fzn_conversations_view(fzn_notebook_view_ask_t ask, void
 	m_group_row->hide();
 
 	auto *row = new QHBoxLayout;
+	m_quiet_button = new QPushButton(tr("Do not disturb"), this);
+	m_quiet_button->setToolTip(tr("Keep everybody quiet for a while, or in hours of each day"));
+	m_quiet_button->hide();
+	connect(m_quiet_button, &QPushButton::clicked, [this]() { (void)open_quiet(); });
 	row->addWidget(m_new_group);
+	row->addWidget(m_quiet_button);
 	row->addWidget(m_refresh);
 	row->addStretch(1);
 	/* PART OF A NAME, sec 2145: over a list too long to look through. */
@@ -403,8 +409,18 @@ fzn_conversations_view::fzn_conversations_view(fzn_notebook_view_ask_t ask, void
 			opened(first->data(0, ROLE_OPEN).toString());
 	});
 	auto *col = new QVBoxLayout(this);
+	/* DO NOT DISTURB, sec 2288: said over the list while it holds, and set in its place. */
+	m_quiet = new fzn_quiet_page(m_rpc, this, this);
+	m_quiet->on_open([this](bool on) {
+		m_tree->setVisible(!on);
+		if (!on)
+			m_tree->setFocus();
+	});
+	m_quiet->on_changed([this]() { (void)refresh(); });
+	col->addWidget(m_quiet->strip());
 	col->addWidget(m_named);
 	col->addWidget(m_tree, 1);
+	col->addWidget(m_quiet, 1);
 	/* EVERY LINE THAT WAITS FOR ITS TIME, sec 2186, and those not sent: one for a contact
 	 * removed since is in no conversation that can be opened. */
 	m_later = new fzn_later_lines(m_rpc, this, this);
@@ -756,15 +772,19 @@ bool fzn_conversations_view::muted(const QString &to) const
 {
 	for (const row &r : m_rows)
 		if (r.open == to)
-			return r.muted;
+			return r.muted || r.hushed;
 	return false;
 }
+
+bool fzn_conversations_view::quiet() const { return m_quiet->quiet(); }
+
+bool fzn_conversations_view::open_quiet() { return m_quiet->open(); }
 
 bool fzn_conversations_view::named(const QString &to) const
 {
 	for (const row &r : m_rows)
 		if (r.open == to)
-			return r.named_told > 0;
+			return r.named_told > 0 && !r.hushed;
 	return false;
 }
 
@@ -870,6 +890,8 @@ void fzn_conversations_view::set_controls_shown(bool shown)
 {
 	m_refresh->setVisible(shown);
 	m_new_group->setVisible(shown);
+	m_controls = shown;
+	m_quiet_button->setVisible(shown && m_quiet->known());
 	m_status->setVisible(shown);
 	if (!shown)
 		m_group_row->hide();
@@ -1337,7 +1359,7 @@ bool fzn_conversations_view::refresh()
 	/* WHAT WAITS TO BE SENT, AND WHAT IS MUTED, sec 1766: one ask each, however
 	 * many rows, and a node that has no such list has none of either. */
 	QHash<QString, QString> drafts;
-	QSet<QByteArray> pins, marks, aways, here;
+	QSet<QByteArray> pins, marks, aways, here, hushed, through;
 	QHash<QByteArray, uint32_t> mutes;
 	{
 		/* ROOM FOR AS MANY AS THERE ARE: asked again, once, where the first
@@ -1369,7 +1391,7 @@ bool fzn_conversations_view::refresh()
 				drafts.insert(QString::fromUtf8(place.mid(5)), words);
 			}
 		/* AND WHAT IS KEPT AT THE TOP OR MARKED UNREAD, sec 2145, alike. */
-		static constexpr int AWAY = -1, MUTED_HERE = -2;
+		static constexpr int AWAY = -1, MUTED_HERE = -2, KEPT_QUIET = -3;
 		auto keys_of = [&](int which, QSet<QByteArray> *out) {
 			auto ask = [&]() {
 				auto *into = reinterpret_cast<uint8_t(*)[24]>(muted_keys.data());
@@ -1377,6 +1399,7 @@ bool fzn_conversations_view::refresh()
 
 				return which == AWAY         ? fzn_rpc_away_list(&m_rpc->c, into, room, &found)
 				       : which == MUTED_HERE ? fzn_rpc_muted_here_list(&m_rpc->c, into, room, &found)
+				       : which == KEPT_QUIET ? fzn_rpc_muted_list(&m_rpc->c, into, room, &found)
 				                             : fzn_rpc_marked_list(&m_rpc->c, which, into, room, &found);
 			};
 			int got = ask();
@@ -1407,6 +1430,14 @@ bool fzn_conversations_view::refresh()
 		keys_of(FZN_RPC_MARK_UNREAD, &marks);
 		/* AND WHAT IS PUT AWAY, sec 2168: not offered of a node that cannot. */
 		m_can_put_away = keys_of(AWAY, &aways);
+		/* AND WHAT DO NOT DISTURB KEEPS QUIET, sec 2288, everybody or one in its own hours:
+		 * named with the muted, which is how a program that only notifies follows it. */
+		m_quiet->set_now(m_now);
+		if (m_quiet->read()) {
+			keys_of(KEPT_QUIET, &hushed);
+			keys_of(FZN_RPC_MARK_THROUGH, &through);
+		}
+		m_quiet_button->setVisible(m_controls && m_quiet->known());
 	}
 	/* WHO IS TYPING TO THIS USER NOW, sec 1785: one ask, as many as there are;
 	 * a node from before it says nothing, and nobody is. A host that refreshes
@@ -1455,6 +1486,7 @@ bool fzn_conversations_view::refresh()
 	/* THE ROWS AS READ, laid out for the width they are shown at (sec
 	 * 1245): under headings on a desktop, one list on a phone. */
 	m_rows.clear();
+	QStringList let_through;
 	/* HOW MANY GO BY EACH NAME, counted once and only for a draft's sake. */
 	QHash<QString, int> called;
 	if (!drafts.isEmpty()) {
@@ -1481,6 +1513,9 @@ bool fzn_conversations_view::refresh()
 		r.muted = mutes.contains(key.left(24));
 		r.muted_left = mutes.value(key.left(24));
 		r.muted_here = here.contains(key.left(24));
+		r.hushed = !r.muted && hushed.contains(key.left(24));
+		if (through.contains(key.left(24)))
+			let_through << shown_name;
 		r.pinned = pins.contains(key.left(24));
 		r.marked = marks.contains(key.left(24));
 		r.away = aways.contains(key.left(24));
@@ -1512,6 +1547,9 @@ bool fzn_conversations_view::refresh()
 			r.waiting = tr("not delivered, %1").arg(waited_words(now > oldest.value(name) ? now - oldest.value(name) : 0u));
 		else if (r.muted)
 			r.waiting = mute_words(now, r.muted_left, r.muted_here);
+		/* BY ITS OWN HOURS: said of each only where the strip does not say it of all. */
+		else if (r.hushed && !m_quiet->quiet())
+			r.waiting = tr("quiet now");
 		/* WHY IT STANDS THERE, out of its time's order. */
 		if (r.pinned)
 			r.waiting = r.waiting.isEmpty() ? tr("pinned") : tr("%1, pinned").arg(r.waiting);
@@ -1521,10 +1559,11 @@ bool fzn_conversations_view::refresh()
 	m_later->set_now_ms((qint64)m_now * 1000);
 	m_later->set_hidden_file_words(m_hidden_file_words);
 	(void)m_later->read(QByteArray());
-	/* ASKED AGAIN AS THE FIRST MUTE ENDS, so that its row and a host's count
+	m_quiet->set_through(let_through);
+	/* ASKED AGAIN AS THE FIRST MUTE ENDS, or the quiet hours begin or end, so that its row and a host's count
 	 * are right at once though nothing else happens. */
 	{
-		uint32_t soonest = 0;
+		uint32_t soonest = m_quiet->changes_in();
 
 		for (const uint32_t left : mutes)
 			if (left && (!soonest || left < soonest))
@@ -2098,6 +2137,9 @@ void fzn_conversations_view::read_marks_menu(const QByteArray &key, QStringList 
 			if (!r.muted)
 				for (const char *how : MUTE_HERE_FOR)
 					*out << QObject::tr(how);
+			/* ITS OWN HOURS, and whether it is heard while everybody is quiet, sec 2288. */
+			if (m_quiet->known())
+				*out << tr("When it is quiet...");
 			*out << (r.pinned ? tr("Unpin from the top") : tr("Pin to the top"));
 			/* OUT OF THE LIST with its lines kept, sec 2168. */
 			if (r.away)
@@ -2291,6 +2333,12 @@ bool fzn_conversations_view::act(int group, int row, const QString &action)
 		    : !for_s ? (here ? tr("%1 is muted on this device only.") : tr("%1 is muted on all your devices.")).arg(to)
 		             : (here ? tr("%1 is %2.") : tr("%1 is %2 on all your devices.")).arg(to, mute_words(now, for_s, here)));
 		return true;
+	}
+	if (action == tr("When it is quiet...")) {
+		if (m_quiet->open(item->data(0, ROLE_KEY).toByteArray(), to))
+			return true;
+		say(failed_words(m_rpc));
+		return false;
 	}
 	if (action == tr("Clear chat"))
 		return clear_chat(item->data(0, ROLE_KEY).toByteArray(), who_of(item), to);

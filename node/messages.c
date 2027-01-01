@@ -3887,6 +3887,18 @@ int fzn_node_messages_calls_each(fzn_node_messages_t *nm, size_t from, size_t mo
 	return !w.failed;
 }
 
+int fzn_node_messages_conversations_each(fzn_node_messages_t *nm, void (*each)(void *ctx, const uint8_t key[FZN_PUBKEY_LEN]), void *ctx)
+{
+	size_t n = 0, b;
+
+	if (!nm || !each || !conversations_listed(nm, &n))
+		return 0;
+	for (b = 0; b < n; b++)
+		if (b == 0 || memcmp(buckets[b - 1u].subject, buckets[b].subject, FZN_PUBKEY_LEN) != 0)
+			each(ctx, buckets[b].subject);
+	return 1;
+}
+
 int fzn_node_messages_unread_each(fzn_node_messages_t *nm,
                                   void (*each)(void *ctx, const uint8_t key[FZN_PUBKEY_LEN],
                                                size_t count, int more),
@@ -4052,6 +4064,8 @@ static const named_line_t *named_gather(fzn_node_messages_t *nm, size_t *n_out)
 		return &none;
 	if (!conversations_listed(nm, &n))
 		return NULL;
+	if (nm->quiet)
+		(void)nm->quiet(nm->quiet_ctx, NULL);
 	for (b = 0; b < n; b++) {
 		char name[FZN_CONTACT_NAME_MAX + 1u];
 		size_t name_len = 0;
@@ -4063,7 +4077,8 @@ static const named_line_t *named_gather(fzn_node_messages_t *nm, size_t *n_out)
 		if (fzn_contact_get(nm->m.store, w.key, &c) == FZN_CONTACT_OK
 		    || fzn_node_group_name(nm->m.store, w.key, name, &name_len) != FZN_CONTACT_OK)
 			continue;
-		w.tell = !nm->tells_named || nm->tells_named(nm->tells_named_ctx, w.key);
+		w.tell = (!nm->tells_named || nm->tells_named(nm->tells_named_ctx, w.key))
+		         && !(nm->quiet && nm->quiet(nm->quiet_ctx, w.key));
 		if (fzn_messages_unread_lines(&nm->m, w.key, 2u + FZN_MESSAGE_NAMES_TAIL_LEN(1u), named_line_seen, &w)
 		            != FZN_MESSAGES_OK
 		    || w.failed)

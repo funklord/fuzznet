@@ -19448,17 +19448,21 @@ int fzn_rpc_muted_here_list(fzn_rpc_t *c, uint8_t (*keys)[24], size_t cap, size_
 	return paged_words(c, "muted-here", muted_word, &m, count);
 }
 
+static fzn_messages_local_mark_kind_t mark_kind(int what) {
+	return what == FZN_RPC_MARK_PINNED    ? FZN_MESSAGES_LOCAL_MARK_KIND_PINNED
+	       : what == FZN_RPC_MARK_THROUGH ? FZN_MESSAGES_LOCAL_MARK_KIND_THROUGH
+	                                      : FZN_MESSAGES_LOCAL_MARK_KIND_UNREAD;
+}
+
 int fzn_rpc_marked_list(fzn_rpc_t *c, int what, uint8_t (*keys)[24], size_t cap, size_t *count) {
 	{
-		const uint8_t ask[] = {FZN_CMD_MESSAGES, FZN_MESSAGES_LOCAL_OP_MARKS,
-		                       what == FZN_RPC_MARK_PINNED ? FZN_MESSAGES_LOCAL_MARK_KIND_PINNED
-		                                                   : FZN_MESSAGES_LOCAL_MARK_KIND_UNREAD};
+		const uint8_t ask[] = {FZN_CMD_MESSAGES, FZN_MESSAGES_LOCAL_OP_MARKS, (uint8_t)mark_kind(what)};
 		int text = 0;
 		const int rc = rest_keys_ask(c, ask, sizeof ask, rest_muted_row, (uint8_t *)keys, 24, cap, count, &text);
 		if (!text) return rc;
 	}
 	struct muted_rows m = {keys, cap};
-	return paged_words(c, what == FZN_RPC_MARK_PINNED ? "pinned" : "marked", muted_word, &m, count);
+	return paged_words(c, what == FZN_RPC_MARK_PINNED ? "pinned" : what == FZN_RPC_MARK_THROUGH ? "through" : "marked", muted_word, &m, count);
 }
 
 /* ---- whom a group's line names, sec 2156 ---- */
@@ -20439,17 +20443,15 @@ int fzn_rpc_mark(fzn_rpc_t *c, int what, const uint8_t key[32], int on) {
 		uint8_t body[32];
 		uint32_t body_len = 0;
 		int text = 0;
-		const int rc = moved_messages_ask(c, fzn_messages_local_mark_build(body, sizeof body,
-		                                                                   what == FZN_RPC_MARK_PINNED ? FZN_MESSAGES_LOCAL_MARK_KIND_PINNED
-		                                                                                               : FZN_MESSAGES_LOCAL_MARK_KIND_UNREAD,
-		                                                                   key, (uint8_t)(on ? 1 : 0), &body_len),
+		const int rc = moved_messages_ask(c, fzn_messages_local_mark_build(body, sizeof body, mark_kind(what), key, (uint8_t)(on ? 1 : 0), &body_len),
 		                                  body, &body_len, fzn_messages_local_message_build_mark, &text);
 		if (!text) return rc;
 	}
 	char arg[112], hex[49];
 	for (size_t i = 0; i < 24; i++) fzn_hex_byte(key[i], hex + 2 * i);
 	hex[48] = '\0';
-	const int n = snprintf(arg, sizeof arg, "setting host message/%s/%s%s", what == FZN_RPC_MARK_PINNED ? "pin" : "unread",
+	const int n = snprintf(arg, sizeof arg, "setting host message/%s/%s%s",
+	                       what == FZN_RPC_MARK_PINNED ? "pin" : what == FZN_RPC_MARK_THROUGH ? "through" : "unread",
 	                       hex, on ? " on" : "");
 	const char *rest = NULL;
 	size_t rest_len = 0;
@@ -20521,6 +20523,98 @@ int fzn_rpc_mute_all(fzn_rpc_t *c, const uint8_t key[32], int on, uint32_t for_s
 	rc = on ? fzn_rpc_mute_for(c, key, for_s) : fzn_rpc_mute(c, key, 0);
 	if (rc == FZN_RPC_OK && here) *here = 1;
 	return rc;
+}
+
+/* ---- do not disturb, sec 2288 ---- */
+
+static const uint8_t QUIET_ALL[32];
+
+static int moved_quiet(fzn_rpc_quiet_t *out) {
+	situ_msg_t m;
+	situ_view_t v, b;
+	if (moved.n != 1) return 0;
+	situ_msg_init(&m, moved.rows[0], (uint32_t)moved.row_len[0]);
+	if (fzn_messages_local_message_view(&m, 0u, (uint32_t)moved.row_len[0], &v) != SITU_OK
+	    || fzn_messages_local_message_validate(v) != SITU_OK
+	    || fzn_messages_local_message_op_get(v) != FZN_MESSAGES_LOCAL_OP_QUIET_ROW
+	    || fzn_messages_local_message_body_quiet_row_view(v, &b) != SITU_OK)
+		return 0;
+	out->why = (int)fzn_messages_local_quiet_row_why_get(b);
+	out->left_s = fzn_messages_local_quiet_row_left_s_get(b);
+	out->next_s = fzn_messages_local_quiet_row_next_s_get(b);
+	out->from = fzn_messages_local_quiet_row_from_min_get(b);
+	out->to = fzn_messages_local_quiet_row_to_min_get(b);
+	out->days = fzn_messages_local_quiet_row_days_get(b);
+	out->here = fzn_messages_local_quiet_row_here_get(b);
+	out->through = fzn_messages_local_quiet_row_through_get(b);
+	return 1;
+}
+
+int fzn_rpc_quiet(fzn_rpc_t *c, const uint8_t key[32], fzn_rpc_quiet_t *out) {
+	static const char *const WHY[] = {"heard", "hand", "hours", "own"};
+	memset(out, 0, sizeof *out);
+	if (!key) key = QUIET_ALL;
+	{
+		uint8_t body[32];
+		uint32_t body_len = 0;
+		int text = 0;
+		const int rc = moved_messages_ask(c, fzn_messages_local_quiet_ask_build(body, sizeof body, key, &body_len), body, &body_len,
+		                                  fzn_messages_local_message_build_quiet, &text);
+		if (!text) return rc != FZN_RPC_OK ? rc : moved_quiet(out) ? FZN_RPC_OK : unreadable(c);
+	}
+	char arg[64] = "quiet ", said[96], word[8];
+	for (size_t i = 0; i < 24; i++) fzn_hex_byte(key[i], arg + 6 + 2 * i);
+	arg[54] = '\0';
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	const int rc = fzn_rpc_node(c, "get", arg, 54, &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	while (rest_len && *rest == ' ') rest++, rest_len--;
+	if (rest_len >= sizeof said) return unreadable(c);
+	memcpy(said, rest, rest_len);
+	said[rest_len] = '\0';
+	if (sscanf(said, "%7s %" SCNu32 " %" SCNu32 " %u %u %u %d %d", word, &out->left_s, &out->next_s, &out->from, &out->to, &out->days,
+	           &out->here, &out->through) != 8)
+		return unreadable(c);
+	for (out->why = 0; out->why < 3 && strcmp(word, WHY[out->why]) != 0; out->why++)
+		;
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_quiet_set(fzn_rpc_t *c, int on, uint32_t for_s, int here) {
+	if (!here) {
+		int only = 0;
+		/* NOT TAKEN FOR THIS DEVICE'S ALONE, as a mute is of a node of before one of them all: that
+		 * node knows nothing of everything, and would keep a mute nobody reads. */
+		fzn_rpc_quiet_t now;
+		const int rc = fzn_rpc_quiet(c, NULL, &now);
+		return rc != FZN_RPC_OK ? rc : fzn_rpc_mute_all(c, QUIET_ALL, on, for_s, &only);
+	}
+	return on ? fzn_rpc_mute_for(c, QUIET_ALL, for_s) : fzn_rpc_mute(c, QUIET_ALL, 0);
+}
+
+int fzn_rpc_quiet_hours(fzn_rpc_t *c, const uint8_t key[32], unsigned from, unsigned to, unsigned days) {
+	if (!key) key = QUIET_ALL;
+	if (from >= 1440u || to >= 1440u || days > 0x7fu) return fail(c, FZN_RPC_ERR_MALFORMED, "hours from 00:00 to 23:59, on the seven days of a week");
+	{
+		uint8_t body[32];
+		uint32_t body_len = 0;
+		int text = 0;
+		const int rc = moved_messages_ask(c, fzn_messages_local_hours_build(body, sizeof body, key, (uint16_t)from, (uint16_t)to, (uint8_t)days, &body_len),
+		                                  body, &body_len, fzn_messages_local_message_build_hours, &text);
+		if (!text) return rc;
+	}
+	char arg[112], hex[49], on_days[9] = " ";
+	for (size_t i = 0; i < 24; i++) fzn_hex_byte(key[i], hex + 2 * i);
+	hex[48] = '\0';
+	for (unsigned i = 0; i < 7; i++) on_days[1 + i] = days >> i & 1u ? "mtwtfss"[i] : '-';
+	on_days[8] = '\0';
+	const int n = days ? snprintf(arg, sizeof arg, "setting host message/hours/%s %02u:%02u-%02u:%02u%s", hex, from / 60u, from % 60u,
+	                              to / 60u, to % 60u, days == 0x7fu ? "" : on_days)
+	                   : snprintf(arg, sizeof arg, "setting host message/hours/%s", hex);
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	return fzn_rpc_node(c, days ? "set" : "remove", arg, (size_t)n, &rest, &rest_len);
 }
 
 /* IN BINARY, 2026-12-23 (fuzznet sec 1979): a page row, then a row a host,

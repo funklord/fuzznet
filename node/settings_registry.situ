@@ -295,6 +295,10 @@ registry node {
 		"a conversation that asks for no attention on this host alone, named by its key's first 24 bytes in hex: its lines come as ever, and no program here notifies of them; on, off, or until T for S: seconds since 1970, and how many it was asked for";
 	"message/muteall/" : text [min_size = 1, max_size = 40, scope = host]
 		"a conversation that asks for no attention on any device of this user's, named by its key's first 24 bytes in hex: on, off, or until T for S, as message/mute/ has it; of what this user's hosts say the latest stands on all of them, unless the host it is asked of was told off by its own message/mute/ since; written by `set mute` and `remove mute`";
+	"message/hours/" : text [min_size = 3, max_size = 19, scope = host]
+		"when a conversation asks for no attention by itself, named by its key's first 24 bytes in hex, or 48 zeros for every one: HH:MM-HH:MM each day, or on the days said after it, as 22:00-07:00 mtwtf-- from Monday, by each device's own clock on the wall; or off; the latest of what this user's hosts say stands on all of them";
+	"message/through/" : flag [scope = host]
+		"a conversation that is heard though every one is kept quiet, by hand or by message/hours/, named by its key's first 24 bytes in hex: the latest of what this user's hosts say stands on all of them";
 	"message/named" : flag [default = "on", scope = estate | host]
 		"tell this user when a line in a muted group names them, in every group with no choice of its own; on unless chosen";
 	"message/named/" : flag [scope = estate | host]

@@ -60,9 +60,17 @@ static int away_word;
 /* THE CALL ENDED AT THE NODE, its frames refused so (sec 2109). */
 static int frames_over;
 
+/* DO NOT DISTURB, sec 2288: holding, and whose conversation was asked about. */
+static int keeps_quiet;
+static char quiet_of[64];
+
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
 	(void)ctx;
+	if (!strncmp(line, "get quiet ", 10)) {
+		snprintf(quiet_of, sizeof quiet_of, "%s", line + 10);
+		return keeps_quiet ? (size_t)snprintf(reply, cap, "ok hand 0 0 0 0 0 0 0\n") : 0u;
+	}
 	if (!strcmp(line, "list call") && ++listed)
 		return (size_t)snprintf(reply, cap, "ok %s\n", live);
 	if (!strcmp(line, "list contact 0"))
@@ -304,6 +312,37 @@ int main(int argc, char **argv)
 	CHECK(bar.refresh() && bar.said() == "Call with bob lost after 0:33: their end went away.",
 	      "a call whose other end went was not said so");
 
+	/* FROM ONE KEPT QUIET, sec 2288: shown, and answered from the bar, with the host not told that
+	 * it rings and no screen taken; the group's own word asked for a group's call; and one that
+	 * rings aloud beside it is the one shown. */
+	{
+		int told = 0;
+
+		snprintf(live, sizeof live, "0");
+		(void)bar.refresh();
+		bar.on_ringing([&told](bool on) { told += on; });
+		bar.set_screen(true);
+		keeps_quiet = 1;
+		snprintf(live, sizeof live, "1 " IN ",ringing-in,1," BOB);
+		CHECK(bar.refresh() && bar.said() == "bob is calling you (audio)" && bar.buttons().contains("Answer") && !told && !bar.screen()
+		              && !strncmp(quiet_of, BOB, 48),
+		      "a call from one kept quiet rang, or was not shown");
+		keeps_quiet = 0;
+		snprintf(live, sizeof live, "2 " IN ",ringing-in,1," BOB " " SECOND ",ringing-in,1," CLEO);
+		CHECK(bar.refresh() && bar.who() == "cleo" && told == 1 && bar.screen(), "one that rings was not shown before one kept quiet");
+		snprintf(live, sizeof live, "0");
+		(void)bar.refresh();
+		keeps_quiet = 1;
+		snprintf(live, sizeof live, "1 " IN ",ringing-in,1," BOB "," CABIN);
+		CHECK(bar.refresh() && told == 1 && !strncmp(quiet_of, CABIN, 48), "a group's call was not asked about as the group's");
+		keeps_quiet = 0;
+		snprintf(live, sizeof live, "0");
+		(void)bar.refresh();
+		bar.on_ringing(nullptr);
+		bar.set_screen(false);
+		bar.set_now(NOW + 100000u);
+		(void)bar.refresh();
+	}
 	/* A GROUP'S CALL, sec 1984: said as the group's, ringing, up, ended and
 	 * missed -- rung as bob's alone, each member heard somebody the bar did
 	 * not name. */

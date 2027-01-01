@@ -61,6 +61,9 @@ enum op : u8 {
 	mute_for    = 176, // a conversation muted on this host for so long from now, by its clock (sec 2153)
 	mutes       = 177, // the conversations muted, each with what is left of it
 	mute_row    = 178, // an answer: one
+	quiet       = 192, // whether a conversation is kept quiet now, or everything, and by what (sec 2288)
+	quiet_row   = 193, // an answer: that
+	hours       = 194, // the hours each day a conversation, or everything, is quiet
 	mute_all    = 170, // a conversation muted on every host of this user's, or no longer (sec 2180)
 	muted_here  = 171, // those muted on this host alone, as `list muted-here`, each a muted_row
 	away        = 179, // a conversation put away, or brought back, for every host of this user's (sec 2168)
@@ -420,10 +423,51 @@ struct mute_row {
 	u32  left_s;
 }
 
+// KEY as a mute's, or zeros for everything: whether a program is to ring or notify
+// for it now. A conversation muted (`muted`) is not said here; its calls ring.
+struct quiet_ask {
+	u8   key[24];
+}
+
+// What keeps it quiet.
+enum quiet_why : u8 {
+	heard   = 0,
+	hand    = 1,   // everything, by hand: a mute of the key of zeros
+	hours   = 2,   // everything, by its hours
+	own     = 3,   // this one, by its own hours
+	default = error,
+}
+
+// LEFT_S till it ends, 0 for no end; where heard, NEXT_S till hours that hold for
+// it begin, 0 for none. FROM_MIN and TO_MIN after midnight and DAYS, Monday the
+// lowest bit, the hours of KEY itself, DAYS 0 where it has none. HERE 1 where it is
+// kept quiet by hand on this device alone. THROUGH 1 where KEY is let through.
+struct quiet_row {
+	u8   status;
+	quiet_why why;
+	u32  left_s;
+	u32  next_s;
+	u16  from_min [max = 1439];
+	u16  to_min [max = 1439];
+	u8   days [max = 127];
+	u8   here [max = 1];
+	u8   through [max = 1];
+}
+
+// KEY as quiet_ask's. DAYS 0 takes its hours away. Of two times the same they are
+// a whole day.
+struct hours {
+	u8   key[24];
+	u16  from_min [max = 1439];
+	u16  to_min [max = 1439];
+	u8   days [max = 127];
+}
+
 // What a conversation is marked, on every host of this user's (secs 2145, 2180).
 enum mark_kind : u8 {
 	pinned  = 0,   // kept at the top of the list, `message/pin/KEY`
 	unread  = 1,   // marked unread by hand, `message/unread/KEY`
+	through = 2,   // heard though everything is kept quiet, `message/through/KEY` (sec 2288)
 	default = error,
 }
 
@@ -609,6 +653,9 @@ struct message {
 		case op.mute_for:   mute_for   mute_for;
 		case op.mutes:      nothing    mutes;
 		case op.mute_all:   mute_all   mute_all;
+		case op.quiet:      quiet_ask  quiet;
+		case op.quiet_row:  quiet_row  quiet_row;
+		case op.hours:      hours      hours;
 		case op.muted_here: nothing    muted_here;
 		case op.mute_row:   mute_row   mute_row;
 		case op.away:       away       away;

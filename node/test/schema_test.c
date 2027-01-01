@@ -452,6 +452,60 @@ static void test_the_verbs(void)
 	      "a bad listing or get was not refused, or another subject was answered");
 }
 
+/* QUIET HOURS, sec 2288: read and written as they were, and which hour of the week they hold. */
+static void test_quiet_hours(void)
+{
+	static const char *const BAD[] = { "", "22:00", "22:00-07:0", "24:00-07:00", "22:60-07:00", "22:00 07:00", "22:00-07:00 mtwt---x",
+		                           "22:00-07:00 -------", "22:00-07:00 tmwtfss", "22:00-07:00mtwtfss-", "on" };
+	static const struct {
+		const char *hours;
+		unsigned day, hour, minute;
+		int held;
+		unsigned left_min, since_min, next_min;
+	} AT[] = {
+		/* NIGHTS: before, within either side of midnight, and as they end. */
+		{ "22:00-07:00", 2, 21, 59, 0, 0, 0, 1 },
+		{ "22:00-07:00", 2, 22, 0, 1, 540, 0, 0 },
+		{ "22:00-07:00", 0, 6, 59, 1, 1, 539, 0 },
+		{ "22:00-07:00", 2, 7, 0, 0, 0, 0, 900 },
+		/* BEGUN ON WEEKDAYS: Friday's run on into Saturday, and Sunday has none of its own. */
+		{ "22:00-07:00 mtwtf--", 5, 6, 0, 1, 60, 480, 0 },
+		{ "22:00-07:00 mtwtf--", 5, 23, 0, 0, 0, 0, 47 * 60 },
+		{ "22:00-07:00 mtwtf--", 0, 6, 0, 0, 0, 0, 960 },
+		/* WHOLE DAYS that follow each other are one. */
+		{ "00:00-00:00 -----ss", 5, 12, 0, 1, 36 * 60, 720, 0 },
+		{ "00:00-00:00 m-----s", 6, 1, 0, 1, 47 * 60, 60, 0 },
+		/* ONCE A WEEK, asked as they have ended. */
+		{ "09:00-10:00 m------", 0, 10, 0, 0, 0, 0, 7 * 1440 - 60 },
+	};
+	fzn_node_hours_t h;
+	char back[FZN_NODE_HOURS_LEN];
+	size_t i;
+
+	for (i = 0; i < sizeof(BAD) / sizeof(BAD[0]); i++)
+		CHECK(fzn_node_hours_read((const uint8_t *)BAD[i], strlen(BAD[i]), &h) == -1, BAD[i]);
+	CHECK(fzn_node_hours_read((const uint8_t *)"off", 3u, &h) == 0 && !h.days && !fzn_node_hours_write(back, &h),
+	      "off was not read as no hours");
+	for (i = 0; i < sizeof(AT) / sizeof(AT[0]); i++) {
+		uint32_t left = 1u, since = 1u, next = 1u;
+		const size_t len = strlen(AT[i].hours);
+
+		CHECK(fzn_node_hours_read((const uint8_t *)AT[i].hours, len, &h) == 1 && fzn_node_hours_write(back, &h) == len
+		              && !strcmp(back, AT[i].hours),
+		      AT[i].hours);
+		CHECK(fzn_node_hours_stand(&h, AT[i].day, (AT[i].hour * 60u + AT[i].minute) * 60u, &left, &since, &next) == AT[i].held
+		              && left == AT[i].left_min * 60u && since == AT[i].since_min * 60u && next == AT[i].next_min * 60u,
+		      AT[i].hours);
+	}
+	CHECK(fzn_node_hours_read((const uint8_t *)"00:00-00:00", 11u, &h) == 1, "a whole day was no hours");
+	{
+		uint32_t left = 0, since, next;
+
+		CHECK(fzn_node_hours_stand(&h, 3u, 60u, &left, &since, &next) == 1 && left >= 7u * 86400u - 60u,
+		      "hours with no gap in the week were said to end");
+	}
+}
+
 static void test_the_suite_can_tell_pass_from_fail(void)
 {
 	int before = failures;
@@ -468,6 +522,7 @@ int main(void)
 	test_find_and_overlap();
 	test_fuzznets_declarations();
 	test_the_logins();
+	test_quiet_hours();
 	test_an_extensions();
 	test_the_verbs();
 	test_the_suite_can_tell_pass_from_fail();

@@ -142,6 +142,9 @@ public:
 	void set_screen(bool allowed);
 	bool screen() const { return m_screen_on; }
 	void on_ringing(std::function<void(bool ringing)> told) { m_ringing_told = told; }
+	/* A CALL FROM WHOM DO NOT DISTURB KEEPS QUIET, sec 2288, is shown in the bar and may be
+	 * answered there; the host is not told that it rings and it takes no screen. One that is
+	 * not answered is told as missed, as any other. */
 
 	/* WHAT A PHONE'S NOTIFICATIONS HANG FROM, sec 1262, fuzzypickles' sec
 	 * 285: who the call shown is with and whether it carries video, for a
@@ -226,6 +229,8 @@ private:
 		QString group;
 		/* WHOM IT RINGS, in words, where it rings several (sec 2054). */
 		QString others;
+		/* RINGING HERE WITHOUT A SOUND, kept quiet as it began (sec 2288). */
+		bool hushed;
 	};
 	QHash<QString, seen> m_seen;
 	static QString answer_ending(const seen &up);

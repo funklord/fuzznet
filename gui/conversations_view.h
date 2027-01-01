@@ -240,9 +240,18 @@ public:
 	/* WHAT WAITS TO BE SENT, in every conversation, and what was not sent (sec 2186): said
 	 * under the list and opened in its place (`later_lines.h`). */
 	class fzn_later_lines *later() const { return m_later; }
+	/* DO NOT DISTURB, sec 2288 (`quiet_page.h`): whether everybody is kept quiet now, and the
+	 * page where that is set, opened in the list's place -- for a host's own menu, where it has
+	 * the controls hidden; false where the node cannot. `muted` says so of each who is. */
+	bool quiet() const;
+	bool open_quiet();
+	class fzn_quiet_page *quiet_page() const { return m_quiet; }
 
 private:
 	class fzn_later_lines *m_later = nullptr;
+	class fzn_quiet_page *m_quiet = nullptr;
+	QPushButton *m_quiet_button = nullptr;
+	bool m_controls = true; /* as `set_controls_shown` has it */
 	void lay_out();
 	/* THE COLUMNS' WIDTHS BY WHAT MATTERS, sec 1517: the names first. */
 	void fit_columns();
@@ -271,6 +280,7 @@ private:
 		/* ITS UNREAD LINES THAT NAME THIS USER, sec 2156, and how many of them
 		 * are told though it is muted. */
 		size_t named = 0, named_told = 0;
+		bool hushed = false; /* not muted, and kept quiet now: sec 2288 */
 		bool muted_here = false; /* on this device alone, sec 2180 */
 		uint32_t muted_left = 0; /* what is left of it, in seconds; 0 for good (sec 2153) */
 		bool pinned = false, marked = false; /* at the top; marked unread by hand (sec 2145) */

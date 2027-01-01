@@ -74,6 +74,10 @@ message pin_row       0A BF CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD 01 0
 message reader_row    0A BC AB AB AB AB AB AB AB AB 00 00 01 8B CF E5 68 00 00 00 01 8B CF E5 6B E8 03 62 6F 62
 message mute_all      0A AA AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB 01 00 00 0E 10
 message muted_here    0A AB
+# Quiet, sec 2288: op 192 (0xC0) on.
+message quiet         0A C0 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB
+message quiet_row     0A C1 00 02 00 00 0E 10 00 00 00 00 05 28 01 A4 1F 00 00
+message hours         0A C2 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB 05 28 01 A4 7F
 # A line kept, sec 2185: op 154 (0x9A) on.
 message keep          0A 9A 03 62 6F 62 02 CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD 01
 message kept          0A 9B

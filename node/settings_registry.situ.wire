@@ -111,6 +111,7 @@ registry node
   key="media/acoustid" cell=text max_size=64 min_size=1 scope=estate
   key="message/away/" cell=text family max_size=128 min_size=6 scope=host
   key="message/fade/" cell=text family display=verb max_size=192 min_size=3 scope=estate
+  key="message/hours/" cell=text family max_size=19 min_size=3 scope=host
   key="message/mute/" cell=text family max_size=40 min_size=1 scope=host
   key="message/muteall/" cell=text family max_size=40 min_size=1 scope=host
   key="message/named" cell=flag default="on" scope=estate\x20|\x20host
@@ -120,6 +121,7 @@ registry node
   key="message/pin/" cell=flag family scope=host
   key="message/read-marks" cell=flag default="off" safe=lower scope=estate\x20|\x20host
   key="message/read/" cell=flag family safe=lower scope=estate\x20|\x20host
+  key="message/through/" cell=flag family scope=host
   key="message/typing" cell=flag default="on" safe=lower scope=estate\x20|\x20host
   key="message/typing/" cell=flag family safe=lower scope=estate\x20|\x20host
   key="message/unread/" cell=flag family scope=host

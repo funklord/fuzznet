@@ -197,6 +197,10 @@ typedef struct fzn_node_messages {
 	 * muted, sec 2156: the host's, from its settings; NULL tells of each. */
 	int (*tells_named)(void *ctx, const uint8_t group[FZN_PUBKEY_LEN]);
 	void *tells_named_ctx;
+	/* WHETHER A CONVERSATION IS KEPT QUIET NOW, sec 2288, whatever it says: asked with NULL
+	 * once before the others of one listing, to read what there is. NULL for none. */
+	int (*quiet)(void *ctx, const uint8_t key[FZN_PUBKEY_LEN]);
+	void *quiet_ctx;
 	/* A LINE OF `contact` IS ABOUT TO BE LET GO, or all of them, for this user (sec
 	 * 2180). NULL for nobody to tell. */
 	void (*letting_go)(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN]);
@@ -625,6 +629,8 @@ int fzn_node_messages_calls_each(fzn_node_messages_t *nm, size_t from, size_t mo
                                  void *ctx);
 /* EVERY CONVERSATION'S UNREAD COUNT, as `list message unread` says it (sec
  * 1084): MORE 1 when the count is a floor. 1, or 0 when one did not read. */
+/* EACH CONVERSATION this host has lines of, once; 0 where they did not read. */
+int fzn_node_messages_conversations_each(fzn_node_messages_t *nm, void (*each)(void *ctx, const uint8_t key[FZN_PUBKEY_LEN]), void *ctx);
 int fzn_node_messages_unread_each(fzn_node_messages_t *nm,
                                   void (*each)(void *ctx, const uint8_t key[FZN_PUBKEY_LEN],
                                                size_t count, int more),

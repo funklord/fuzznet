@@ -360,11 +360,24 @@ bool fzn_call_bar::refresh()
 			if (fzn_rpc_call_others_words(&m_rpc->c, e, first.constData(), said, sizeof said) > 0)
 				others = QString::fromUtf8(said);
 		}
-		m_seen.insert(id, { who, e->state, up_at, e->kinds, group, others });
-		auto rank = [](int state) {
-			return state == FZN_RPC_RINGING_IN ? 3 : state == FZN_RPC_UP ? 2 : 1;
+		/* ASKED ONCE, AS IT BEGINS TO RING: a node that does not say has it ring. */
+		bool hushed = before != was.constEnd() && before->hushed;
+		if (before == was.constEnd() && e->state == FZN_RPC_RINGING_IN) {
+			fzn_rpc_quiet_t q;
+			const int rc = fzn_rpc_quiet(&m_rpc->c, e->has_group ? e->group : e->has_user ? e->user : nullptr, &q);
+
+			hushed = rc == FZN_RPC_OK && q.why != FZN_RPC_QUIET_HEARD;
+			if (hushed && m_log_told)
+				m_log_told(tr("The call from %1 does not ring: do not disturb.").arg(who));
+		}
+		m_seen.insert(id, { who, e->state, up_at, e->kinds, group, others, hushed });
+		/* ONE THAT RINGS ALOUD before one kept quiet. */
+		auto rank = [this](const fzn_rpc_entry_t *of) {
+			return of->state == FZN_RPC_RINGING_IN ? m_seen.value(QString::fromLatin1(of->id)).hushed ? 3 : 4
+			       : of->state == FZN_RPC_UP       ? 2
+			                                       : 1;
 		};
-		if (!chosen || rank(e->state) > rank(chosen->state))
+		if (!chosen || rank(e) > rank(chosen))
 			chosen = e;
 		if (e->state == FZN_RPC_UP && !up)
 			up = e;
@@ -507,7 +520,7 @@ bool fzn_call_bar::refresh()
 	m_hang_up->setVisible(up || m_state == FZN_RPC_RINGING_OUT);
 	/* RINGING HERE: the host told as it starts and stops, and the bar a
 	 * screen while it rings, where allowed (sec 1247). */
-	const bool ringing = m_state == FZN_RPC_RINGING_IN;
+	const bool ringing = m_state == FZN_RPC_RINGING_IN && !m_seen.value(m_id).hushed;
 	as_screen(ringing && m_screen_allowed);
 	if (ringing != m_ringing) {
 		m_ringing = ringing;

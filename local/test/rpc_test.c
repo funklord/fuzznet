@@ -2444,6 +2444,59 @@ static void test_mute_all(void)
 	      "of a node of before, a mute was not lifted on its own host");
 }
 
+/* DO NOT DISTURB, sec 2288: what stands, begun for a time on every device and on this one, and
+ * the hours, in binary and by the verbs of a node that takes no binary. */
+static void test_quiet(void)
+{
+	static struct bscript8 b, old;
+	static const uint8_t ROW[17] = { 0, 2, 0, 0, 0x0e, 0x10, 0, 0, 0, 0, 0x05, 0x28, 0x01, 0xa4, 0x1f, 0, 1 };
+	struct script s = { { "ok own 60 0 1320 420 31 0 1", "ok", "ok", "ok", "ok hand 1", "ok sleeping 0 0 0 0 0 0 0", "malformed get WHAT" },
+		            0, 7, 0, { { 0 } } };
+	fzn_rpc_quiet_t q;
+	uint8_t key[32];
+	size_t i;
+
+	memset(key, 0x77, sizeof(key));
+	memset(&b, 0, sizeof(b));
+	rest_row8(&b, 0, FZN_MESSAGES_LOCAL_OP_QUIET_ROW, ROW, sizeof(ROW));
+	for (i = 0; i < 4u; i++)
+		status8(&b, i, FZN_STATUS_OK, NULL);
+	bon8(&c, &b);
+	CHECK(fzn_rpc_quiet(&c, key, &q) == FZN_RPC_OK && q.why == FZN_RPC_QUIET_HOURS && q.left_s == 3600u && !q.next_s && q.from == 1320u
+	              && q.to == 420u && q.days == 0x1fu && !q.here && q.through && b.asked_len[0] == 26u
+	              && b.asked[0][1] == FZN_MESSAGES_LOCAL_OP_QUIET && b.asked[0][25] == 0x77,
+	      "what keeps one quiet was not asked and read in binary");
+	CHECK(fzn_rpc_quiet_set(&c, 1, 3600u, 1) == FZN_RPC_OK && b.asked[1][2] == 0u && b.asked[1][25] == 0u
+	              && b.asked[1][1] != FZN_MESSAGES_LOCAL_OP_QUIET,
+	      "everything was not kept quiet on this device alone, in binary");
+	CHECK(fzn_rpc_quiet_hours(&c, NULL, 1320u, 420u, 0x1fu) == FZN_RPC_OK && b.asked_len[2] == 31u
+	              && b.asked[2][1] == FZN_MESSAGES_LOCAL_OP_HOURS && !b.asked[2][2] && b.asked[2][26] == 0x05 && b.asked[2][27] == 0x28
+	              && b.asked[2][28] == 0x01 && b.asked[2][29] == 0xa4 && b.asked[2][30] == 0x1f,
+	      "the hours were not said in binary");
+	CHECK(fzn_rpc_quiet_hours(&c, NULL, 1440u, 0u, 1u) == FZN_RPC_ERR_MALFORMED
+	              && fzn_rpc_quiet_hours(&c, NULL, 0u, 0u, 0x80u) == FZN_RPC_ERR_MALFORMED,
+	      "hours past a day's end, or an eighth day, were asked for");
+	memset(&old, 0, sizeof(old));
+	for (i = 0; i < 8u; i++)
+		status8(&old, i, FZN_STATUS_MALFORMED, "not a messages request");
+	on(&c, &s);
+	c.binary_answer = bscripted8;
+	c.binary_ctx = &old;
+	CHECK(fzn_rpc_quiet(&c, key, &q) == FZN_RPC_OK && q.why == FZN_RPC_QUIET_OWN && q.left_s == 60u && q.from == 1320u && q.days == 31u
+	              && q.through && !strncmp(s.asked[0], "get quiet 7777", 14) && strlen(s.asked[0]) == 10u + 48u,
+	      "what keeps one quiet was not read in words");
+	CHECK(fzn_rpc_quiet_hours(&c, key, 1320u, 425u, 0x1fu) == FZN_RPC_OK && !strncmp(s.asked[1], "set setting host message/hours/7777", 35)
+	              && !strcmp(s.asked[1] + 31 + 48, " 22:00-07:05 mtwtf--")
+	              && fzn_rpc_quiet_hours(&c, key, 0u, 0u, 0x7fu) == FZN_RPC_OK && !strcmp(s.asked[2] + 31 + 48, " 00:00-00:00")
+	              && fzn_rpc_quiet_hours(&c, key, 1320u, 420u, 0u) == FZN_RPC_OK
+	              && !strncmp(s.asked[3], "remove setting host message/hours/7777", 38) && strlen(s.asked[3]) == 34u + 48u,
+	      "the hours were not said, or taken away, in words");
+	CHECK(fzn_rpc_quiet(&c, NULL, &q) != FZN_RPC_OK && fzn_rpc_quiet(&c, NULL, &q) != FZN_RPC_OK,
+	      "an answer cut short, or of a word nobody knows, was read");
+	CHECK(fzn_rpc_quiet_set(&c, 1, 0u, 0) != FZN_RPC_OK && !strncmp(s.asked[6], "get quiet 0000", 14),
+	      "a node that knows nothing of it was asked to keep everything quiet");
+}
+
 static void test_rest_messages_in_binary(void)
 {
 	static struct bscript8 b, old;
@@ -10310,6 +10363,7 @@ int main(void)
 	test_away();
 	test_mutes();
 	test_mute_all();
+	test_quiet();
 	test_rest_contacts_in_binary();
 	test_a_member_asked_in_binary();
 	test_a_meeting_in_binary();

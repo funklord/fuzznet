@@ -54,6 +54,12 @@ struct fade_set size=6..69 mutate=Shifting address=Unstable repr=ValueConverted 
   fade_set.who                           offset=AbsoluteStatic(0x01) size=Bounded(1, 64) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
   fade_set.seconds                       offset=Dynamic size=Fixed(4) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
 
+struct hours size=29 repr=ValueConverted atomic=NonAtomic
+  hours.key                              offset=AbsoluteStatic(0x00) size=Fixed(24) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+  hours.from_min                         offset=AbsoluteStatic(0x18) size=Fixed(2) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  hours.to_min                           offset=AbsoluteStatic(0x1A) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
+  hours.days                             offset=AbsoluteStatic(0x1C) size=Fixed(1) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord
+
 struct keep size=19..84 mutate=Shifting address=Unstable atomic=NonAtomic
   keep.who_len                           offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
   keep.who                               offset=AbsoluteStatic(0x01) size=Bounded(0, 65) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
@@ -376,6 +382,23 @@ struct message size=2..4117 mutate=Shifting address=Unstable repr=ValueConverted
   message.body.mute_all.key              offset=AbsoluteStatic(0x02) size=Fixed(24) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.mute_all.on               offset=AbsoluteStatic(0x1A) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
   message.body.mute_all.for_s            offset=AbsoluteStatic(0x1B) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  message.body.quiet                     offset=AbsoluteStatic(0x02) size=Fixed(24) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.quiet.key                 offset=AbsoluteStatic(0x02) size=Fixed(24) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.quiet_row                 offset=AbsoluteStatic(0x02) size=Fixed(17) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.quiet_row.status          offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  message.body.quiet_row.why             offset=AbsoluteStatic(0x03) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  message.body.quiet_row.left_s          offset=AbsoluteStatic(0x04) size=Fixed(4) align=Aligned(4) repr=ValueConverted atomic=AtomicWord
+  message.body.quiet_row.next_s          offset=AbsoluteStatic(0x08) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  message.body.quiet_row.from_min        offset=AbsoluteStatic(0x0C) size=Fixed(2) align=Aligned(4) repr=ValueConverted atomic=AtomicWord
+  message.body.quiet_row.to_min          offset=AbsoluteStatic(0x0E) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
+  message.body.quiet_row.days            offset=AbsoluteStatic(0x10) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  message.body.quiet_row.here            offset=AbsoluteStatic(0x11) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  message.body.quiet_row.through         offset=AbsoluteStatic(0x12) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  message.body.hours                     offset=AbsoluteStatic(0x02) size=Fixed(29) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.hours.key                 offset=AbsoluteStatic(0x02) size=Fixed(24) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.hours.from_min            offset=AbsoluteStatic(0x1A) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
+  message.body.hours.to_min              offset=AbsoluteStatic(0x1C) size=Fixed(2) align=Aligned(4) repr=ValueConverted atomic=AtomicWord
+  message.body.hours.days                offset=AbsoluteStatic(0x1E) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
   message.body.muted_here                offset=AbsoluteStatic(0x02) size=Fixed(0) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.mute_row                  offset=AbsoluteStatic(0x02) size=Fixed(28) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
   message.body.mute_row.key              offset=AbsoluteStatic(0x02) size=Fixed(24) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
@@ -502,6 +525,20 @@ struct place_row size=50 repr=ValueConverted atomic=NonAtomic
   place_row.place.device                 offset=AbsoluteStatic(0x09) size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
   place_row.place.seq                    offset=AbsoluteStatic(0x29) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
   place_row.more                         offset=AbsoluteStatic(0x31) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+
+struct quiet_ask size=24 atomic=NonAtomic
+  quiet_ask.key                          offset=AbsoluteStatic(0x00) size=Fixed(24) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+
+struct quiet_row size=17 repr=ValueConverted atomic=NonAtomic
+  quiet_row.status                       offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  quiet_row.why                          offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  quiet_row.left_s                       offset=AbsoluteStatic(0x02) size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  quiet_row.next_s                       offset=AbsoluteStatic(0x06) size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  quiet_row.from_min                     offset=AbsoluteStatic(0x0A) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
+  quiet_row.to_min                       offset=AbsoluteStatic(0x0C) size=Fixed(2) align=Aligned(4) repr=ValueConverted atomic=AtomicWord
+  quiet_row.days                         offset=AbsoluteStatic(0x0E) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  quiet_row.here                         offset=AbsoluteStatic(0x0F) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  quiet_row.through                      offset=AbsoluteStatic(0x10) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
 
 struct read size=48 atomic=NonAtomic
   read.key                               offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic

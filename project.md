@@ -115308,3 +115308,38 @@ that gives no answer and none ended by hearing from it, measured with the waits 
 a minute late (sec 2195).
 
 **Tests:** `live_back_at_once`, `live_tcp_moved`, `tcp_way_test`. Sabotage: `back-*`, `tcp-way-moved-rests`.
+
+## 2288. Do not disturb is said once, for all of a person's devices, 2027-01-01 {#do-not-disturb}
+
+Status:  settled 2027-01-01
+Decides: do-not-disturb
+
+**Nobody could have a quiet night.** A conversation could be muted (secs 1766, 2153, 2180), one at a time; to be let alone by
+everybody was each phone's and desktop's own switch, set on each, and a call rang on those forgotten. That every device of a
+person's keeps one promise is what an estate is for.
+
+- **By hand**, for an hour, until the morning or until it is ended, on all of them; or on one alone.
+- **By hours**, as 22:00 to 07:00, each day or on the days it begins on. They are by the clock on the wall of each device,
+  so that the night is where its person is. Ended by hand in its hours, it stays off until they next begin; hours set after
+  that hold at once. A conversation has hours of its own too: a group of colleagues, at weekends.
+- **Somebody let through is heard all the same**, by a mark on the conversation.
+- **A call from whom it keeps quiet does not ring**: it stands in the bar and may be answered, and is told as missed if it is
+  not. A group's call goes by the group.
+- **A program that notifies needs nothing new**: what is quiet now is listed by `list muted` beside what is muted, and a line
+  that names this user is not to be told of. `get quiet [KEY]` says why, and the seconds till it changes.
+- **A strip over the list of conversations says that it holds and till when**, with *Turn off*: forgotten, it would read as
+  nobody writing. *Do not disturb* under the list opens the page, and *When it is quiet...* in a conversation's menu its own.
+
+It is kept as a mute is (sec 2180), as settings: `message/muteall/` and `message/mute/` of a key of zeros, which is nobody's;
+`message/hours/KEY`, `22:00-07:00 mtwtf--`; and `message/through/KEY`. An older device reads none of it and is not quiet. From a
+command line: `quiet`, `quiet-off`, `quiet-show`, `quiet-hours`, `quiet-hours-off`, `quiet-through`, `quiet-not-through`.
+
+*Rejected:* a third list beside the mutes, for notifiers to ask: every one of them would ring on until it was changed. Hours by
+one clock for the whole estate: the phone that travels would be quiet by home's night. A mute written at ten each evening by
+whichever device is on: the night none is, nothing is quiet.
+
+*Left:* somebody who calls again and again is not let through for that; alarms and notes are told as before; and a muted
+conversation's calls still ring, as they did.
+
+**Tests:** `schema_test`, `messages_test`, `rpc_test`, `conversations_view_test`, `call_bar_test`, `live_quiet`. Sabotage:
+`quiet-*`.
