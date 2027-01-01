@@ -114965,13 +114965,9 @@ against another, with no place on the path between them:
 - **Thirty-two datagrams of rubbish a second kept every host here from being told that its frames do not open** (sec 2245),
   one count being kept of both words. That word has its own count now, four a second for each host it is said to.
 
-*Left,* each needing a key this host already knows, and none of them new:
+*Left,* needing a key this host already knows. Of the three named here on the day, an answer sent to an address a group's
+member forged is bounded by sec 2283, and the window against repeated frames is no longer read through for each, by sec 2280.
 
-- An answer of many frames goes to the address the ask came from, which a member of a group can forge: about 270 bytes for
-  one. What would end it is the asker repeating something from the first frames before the rest is sent, which is a change
-  to both ends and costs each first ask of a large thing one more crossing.
-- The window against repeated frames is one for all hosts and is read through for each frame. One contact sending many
-  thousands of frames good for ten minutes makes every frame slower for as long.
 - Thirty-two probes a minute in others' names use up what is answered on the LAN.
 
 **Tests:** `pair_test`, `relay_test`, `serve_test`, `stream_test`, `live_lan`. Sabotage: `hello-*`, `probe-answered-for-anybody`,
@@ -115087,6 +115083,10 @@ limit it gets what that allows, twice what it had.
 **Measured**, 600 hosts on the NAS: before sec 2278 a host knew 231 others at the most after two and a half hours, and with
 both the median knew 548 after 17 minutes and 599 after 35. The first device runs at a priority of its own in `make scale`
 now: it has a machine of its own in an estate, and here it had a tenth of one thread while hundreds asked it.
+
+**The index is eight bytes a slot, written from the start**, so the window begins at 8192 slots and no longer at 32768: that
+was 256 KiB in every host of an idle estate. It doubles when half full, which is at 14 requests a second kept up for the five
+minutes, and as often as it must. The tables of the rows a host has one of are 8 KiB each for the same reason, not 128.
 
 *Rejected:* a window for each peer: a peer's nonces come over several addresses and through relays, and its room would be a
 fixed rate for each. Sweeping by a timer alone: a window nearly full has to be swept at once.

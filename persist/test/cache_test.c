@@ -224,6 +224,19 @@ int main(void)
 	unsigned i, before;
 
 	test_a_walk_that_lets_go();
+	/* AS MANY TABLES AS IT IS GIVEN: one, and every row is in it, found, walked and let go. */
+	memset(store, 0, sizeof(store));
+	fzn_persist_cache_init(&c, &BASE, SLOT, &ops);
+	c.buckets_n = 1u;
+	for (i = 1; i <= 5u; i++) {
+		key(k, (uint8_t)i);
+		v = (uint8_t)(i + 50u);
+		CHECK(ops.save(ops.ctx, SLOT, k, &v, 1u), "a cache of one bucket takes a row");
+	}
+	CHECK(count(&ops) == 5u && c.whole, "a cache of one bucket walks every row");
+	CHECK(reads(&ops, 3u, 53u), "a cache of one bucket finds a row");
+	fzn_persist_cache_drop(&c);
+	loads = walks = 0;
 	memset(store, 0, sizeof(store));
 	for (i = 1; i <= 5u; i++) {
 		key(k, (uint8_t)i);

@@ -900,6 +900,7 @@ static fzn_persist_cache_t contact_cache, note_cache, label_cache, setting_cache
  * many of each host's records, lines and logs are held. */
 static const fzn_persist_slot_t HOST_SLOTS[] = { FZN_PERSIST_SIBLING_PREKEY, FZN_PERSIST_HOST_UNLINKED, FZN_PERSIST_PEER,
 	                                         FZN_PERSIST_BUCKET };
+#define HOST_BUCKETS 1024u /* 8 KiB each, where an idle estate's few rows wrote most of 128 */
 static fzn_persist_cache_t host_caches[sizeof(HOST_SLOTS) / sizeof(HOST_SLOTS[0])];
 static fzn_persist_ops_t host_cached[sizeof(HOST_SLOTS) / sizeof(HOST_SLOTS[0])];
 /* WHAT HAS VERIFIED, and where it is kept across a start, sec 938. */
@@ -3630,9 +3631,11 @@ static uint64_t estate_clock(void)
  * loopback, after which the node refused every request from anybody until
  * slots expired: measured, a fetch placed 3984 leaves and then the peer
  * answered nothing, roots and votes included, for the rest of the run.
- * 32768 slots of 24 bytes, 768 KiB, hold about 109 requests a second for
- * the whole lifetime. */
-#define FZND_REPLAY_ENTRIES 32768u
+ * 8192 slots hold about 27 requests a second for the whole lifetime, and it
+ * is doubled as it fills (replay_room). 32768 until sec 2280, when each slot
+ * got eight bytes of index that are written from the start: 256 KiB of them
+ * in every host of an idle estate. */
+#define FZND_REPLAY_ENTRIES 8192u
 /* THE PRODUCT EVERY CAPABILITY THIS NODE CHECKS IS COMPOSED UNDER, sec 1437:
  * one for the estate's every consumer, so pairing never differs by product.
  * The host's (sec 1429), so the daemons already serving under it keep their
@@ -16398,9 +16401,9 @@ static void alarm_changed(void)
 
 /* THE REPLAY WINDOW GROWN BEFORE IT FILLS (sec 1825; the holder: no
  * arbitrary caps). Its slots are held a request's lifetime, so a fixed room
- * is a fixed rate -- 32768 slots, 109 requests a second -- and past it the
+ * is a fixed rate -- 8192 slots, 27 requests a second -- and past it the
  * node refused every frame from anybody until slots expired. Doubled once it
- * is three quarters full, between admissions, its entries copied: a window is
+ * is half full, between admissions, its entries copied: a window is
  * a plain array of `used` entries. Growing refused (out of memory, or the
  * refusal point) leaves it to fill, which `fzn.replay.full` says. */
 static fzn_replay_entry_t *replay_heap;
@@ -16437,7 +16440,7 @@ static void replay_room(void)
 	fzn_replay_entry_t *more;
 	size_t cap;
 
-	if (!w || !w->capacity || w->used < w->capacity - w->capacity / 4u || FZN_FAULT_REFUSE("replay.grow"))
+	if (!w || !w->capacity || w->used < w->capacity - w->capacity / 2u || FZN_FAULT_REFUSE("replay.grow"))
 		return;
 	cap = w->capacity * 2u;
 	if (cap / 2u != w->capacity || !(more = malloc(cap * sizeof(*more)))) {
@@ -79401,6 +79404,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 
 			for (k = 0; k < sizeof(HOST_SLOTS) / sizeof(HOST_SLOTS[0]); k++) {
 				fzn_persist_cache_init(&host_caches[k], under, HOST_SLOTS[k], &host_cached[k]);
+				host_caches[k].buckets_n = HOST_BUCKETS;
 				under = &host_cached[k];
 			}
 			/* THE SHARE AND GROUP WRITES COUNTED, sec 1598. */

@@ -51,6 +51,8 @@ import live_trim  # noqa: E402
 
 DEADLINE_S = 500.0
 PROBE_LEN = 144
+# A hello with the probe's own 8 bytes in it, sec 2276: what it is good for, and no more than that.
+ANSWER_LEN = PROBE_LEN + 8
 PROBE_MARK = 0xFC
 BOX_MARK = 0xFB
 LISTEN_S = 3.0
@@ -215,7 +217,7 @@ def main(argv):
 					break
 			if not answer:
 				raise failed("a: A never answered a probe naming B: its silence proves nothing")
-			if max(map(len, answer)) > PROBE_LEN:
+			if max(map(len, answer)) > ANSWER_LEN:
 				raise failed("a: a probe of %d bytes drew %d" % (PROBE_LEN, max(map(len, answer))))
 			if not ask(socks["a"], "status").startswith("ok "):
 				raise failed("a: A stopped serving after a stranger's %d datagrams" % sent)

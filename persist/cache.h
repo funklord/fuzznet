@@ -36,6 +36,9 @@ typedef struct fzn_persist_cache {
 	void *(*alloc)(size_t len); /* NULL: malloc and free, so a test can refuse */
 	void (*release)(void *at);
 	struct fzn_persist_cache_row **buckets; /* made at the first walk */
+	/* HOW MANY, FZN_PERSIST_CACHE_BUCKETS as it is made: a caller whose slot holds a row or so to
+	 * a host may set it lower before the first use. Each is eight bytes, looked at by every walk. */
+	size_t buckets_n;
 	size_t rows, bytes, budget;
 	int whole; /* every row of the slot is here, so a miss is an absence */
 	unsigned rest; /* walks to leave to the store, after a fill that could not finish */

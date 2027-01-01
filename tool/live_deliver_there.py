@@ -33,7 +33,8 @@ import live_trim  # noqa: E402
 
 live_trim.DEADLINE = time.monotonic() + 480.0
 MEMBERS = 11
-SOON_S = 10.0
+# Three waits of 3 s and a turn or two: 8.0 s or 10.8 s, by where in a round the line is written.
+SOON_S = 12.0
 KNOWN_S = 2.9
 ROUND_LONG_S = 8.5
 ROUND_END_RE = re.compile(r"a round's end, (\d+) ms")

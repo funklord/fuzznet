@@ -52,9 +52,9 @@ static void give(const fzn_persist_cache_t *c, void *at)
 }
 
 /* A subject is a key or a hash, so its own bytes spread it. */
-static size_t bucket_of(const uint8_t *subject)
+static size_t bucket_of(const fzn_persist_cache_t *c, const uint8_t *subject)
 {
-	return ((size_t)subject[0] | ((size_t)subject[1] << 8)) % FZN_PERSIST_CACHE_BUCKETS;
+	return ((size_t)subject[0] | ((size_t)subject[1] << 8)) % c->buckets_n;
 }
 
 static row_t *find(const fzn_persist_cache_t *c, const uint8_t *subject)
@@ -63,7 +63,7 @@ static row_t *find(const fzn_persist_cache_t *c, const uint8_t *subject)
 
 	if (!c->buckets)
 		return NULL;
-	for (r = c->buckets[bucket_of(subject)]; r; r = r->chain)
+	for (r = c->buckets[bucket_of(c, subject)]; r; r = r->chain)
 		if (memcmp(r->subject, subject, FZN_PUBKEY_LEN) == 0)
 			return r;
 	return NULL;
@@ -75,7 +75,7 @@ static void forget(fzn_persist_cache_t *c, const uint8_t *subject)
 
 	if (!c->buckets)
 		return;
-	for (at = &c->buckets[bucket_of(subject)]; *at; at = &(*at)->chain)
+	for (at = &c->buckets[bucket_of(c, subject)]; *at; at = &(*at)->chain)
 		if (memcmp((*at)->subject, subject, FZN_PUBKEY_LEN) == 0) {
 			row_t *r = *at;
 
@@ -109,7 +109,7 @@ static int keep(fzn_persist_cache_t *c, const uint8_t *subject, const uint8_t *b
 		c->whole = 0;
 		return 0;
 	}
-	b = bucket_of(subject);
+	b = bucket_of(c, subject);
 	memcpy(r->subject, subject, FZN_PUBKEY_LEN);
 	if (len)
 		memcpy(r->bytes, bytes, len);
@@ -210,7 +210,7 @@ static int fill(fzn_persist_cache_t *c)
 	struct filling f;
 
 	if (!c->buckets) {
-		size_t size = FZN_PERSIST_CACHE_BUCKETS * sizeof(*c->buckets);
+		size_t size = c->buckets_n * sizeof(*c->buckets);
 
 		c->buckets = take_zeroed(c, size);
 		if (!c->buckets)
@@ -248,7 +248,7 @@ static int cache_list(void *ctx, fzn_persist_slot_t slot, uint8_t *out, size_t m
 	/* TRUNCATION IS A FAILURE, by the ops' own rule. */
 	if (c->rows > max)
 		return 0;
-	for (b = 0; b < FZN_PERSIST_CACHE_BUCKETS; b++) {
+	for (b = 0; b < c->buckets_n; b++) {
 		const row_t *r;
 
 		for (r = c->buckets[b]; r; r = r->chain)
@@ -269,7 +269,7 @@ static int cache_each(void *ctx, fzn_persist_slot_t slot,
 		return fzn_persist_each(c->base, slot, fn, arg);
 	c->walks++;
 	c->walking++;
-	for (b = 0; b < FZN_PERSIST_CACHE_BUCKETS && !over; b++) {
+	for (b = 0; b < c->buckets_n && !over; b++) {
 		const row_t *r;
 
 		for (r = c->buckets[b]; r && !over; r = r->chain)
@@ -292,7 +292,7 @@ void fzn_persist_cache_drop(fzn_persist_cache_t *c)
 	/* NOT UNDER A WALK, whose rows they are. */
 	if (!c || !c->buckets || c->walking)
 		return;
-	for (b = 0; b < FZN_PERSIST_CACHE_BUCKETS; b++)
+	for (b = 0; b < c->buckets_n; b++)
 		while (c->buckets[b]) {
 			row_t *r = c->buckets[b];
 
@@ -322,6 +322,7 @@ void fzn_persist_cache_init(fzn_persist_cache_t *c, const fzn_persist_ops_t *bas
 	memset(c, 0, sizeof(*c));
 	c->base = base;
 	c->slot = slot;
+	c->buckets_n = FZN_PERSIST_CACHE_BUCKETS;
 	c->budget = FZN_PERSIST_CACHE_BUDGET_DEFAULT;
 	memset(ops, 0, sizeof(*ops));
 	ops->load = cache_load;
