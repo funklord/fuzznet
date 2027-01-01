@@ -114667,8 +114667,7 @@ somebody is no reason to let them call. Passing the request through the member w
 
 *Measured* in `live_member_contact`, on one machine: on a phone and a tablet within 2 s of being asked.
 
-*Left:* a request refused on one device waits on the others until it is refused there or runs out. That a host may carry its
-own person's request alone is read in the code, and not pinned by a test.
+*Left:* that a host may carry its own person's request alone is read in the code, and not pinned by a test.
 
 **Tests:** `contact_card_test`, `group_log_test`, `rpc_test`, `group_view_test`, `contacts_view_test`, and
 `live_member_contact`. Sabotage: `member-ask-*`, `rpc-groups-with-unread`, `rpc-member-ask-old-node-unsaid`,
@@ -115388,3 +115387,23 @@ subscribed to or a catalog pulled, stays. And a file sent in a group stays its m
 
 **Tests:** `live_no_contact`, `notes_test`, `files_test`, `records_test`, `streams_test`, `admin_test`, and node's
 `messages_test`. Sabotage: `gone-*` from `gone-notes-by-name` on, `streams-named-over`.
+
+## 2292. A contact request refused on one device is refused on all, 2027-01-01 {#refused-everywhere}
+
+Status:  settled 2027-01-01
+Decides: refused-everywhere
+
+**Somebody refused on the phone asked on the tablet still**, for the week a request lasts. Since secs 2266 and 2284 a request
+reaches every device of a person's; yes on one was heard by all, as the contact comes by the estate, and no was not.
+
+- **A refusal is a setting of the device it was made on**, `contact/refused/ROOT`: `until T`, the time the request refused runs
+  out. Each of the person's devices reads them all, drops what one covers, and does not show or tell of it when it comes later.
+- **By the time, and not by the request's own number**: each device is asked under a number of its own, and all of one asking
+  run out together. So one asked afresh is shown again on all of them, as it was on the one (sec 858).
+- **`until T known`** is of a request that says the two are contacts already (sec 2192), refused for good as there.
+
+*Rejected:* the person who asked told, so that their hosts stop: that they were refused is not theirs to know (sec 858).
+
+*Left:* where the settings are not heard, the device apart asks until they are.
+
+**Tests:** `schema_test`, `live_member_contact` f. Sabotage: `request-refused-*`.

@@ -184,6 +184,7 @@ static void test_fuzznets_declarations(void)
 			"away 5 before 0 of 777777777777777777777777777777777777777777777777777777777777777",
 		};
 		const fzn_schema_entry_t *e = fzn_node_schema_find(NULL, B("message/away/ab"));
+		const fzn_schema_entry_t *refused = fzn_node_schema_find(NULL, B("contact/refused/ab"));
 		uint8_t key[FZN_PUBKEY_LEN], got[FZN_PUBKEY_LEN];
 		char value[FZN_NODE_AWAY_LEN];
 		uint64_t at = 0, after = 0;
@@ -209,6 +210,15 @@ static void test_fuzznets_declarations(void)
 		for (i = 0; i < sizeof(not) / sizeof(not[0]); i++)
 			CHECK(fzn_node_away_read(B(not[i]), &at, &after, got) == -1 && e && fzn_schema_check(e, B(not[i])),
 			      not[i][0] ? not[i] : "an empty value was read as one put away");
+		/* A REQUEST REFUSED, sec 2292: by when it runs out, one that says it knows this user apart. */
+		CHECK(refused && !fzn_schema_check(refused, B("until 1700000000")) && !fzn_schema_check(refused, B("until 1700000000 known"))
+		              && fzn_schema_check(refused, B("until 0")) && fzn_schema_check(refused, B("until 17 "))
+		              && fzn_schema_check(refused, B("until 17 knowing")) && fzn_schema_check(refused, B("1700000000")),
+		      "a refused request's word is read wrongly");
+		CHECK(fzn_node_refused_covers(B("until 100"), 100u, 0) && !fzn_node_refused_covers(B("until 100"), 101u, 0)
+		              && !fzn_node_refused_covers(B("until 100"), 100u, 1) && fzn_node_refused_covers(B("until 100 known"), 900u, 1)
+		              && !fzn_node_refused_covers(B("until 100 known"), 900u, 0) && !fzn_node_refused_covers(B("off"), 0u, 0),
+		      "a refusal covers another request than it was of, or not its own");
 		CHECK(fzn_node_away_stays(10u, 10u, 0) && !fzn_node_away_stays(10u, 11u, 0) && fzn_node_away_stays(10u, 11u, 1)
 		              && fzn_node_away_stays(0, 0, 0) && !fzn_node_away_stays(0, 1u, 0),
 		      "one put away did not come back by a later line, or came back by another");

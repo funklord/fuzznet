@@ -36375,10 +36375,24 @@ SABOTAGES = [
 		"a member asked to be a contact reads it on the one device whose address the group names, or on none; live_member_contact -- sec 2266",
 	),
 	(
+		"request-refused-here-alone",
+		"node/daemon.c",
+		"\t\t    || refused_elsewhere(&requests_held[i].request)) {\n",
+		"\t\t    || 0) {\n",
+		"a contact request refused on the phone asks on the tablet until it runs out; live_member_contact f -- sec 2292",
+	),
+	(
+		"request-refused-for-good",
+		"node/schema.c",
+		"	return knows ? said == 2 : said && expires <= until;\n",
+		"	return knows ? said == 2 : said;\n",
+		"schema_test: somebody refused once asks again, and only the device they were refused on shows it -- sec 2292",
+	),
+	(
 		"member-ask-answered-elsewhere-stays",
 		"node/daemon.c",
-		"\t\tif (running_admin && fzn_node_admin_contact_stands(running_admin, requests_held[i].request.card.host.owner)) {\n",
-		"\t\tif (0) {\n",
+		"\t\tif ((running_admin && fzn_node_admin_contact_stands(running_admin, requests_held[i].request.card.host.owner))\n",
+		"\t\tif (0\n",
 		"one let in on a phone asks on the tablet for ever; live_member_contact b -- sec 2266",
 	),
 	(

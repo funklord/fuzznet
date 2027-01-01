@@ -122,6 +122,14 @@ int fzn_node_picture_word_read(const uint8_t *value, size_t len, uint8_t hash[32
  * one; the name is into `value`, and whether it is a contact name the caller's to ask. */
 int fzn_node_name_word_read(const uint8_t *value, size_t len, const uint8_t **name, size_t *name_len);
 
+/* A CONTACT REQUEST REFUSED, `contact/refused/ROOT`, sec 2292, a host's own cell read on every
+ * host of the user's: `until T`, what ROOT asks that runs out at T at the latest, in seconds;
+ * or `until T known`, and whatever says that the two are contacts already. 1 or 2, 0 for neither. */
+#define FZN_NODE_REFUSED_LEN 32u
+int fzn_node_refused_read(const uint8_t *value, size_t len, uint64_t *until);
+/* WHETHER SUCH A WORD COVERS a request running out at `expires`, which `knows` or not. */
+int fzn_node_refused_covers(const uint8_t *value, size_t len, uint64_t expires, int knows);
+
 /* A CONVERSATION PUT AWAY, `message/away/KEY`, sec 2168, a host's own cell read
  * on every host of the user's: `away T after A of KEY`, T when it was put away,
  * in ms, A when the newest line from another that was there then was written, 0

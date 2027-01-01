@@ -24026,6 +24026,36 @@ static void meets_go(uint64_t now)
  * brought it (sec 2284) -- however it came: checked, and queued for this user to
  * approve -- or, from a contact already standing, its card's host kept as that contact's
  * device. 1 where it is held or was answered here; 0 where it was not taken. */
+/* REFUSED ON ANOTHER DEVICE of this user's, sec 2292: `contact/refused/` and the first 24
+ * bytes of who asked. Whichever of them says so, it stands. */
+#define REFUSED_PREFIX "contact/refused/"
+#define REFUSED_KEY_LEN (sizeof(REFUSED_PREFIX) - 1u + 48u)
+_Static_assert(REFUSED_KEY_LEN <= FZN_SETTING_KEY_MAX, "a refusal's key fits a setting's");
+struct refused_look {
+	char key[sizeof(REFUSED_PREFIX) + 2u * FZN_PUBKEY_LEN];
+	const fzn_contact_request_t *r;
+	int refused;
+};
+
+static void refused_walked(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t rank)
+{
+	struct refused_look *l = ctx;
+
+	(void)rank;
+	l->refused |= s->scope == FZN_SCOPE_HOST && s->key_len == REFUSED_KEY_LEN && memcmp(s->key, l->key, REFUSED_KEY_LEN) == 0
+	              && fzn_node_refused_covers(s->value, s->value_len, l->r->expires_at, l->r->knows);
+}
+
+static int refused_elsewhere(const fzn_contact_request_t *r)
+{
+	struct refused_look l = { "", r, 0 };
+
+	memcpy(l.key, REFUSED_PREFIX, sizeof(REFUSED_PREFIX) - 1u);
+	hex_of(r->card.host.owner, FZN_PUBKEY_LEN, l.key + sizeof(REFUSED_PREFIX) - 1u);
+	(void)fzn_node_settings_each(&node_settings, refused_walked, &l);
+	return l.refused;
+}
+
 static int request_came(const fzn_contact_request_t *r, const uint8_t self[FZN_PUBKEY_LEN], uint64_t now)
 {
 	char hex[2u * FZN_PUBKEY_LEN + 1u];
@@ -24101,6 +24131,11 @@ static int request_came(const fzn_contact_request_t *r, const uint8_t self[FZN_P
 	}
 	if (again) {
 		say(FZN_ENTRY_DEBUG, "contact/request", "a contact request from %.16s, held already, again", hex);
+		return 1;
+	}
+	if (refused_elsewhere(r)) {
+		say(FZN_ENTRY_INFO, "contact/request", "a contact request from %.16s, which this user refused on another device: not shown", hex);
+		(void)fzn_contact_request_refuse(node_apply.store, r->card.host.owner);
 		return 1;
 	}
 	say(FZN_ENTRY_INFO, "contact/request", "a contact request from %.16s, waiting%s", hex,
@@ -24535,7 +24570,8 @@ static int requests_list(size_t *n)
 	 * member's devices is asked, and the contact came by the estate. Forgotten as an answered
 	 * one is, or the asker's rounds would put it here again were the contact removed. */
 	for (i = 0, kept = 0; i < *n; i++) {
-		if (running_admin && fzn_node_admin_contact_stands(running_admin, requests_held[i].request.card.host.owner)) {
+		if ((running_admin && fzn_node_admin_contact_stands(running_admin, requests_held[i].request.card.host.owner))
+		    || refused_elsewhere(&requests_held[i].request)) {
 			(void)fzn_contact_request_refuse(node_apply.store, requests_held[i].request.card.host.owner);
 			continue;
 		}
@@ -24656,8 +24692,28 @@ static void asked_text_row(void *ctx, size_t i, const uint8_t root[FZN_PUBKEY_LE
  * when no request is held from ROOT. */
 static int request_refuse(const uint8_t root[FZN_PUBKEY_LEN])
 {
+	static fzn_contact_request_held_t held;
+	const int was = fzn_contact_request_get(node_apply.store, root, &held) == FZN_CONTACT_REQUEST_OK;
+	char value[FZN_NODE_REFUSED_LEN + 1u], key[sizeof(REFUSED_PREFIX) + 2u * FZN_PUBKEY_LEN];
+	fzn_node_settings_err_t err;
+	int n;
+
 	(void)fzn_contact_meet_drop(node_apply.store, root, 1);
-	return fzn_contact_request_refuse(node_apply.store, root) == FZN_CONTACT_REQUEST_OK ? 0 : -1;
+	if (fzn_contact_request_refuse(node_apply.store, root) != FZN_CONTACT_REQUEST_OK)
+		return -1;
+	if (!was || !contact_id)
+		return 0;
+	/* AND SAID TO THIS USER'S OTHER DEVICES, each of which was asked, sec 2292. */
+	memcpy(key, REFUSED_PREFIX, sizeof(REFUSED_PREFIX) - 1u);
+	hex_of(root, FZN_PUBKEY_LEN, key + sizeof(REFUSED_PREFIX) - 1u);
+	n = snprintf(value, sizeof(value), "until %llu%s", (unsigned long long)held.request.expires_at, held.request.knows ? " known" : "");
+	err = fzn_node_settings_write(&node_settings, FZN_SCOPE_HOST, contact_id->pubkey, (const uint8_t *)key, REFUSED_KEY_LEN, 1,
+	                              (const uint8_t *)value, (size_t)n);
+	say(err == FZN_NODE_SETTINGS_OK ? FZN_ENTRY_INFO : FZN_ENTRY_WARNING, "contact/request",
+	    "the request of %02x%02x%02x%02x is refused, and this user's other devices are told: %s", root[0], root[1], root[2], root[3],
+	    fzn_node_settings_err_str(err));
+	news_round_due = 1;
+	return 0;
 }
 
 /* LET IN: ROOT added as NAME, its host kept, the request dropped. 0; -1

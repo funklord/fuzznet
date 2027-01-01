@@ -473,6 +473,24 @@ int fzn_node_away_read(const uint8_t *value, size_t len, uint64_t *at, uint64_t 
 	return 1;
 }
 
+int fzn_node_refused_read(const uint8_t *value, size_t len, uint64_t *until)
+{
+	size_t p = 6u;
+
+	*until = 0;
+	if (!value || len < 7u || memcmp(value, "until ", 6u) != 0 || !digits(value, len, &p, AWAY_AT_MAX, until) || !*until)
+		return 0;
+	return p == len ? 1 : len - p == 6u && !memcmp(value + p, " known", 6u) ? 2 : 0;
+}
+
+int fzn_node_refused_covers(const uint8_t *value, size_t len, uint64_t expires, int knows)
+{
+	uint64_t until;
+	const int said = fzn_node_refused_read(value, len, &until);
+
+	return knows ? said == 2 : said && expires <= until;
+}
+
 size_t fzn_node_away_write(char *out, uint64_t at, uint64_t after, const uint8_t *key)
 {
 	char hex[2u * FZN_PUBKEY_LEN + 1u];
@@ -559,6 +577,13 @@ static const char *away_check(const uint8_t *value, size_t len)
 	               : NULL;
 }
 
+static const char *refused_check(const uint8_t *value, size_t len)
+{
+	uint64_t until;
+
+	return fzn_node_refused_read(value, len, &until) ? NULL : "until T, in seconds, or until T known; `remove request ROOT` writes it";
+}
+
 static const char *mute_check(const uint8_t *value, size_t len)
 {
 	uint64_t until, span;
@@ -630,6 +655,7 @@ static const struct {
 	{ "host/beside", beside_check },         { "ring/refused/", ring_held_check },
 	{ "ring/let/", ring_let_check },         { "host/wake", wake_check },
 	{ "person/picture", picture_check },     { "person/name", name_check },
+	{ "contact/refused/", refused_check },
 	{ "visit/audience", visit_audience_check }, { "visit/permit/", visit_permit_check },
 	{ "visit/admin", visit_admin_check },     { "visit/rule/", visit_rule_check }, { "visit/default", visit_default_check }, { "visit/member/", visit_member_check },
 };

@@ -15,6 +15,9 @@ by her phone's code; and dan and bob, who say no address, as a phone at home has
     d  bob asks dan, and no address names either: dan has it within 60 s, by the group's
        round
     e  dan refuses, and over two rounds is not asked again
+    f  dan asks carol, on her phone and her tablet; she refuses on the phone, and within
+       60 s the tablet asks her no more, nor over two rounds after; dan asks afresh, and
+       both ask her again
 
 Against a daemon that does not carry a request in the group's round, a never sees it on
 the tablet and d never at all.
@@ -224,6 +227,25 @@ def main(argv):
 				time.sleep(0.5)
 			if asked("bob") != [keys["dan"]]:
 				raise failed("e: bob reads dan's silence as a yes")
+
+			def dan_asks():
+				code, why = member_ask(socks["dan"], group, keys["carol"], "carol", "Dan")
+				if code:
+					raise failed("f: dan could not ask carol: %s" % why)
+				for k in ("carol", "tablet"):
+					until("f: %s has not dan's request" % k, lambda: keys["dan"] in requests(k), 60.0)
+
+			dan_asks()
+			does("carol", "remove request " + keys["dan"])
+			took = until("f: refused on the phone, and the tablet asks still", lambda: not requests("tablet"), 60.0)
+			ends = time.monotonic() + 25.0
+			while time.monotonic() < ends:
+				if requests("tablet") or requests("carol"):
+					raise failed("f: carol refused, and is asked again")
+				time.sleep(0.5)
+			# A SECOND APART AT LEAST, as what is refused is told by when it runs out.
+			dan_asks()
+			print("livecheck: f: refused on the phone, gone from the tablet after %.1f s, and asked afresh on both" % took)
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e, file=sys.stderr)
 			for who, d in started.items():
