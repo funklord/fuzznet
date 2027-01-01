@@ -685,6 +685,16 @@ static const char *const usage_pieces[] = {
 	      "                                               (ask somebody in the group who is no\n"
 	      "                contact to be one, called LOCAL_NAME here; NAME is what they read\n"
 	      "                you as. group-show prints each member's key)\n"
+	      "  group-code --group NAME [--duration DAYS]   (the code that lets whoever has it into the\n"
+	      "                group, while this device is on; with DAYS, 1 to 90, or where none is\n"
+	      "                open, a new one, and the one before lets nobody in)\n"
+	      "  group-code-end --group NAME                 (taken back: nobody more comes in by it)\n"
+	      "  group-join --code FZG1:... [--propose-name NAME]\n"
+	      "                                               (ask to come into the group a code is of;\n"
+	      "                NAME is what the people in it read you as)\n"
+	      "  group-join-check --code FZG1:...            (whose group it is, and nothing asked)\n"
+	      "  group-join-list                             (the groups asked to join, and how it goes)\n"
+	      "  group-join-end --group ID                   (ask no more; ID as group-join-list has it)\n"
 	      "  peer-request-list                           (pending incoming requests)\n"
 	      "  peer-request-approve --host KEY|NAME --name LOCAL_NAME\n"
 	      "  peer-request-reject --host KEY|NAME     (a request by its host's key, or the\n"
@@ -9105,6 +9115,105 @@ static int do_name_list(void) {
 	return 0;
 }
 
+/* A GROUP JOINED BY A CODE, sec 2270. */
+static int do_group_code(const cli_opts_t *o) {
+	static fzn_rpc_group_code_t code;
+	uint8_t group[32];
+	char *end = NULL;
+	const long days = o->duration ? strtol(o->duration, &end, 10) : 0;
+	if (!o->group) {
+		say("group-code requires --group NAME\n");
+		return 2;
+	}
+	if (o->duration && (!end || *end || days < 1 || days > 90)) {
+		say("group-code --duration takes a number of days, 1 to 90\n");
+		return 2;
+	}
+	const int bad = picture_group(o, "group-code", group);
+	if (bad) return bad;
+	int rc = fzn_rpc_group_code(&g_call, group, (unsigned)days, &code);
+	if (rc == FZN_RPC_OK && !code.text[0]) rc = fzn_rpc_group_code(&g_call, group, 7u, &code);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	char until[32] = "";
+	const time_t at = (time_t)code.expires_at;
+	struct tm tm;
+	if (localtime_r(&at, &tm)) strftime(until, sizeof until, "%Y-%m-%d %H:%M", &tm);
+	printf("%s\n", code.text);
+	printf("good until %s, while this device is on; %u came in by it. Whoever has it can come in.\n", until, code.used);
+	return 0;
+}
+
+static int do_group_code_end(const cli_opts_t *o) {
+	uint8_t group[32];
+	if (!o->group) {
+		say("group-code-end requires --group NAME\n");
+		return 2;
+	}
+	const int bad = picture_group(o, "group-code-end", group);
+	if (bad) return bad;
+	const int rc = fzn_rpc_group_code_end(&g_call, group);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("nobody more comes in by the code\n");
+	return 0;
+}
+
+static void join_print(const fzn_rpc_group_join_t *j) {
+	static const char *const how[] = {"not asked", "asking", "let in, and on its way", "refused", "you are in it", "the code has run out"};
+	cli_safe_t name, by, why;
+	printf("%s  by %s  %s%s%s\n  id ", cli_safe(j->name[0] ? j->name : "(no name)", &name), cli_safe(j->by[0] ? j->by : "(no name)", &by),
+	       j->state < sizeof how / sizeof how[0] ? how[j->state] : "?", j->why[0] ? ": " : "", cli_safe(j->why, &why));
+	print_hex(j->group, 32);
+	printf("  key ");
+	print_hex(j->owner, 32);
+	printf("\n");
+}
+
+static int do_group_join(const cli_opts_t *o, int ask) {
+	static fzn_rpc_group_join_t j;
+	const char *self = o->propose_name ? o->propose_name : "";
+	if (!o->code) {
+		say(ask ? "group-join requires --code FZG1:...\n" : "group-join-check requires --code FZG1:...\n");
+		return 2;
+	}
+	if (self[0] && name_refused(self, 0)) return 1;
+	const int rc = fzn_rpc_group_join(&g_call, o->code, strlen(o->code), ask, self, strlen(self), &j);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	join_print(&j);
+	return 0;
+}
+
+static int do_group_join_list(void) {
+	static fzn_rpc_group_join_t *rows;
+	static size_t room;
+	size_t count = 0;
+	int rc;
+	while ((rc = fzn_rpc_group_join_list(&g_call, rows, room, &count)) == FZN_RPC_OK && count > room) {
+		fzn_rpc_group_join_t *grown = realloc(rows, count * sizeof *rows);
+		if (!grown) {
+			say("no memory for %zu groups\n", count);
+			return 1;
+		}
+		rows = grown;
+		room = count;
+	}
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	for (size_t k = 0; k < count; k++) join_print(&rows[k]);
+	if (!count) printf("(no group is asked to join)\n");
+	return 0;
+}
+
+static int do_group_join_end(const cli_opts_t *o) {
+	uint8_t group[32];
+	if (!o->group || strlen(o->group) != 64 || fzn_hex_decode(o->group, group, sizeof group) != 0) {
+		say("group-join-end requires --group ID, 64 hex digits, as group-join-list prints it\n");
+		return 2;
+	}
+	const int rc = fzn_rpc_group_join_end(&g_call, group);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("not asked any more\n");
+	return 0;
+}
+
 /* group-ask-contact, sec 2266: a member who is no contact, by key. */
 static int do_group_ask_contact(const cli_opts_t *o) {
 	uint8_t group[32], key[32];
@@ -11067,6 +11176,12 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "peer-request") == 0) return do_peer_request(o);
 	if (strcmp(cmd, "peer-request-list") == 0) return do_peer_request_list();
 	if (strcmp(cmd, "group-ask-contact") == 0) return do_group_ask_contact(o);
+	if (strcmp(cmd, "group-code") == 0) return do_group_code(o);
+	if (strcmp(cmd, "group-code-end") == 0) return do_group_code_end(o);
+	if (strcmp(cmd, "group-join") == 0) return do_group_join(o, 1);
+	if (strcmp(cmd, "group-join-check") == 0) return do_group_join(o, 0);
+	if (strcmp(cmd, "group-join-list") == 0) return do_group_join_list();
+	if (strcmp(cmd, "group-join-end") == 0) return do_group_join_end(o);
 	if (strcmp(cmd, "peer-request-approve") == 0) return do_peer_request_approve(o);
 	if (strcmp(cmd, "peer-request-reject") == 0) return do_peer_request_reject(o);
 	if (strcmp(cmd, "contact-card-show") == 0) return do_contact_card_show(o);

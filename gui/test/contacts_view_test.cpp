@@ -8,6 +8,7 @@
  */
 
 #include "../contacts_view.h"
+#include "../group_join_view.h"
 #include "../qr_view.h"
 #include "../contrast.h"
 #include "../allow_way.h"
@@ -811,6 +812,15 @@ int main(int argc, char **argv)
 		 * walk, 20261224T0251Z). */
 		CHECK(card && v.focusWidget() == card && card->selectedText() == "hello there",
 		      "the focus stayed on Ask after a card that is none");
+		/* A GROUP'S CODE in the same line, sec 2270, is looked at in a panel of its own. */
+		if (card && ask) {
+			CHECK(v.join_panel()->isHidden(), "joining a group is offered with no code");
+			card->setText(QStringLiteral("FZG1:ABCD"));
+			ask->click();
+			CHECK(v.join_panel()->isVisibleTo(&v) && !card->isVisibleTo(&v)
+			              && v.join_panel()->findChild<QLineEdit *>()->text() == "FZG1:ABCD",
+			      "a group's code was asked as a contact's card");
+		}
 		v.hide();
 	}
 	CHECK(v.minimumSizeHint().width() <= 320, "the view was wider than a 320 px screen");

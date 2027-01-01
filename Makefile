@@ -279,7 +279,7 @@ GEN_SRCS  := wire/generated/frame.c wire/generated/frame_relate.c \
              wire/generated/identity_local.c \
              wire/generated/time_local.c wire/generated/tasks_local.c wire/generated/settings_local.c wire/generated/want.c wire/generated/login_wire.c wire/generated/visit_wire.c wire/generated/age_wire.c wire/generated/load_wire.c wire/generated/draft_row.c wire/generated/visited_row.c wire/generated/ring_refusal_row.c wire/generated/login1_reply.c wire/generated/lost_row.c wire/generated/rule_load_row.c wire/generated/opening_wire.c wire/generated/backup_file.c wire/generated/file_catalog_row.c wire/generated/catalog_sync.c wire/generated/catalog_journal.c \
              wire/generated/notes_local.c wire/generated/search_wire.c wire/generated/search_local.c \
-             wire/generated/heard_row.c wire/generated/last_way_row.c wire/generated/person_picture_row.c wire/generated/person_name_record.c wire/generated/session_frame_wire.c \
+             wire/generated/heard_row.c wire/generated/last_way_row.c wire/generated/person_picture_row.c wire/generated/person_name_record.c wire/generated/group_code_record.c wire/generated/session_frame_wire.c \
              wire/generated/group_act_record.c wire/generated/group_line_wire.c \
              wire/generated/settings_registry.c wire/generated/permit.c wire/generated/verify_memo_record.c wire/generated/journal_place_record.c wire/generated/journal_lost_record.c wire/generated/file_names_record.c wire/generated/message_keys_record.c \
              wire/generated/exif.c wire/generated/id3.c wire/generated/flac.c wire/generated/ogg.c wire/generated/mp4.c wire/generated/mpeg.c \
@@ -318,7 +318,7 @@ GEN_TEST_SRCS := wire/generated/call_vectors.c wire/generated/status_vectors.c \
                  wire/generated/reach_local_vectors.c wire/generated/time_local_vectors.c wire/generated/tasks_local_vectors.c wire/generated/want_vectors.c wire/generated/age_wire_vectors.c wire/generated/load_wire_vectors.c wire/generated/draft_row_vectors.c wire/generated/visited_row_vectors.c wire/generated/ring_refusal_row_vectors.c wire/generated/login1_reply_vectors.c wire/generated/lost_row_vectors.c wire/generated/rule_load_row_vectors.c wire/generated/opening_wire_vectors.c wire/generated/backup_file_vectors.c wire/generated/file_catalog_row_vectors.c wire/generated/catalog_sync_vectors.c wire/generated/catalog_journal_vectors.c wire/generated/visit_wire_vectors.c wire/generated/login_wire_vectors.c \
                  wire/generated/settings_local_vectors.c wire/generated/notes_local_vectors.c \
                  wire/generated/search_wire_vectors.c wire/generated/search_local_vectors.c \
-                 wire/generated/heard_row_vectors.c wire/generated/last_way_row_vectors.c wire/generated/person_picture_row_vectors.c wire/generated/person_name_record_vectors.c wire/generated/session_frame_wire_vectors.c \
+                 wire/generated/heard_row_vectors.c wire/generated/last_way_row_vectors.c wire/generated/person_picture_row_vectors.c wire/generated/person_name_record_vectors.c wire/generated/group_code_record_vectors.c wire/generated/session_frame_wire_vectors.c \
                  wire/generated/group_act_record_vectors.c wire/generated/group_line_wire_vectors.c \
                  wire/generated/verify_memo_record_vectors.c wire/generated/journal_place_record_vectors.c wire/generated/journal_lost_record_vectors.c wire/generated/message_keys_record_vectors.c wire/generated/file_names_record_vectors.c wire/generated/contact_card_record_vectors.c \
                  wire/generated/routing_record_vectors.c wire/generated/fix_row_vectors.c \
@@ -352,7 +352,7 @@ SRCS      := constant_time/constant_time.c session/commitment.c \
              node/node.c node/local.c node/remote.c node/serve.c node/sessions.c node/fresh.c node/live.c node/reach.c node/rate.c node/metric.c node/guard.c node/replies.c \
              node/provision.c node/identity.c node/pair.c node/admin.c \
              node/revoke.c node/roots.c node/trusted.c node/spare.c node/secret.c node/client.c node/rule.c node/contact_check.c node/power.c node/way.c node/tcp_way.c node/roster.c node/succession.c node/notes.c \
-             node/journal.c node/journal_place.c node/journal_lost.c node/message_keys.c node/opjournal.c node/apply.c node/settings.c node/siblings.c node/heard.c node/last_way.c node/person_picture.c node/person_name.c node/events.c node/routing.c node/contact_devices.c node/contact_card.c node/contact_request.c node/group_act.c node/group_log.c node/scratch.c node/group_line.c node/group_lines.c node/groups.c node/streams.c node/catalog.c node/catalog_search.c node/library_binary.c node/library_log.c node/file_refs.c node/asks.c node/talk.c node/state_dir.c node/apart.c node/relay.c node/holdings.c node/buckets.c node/reconcile.c node/handover.c \
+             node/journal.c node/journal_place.c node/journal_lost.c node/message_keys.c node/opjournal.c node/apply.c node/settings.c node/siblings.c node/heard.c node/last_way.c node/person_picture.c node/person_name.c node/group_code.c node/events.c node/routing.c node/contact_devices.c node/contact_card.c node/contact_request.c node/group_act.c node/group_log.c node/scratch.c node/group_line.c node/group_lines.c node/groups.c node/streams.c node/catalog.c node/catalog_search.c node/library_binary.c node/library_log.c node/file_refs.c node/asks.c node/talk.c node/state_dir.c node/apart.c node/relay.c node/holdings.c node/buckets.c node/reconcile.c node/handover.c \
              messages/line.c messages/attachment.c messages/reply.c messages/names.c messages/messages.c node/messages.c node/search.c node/search_binary.c node/messages_binary.c node/contacts_binary.c node/groups_binary.c \
              node/file_holds.c node/attachments.c node/records.c node/objects.c node/objects_binary.c node/task.c node/tasks.c node/tasks_binary.c node/hostup.c node/hostup_user.c node/machine_load.c node/nvidia_load.c node/load_watch.c node/ring.c node/wake.c node/login1.c node/alarms.c node/named.c node/rrpc_binary.c node/decisions.c node/decisions_binary.c node/invite.c node/visit.c node/offer.c node/presets.c node/votes.c local/client_config.c node/responsible.c \
              contact/contact.c \
@@ -459,7 +459,7 @@ HDRS      := constant_time/constant_time.h session/commitment.h \
              node/node.h node/local.h node/remote.h node/serve.h node/sessions.h node/fresh.h node/live.h node/reach.h node/rate.h node/metric.h node/guard.h node/replies.h \
              node/provision.h node/identity.h node/pair.h node/admin.h \
              node/revoke.h node/roots.h node/trusted.h node/spare.h node/secret.h node/client.h node/rule.h node/contact_check.h node/power.h node/way.h node/roster.h node/succession.h node/notes.h \
-             node/journal.h node/journal_place.h node/journal_lost.h node/message_keys.h node/opjournal.h node/apply.h node/settings.h node/siblings.h node/heard.h node/last_way.h node/person_picture.h node/person_name.h node/events.h node/routing.h node/contact_devices.h node/contact_card.h node/contact_request.h node/group_act.h node/group_log.h node/scratch.h node/group_line.h node/group_lines.h node/groups.h node/streams.h node/catalog.h node/catalog_search.h node/library_binary.h node/library_log.h node/file_refs.h node/asks.h node/talk.h node/state_dir.h node/apart.h node/relay.h node/holdings.h node/buckets.h node/reconcile.h node/handover.h \
+             node/journal.h node/journal_place.h node/journal_lost.h node/message_keys.h node/opjournal.h node/apply.h node/settings.h node/siblings.h node/heard.h node/last_way.h node/person_picture.h node/person_name.h node/group_code.h node/events.h node/routing.h node/contact_devices.h node/contact_card.h node/contact_request.h node/group_act.h node/group_log.h node/scratch.h node/group_line.h node/group_lines.h node/groups.h node/streams.h node/catalog.h node/catalog_search.h node/library_binary.h node/library_log.h node/file_refs.h node/asks.h node/talk.h node/state_dir.h node/apart.h node/relay.h node/holdings.h node/buckets.h node/reconcile.h node/handover.h \
              messages/line.h messages/attachment.h messages/reply.h messages/names.h messages/messages.h node/messages.h node/search.h node/search_binary.h node/messages_binary.h node/contacts_binary.h node/groups_binary.h node/asked.h node/round_parts.h \
              node/file_holds.h node/attachments.h node/records.h node/duplicates.h node/objects.h node/objects_binary.h node/task.h node/tasks.h node/tasks_binary.h node/hostup.h node/hostup_user.h node/machine_load.h node/nvidia_load.h node/load_watch.h node/ring.h node/ring_held.h node/wake.h node/wake_words.h node/login1.h node/alarms.h node/named.h node/rrpc_binary.h node/decisions.h node/decisions_binary.h node/invite.h node/visit.h node/offer.h node/presets.h node/votes.h local/client_config.h node/responsible.h node/sibling_turn.h node/word.h \
              contact/contact.h \
@@ -619,7 +619,7 @@ TEST_SRCS := chain/test/chain_test.c chain/test/revocation_test.c \
              node/test/group_fuzz.c \
              node/test/attachments_test.c \
              node/test/peer_persist_test.c \
-             node/test/identity_test.c node/test/heard_test.c node/test/last_way_test.c node/test/person_picture_test.c node/test/person_name_test.c node/test/scratch_test.c node/test/events_test.c \
+             node/test/identity_test.c node/test/heard_test.c node/test/last_way_test.c node/test/person_picture_test.c node/test/person_name_test.c node/test/group_code_test.c node/test/scratch_test.c node/test/events_test.c \
              node/test/routing_test.c node/test/contact_devices_test.c \
              node/test/contact_card_test.c node/test/contact_request_test.c \
              node/test/group_log_test.c node/test/groups_test.c node/test/streams_test.c \
@@ -802,6 +802,7 @@ TEST_BINS := $(BUILD_DIR)/chain/test/chain_test \
              $(BUILD_DIR)/node/test/last_way_test \
              $(BUILD_DIR)/node/test/person_picture_test \
              $(BUILD_DIR)/node/test/person_name_test \
+             $(BUILD_DIR)/node/test/group_code_test \
              $(BUILD_DIR)/node/test/scratch_test \
              $(BUILD_DIR)/node/test/events_test \
              $(BUILD_DIR)/node/test/routing_test \
@@ -875,6 +876,7 @@ TEST_BINS := $(BUILD_DIR)/chain/test/chain_test \
              $(BUILD_DIR)/wire/test/last_way_row_vectors \
              $(BUILD_DIR)/wire/test/person_picture_row_vectors \
              $(BUILD_DIR)/wire/test/person_name_record_vectors \
+             $(BUILD_DIR)/wire/test/group_code_record_vectors \
              $(BUILD_DIR)/wire/test/session_frame_wire_vectors \
              $(BUILD_DIR)/wire/test/group_act_record_vectors \
              $(BUILD_DIR)/wire/test/group_line_wire_vectors \
@@ -1619,7 +1621,7 @@ GUI_SRCS := gui/trust_view.cpp gui/qr_view.cpp gui/notebook_view.cpp \
             gui/call_view.cpp gui/call_bar.cpp gui/ring_here.cpp gui/place_notice.cpp gui/screen_view.cpp gui/call_screen.cpp gui/screen_feed.cpp gui/group_view.cpp \
             gui/share_view.cpp \
             gui/sticker_render.cpp gui/camera_feed.cpp gui/compass_rose.cpp gui/heading_feed.cpp \
-            gui/call_audio.cpp gui/voice_message.cpp gui/call_opus.cpp gui/call_video.cpp gui/clock_notice.cpp gui/new_group_view.cpp \
+            gui/call_audio.cpp gui/voice_message.cpp gui/call_opus.cpp gui/call_video.cpp gui/clock_notice.cpp gui/new_group_view.cpp gui/group_code_view.cpp gui/group_join_view.cpp \
             $(if $(LOG_FILE_ON),gui/entries_view.cpp)
 # SPECIFICATION HEADERS: real headers, deliberately NOT installed.
 #
@@ -1659,7 +1661,7 @@ VENDOR_SHIM_HDRS := gui/thorvg/config.h
 
 GUI_HDRS := gui/trust_view.h gui/qr_view.h gui/notebook_view.h \
             gui/retention_view.h gui/governance_view.h gui/objects_view.h gui/rpc_ask.h gui/ask_aside.h gui/face.h gui/asked.h \
-            gui/settings_view.h gui/contacts_view.h gui/check_view.h gui/location_view.h gui/devices_view.h gui/pair_view.h gui/hosts_view.h gui/power_view.h gui/conversation_view.h gui/forks_view.h gui/logins_view.h gui/library_view.h gui/duplicates_page.h gui/work_view.h gui/music_view.h gui/photo_view.h gui/traffic_view.h gui/reach_view.h gui/load_view.h gui/load_feed.h gui/alarms_view.h gui/connect_view.h gui/visitors_view.h gui/rules_view.h gui/apart_view.h gui/catalog_facts.h gui/catalog_rows.h gui/catalog_view.h gui/clients_view.h gui/estate_tree.h gui/agenda_view.h gui/tasks_view.h gui/delegated_view.h gui/people_view.h gui/mail_view.h gui/calendar_view.h gui/conversations_view.h gui/sticker_picker_view.h gui/sticker_editor_view.h gui/text_box_canvas.h gui/call_view.h gui/call_bar.h gui/ring_here.h gui/call_screen.h gui/screen_feed.h gui/screen_view.h gui/group_view.h gui/share_view.h gui/sticker_render.h gui/camera_feed.h gui/compass_rose.h gui/heading_feed.h gui/keep_place.h gui/size_words.h gui/count_words.h gui/clock_words.h gui/span_words.h gui/answer_near.h gui/plain_label.h gui/clock_notice.h gui/new_group_view.h gui/menu_exec.h gui/press_again.h gui/qr_frame.h gui/staged_file.h gui/notice_line.h gui/phone_layout.h gui/compact.h gui/host_names.h gui/fetch_watch.h gui/contrast.h gui/draft_keeper.h gui/find_lines.h gui/found_words.h gui/day_words.h gui/name_list.h gui/line_people.h gui/call_audio.h gui/call_opus.h gui/call_video.h gui/search_view.h gui/combo.h gui/open_on_tap.h gui/long_work.h gui/picture_load.h gui/line_pieces.h gui/sent_copy.h gui/voice_message.h gui/voice_words.h gui/fade_words.h gui/conversation_name.h gui/allow_way.h gui/open_way.h gui/conversation_export.h gui/audio_device.h gui/file_steps.h gui/hidden_file_words.h gui/picture_plain.h gui/ring_words.h gui/map_link.h gui/kept_view.h gui/line_words.h gui/later_when.h gui/later_lines.h gui/type_here.h gui/place_notice.h gui/own_address_row.h gui/media_ready.h \
+            gui/settings_view.h gui/contacts_view.h gui/check_view.h gui/location_view.h gui/devices_view.h gui/pair_view.h gui/hosts_view.h gui/power_view.h gui/conversation_view.h gui/forks_view.h gui/logins_view.h gui/library_view.h gui/duplicates_page.h gui/work_view.h gui/music_view.h gui/photo_view.h gui/traffic_view.h gui/reach_view.h gui/load_view.h gui/load_feed.h gui/alarms_view.h gui/connect_view.h gui/visitors_view.h gui/rules_view.h gui/apart_view.h gui/catalog_facts.h gui/catalog_rows.h gui/catalog_view.h gui/clients_view.h gui/estate_tree.h gui/agenda_view.h gui/tasks_view.h gui/delegated_view.h gui/people_view.h gui/mail_view.h gui/calendar_view.h gui/conversations_view.h gui/sticker_picker_view.h gui/sticker_editor_view.h gui/text_box_canvas.h gui/call_view.h gui/call_bar.h gui/ring_here.h gui/call_screen.h gui/screen_feed.h gui/screen_view.h gui/group_view.h gui/group_code_view.h gui/group_join_view.h gui/share_view.h gui/sticker_render.h gui/camera_feed.h gui/compass_rose.h gui/heading_feed.h gui/keep_place.h gui/size_words.h gui/count_words.h gui/clock_words.h gui/span_words.h gui/answer_near.h gui/plain_label.h gui/clock_notice.h gui/new_group_view.h gui/menu_exec.h gui/press_again.h gui/qr_frame.h gui/staged_file.h gui/notice_line.h gui/phone_layout.h gui/compact.h gui/host_names.h gui/fetch_watch.h gui/contrast.h gui/draft_keeper.h gui/find_lines.h gui/found_words.h gui/day_words.h gui/name_list.h gui/line_people.h gui/call_audio.h gui/call_opus.h gui/call_video.h gui/search_view.h gui/combo.h gui/open_on_tap.h gui/long_work.h gui/picture_load.h gui/line_pieces.h gui/sent_copy.h gui/voice_message.h gui/voice_words.h gui/fade_words.h gui/conversation_name.h gui/allow_way.h gui/open_way.h gui/conversation_export.h gui/audio_device.h gui/file_steps.h gui/hidden_file_words.h gui/picture_plain.h gui/ring_words.h gui/map_link.h gui/kept_view.h gui/line_words.h gui/later_when.h gui/later_lines.h gui/type_here.h gui/place_notice.h gui/own_address_row.h gui/media_ready.h \
             gui/share_reach.h \
             $(if $(LOG_FILE_ON),gui/entries_view.h)
 GUI_TSRC := gui/test/trust_view_test.cpp gui/test/qr_view_test.cpp \
@@ -1673,7 +1675,7 @@ GUI_TSRC := gui/test/trust_view_test.cpp gui/test/qr_view_test.cpp \
             gui/test/sticker_editor_view_test.cpp \
             gui/test/call_view_test.cpp gui/test/call_audio_test.cpp gui/test/call_video_test.cpp gui/test/screen_feed_test.cpp gui/test/call_screen_test.cpp gui/test/picture_load_test.cpp gui/test/face_test.cpp \
             gui/test/share_view_test.cpp \
-            gui/test/call_bar_test.cpp gui/test/ring_here_test.cpp gui/test/place_notice_test.cpp gui/test/clock_notice_test.cpp gui/test/new_group_view_test.cpp \
+            gui/test/call_bar_test.cpp gui/test/ring_here_test.cpp gui/test/place_notice_test.cpp gui/test/clock_notice_test.cpp gui/test/new_group_view_test.cpp gui/test/group_code_view_test.cpp \
             gui/test/group_view_test.cpp \
             gui/test/location_view_test.cpp \
             $(if $(LOG_FILE_ON),gui/test/entries_view_test.cpp)
@@ -1866,6 +1868,7 @@ TEST_BINS  += $(BUILD_DIR)/gui/test/trust_view_test \
               $(BUILD_DIR)/gui/test/clock_notice_test \
               $(BUILD_DIR)/gui/test/new_group_view_test \
               $(BUILD_DIR)/gui/test/group_view_test \
+              $(BUILD_DIR)/gui/test/group_code_view_test \
               $(BUILD_DIR)/gui/test/location_view_test \
               $(if $(LOG_FILE_ON),$(BUILD_DIR)/gui/test/entries_view_test)
 ifdef CLI_ON
@@ -4636,7 +4639,7 @@ $(BUILD_DIR)/gui/test/check_view_test: $(BUILD_DIR)/gui/test/check_view_test.o \
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(CAMERA_LIBS) $(QT_LIBS) $(LDFLAGS_GC) -lm -o $@
 $(BUILD_DIR)/gui/test/contacts_view_test: $(BUILD_DIR)/gui/test/contacts_view_test.o \
-                                       $(BUILD_DIR)/gui/contacts_view.o $(BUILD_DIR)/gui/check_view.o $(BUILD_DIR)/gui/qr_view.o \
+                                       $(BUILD_DIR)/gui/contacts_view.o $(BUILD_DIR)/gui/group_join_view.o $(BUILD_DIR)/gui/check_view.o $(BUILD_DIR)/gui/qr_view.o \
                                        $(BUILD_DIR)/gui/camera_feed.o $(BUILD_DIR)/net/own_address.o \
                                        $(BUILD_DIR)/qr/qr.o $(QR_DECODE_OBJS) $(RPC_LINK_OBJS) $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
@@ -4657,7 +4660,13 @@ $(BUILD_DIR)/gui/test/pair_view_test: $(BUILD_DIR)/gui/test/pair_view_test.o \
 	$(CXX) $(CXXFLAGS) $^ $(CAMERA_LIBS) $(QT_LIBS) $(LDFLAGS_GC) -lm -o $@
 # A NEW GROUP WITH ITS MEMBERS, sec 1508.
 $(BUILD_DIR)/gui/test/new_group_view_test: $(BUILD_DIR)/gui/test/new_group_view_test.o \
-                                         $(BUILD_DIR)/gui/new_group_view.o $(RPC_LINK_OBJS) $(QTKIT_OBJS)
+                                         $(BUILD_DIR)/gui/new_group_view.o $(BUILD_DIR)/gui/group_join_view.o $(RPC_LINK_OBJS) $(QTKIT_OBJS)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
+# A GROUP JOINED BY A CODE, both ends, sec 2270.
+$(BUILD_DIR)/gui/test/group_code_view_test: $(BUILD_DIR)/gui/test/group_code_view_test.o \
+                                         $(BUILD_DIR)/gui/group_code_view.o $(BUILD_DIR)/gui/group_join_view.o \
+                                         $(BUILD_DIR)/gui/qr_view.o $(BUILD_DIR)/qr/qr.o $(RPC_LINK_OBJS) $(QTKIT_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 # WHAT A PERSON IS TOLD OF CLOCKS THAT DISAGREE, sec 1507.
@@ -4894,7 +4903,8 @@ $(BUILD_DIR)/gui/test/call_view_test: $(BUILD_DIR)/gui/test/call_view_test.o \
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 $(BUILD_DIR)/gui/test/group_view_test: $(BUILD_DIR)/gui/test/group_view_test.o \
-                                       $(BUILD_DIR)/gui/group_view.o $(QTKIT_OBJS) $(RPC_LINK_OBJS)
+                                       $(BUILD_DIR)/gui/group_view.o $(BUILD_DIR)/gui/group_code_view.o $(BUILD_DIR)/gui/qr_view.o \
+                                       $(BUILD_DIR)/qr/qr.o $(QTKIT_OBJS) $(RPC_LINK_OBJS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) $(LDFLAGS_GC) -o $@
 # The location view measures from here with location/geo.c, so the maths
@@ -6090,6 +6100,12 @@ $(BUILD_DIR)/wire/test/person_name_record_vectors: wire/generated/person_name_re
 	@mkdir -p $(dir $@)
 	$(CC) $(GEN_CFLAGS) -Iwire/generated $(filter %.c,$^) -o $@
 
+$(BUILD_DIR)/wire/test/group_code_record_vectors: wire/generated/group_code_record_vectors.c \
+                                         wire/generated/group_code_record.c wire/generated/situ.c \
+                                         $(wildcard wire/generated/*.h)
+	@mkdir -p $(dir $@)
+	$(CC) $(GEN_CFLAGS) -Iwire/generated $(filter %.c,$^) -o $@
+
 # THE ONE SEARCH ON THE LOCAL LEG, sec 1293.
 $(BUILD_DIR)/wire/test/search_local_vectors: wire/generated/search_local_vectors.c \
                                             wire/generated/search_local.c wire/generated/situ.c \
@@ -6322,6 +6338,16 @@ $(BUILD_DIR)/node/test/card_fuzz: $(BUILD_DIR)/node/test/card_fuzz.o \
 # A contact request, sec 619.
 $(BUILD_DIR)/node/test/contact_request_test: $(BUILD_DIR)/node/test/contact_request_test.o \
                                              $(BUILD_DIR)/node/contact_request.o $(BUILD_DIR)/wire/generated/contact_request_record.o $(BUILD_DIR)/wire/generated/contact_card_record.o $(BUILD_DIR)/wire/generated/prekey_record.o \
+                                             $(BUILD_DIR)/node/contact_card.o \
+                                             $(BUILD_DIR)/node/contact_devices.o $(BUILD_DIR)/wire/status_message.o $(BUILD_DIR)/wire/generated/status.o $(BUILD_DIR)/node/trusted.o $(BUILD_DIR)/chain/trusted_set.o $(BUILD_DIR)/wire/generated/trusted_set_record.o $(BUILD_DIR)/wire/generated/contact_devices_wire.o $(BUILD_DIR)/state/setting.o $(BUILD_DIR)/wire/generated/setting_record.o $(BUILD_DIR)/state/scope.o $(BUILD_DIR)/chain/root_log.o $(BUILD_DIR)/wire/generated/root_act_record.o \
+                                             $(BUILD_DIR)/record/record.o $(BUILD_DIR)/wire/generated/record_row.o \
+                                             $(BUILD_DIR)/contact/contact.o $(NODE_SERVE_OBJS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $^ -o $@
+
+# Joining a group by a code, sec 2270.
+$(BUILD_DIR)/node/test/group_code_test: $(BUILD_DIR)/node/test/group_code_test.o \
+                                             $(BUILD_DIR)/node/group_code.o $(BUILD_DIR)/wire/generated/group_code_record.o $(BUILD_DIR)/wire/generated/contact_card_record.o $(BUILD_DIR)/wire/generated/prekey_record.o \
                                              $(BUILD_DIR)/node/contact_card.o \
                                              $(BUILD_DIR)/node/contact_devices.o $(BUILD_DIR)/wire/status_message.o $(BUILD_DIR)/wire/generated/status.o $(BUILD_DIR)/node/trusted.o $(BUILD_DIR)/chain/trusted_set.o $(BUILD_DIR)/wire/generated/trusted_set_record.o $(BUILD_DIR)/wire/generated/contact_devices_wire.o $(BUILD_DIR)/state/setting.o $(BUILD_DIR)/wire/generated/setting_record.o $(BUILD_DIR)/state/scope.o $(BUILD_DIR)/chain/root_log.o $(BUILD_DIR)/wire/generated/root_act_record.o \
                                              $(BUILD_DIR)/record/record.o $(BUILD_DIR)/wire/generated/record_row.o \
@@ -7226,7 +7252,7 @@ FUZZNETD_LINK = $(BUILD_DIR)/node/daemon.o $(BUILD_DIR)/node/contact_check.o $(B
               $(if $(LOG_PACK_ON),$(BUILD_DIR)/log/pack.o $(BUILD_DIR)/log/thin.o $(BUILD_DIR)/log/copy.o \
                 $(BUILD_DIR)/node/log_buckets.o $(BUILD_DIR)/node/pieces.o $(BUILD_DIR)/wire/generated/piece_wire.o \
                 $(BUILD_DIR)/node/piece_buckets.o $(BUILD_DIR)/hex/hex.o $(BUILD_DIR)/chunk/erasure.o) \
-              $(BUILD_DIR)/node/heard.o $(BUILD_DIR)/wire/generated/heard_row.o $(BUILD_DIR)/node/last_way.o $(BUILD_DIR)/wire/generated/last_way_row.o $(BUILD_DIR)/node/person_picture.o $(BUILD_DIR)/wire/generated/person_picture_row.o $(BUILD_DIR)/node/person_name.o $(BUILD_DIR)/wire/generated/person_name_record.o $(BUILD_DIR)/node/routing.o \
+              $(BUILD_DIR)/node/heard.o $(BUILD_DIR)/wire/generated/heard_row.o $(BUILD_DIR)/node/last_way.o $(BUILD_DIR)/wire/generated/last_way_row.o $(BUILD_DIR)/node/person_picture.o $(BUILD_DIR)/wire/generated/person_picture_row.o $(BUILD_DIR)/node/person_name.o $(BUILD_DIR)/wire/generated/person_name_record.o $(BUILD_DIR)/node/group_code.o $(BUILD_DIR)/wire/generated/group_code_record.o $(BUILD_DIR)/node/routing.o \
               $(BUILD_DIR)/node/contact_devices.o $(BUILD_DIR)/wire/generated/contact_devices_wire.o $(BUILD_DIR)/state/setting.o $(BUILD_DIR)/wire/generated/setting_record.o $(BUILD_DIR)/state/scope.o $(BUILD_DIR)/node/contact_card.o \
               $(BUILD_DIR)/node/contact_request.o $(BUILD_DIR)/wire/generated/contact_request_record.o $(BUILD_DIR)/wire/generated/contact_card_record.o $(BUILD_DIR)/wire/generated/prekey_record.o $(BUILD_DIR)/session/box.o \
               $(BUILD_DIR)/node/state_dir.o \
@@ -7867,7 +7893,7 @@ $(BUILD_DIR)/wire/test/err_str_test: $(BUILD_DIR)/wire/test/err_str_test.o \
                                       $(BUILD_DIR)/state/scope.o \
                                       $(BUILD_DIR)/state/setting.o $(BUILD_DIR)/wire/generated/setting_record.o \
                                       $(BUILD_DIR)/node/settings.o $(BUILD_DIR)/node/rate.o $(BUILD_DIR)/local/escape.o $(BUILD_DIR)/node/schema.o $(BUILD_DIR)/node/rule.o $(BUILD_DIR)/node/permit.o $(BUILD_DIR)/wire/generated/permit.o $(BUILD_DIR)/state/schema.o $(BUILD_DIR)/wire/generated/settings_registry.o $(BUILD_DIR)/node/siblings.o \
-                                      $(BUILD_DIR)/node/heard.o $(BUILD_DIR)/wire/generated/heard_row.o $(BUILD_DIR)/node/last_way.o $(BUILD_DIR)/wire/generated/last_way_row.o $(BUILD_DIR)/node/person_picture.o $(BUILD_DIR)/wire/generated/person_picture_row.o $(BUILD_DIR)/node/person_name.o $(BUILD_DIR)/wire/generated/person_name_record.o $(BUILD_DIR)/node/routing.o \
+                                      $(BUILD_DIR)/node/heard.o $(BUILD_DIR)/wire/generated/heard_row.o $(BUILD_DIR)/node/last_way.o $(BUILD_DIR)/wire/generated/last_way_row.o $(BUILD_DIR)/node/person_picture.o $(BUILD_DIR)/wire/generated/person_picture_row.o $(BUILD_DIR)/node/person_name.o $(BUILD_DIR)/wire/generated/person_name_record.o $(BUILD_DIR)/node/group_code.o $(BUILD_DIR)/wire/generated/group_code_record.o $(BUILD_DIR)/node/routing.o \
                                       $(BUILD_DIR)/node/contact_devices.o $(BUILD_DIR)/wire/status_message.o $(BUILD_DIR)/wire/generated/status.o $(BUILD_DIR)/wire/generated/contact_devices_wire.o $(BUILD_DIR)/state/setting.o $(BUILD_DIR)/wire/generated/setting_record.o $(BUILD_DIR)/state/scope.o $(BUILD_DIR)/node/contact_card.o \
               $(BUILD_DIR)/node/contact_request.o $(BUILD_DIR)/wire/generated/contact_request_record.o $(BUILD_DIR)/wire/generated/prekey_record.o $(BUILD_DIR)/node/group_act.o \
               $(BUILD_DIR)/node/group_log.o $(BUILD_DIR)/node/scratch.o $(BUILD_DIR)/node/streams.o \
@@ -9829,7 +9855,7 @@ SITU_SPECS := chain/hop_record.situ chain/revocation_record.situ chain/manifest_
               messages/keys_wire.situ messages/names_record.situ messages/deliver_wire.situ state/setting_record.situ \
               node/reconcile_wire.situ node/buckets_row.situ \
               log/entry_record.situ log/cause_wire.situ log/gather_wire.situ chunk/piece_wire.situ \
-              node/heard_row.situ node/last_way_row.situ node/person_picture_row.situ node/person_name_record.situ node/routing_record.situ node/contact_devices_wire.situ \
+              node/heard_row.situ node/last_way_row.situ node/person_picture_row.situ node/person_name_record.situ node/group_code_record.situ node/routing_record.situ node/contact_devices_wire.situ \
               node/contact_card_record.situ node/contact_request_record.situ node/group_act_record.situ \
               node/settings_registry.situ node/group_line_wire.situ location/fix_row.situ sticker/pack.situ node/objects.situ node/rrpc_local.situ node/permit.situ \
               media/exif.situ media/id3.situ media/flac.situ media/ogg.situ media/mp4.situ media/mpeg.situ media/json.situ media/screen_wire.situ pim/tzif.situ pim/item.situ \
@@ -10088,6 +10114,9 @@ endif
 	@# WHAT A GROUP'S PEOPLE CALL THEMSELVES, sec 2267.
 	@$(if $(GROUPS_ON),TMPDIR=/dev/shm timeout 900 python3 tool/live_member_name.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet,echo \
 	  "livecheck: what people call themselves SKIPPED -- this build has no groups")
+	@# A GROUP JOINED BY A CODE, by people who are nobody's contact in it, sec 2270.
+	@$(if $(GROUPS_ON),TMPDIR=/dev/shm timeout 660 python3 tool/live_group_code.py $(FUZZNETD) $(BUILD_DIR)/fuzznet,echo \
+	  "livecheck: a group joined by a code SKIPPED -- this build has no groups")
 	@timeout 240 python3 tool/live_store_trouble.py $(FUZZNETD)
 	@timeout 240 python3 tool/live_full_disk.py $(FUZZNETD) $(BUILD_DIR)/fuzznet
 	@timeout 300 python3 tool/live_preset.py $(FUZZNETD) $(BUILD_DIR)/fuzznet
@@ -10834,7 +10863,7 @@ QTTY_VIEW_SRCS := gui/trust_view.cpp gui/log_view.cpp \
                   gui/library_view.cpp gui/duplicates_page.cpp gui/work_view.cpp gui/music_view.cpp gui/photo_view.cpp gui/reach_view.cpp gui/load_view.cpp gui/alarms_view.cpp gui/connect_view.cpp gui/visitors_view.cpp gui/rules_view.cpp gui/apart_view.cpp gui/clients_view.cpp gui/estate_tree.cpp gui/agenda_view.cpp gui/tasks_view.cpp gui/delegated_view.cpp gui/people_view.cpp gui/mail_view.cpp gui/calendar_view.cpp gui/conversations_view.cpp gui/traffic_view.cpp gui/search_view.cpp gui/kept_view.cpp \
                   gui/sticker_picker_view.cpp gui/sticker_editor_view.cpp gui/text_box_canvas.cpp \
                   gui/call_view.cpp gui/group_view.cpp gui/share_view.cpp \
-                  gui/call_bar.cpp gui/ring_here.cpp gui/place_notice.cpp gui/call_audio.cpp gui/voice_message.cpp gui/call_opus.cpp gui/call_video.cpp gui/call_screen.cpp gui/screen_feed.cpp gui/screen_view.cpp gui/new_group_view.cpp \
+                  gui/call_bar.cpp gui/ring_here.cpp gui/place_notice.cpp gui/call_audio.cpp gui/voice_message.cpp gui/call_opus.cpp gui/call_video.cpp gui/call_screen.cpp gui/screen_feed.cpp gui/screen_view.cpp gui/new_group_view.cpp gui/group_code_view.cpp gui/group_join_view.cpp \
                   gui/sticker_render.cpp \
                   gui/camera_feed.cpp gui/compass_rose.cpp gui/heading_feed.cpp \
                   gui/location_view.cpp \
@@ -11206,6 +11235,8 @@ schema:
 	         --out $(BUILD_DIR)/.gen.new node/person_picture_row.situ >/dev/null 2>&1
 	@$(BUILD_DIR)/.situ-head/bin/situc build --target c --prefix fzn_person_name_record --layer edit \
 	         --out $(BUILD_DIR)/.gen.new node/person_name_record.situ >/dev/null 2>&1
+	@$(BUILD_DIR)/.situ-head/bin/situc build --target c --prefix fzn_group_code_record --layer edit \
+	         --out $(BUILD_DIR)/.gen.new node/group_code_record.situ >/dev/null 2>&1
 	@$(BUILD_DIR)/.situ-head/bin/situc build --target c --prefix fzn_persist_wire --layer edit \
 	         --out $(BUILD_DIR)/.gen.new persist/persist_wire.situ >/dev/null 2>&1
 	@$(BUILD_DIR)/.situ-head/bin/situc gen-tests --target c --prefix fzn_persist_wire \
@@ -11439,6 +11470,8 @@ schema:
 	         --out $(BUILD_DIR)/.gen.new node/person_picture_row.situ node/person_picture_row.vectors >/dev/null 2>&1
 	@$(BUILD_DIR)/.situ-head/bin/situc gen-tests --target c --prefix fzn_person_name_record \
 	         --out $(BUILD_DIR)/.gen.new node/person_name_record.situ node/person_name_record.vectors >/dev/null 2>&1
+	@$(BUILD_DIR)/.situ-head/bin/situc gen-tests --target c --prefix fzn_group_code_record \
+	         --out $(BUILD_DIR)/.gen.new node/group_code_record.situ node/group_code_record.vectors >/dev/null 2>&1
 	@# AND THE LINKS, ON THE LOCAL LEG, sec 1183.
 	@$(BUILD_DIR)/.situ-head/bin/situc build --target c --prefix fzn_reach_local --layer edit \
 	         --out $(BUILD_DIR)/.gen.new node/reach_local.situ >/dev/null 2>&1
@@ -11533,6 +11566,7 @@ schema:
 	          last_way_row.c last_way_row.h last_way_row_edit.h last_way_row_build.h last_way_row_vectors.c \
 	          person_picture_row.c person_picture_row.h person_picture_row_edit.h person_picture_row_build.h person_picture_row_vectors.c \
 	          person_name_record.c person_name_record.h person_name_record_edit.h person_name_record_build.h person_name_record_vectors.c \
+	          group_code_record.c group_code_record.h group_code_record_edit.h group_code_record_build.h group_code_record_vectors.c \
 	          session_frame_wire.c session_frame_wire.h session_frame_wire_build.h session_frame_wire_frame.h \
 	          session_frame_wire_replay.h session_frame_wire_vectors.c \
 	          group_act_record.c group_act_record.h group_act_record_build.h group_act_record_edit.h \

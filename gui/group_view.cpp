@@ -1,5 +1,6 @@
 /* One group's members, as a widget: gui/group_view.h, sec 1143. */
 #include "group_view.h"
+#include "group_code_view.h"
 #include "type_here.h"
 
 #include <qtkit/qtkit_field.h>
@@ -93,6 +94,12 @@ fzn_group_view::fzn_group_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 			(void)set_picture(path);
 	});
 	connect(m_picture_clear, &QPushButton::clicked, [this]() { (void)clear_picture(); });
+	/* PEOPLE LET IN BY A CODE, sec 2270. */
+	m_code_ask = new QPushButton(tr("Let people join by a code..."), this);
+	m_code = new fzn_group_code_view(ask, ask_ctx, this);
+	m_code->hide();
+	m_code_ask->hide();
+	connect(m_code_ask, &QPushButton::clicked, [this]() { show_code(m_code->isHidden()); });
 	/* A CONTACT, sec 2266: of anybody in the group, admin or not. */
 	m_contact_ask = new QPushButton(tr("Ask to be a contact..."), this);
 	m_contact_ask->setToolTip(tr("Ask this member to be your contact; they answer from their requests"));
@@ -110,7 +117,7 @@ fzn_group_view::fzn_group_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	contact_leave->setAccessibleName(tr("Cancel asking"));
 	{
 		auto *asking = new QVBoxLayout(m_contact_row);
-		auto *buttons = new qtkit_flow_layout(nullptr, -1, 6, 6);
+		auto *buttons = new qtkit_flow_layout(nullptr, -1, -1, -1);
 
 		fzn_no_margins(asking);
 		asking->addWidget(m_contact_name);
@@ -162,7 +169,7 @@ fzn_group_view::fzn_group_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	/* A ROW THAT WRAPS: three buttons side by side cut "No longer admin"
 	 * short in a pane at 900x600 (fuzzypickles' walk), and longer words in
 	 * another language cut more. */
-	auto *member_row = new qtkit_flow_layout(nullptr, -1, 6, 6);
+	auto *member_row = new qtkit_flow_layout(nullptr, -1, -1, -1);
 	member_row->addWidget(m_remove);
 	member_row->addWidget(m_make_admin);
 	member_row->addWidget(m_unmake_admin);
@@ -180,13 +187,15 @@ fzn_group_view::fzn_group_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	col->addWidget(m_unsealable_note);
 	col->addLayout(add_row);
 	col->addWidget(m_earlier);
-	auto *group_row = new qtkit_flow_layout(nullptr, -1, 6, 6);
+	auto *group_row = new qtkit_flow_layout(nullptr, -1, -1, -1);
 	group_row->addWidget(m_name_ask);
+	group_row->addWidget(m_code_ask);
 	group_row->addWidget(m_picture_choose);
 	group_row->addWidget(m_picture_clear);
 	group_row->addWidget(m_leave);
 	col->addWidget(m_name_row);
 	col->addLayout(group_row);
+	col->addWidget(m_code);
 	col->addWidget(m_status);
 
 	connect(m_add, &QPushButton::clicked, [this]() { add_member(m_contacts->currentText()); });
@@ -280,6 +289,20 @@ void fzn_group_view::draw_faces()
 	m_picture_clear->setVisible(has && picture_offered());
 }
 
+bool fzn_group_view::code_offered() const { return m_admin && m_id.size() == 32; }
+
+void fzn_group_view::show_code(bool on)
+{
+	const bool shown = on && code_offered();
+
+	if (shown) {
+		m_code->set_group(m_id, m_group);
+		(void)m_code->read();
+	}
+	m_code->setVisible(shown);
+	m_code_ask->setText(shown ? tr("Put the code away") : tr("Let people join by a code..."));
+}
+
 bool fzn_group_view::picture_offered() const { return m_admin && m_id.size() == 32 && m_faces->known(); }
 
 QByteArray fzn_group_view::picture() const { return m_faces->bytes(m_id); }
@@ -353,7 +376,11 @@ bool fzn_group_view::clear_picture()
 
 void fzn_group_view::picture_event(const QString &) { m_faces->picture_event(); }
 
-void fzn_group_view::answer_binary(fzn_rpc_binary_answer_t answer, void *ctx) { m_faces->answer_binary(answer, ctx); }
+void fzn_group_view::answer_binary(fzn_rpc_binary_answer_t answer, void *ctx)
+{
+	m_faces->answer_binary(answer, ctx);
+	m_code->answer_binary(answer, ctx);
+}
 
 void fzn_group_view::set_group(const QString &name)
 {
@@ -592,6 +619,11 @@ void fzn_group_view::enable()
 	m_name_ask->setEnabled(m_admin);
 	judge_contact_ask();
 	draw_faces();
+	m_code_ask->setVisible(code_offered());
+	/* PUT AWAY with the group it is of, or with being in charge of it; else under the name the
+	 * group has now, and with who came in by it since. */
+	if (!m_code->isHidden())
+		show_code(code_offered() && m_code->group() == m_id);
 	if (!m_admin && !m_name_row->isHidden())
 		show_naming(false);
 	/* SAID TO AN ADMIN ONLY, who can act on it: the others' admins are told. */

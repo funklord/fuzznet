@@ -1039,6 +1039,45 @@ typedef struct fzn_rpc_name_row {
 } fzn_rpc_name_row_t;
 int fzn_rpc_name_list(fzn_rpc_t *c, fzn_rpc_name_row_t *rows, size_t cap, size_t *count);
 int fzn_rpc_name_set(fzn_rpc_t *c, const char *name, size_t name_len);
+/* A GROUP JOINED BY A CODE, sec 2270. `_group_code` is the text that lets whoever holds it into
+ * GROUP until its end: read with `days` 0, made with 1 to 90 in place of any before, which then
+ * lets nobody in. Only somebody in charge of the group has one, and the device it is made on
+ * has to be on for people to come in by it. `text` empty: none is open. `_end` takes it back.
+ *
+ * `_group_join` is a code somebody was given: looked at with `ask` 0, or asked by, `self` what
+ * this user calls themselves, which everybody in the group reads, or empty for what they said
+ * before (`fzn_rpc_name_set`). The node goes on asking until it is answered or the code has run
+ * out; `event group-join WORD GROUP` tells of it, WORD `let-in`, `refused`, `in` or `ended`.
+ * `_group_join_list` is each one not over, `*count` how many, the first `cap` written;
+ * `_group_join_end` stops the asking, or lets go of a refusal. A node from before answers
+ * FZN_RPC_ERR_UNKNOWN_MSG_TYPE. */
+#define FZN_RPC_GROUP_CODE_TEXT_MAX 2048
+typedef struct fzn_rpc_group_code {
+	uint64_t expires_at;
+	uint32_t used; /* how many came by it */
+	char text[FZN_RPC_GROUP_CODE_TEXT_MAX + 1];
+} fzn_rpc_group_code_t;
+#define FZN_RPC_GROUP_JOIN_LOOKED 0
+#define FZN_RPC_GROUP_JOIN_ASKING 1
+#define FZN_RPC_GROUP_JOIN_LET_IN 2 /* and the group is on its way */
+#define FZN_RPC_GROUP_JOIN_REFUSED 3
+#define FZN_RPC_GROUP_JOIN_IN 4   /* a member already */
+#define FZN_RPC_GROUP_JOIN_OVER 5 /* the code has run out */
+typedef struct fzn_rpc_group_join {
+	uint8_t group[32];
+	uint8_t owner[32]; /* whoever made the code */
+	uint8_t state;
+	uint64_t until;
+	char name[FZN_RPC_PEER_NAME_MAX + 1]; /* the group's */
+	char by[FZN_RPC_PEER_NAME_MAX + 1];   /* what whoever made it calls themselves; may be empty */
+	char why[201];                        /* of a refusal */
+} fzn_rpc_group_join_t;
+int fzn_rpc_group_code(fzn_rpc_t *c, const uint8_t group[32], unsigned days, fzn_rpc_group_code_t *out);
+int fzn_rpc_group_code_end(fzn_rpc_t *c, const uint8_t group[32]);
+int fzn_rpc_group_join(fzn_rpc_t *c, const char *text, size_t text_len, int ask, const char *self, size_t self_len,
+                       fzn_rpc_group_join_t *out);
+int fzn_rpc_group_join_list(fzn_rpc_t *c, fzn_rpc_group_join_t *rows, size_t cap, size_t *count);
+int fzn_rpc_group_join_end(fzn_rpc_t *c, const uint8_t group[32]);
 /* A GROUP'S PICTURE, sec 2265, for everyone in it: an admin's to set, as this person's
  * own is, and to take away. GROUP its id, by which `_list` and `_get` have it too and
  * `event picture` names it. A node from before answers FZN_RPC_ERR_UNKNOWN_MSG_TYPE. */

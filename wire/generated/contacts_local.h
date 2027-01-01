@@ -56,6 +56,13 @@ typedef enum fzn_contacts_local_op {
 	FZN_CONTACTS_LOCAL_OP_NAMES = 159,
 	FZN_CONTACTS_LOCAL_OP_NAME_ROW = 160,
 	FZN_CONTACTS_LOCAL_OP_NAME_SET = 161,
+	FZN_CONTACTS_LOCAL_OP_GROUP_CODE = 162,
+	FZN_CONTACTS_LOCAL_OP_GROUP_CODE_ROW = 163,
+	FZN_CONTACTS_LOCAL_OP_GROUP_CODE_END = 164,
+	FZN_CONTACTS_LOCAL_OP_GROUP_JOIN = 165,
+	FZN_CONTACTS_LOCAL_OP_GROUP_JOIN_ROW = 166,
+	FZN_CONTACTS_LOCAL_OP_GROUP_JOINS = 167,
+	FZN_CONTACTS_LOCAL_OP_GROUP_JOIN_END = 168,
 	FZN_CONTACTS_LOCAL_OP_ASKED = 170,
 	FZN_CONTACTS_LOCAL_OP_ASKED_ROW = 171,
 	FZN_CONTACTS_LOCAL_OP_REMOVE_NAMED = 172,
@@ -109,6 +116,13 @@ static inline int fzn_contacts_local_op_is_known(fzn_contacts_local_op_t value)
 	case FZN_CONTACTS_LOCAL_OP_NAMES:
 	case FZN_CONTACTS_LOCAL_OP_NAME_ROW:
 	case FZN_CONTACTS_LOCAL_OP_NAME_SET:
+	case FZN_CONTACTS_LOCAL_OP_GROUP_CODE:
+	case FZN_CONTACTS_LOCAL_OP_GROUP_CODE_ROW:
+	case FZN_CONTACTS_LOCAL_OP_GROUP_CODE_END:
+	case FZN_CONTACTS_LOCAL_OP_GROUP_JOIN:
+	case FZN_CONTACTS_LOCAL_OP_GROUP_JOIN_ROW:
+	case FZN_CONTACTS_LOCAL_OP_GROUP_JOINS:
+	case FZN_CONTACTS_LOCAL_OP_GROUP_JOIN_END:
 	case FZN_CONTACTS_LOCAL_OP_ASKED:
 	case FZN_CONTACTS_LOCAL_OP_ASKED_ROW:
 	case FZN_CONTACTS_LOCAL_OP_REMOVE_NAMED:
@@ -4768,6 +4782,945 @@ situ_err_t fzn_contacts_local_name_given_check(situ_view_t view, uint32_t *which
 #define FZN_CONTACTS_LOCAL_NAME_GIVEN_NAME_LEN_CHECK 0u
 #define FZN_CONTACTS_LOCAL_NAME_GIVEN_NAME_CHECK 1u
 
+/* ---- struct group_code_ask ---- */
+
+#define FZN_CONTACTS_LOCAL_GROUP_CODE_ASK_SIZE_FIXED 33u
+#define FZN_CONTACTS_LOCAL_GROUP_CODE_ASK_SIZE_MIN   33u
+#define FZN_CONTACTS_LOCAL_GROUP_CODE_ASK_SIZE_MAX   33u
+
+/* INVALIDATION: nothing invalidates a group_code_ask view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_contacts_local_group_code_ask_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_CONTACTS_LOCAL_GROUP_CODE_ASK_SIZE_FIXED, out);
+}
+
+/** group_code_ask.group : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_CONTACTS_LOCAL_GROUP_CODE_ASK_GROUP_COUNT 32u
+static inline uint8_t *fzn_contacts_local_group_code_ask_group_ptr(situ_view_t view)
+{
+	return situ_base(view) + 0u;
+}
+
+#define FZN_CONTACTS_LOCAL_GROUP_CODE_ASK_DAYS_VALUE_MAX 90u
+
+/** group_code_ask.days : u8  at AbsoluteStatic(0x20)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_contacts_local_group_code_ask_days_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[32u]);
+}
+static inline uint8_t *fzn_contacts_local_group_code_ask_days_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 32u);
+}
+static inline void fzn_contacts_local_group_code_ask_days_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[32u] = (uint8_t)value;
+}
+
+/** How many bytes a whole `group_code_ask` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_contacts_local_group_code_ask_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_CONTACTS_LOCAL_GROUP_CODE_ASK_SIZE_FIXED;
+	return have >= FZN_CONTACTS_LOCAL_GROUP_CODE_ASK_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_contacts_local_group_code_ask_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_contacts_local_group_code_ask_check(situ_view_t view, uint32_t *which);
+#define FZN_CONTACTS_LOCAL_GROUP_CODE_ASK_DAYS_CHECK 0u
+
+/* ---- struct group_code_row ---- */
+
+#define FZN_CONTACTS_LOCAL_GROUP_CODE_ROW_SIZE_MIN   46u
+#define FZN_CONTACTS_LOCAL_GROUP_CODE_ROW_SIZE_MAX   2094u
+
+/* INVALIDATION: a group_code_row view, and every view derived from
+ * it, is invalidated by writing `text_len` -- those decide where the
+ * members after them start. Use the setters at the end of this
+ * struct's section, which bump the message generation; a stale view
+ * is then caught on use in a SITU_CHECKED build.
+ *
+ * Re-acquire the view after any such write.
+ */
+/** Acquire a view. This struct is a frame: its extent depends on the
+ * data, so the caller supplies the length they have and the bounds
+ * check is made against that. The fields at a static offset are then
+ * constant offsets from the base; the rest resolve through their own
+ * offset functions below.
+ */
+static inline situ_err_t fzn_contacts_local_group_code_row_view(const situ_msg_t *msg, uint32_t offset, uint32_t length,
+		situ_view_t *out)
+{
+	if (length < FZN_CONTACTS_LOCAL_GROUP_CODE_ROW_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_at(msg, offset, length, out);
+}
+
+/** group_code_row.group : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_CONTACTS_LOCAL_GROUP_CODE_ROW_GROUP_COUNT 32u
+static inline uint8_t *fzn_contacts_local_group_code_row_group_ptr(situ_view_t view)
+{
+	return situ_base(view) + 0u;
+}
+
+/** group_code_row.expires_at : u64  at AbsoluteStatic(0x20)
+ * size=Fixed(8) align=Aligned(8) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_contacts_local_group_code_row_expires_at_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 32u));
+}
+static inline void fzn_contacts_local_group_code_row_expires_at_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 32u, (uint64_t)value);
+}
+
+/** group_code_row.used : u32  at AbsoluteStatic(0x28)
+ * size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_contacts_local_group_code_row_used_get(situ_view_t view)
+{
+	return (uint32_t)(situ_get_be32(situ_base(view) + 40u));
+}
+static inline void fzn_contacts_local_group_code_row_used_set(situ_view_t view, uint32_t value)
+{
+	situ_put_be32(situ_base(view) + 40u, (uint32_t)value);
+}
+
+#define FZN_CONTACTS_LOCAL_GROUP_CODE_ROW_TEXT_LEN_VALUE_MAX 2048u
+
+/** group_code_row.text_len : u16  at AbsoluteStatic(0x2C)
+ * size=Fixed(2) align=Aligned(4) repr=ValueConverted atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint16_t fzn_contacts_local_group_code_row_text_len_get(situ_view_t view)
+{
+	return (uint16_t)(situ_get_be16(situ_base(view) + 44u));
+}
+/* No plain setter: `text_len` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_contacts_local_group_code_row_text_len_set(),
+ * which takes the message and bumps its generation. */
+
+/** group_code_row.text : u8  at AbsoluteStatic(0x2E)
+ * size=Bounded(0, 2048) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+ */
+static inline uint32_t fzn_contacts_local_group_code_row_text_len(situ_view_t view)
+{
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 44u))),
+		situ_remaining_u32(view.limit, 46u));
+}
+static inline uint8_t *fzn_contacts_local_group_code_row_text_ptr(situ_view_t view)
+{
+	return situ_base(view) + 46u;
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member whose length comes from an earlier field
+ *              writing a different length moves every member after this one
+ *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
+ */
+
+/** How many bytes one `group_code_row` occupies at this view's base.
+ *
+ * A run of these is walked rather than indexed, and the walk needs
+ * to know where each one ends. For a struct whose own members are
+ * delimited that is a scan, not a constant.
+ */
+static inline uint32_t fzn_contacts_local_group_code_row_extent(situ_view_t view)
+{
+	uint8_t padded[47];
+
+	if (!situ_in_bounds(view, 0u, 47u)) {
+		view = situ_view_padded(view, padded, 47u);
+	}
+
+	uint32_t extent = 46u;
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 44u)))));
+	return extent;
+}
+
+/** How many bytes a whole `group_code_row` needs, given `have` of them.
+ *
+ * SITU_OK            a complete one is present; *need is its length
+ * SITU_ERR_TRUNCATED not yet; *need is a lower bound on the total
+ *
+ * For framing a stream: read, ask, read the difference, ask again. The
+ * length fields are read only once the bytes holding them have arrived,
+ * which is the case every hand-written version of this gets wrong.
+ */
+static inline situ_err_t fzn_contacts_local_group_code_row_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	uint32_t at = 46u;
+	situ_view_t view;
+
+	/* A view over what has arrived, so every length expression below
+	 * reads through the same bounds the accessors do. */
+	view.base       = (uint8_t *)(uintptr_t)(const void *)data;
+	view.limit      = have;
+	view.generation = 0u;
+	view.owner      = NULL;
+
+	/* group_code_row.text: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < 46u) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64(situ_get_be16(situ_base(view) + 44u)));
+
+		at = situ_need_u32(at, len);
+	}
+
+	*need = at;
+	return have >= at ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Writing any of these changes where later members start, so each
+ * one bumps the message generation and invalidates outstanding
+ * views. In a SITU_CHECKED build a stale view is then caught on
+ * use; in a release build the check compiles out.
+ */
+static inline void fzn_contacts_local_group_code_row_text_len_set(situ_msg_t *msg, situ_view_t view, uint16_t value)
+{
+	situ_put_be16(situ_base(view) + 44u, (uint16_t)value);
+	situ_msg_touch(msg);
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_contacts_local_group_code_row_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_contacts_local_group_code_row_check(situ_view_t view, uint32_t *which);
+#define FZN_CONTACTS_LOCAL_GROUP_CODE_ROW_TEXT_LEN_CHECK 0u
+#define FZN_CONTACTS_LOCAL_GROUP_CODE_ROW_TEXT_CHECK 1u
+
+/* ---- struct group_join ---- */
+
+#define FZN_CONTACTS_LOCAL_GROUP_JOIN_SIZE_MIN   4u
+#define FZN_CONTACTS_LOCAL_GROUP_JOIN_SIZE_MAX   2084u
+
+/* INVALIDATION: a group_join view, and every view derived from
+ * it, is invalidated by writing `self_len`, `text_len` -- those decide where the
+ * members after them start. Use the setters at the end of this
+ * struct's section, which bump the message generation; a stale view
+ * is then caught on use in a SITU_CHECKED build.
+ *
+ * Re-acquire the view after any such write.
+ */
+/** Acquire a view. This struct is a frame: its extent depends on the
+ * data, so the caller supplies the length they have and the bounds
+ * check is made against that. The fields at a static offset are then
+ * constant offsets from the base; the rest resolve through their own
+ * offset functions below.
+ */
+static inline situ_err_t fzn_contacts_local_group_join_view(const situ_msg_t *msg, uint32_t offset, uint32_t length,
+		situ_view_t *out)
+{
+	if (length < FZN_CONTACTS_LOCAL_GROUP_JOIN_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_at(msg, offset, length, out);
+}
+
+#define FZN_CONTACTS_LOCAL_GROUP_JOIN_ASK_VALUE_MAX 1u
+
+/** group_join.ask : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_contacts_local_group_join_ask_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_contacts_local_group_join_ask_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+static inline void fzn_contacts_local_group_join_ask_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+}
+
+#define FZN_CONTACTS_LOCAL_GROUP_JOIN_SELF_LEN_VALUE_MAX 32u
+
+/** group_join.self_len : u8  at AbsoluteStatic(0x01)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_contacts_local_group_join_self_len_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[1u]);
+}
+static inline uint8_t *fzn_contacts_local_group_join_self_len_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 1u);
+}
+/* No plain setter: `self_len` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_contacts_local_group_join_self_len_set(),
+ * which takes the message and bumps its generation. */
+
+/** group_join.self : u8  at AbsoluteStatic(0x02)
+ * size=Bounded(0, 32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+ */
+static inline uint32_t fzn_contacts_local_group_join_self_len(situ_view_t view)
+{
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[1u])),
+		situ_remaining_u32(view.limit, 2u));
+}
+static inline uint8_t *fzn_contacts_local_group_join_self_ptr(situ_view_t view)
+{
+	return situ_base(view) + 2u;
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member whose length comes from an earlier field
+ *              writing a different length moves every member after this one
+ *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
+ */
+
+#define FZN_CONTACTS_LOCAL_GROUP_JOIN_TEXT_LEN_VALUE_MAX 2048u
+
+/** group_join.text_len : u16  at Dynamic
+ * size=Fixed(2) align=Unaligned repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_contacts_local_group_join_text_len_offset(situ_view_t view)
+{
+	uint32_t offset = 2u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[1u]))), view.limit);
+
+	return offset;
+}
+/** Zero where the member does not fit the view: its offset is a sum of
+ * lengths the message chose, so the frame is not known to hold it, and
+ * `validate` reports such a message as malformed (26.27).
+ */
+static inline uint16_t fzn_contacts_local_group_join_text_len_get(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_contacts_local_group_join_text_len_offset(view), 2u)
+		? (uint16_t)(situ_get_be16((situ_base(view) + fzn_contacts_local_group_join_text_len_offset(view)) + 0u))
+		: (uint16_t)0;
+}
+/* No plain setter: `text_len` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_contacts_local_group_join_text_len_set(),
+ * which takes the message and bumps its generation. */
+
+/** group_join.text : u8  at Dynamic
+ * size=Bounded(0, 2048) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+ */
+static inline uint32_t fzn_contacts_local_group_join_text_offset(situ_view_t view)
+{
+	uint32_t offset = 2u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[1u]))), view.limit);
+	offset = situ_advance_u32(offset, (2u), view.limit);
+
+	return offset;
+}
+static inline uint32_t fzn_contacts_local_group_join_text_len(situ_view_t view)
+{
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_contacts_local_group_join_text_len_get(view))),
+		situ_remaining_u32(view.limit, fzn_contacts_local_group_join_text_offset(view)));
+}
+/** The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor.
+ */
+static inline uint8_t *fzn_contacts_local_group_join_text_ptr(situ_view_t view)
+{
+	return situ_base(view) + fzn_contacts_local_group_join_text_offset(view);
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member whose length comes from an earlier field
+ *              writing a different length moves every member after this one
+ *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
+ */
+
+/** How many bytes one `group_join` occupies at this view's base.
+ *
+ * A run of these is walked rather than indexed, and the walk needs
+ * to know where each one ends. For a struct whose own members are
+ * delimited that is a scan, not a constant.
+ */
+static inline uint32_t fzn_contacts_local_group_join_extent(situ_view_t view)
+{
+	uint8_t padded[4];
+
+	if (!situ_in_bounds(view, 0u, 4u)) {
+		view = situ_view_padded(view, padded, 4u);
+	}
+
+	uint32_t extent = 4u;
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[1u]))));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_contacts_local_group_join_text_len_get(view)))));
+	return extent;
+}
+
+/** How many bytes a whole `group_join` needs, given `have` of them.
+ *
+ * SITU_OK            a complete one is present; *need is its length
+ * SITU_ERR_TRUNCATED not yet; *need is a lower bound on the total
+ *
+ * For framing a stream: read, ask, read the difference, ask again. The
+ * length fields are read only once the bytes holding them have arrived,
+ * which is the case every hand-written version of this gets wrong.
+ */
+static inline situ_err_t fzn_contacts_local_group_join_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	uint32_t at = 4u;
+	uint32_t pos = 2u;
+	situ_view_t view;
+
+	/* A view over what has arrived, so every length expression below
+	 * reads through the same bounds the accessors do. */
+	view.base       = (uint8_t *)(uintptr_t)(const void *)data;
+	view.limit      = have;
+	view.generation = 0u;
+	view.owner      = NULL;
+
+	/* group_join.self: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < 2u) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64((uint8_t)(situ_base(view))[1u]));
+
+		at = situ_need_u32(at, len);
+		pos = situ_need_u32(pos, len);
+	}
+	pos = situ_need_u32(pos, 2u);
+
+	/* group_join.text: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < pos) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64((uint64_t)fzn_contacts_local_group_join_text_len_get(view)));
+
+		at = situ_need_u32(at, len);
+	}
+
+	*need = at;
+	return have >= at ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Writing any of these changes where later members start, so each
+ * one bumps the message generation and invalidates outstanding
+ * views. In a SITU_CHECKED build a stale view is then caught on
+ * use; in a release build the check compiles out.
+ */
+static inline void fzn_contacts_local_group_join_self_len_set(situ_msg_t *msg, situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[1u] = (uint8_t)value;
+	situ_msg_touch(msg);
+}
+static inline void fzn_contacts_local_group_join_text_len_set(situ_msg_t *msg, situ_view_t view, uint16_t value)
+{
+	if (!(situ_in_bounds(view, fzn_contacts_local_group_join_text_len_offset(view), 2u))) {
+		return;
+	}
+	situ_put_be16((situ_base(view) + fzn_contacts_local_group_join_text_len_offset(view)) + 0u, (uint16_t)value);
+	situ_msg_touch(msg);
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_contacts_local_group_join_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_contacts_local_group_join_check(situ_view_t view, uint32_t *which);
+#define FZN_CONTACTS_LOCAL_GROUP_JOIN_ASK_CHECK 0u
+#define FZN_CONTACTS_LOCAL_GROUP_JOIN_SELF_LEN_CHECK 1u
+#define FZN_CONTACTS_LOCAL_GROUP_JOIN_SELF_CHECK 2u
+#define FZN_CONTACTS_LOCAL_GROUP_JOIN_TEXT_LEN_CHECK 3u
+#define FZN_CONTACTS_LOCAL_GROUP_JOIN_TEXT_CHECK 4u
+
+/* ---- struct group_join_row ---- */
+
+#define FZN_CONTACTS_LOCAL_GROUP_JOIN_ROW_SIZE_MIN   76u
+#define FZN_CONTACTS_LOCAL_GROUP_JOIN_ROW_SIZE_MAX   340u
+
+/* INVALIDATION: a group_join_row view, and every view derived from
+ * it, is invalidated by writing `by_len`, `name_len`, `why_len` -- those decide where the
+ * members after them start. Use the setters at the end of this
+ * struct's section, which bump the message generation; a stale view
+ * is then caught on use in a SITU_CHECKED build.
+ *
+ * Re-acquire the view after any such write.
+ */
+/** Acquire a view. This struct is a frame: its extent depends on the
+ * data, so the caller supplies the length they have and the bounds
+ * check is made against that. The fields at a static offset are then
+ * constant offsets from the base; the rest resolve through their own
+ * offset functions below.
+ */
+static inline situ_err_t fzn_contacts_local_group_join_row_view(const situ_msg_t *msg, uint32_t offset, uint32_t length,
+		situ_view_t *out)
+{
+	if (length < FZN_CONTACTS_LOCAL_GROUP_JOIN_ROW_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_at(msg, offset, length, out);
+}
+static inline uint32_t fzn_contacts_local_group_join_row_walked(situ_view_t view, uint32_t index);
+
+
+/** group_join_row.group : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_CONTACTS_LOCAL_GROUP_JOIN_ROW_GROUP_COUNT 32u
+static inline uint8_t *fzn_contacts_local_group_join_row_group_ptr(situ_view_t view)
+{
+	return situ_base(view) + 0u;
+}
+
+#define FZN_CONTACTS_LOCAL_GROUP_JOIN_ROW_STATE_VALUE_MAX 5u
+
+/** group_join_row.state : u8  at AbsoluteStatic(0x20)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_contacts_local_group_join_row_state_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[32u]);
+}
+static inline uint8_t *fzn_contacts_local_group_join_row_state_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 32u);
+}
+static inline void fzn_contacts_local_group_join_row_state_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[32u] = (uint8_t)value;
+}
+
+/** group_join_row.until : u64  at AbsoluteStatic(0x21)
+ * size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_contacts_local_group_join_row_until_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 33u));
+}
+static inline void fzn_contacts_local_group_join_row_until_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 33u, (uint64_t)value);
+}
+
+#define FZN_CONTACTS_LOCAL_GROUP_JOIN_ROW_NAME_LEN_VALUE_MAX 32u
+
+/** group_join_row.name_len : u8  at AbsoluteStatic(0x29)
+ * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_contacts_local_group_join_row_name_len_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[41u]);
+}
+static inline uint8_t *fzn_contacts_local_group_join_row_name_len_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 41u);
+}
+/* No plain setter: `name_len` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_contacts_local_group_join_row_name_len_set(),
+ * which takes the message and bumps its generation. */
+
+/** group_join_row.name : u8  at AbsoluteStatic(0x2A)
+ * size=Bounded(0, 32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+ */
+static inline uint32_t fzn_contacts_local_group_join_row_name_len(situ_view_t view)
+{
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[41u])),
+		situ_remaining_u32(view.limit, 42u));
+}
+static inline uint8_t *fzn_contacts_local_group_join_row_name_ptr(situ_view_t view)
+{
+	return situ_base(view) + 42u;
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member whose length comes from an earlier field
+ *              writing a different length moves every member after this one
+ *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
+ */
+
+#define FZN_CONTACTS_LOCAL_GROUP_JOIN_ROW_BY_LEN_VALUE_MAX 32u
+
+/** group_join_row.by_len : u8  at Dynamic
+ * size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_contacts_local_group_join_row_by_len_offset(situ_view_t view)
+{
+	return fzn_contacts_local_group_join_row_walked(view, 0u);
+}
+/** Zero where the member does not fit the view: its offset is a sum of
+ * lengths the message chose, so the frame is not known to hold it, and
+ * `validate` reports such a message as malformed (26.27).
+ */
+static inline uint8_t fzn_contacts_local_group_join_row_by_len_get(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_contacts_local_group_join_row_by_len_offset(view), 1u)
+		? (uint8_t)((uint8_t)((situ_base(view) + fzn_contacts_local_group_join_row_by_len_offset(view)))[0u])
+		: (uint8_t)0;
+}
+
+static inline uint8_t fzn_contacts_local_group_join_row_by_len_get_from(situ_view_t view, uint32_t at)
+{
+	return situ_in_bounds(view, at, 1u)
+		? (uint8_t)((uint8_t)((situ_base(view) + at))[0u])
+		: (uint8_t)0;
+}
+/** The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor.
+ */
+static inline uint8_t *fzn_contacts_local_group_join_row_by_len_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + fzn_contacts_local_group_join_row_by_len_offset(view));
+}
+/* No plain setter: `by_len` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_contacts_local_group_join_row_by_len_set(),
+ * which takes the message and bumps its generation. */
+
+/** group_join_row.by : u8  at Dynamic
+ * size=Bounded(0, 32) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+ */
+static inline uint32_t fzn_contacts_local_group_join_row_by_offset(situ_view_t view)
+{
+	uint32_t offset = 42u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[41u]))), view.limit);
+	offset = situ_advance_u32(offset, (1u), view.limit);
+
+	return offset;
+}
+static inline uint32_t fzn_contacts_local_group_join_row_by_len(situ_view_t view)
+{
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_contacts_local_group_join_row_by_len_get(view))),
+		situ_remaining_u32(view.limit, fzn_contacts_local_group_join_row_by_offset(view)));
+}
+/** The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor.
+ */
+static inline uint8_t *fzn_contacts_local_group_join_row_by_ptr(situ_view_t view)
+{
+	return situ_base(view) + fzn_contacts_local_group_join_row_by_offset(view);
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member whose length comes from an earlier field
+ *              writing a different length moves every member after this one
+ *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
+ */
+
+/** group_join_row.owner : u8  at Dynamic
+ * size=Fixed(32) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_contacts_local_group_join_row_owner_offset(situ_view_t view)
+{
+	uint32_t offset = 42u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[41u]))), view.limit);
+	offset = situ_advance_u32(offset, (1u), view.limit);
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_contacts_local_group_join_row_by_len_get(view)))), view.limit);
+	offset = situ_advance_u32(offset, (0u), view.limit);
+
+	return offset;
+}
+#define FZN_CONTACTS_LOCAL_GROUP_JOIN_ROW_OWNER_COUNT 32u
+/* The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor. */
+/** NULL where the member does not fit the view: its offset is a sum
+ * of lengths the message chose, so the frame is not known to hold
+ * it. `validate` reports such a message as malformed (26.27).
+ */
+static inline uint8_t *fzn_contacts_local_group_join_row_owner_ptr(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_contacts_local_group_join_row_owner_offset(view), 32u)
+		? situ_base(view) + fzn_contacts_local_group_join_row_owner_offset(view)
+		: NULL;
+}
+
+#define FZN_CONTACTS_LOCAL_GROUP_JOIN_ROW_WHY_LEN_VALUE_MAX 200u
+
+/** group_join_row.why_len : u8  at Dynamic
+ * size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_contacts_local_group_join_row_why_len_offset(situ_view_t view)
+{
+	return fzn_contacts_local_group_join_row_walked(view, 1u);
+}
+/** Zero where the member does not fit the view: its offset is a sum of
+ * lengths the message chose, so the frame is not known to hold it, and
+ * `validate` reports such a message as malformed (26.27).
+ */
+static inline uint8_t fzn_contacts_local_group_join_row_why_len_get(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_contacts_local_group_join_row_why_len_offset(view), 1u)
+		? (uint8_t)((uint8_t)((situ_base(view) + fzn_contacts_local_group_join_row_why_len_offset(view)))[0u])
+		: (uint8_t)0;
+}
+
+static inline uint8_t fzn_contacts_local_group_join_row_why_len_get_from(situ_view_t view, uint32_t at)
+{
+	return situ_in_bounds(view, at, 1u)
+		? (uint8_t)((uint8_t)((situ_base(view) + at))[0u])
+		: (uint8_t)0;
+}
+/** The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor.
+ */
+static inline uint8_t *fzn_contacts_local_group_join_row_why_len_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + fzn_contacts_local_group_join_row_why_len_offset(view));
+}
+/* No plain setter: `why_len` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_contacts_local_group_join_row_why_len_set(),
+ * which takes the message and bumps its generation. */
+
+/** group_join_row.why : u8  at Dynamic
+ * size=Bounded(0, 200) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+ */
+static inline uint32_t fzn_contacts_local_group_join_row_why_offset(situ_view_t view)
+{
+	uint32_t offset = 42u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[41u]))), view.limit);
+	offset = situ_advance_u32(offset, (1u), view.limit);
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_contacts_local_group_join_row_by_len_get(view)))), view.limit);
+	offset = situ_advance_u32(offset, (33u), view.limit);
+
+	return offset;
+}
+static inline uint32_t fzn_contacts_local_group_join_row_why_len(situ_view_t view)
+{
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_contacts_local_group_join_row_why_len_get(view))),
+		situ_remaining_u32(view.limit, fzn_contacts_local_group_join_row_why_offset(view)));
+}
+/** The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor.
+ */
+static inline uint8_t *fzn_contacts_local_group_join_row_why_ptr(situ_view_t view)
+{
+	return situ_base(view) + fzn_contacts_local_group_join_row_why_offset(view);
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member whose length comes from an earlier field
+ *              writing a different length moves every member after this one
+ *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
+ */
+/** Where the fields `group_join_row`'s lengths read are, in one pass.
+ */
+static inline uint32_t fzn_contacts_local_group_join_row_walked(situ_view_t view, uint32_t index)
+{
+	uint32_t marks[2];
+	uint32_t at = 0u;
+
+	marks[0] = view.limit;
+	marks[1] = view.limit;
+	at = situ_advance_u32(at, 42u, view.limit);
+	at = situ_advance_u32(at, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[41u]))), view.limit);
+	marks[0] = at;
+	at = situ_advance_u32(at, 1u, view.limit);
+	at = situ_advance_u32(at, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_contacts_local_group_join_row_by_len_get_from(view, marks[0])))), view.limit);
+	at = situ_advance_u32(at, 32u, view.limit);
+	marks[1] = at;
+	return marks[index];
+}
+
+
+/** How many bytes one `group_join_row` occupies at this view's base.
+ *
+ * A run of these is walked rather than indexed, and the walk needs
+ * to know where each one ends. For a struct whose own members are
+ * delimited that is a scan, not a constant.
+ */
+static inline uint32_t fzn_contacts_local_group_join_row_extent(situ_view_t view)
+{
+	uint8_t padded[76];
+
+	if (!situ_in_bounds(view, 0u, 76u)) {
+		view = situ_view_padded(view, padded, 76u);
+	}
+
+	uint32_t extent = 76u;
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[41u]))));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_contacts_local_group_join_row_by_len_get(view)))));
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint64_t)fzn_contacts_local_group_join_row_why_len_get(view)))));
+	return extent;
+}
+
+/** How many bytes a whole `group_join_row` needs, given `have` of them.
+ *
+ * SITU_OK            a complete one is present; *need is its length
+ * SITU_ERR_TRUNCATED not yet; *need is a lower bound on the total
+ *
+ * For framing a stream: read, ask, read the difference, ask again. The
+ * length fields are read only once the bytes holding them have arrived,
+ * which is the case every hand-written version of this gets wrong.
+ */
+static inline situ_err_t fzn_contacts_local_group_join_row_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	uint32_t at = 76u;
+	uint32_t pos = 42u;
+	situ_view_t view;
+
+	/* A view over what has arrived, so every length expression below
+	 * reads through the same bounds the accessors do. */
+	view.base       = (uint8_t *)(uintptr_t)(const void *)data;
+	view.limit      = have;
+	view.generation = 0u;
+	view.owner      = NULL;
+
+	/* group_join_row.name: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < 42u) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64((uint8_t)(situ_base(view))[41u]));
+
+		at = situ_need_u32(at, len);
+		pos = situ_need_u32(pos, len);
+	}
+	pos = situ_need_u32(pos, 1u);
+
+	/* group_join_row.by: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < pos) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64((uint64_t)fzn_contacts_local_group_join_row_by_len_get(view)));
+
+		at = situ_need_u32(at, len);
+		pos = situ_need_u32(pos, len);
+	}
+	pos = situ_need_u32(pos, 33u);
+
+	/* group_join_row.why: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < pos) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64((uint64_t)fzn_contacts_local_group_join_row_why_len_get(view)));
+
+		at = situ_need_u32(at, len);
+	}
+
+	*need = at;
+	return have >= at ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Writing any of these changes where later members start, so each
+ * one bumps the message generation and invalidates outstanding
+ * views. In a SITU_CHECKED build a stale view is then caught on
+ * use; in a release build the check compiles out.
+ */
+static inline void fzn_contacts_local_group_join_row_by_len_set(situ_msg_t *msg, situ_view_t view, uint8_t value)
+{
+	if (!(situ_in_bounds(view, fzn_contacts_local_group_join_row_by_len_offset(view), 1u))) {
+		return;
+	}
+	((situ_base(view) + fzn_contacts_local_group_join_row_by_len_offset(view)))[0u] = (uint8_t)value;
+	situ_msg_touch(msg);
+}
+static inline void fzn_contacts_local_group_join_row_name_len_set(situ_msg_t *msg, situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[41u] = (uint8_t)value;
+	situ_msg_touch(msg);
+}
+static inline void fzn_contacts_local_group_join_row_why_len_set(situ_msg_t *msg, situ_view_t view, uint8_t value)
+{
+	if (!(situ_in_bounds(view, fzn_contacts_local_group_join_row_why_len_offset(view), 1u))) {
+		return;
+	}
+	((situ_base(view) + fzn_contacts_local_group_join_row_why_len_offset(view)))[0u] = (uint8_t)value;
+	situ_msg_touch(msg);
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_contacts_local_group_join_row_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_contacts_local_group_join_row_check(situ_view_t view, uint32_t *which);
+#define FZN_CONTACTS_LOCAL_GROUP_JOIN_ROW_STATE_CHECK 0u
+#define FZN_CONTACTS_LOCAL_GROUP_JOIN_ROW_NAME_LEN_CHECK 1u
+#define FZN_CONTACTS_LOCAL_GROUP_JOIN_ROW_NAME_CHECK 2u
+#define FZN_CONTACTS_LOCAL_GROUP_JOIN_ROW_BY_LEN_CHECK 3u
+#define FZN_CONTACTS_LOCAL_GROUP_JOIN_ROW_BY_CHECK 4u
+#define FZN_CONTACTS_LOCAL_GROUP_JOIN_ROW_OWNER_CHECK 5u
+#define FZN_CONTACTS_LOCAL_GROUP_JOIN_ROW_WHY_LEN_CHECK 6u
+#define FZN_CONTACTS_LOCAL_GROUP_JOIN_ROW_WHY_CHECK 7u
+
 /* ---- struct message ---- */
 
 #define FZN_CONTACTS_LOCAL_MESSAGE_SIZE_MIN   2u
@@ -4831,7 +5784,7 @@ static inline fzn_contacts_local_op_t fzn_contacts_local_message_op_get(situ_vie
 /* message.body : variant  at AbsoluteStatic(0x02)
  * size=Bounded(0, 8052) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting
  */
-/** `body` is a variant: exactly one of `list`, `row`, `add`, `remove`, `clash`, `requests`, `request_row`, `grant`, `refuse`, `people`, `people_page`, `person_row`, `person_merge`, `checked`, `checked_page`, `checked_row`, `check`, `check_row`, `pictures`, `picture_row`, `picture`, `picture_part`, `picture_set`, `picture_clear`, `group_picture_set`, `group_picture_clear`, `member_ask`, `groups_with`, `group_with`, `names`, `name_row`, `name_set`, `asked`, `asked_row`, `remove_named`, `shares`, `share_row`, `share`, `fetch`, `fix`, `card`, `card_row`, `hosts`, `host_row`, `request_send`, `request_sent` is
+/** `body` is a variant: exactly one of `list`, `row`, `add`, `remove`, `clash`, `requests`, `request_row`, `grant`, `refuse`, `people`, `people_page`, `person_row`, `person_merge`, `checked`, `checked_page`, `checked_row`, `check`, `check_row`, `pictures`, `picture_row`, `picture`, `picture_part`, `picture_set`, `picture_clear`, `group_picture_set`, `group_picture_clear`, `member_ask`, `groups_with`, `group_with`, `names`, `name_row`, `name_set`, `group_code`, `group_code_row`, `group_code_end`, `group_join`, `group_join_row`, `group_joins`, `group_join_end`, `asked`, `asked_row`, `remove_named`, `shares`, `share_row`, `share`, `fetch`, `fix`, `card`, `card_row`, `hosts`, `host_row`, `request_send`, `request_sent` is
  * present, and which one is in the discriminant. The variant has no
  * accessor of its own -- there is no one thing to hand back -- and
  * each arm's members are below, guarded.
@@ -5646,6 +6599,189 @@ static inline situ_err_t fzn_contacts_local_message_body_name_set_view(situ_view
 
 #define FZN_CONTACTS_LOCAL_MESSAGE_BODY_NAME_SET_NAME_LEN_VALUE_MAX 32u
 
+/** message.body.group_code, present when the discriminant selects `op.group_code`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_contacts_local_message_body_group_code_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_contacts_local_message_op_get(view) != 162u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_CONTACTS_LOCAL_GROUP_CODE_ASK_SIZE_FIXED, out);
+}
+
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_GROUP_CODE_DAYS_VALUE_MAX 90u
+
+/* message.body.group_code_row, present when the discriminant selects `op.group_code_row`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end. */
+/** How many bytes `group_code_row` occupies, for the switch
+ * that places whatever follows the variant.
+ */
+static inline uint32_t fzn_contacts_local_message_body_group_code_row_extent(situ_view_t view)
+{
+	situ_view_t whole;
+
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return 0u;
+	}
+	return fzn_contacts_local_group_code_row_extent(whole);
+}
+static inline situ_err_t fzn_contacts_local_message_body_group_code_row_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_contacts_local_message_op_get(view) != 163u) {
+		return SITU_ERR_VERSION;
+	}
+	situ_view_t whole;
+
+	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return SITU_ERR_BOUNDS;
+	}
+	const uint32_t size = fzn_contacts_local_group_code_row_extent(whole);
+	if (size < 46u) {
+		return SITU_ERR_BOUNDS;
+	}
+	return situ_view_sub(view, 2u, size, out);
+}
+
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_GROUP_CODE_ROW_TEXT_LEN_VALUE_MAX 2048u
+
+/** message.body.group_code_end, present when the discriminant selects `op.group_code_end`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_contacts_local_message_body_group_code_end_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_contacts_local_message_op_get(view) != 164u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_CONTACTS_LOCAL_KEYED_SIZE_FIXED, out);
+}
+
+/* message.body.group_join, present when the discriminant selects `op.group_join`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end. */
+/** How many bytes `group_join` occupies, for the switch
+ * that places whatever follows the variant.
+ */
+static inline uint32_t fzn_contacts_local_message_body_group_join_extent(situ_view_t view)
+{
+	situ_view_t whole;
+
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return 0u;
+	}
+	return fzn_contacts_local_group_join_extent(whole);
+}
+static inline situ_err_t fzn_contacts_local_message_body_group_join_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_contacts_local_message_op_get(view) != 165u) {
+		return SITU_ERR_VERSION;
+	}
+	situ_view_t whole;
+
+	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return SITU_ERR_BOUNDS;
+	}
+	const uint32_t size = fzn_contacts_local_group_join_extent(whole);
+	if (size < 4u) {
+		return SITU_ERR_BOUNDS;
+	}
+	return situ_view_sub(view, 2u, size, out);
+}
+
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_GROUP_JOIN_ASK_VALUE_MAX 1u
+
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_GROUP_JOIN_SELF_LEN_VALUE_MAX 32u
+
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_GROUP_JOIN_TEXT_LEN_VALUE_MAX 2048u
+
+/* message.body.group_join_row, present when the discriminant selects `op.group_join_row`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end. */
+/** How many bytes `group_join_row` occupies, for the switch
+ * that places whatever follows the variant.
+ */
+static inline uint32_t fzn_contacts_local_message_body_group_join_row_extent(situ_view_t view)
+{
+	situ_view_t whole;
+
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return 0u;
+	}
+	return fzn_contacts_local_group_join_row_extent(whole);
+}
+static inline situ_err_t fzn_contacts_local_message_body_group_join_row_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_contacts_local_message_op_get(view) != 166u) {
+		return SITU_ERR_VERSION;
+	}
+	situ_view_t whole;
+
+	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return SITU_ERR_BOUNDS;
+	}
+	const uint32_t size = fzn_contacts_local_group_join_row_extent(whole);
+	if (size < 76u) {
+		return SITU_ERR_BOUNDS;
+	}
+	return situ_view_sub(view, 2u, size, out);
+}
+
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_GROUP_JOIN_ROW_STATE_VALUE_MAX 5u
+
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_GROUP_JOIN_ROW_NAME_LEN_VALUE_MAX 32u
+
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_GROUP_JOIN_ROW_BY_LEN_VALUE_MAX 32u
+
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_GROUP_JOIN_ROW_WHY_LEN_VALUE_MAX 200u
+
+/** message.body.group_joins, present when the discriminant selects `op.group_joins`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_contacts_local_message_body_group_joins_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_contacts_local_message_op_get(view) != 167u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_CONTACTS_LOCAL_NOTHING_SIZE_FIXED, out);
+}
+
+/** message.body.group_join_end, present when the discriminant selects `op.group_join_end`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_contacts_local_message_body_group_join_end_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_contacts_local_message_op_get(view) != 168u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_CONTACTS_LOCAL_KEYED_SIZE_FIXED, out);
+}
+
 /** message.body.asked, present when the discriminant selects `op.asked`.
  *
  * Reading another arm's bytes as this one's stays inside the view
@@ -6120,20 +7256,27 @@ situ_err_t fzn_contacts_local_message_check(situ_view_t view, uint32_t *which);
 #define FZN_CONTACTS_LOCAL_MESSAGE_BODY_NAMES_CHECK 32u
 #define FZN_CONTACTS_LOCAL_MESSAGE_BODY_NAME_ROW_CHECK 33u
 #define FZN_CONTACTS_LOCAL_MESSAGE_BODY_NAME_SET_CHECK 34u
-#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_ASKED_CHECK 35u
-#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_ASKED_ROW_CHECK 36u
-#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_REMOVE_NAMED_CHECK 37u
-#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_SHARES_CHECK 38u
-#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_SHARE_ROW_CHECK 39u
-#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_SHARE_CHECK 40u
-#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_FETCH_CHECK 41u
-#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_FIX_CHECK 42u
-#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_CARD_CHECK 43u
-#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_CARD_ROW_CHECK 44u
-#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_HOSTS_CHECK 45u
-#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_HOST_ROW_CHECK 46u
-#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_REQUEST_SEND_CHECK 47u
-#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_REQUEST_SENT_CHECK 48u
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_GROUP_CODE_CHECK 35u
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_GROUP_CODE_ROW_CHECK 36u
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_GROUP_CODE_END_CHECK 37u
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_GROUP_JOIN_CHECK 38u
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_GROUP_JOIN_ROW_CHECK 39u
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_GROUP_JOINS_CHECK 40u
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_GROUP_JOIN_END_CHECK 41u
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_ASKED_CHECK 42u
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_ASKED_ROW_CHECK 43u
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_REMOVE_NAMED_CHECK 44u
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_SHARES_CHECK 45u
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_SHARE_ROW_CHECK 46u
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_SHARE_CHECK 47u
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_FETCH_CHECK 48u
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_FIX_CHECK 49u
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_CARD_CHECK 50u
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_CARD_ROW_CHECK 51u
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_HOSTS_CHECK 52u
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_HOST_ROW_CHECK 53u
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_REQUEST_SEND_CHECK 54u
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_REQUEST_SENT_CHECK 55u
 
 #ifdef __cplusplus
 }

@@ -146,6 +146,10 @@ public:
 	 * nothing, sec 2267; and what the node has. */
 	bool set_my_name(const QString &name);
 	QString my_name() const;
+	/* A GROUP'S CODE IN THE CARD'S LINE, or before the camera, is looked at in a panel of its own
+	 * (sec 2270); `on_group_joined` tells a host that lists the groups. */
+	class fzn_group_join_view *join_panel() const { return m_join; }
+	void on_group_joined(std::function<void(const QString &group)> joined) { m_group_joined = std::move(joined); }
 	/* A PERSON'S PICTURE CHANGED: a host subscribed to fuzznetd's events calls this on
 	 * `event picture WHOSE`; without it the view looks again as it refreshes, at most each
 	 * half minute. The pictures are asked for in binary, which a test answers. */
@@ -184,6 +188,10 @@ private:
 	QWidget *m_picture_box = nullptr;
 	QLabel *m_picture = nullptr, *m_picture_said = nullptr;
 	QPushButton *m_picture_choose = nullptr, *m_picture_clear = nullptr;
+	/* A group's code pasted or scanned, sec 2270. */
+	bool look_at_group(const QString &code);
+	class fzn_group_join_view *m_join = nullptr;
+	std::function<void(const QString &)> m_group_joined;
 	/* What this user calls themselves, sec 2267. */
 	QWidget *m_called_row = nullptr;
 	QLineEdit *m_called = nullptr;

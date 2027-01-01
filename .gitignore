@@ -137,6 +137,7 @@
 /gui/test/place_notice_test
 /gui/test/clock_notice_test
 /gui/test/new_group_view_test
+/gui/test/group_code_view_test
 /gui/test/call_video_test
 /gui/test/screen_feed_test
 /gui/test/call_screen_test
@@ -387,6 +388,7 @@ __pycache__/
 /node/test/last_way_test
 /node/test/person_picture_test
 /node/test/person_name_test
+/node/test/group_code_test
 /node/test/scratch_test
 /node/test/events_test
 /node/test/routing_test
@@ -569,6 +571,7 @@ __pycache__/
 /wire/test/last_way_row_vectors
 /wire/test/person_picture_row_vectors
 /wire/test/person_name_record_vectors
+/wire/test/group_code_record_vectors
 /wire/test/session_frame_wire_vectors
 /wire/test/group_act_record_vectors
 /wire/test/group_line_wire_vectors

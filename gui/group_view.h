@@ -95,6 +95,11 @@ public:
 	void ask_contact();
 	bool contact_ask_offered(int row) const;
 	bool send_contact_ask(int row, const QString &name, const QString &self);
+	/* PEOPLE LET IN BY A CODE, sec 2270: the panel that makes one, shows it and takes it back,
+	 * shown or put away; an admin's. */
+	void show_code(bool on);
+	bool code_offered() const;
+	class fzn_group_code_view *code_panel() const { return m_code; }
 	/* THE FIRST DEVICE ITS PERSON TOOK OUT, taken out of the group, sec 2052. */
 	bool take_out_device();
 
@@ -135,6 +140,8 @@ private:
 	 * another name (sec 2142). */
 	QByteArray m_id;
 	bool follow_name();
+	class fzn_group_code_view *m_code = nullptr;
+	QPushButton *m_code_ask = nullptr;
 	QWidget *m_contact_row = nullptr;
 	QPushButton *m_contact_ask = nullptr;
 	QLineEdit *m_contact_name = nullptr, *m_contact_self = nullptr;

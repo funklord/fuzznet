@@ -103,6 +103,8 @@ extern "C" {
 #include "../ring_here.h"
 #include "../place_notice.h"
 #include "../new_group_view.h"
+#include "../group_code_view.h"
+#include "../group_join_view.h"
 #include "../group_view.h"
 #include "../location_view.h"
 #ifdef FZN_LOG_FILE_ON
@@ -655,6 +657,8 @@ static void test_every_widget_survives_a_terminal(void)
 	(void)place_v.refresh();
 	fzn_new_group_view new_group_v(empty_node, nullptr);
 	fzn_group_view group_v(empty_node, nullptr);
+	fzn_group_code_view group_code_v(empty_node, nullptr);
+	fzn_group_join_view group_join_v(empty_node, nullptr);
 	fzn_location_view location_v(empty_node, nullptr);
 	(void)location_v.refresh();
 #ifdef FZN_LOG_FILE_ON
@@ -1035,6 +1039,8 @@ static void test_every_widget_survives_a_terminal(void)
 			{ "new_group", &new_group_v, "Name the group" },
 			/* NO GROUP CHOSEN IS SAID (sec 1143). */
 			{ "group_view", &group_v, "No group chosen." },
+			{ "group_code", &group_code_v, "Good for a" },
+			{ "group_join", &group_join_v, "Next" },
 			/* NOBODY SHARING IS SAID, sec 1109. */
 			{ "location_view", &location_v, "Nobody shares a position" },
 #ifdef FZN_LOG_FILE_ON

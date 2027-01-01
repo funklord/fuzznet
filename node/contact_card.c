@@ -232,17 +232,16 @@ int fzn_contact_card_on_word(const fzn_contact_card_t *card, const fzn_contact_e
 
 static const char B32[32] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
-fzn_contact_card_err_t fzn_contact_card_text(const uint8_t *bytes, size_t len, char *out,
-                                             size_t cap)
+size_t fzn_b32_text(const char *prefix, const uint8_t *bytes, size_t len, char *out, size_t cap)
 {
-	size_t i, n = FZN_CONTACT_CARD_TEXT_PREFIX_LEN;
+	const size_t head = prefix ? strlen(prefix) : 0u;
+	size_t i, n = head;
 	uint32_t acc = 0;
 	unsigned bits = 0;
 
-	if (!bytes || !out || len > FZN_CONTACT_CARD_MAX
-	    || cap < FZN_CONTACT_CARD_TEXT_PREFIX_LEN + (len * 8u + 4u) / 5u + 1u)
-		return FZN_CONTACT_CARD_ERR_MALFORMED;
-	memcpy(out, FZN_CONTACT_CARD_TEXT_PREFIX, FZN_CONTACT_CARD_TEXT_PREFIX_LEN);
+	if (!bytes || !out || !head || cap < head + (len * 8u + 4u) / 5u + 1u)
+		return 0;
+	memcpy(out, prefix, head);
 	for (i = 0; i < len; i++) {
 		acc = (acc << 8) | bytes[i];
 		bits += 8;
@@ -254,7 +253,7 @@ fzn_contact_card_err_t fzn_contact_card_text(const uint8_t *bytes, size_t len, c
 	if (bits > 0)
 		out[n++] = B32[(acc << (5u - bits)) & 0x1fu];
 	out[n] = '\0';
-	return FZN_CONTACT_CARD_OK;
+	return n;
 }
 
 static int b32_value(char c)
@@ -266,40 +265,53 @@ static int b32_value(char c)
 	return -1;
 }
 
-fzn_contact_card_err_t fzn_contact_card_from_text(const char *text, size_t text_len,
-                                                  uint8_t *out, size_t cap, size_t *len)
+fzn_contact_card_err_t fzn_contact_card_text(const uint8_t *bytes, size_t len, char *out, size_t cap)
 {
+	return len <= FZN_CONTACT_CARD_MAX && fzn_b32_text(FZN_CONTACT_CARD_TEXT_PREFIX, bytes, len, out, cap)
+	               ? FZN_CONTACT_CARD_OK
+	               : FZN_CONTACT_CARD_ERR_MALFORMED;
+}
+
+int fzn_b32_read(const char *prefix, const char *text, size_t text_len, uint8_t *out, size_t cap, size_t *len)
+{
+	const size_t head = prefix ? strlen(prefix) : 0u;
 	size_t i, n = 0, body_len;
 	uint32_t acc = 0;
 	unsigned bits = 0;
 
-	if (!text || !out || !len)
-		return FZN_CONTACT_CARD_ERR_MALFORMED;
-	if (text_len < FZN_CONTACT_CARD_TEXT_PREFIX_LEN
-	    || memcmp(text, FZN_CONTACT_CARD_TEXT_PREFIX, FZN_CONTACT_CARD_TEXT_PREFIX_LEN) != 0)
-		return FZN_CONTACT_CARD_ERR_SHAPE;
-	body_len = text_len - FZN_CONTACT_CARD_TEXT_PREFIX_LEN;
+	if (!text || !out || !len || !head || text_len < head || memcmp(text, prefix, head) != 0)
+		return 0;
+	body_len = text_len - head;
 	for (i = 0; i < body_len; i++) {
-		int v = b32_value(text[FZN_CONTACT_CARD_TEXT_PREFIX_LEN + i]);
+		int v = b32_value(text[head + i]);
 
 		/* LOWERCASE REFUSED, as `provision/` refuses it: a QR code in
 		 * alphanumeric mode carries none, and two strings must not name
 		 * one card. */
 		if (v < 0)
-			return FZN_CONTACT_CARD_ERR_SHAPE;
+			return 0;
 		acc = (acc << 5) | (uint32_t)v;
 		bits += 5;
 		if (bits >= 8) {
 			bits -= 8;
 			if (n == cap)
-				return FZN_CONTACT_CARD_ERR_SHAPE;
+				return 0;
 			out[n++] = (uint8_t)((acc >> bits) & 0xffu);
 		}
 	}
 	/* NO SPARE CHARACTER, and the spare bits zero: either would make two
 	 * strings of one card. */
 	if (body_len != (n * 8u + 4u) / 5u || (bits > 0 && (acc & ((1u << bits) - 1u)) != 0u))
-		return FZN_CONTACT_CARD_ERR_SHAPE;
+		return 0;
 	*len = n;
-	return FZN_CONTACT_CARD_OK;
+	return 1;
+}
+
+fzn_contact_card_err_t fzn_contact_card_from_text(const char *text, size_t text_len,
+                                                  uint8_t *out, size_t cap, size_t *len)
+{
+	if (!text || !out || !len)
+		return FZN_CONTACT_CARD_ERR_MALFORMED;
+	return fzn_b32_read(FZN_CONTACT_CARD_TEXT_PREFIX, text, text_len, out, cap, len) ? FZN_CONTACT_CARD_OK
+	                                                                                : FZN_CONTACT_CARD_ERR_SHAPE;
 }

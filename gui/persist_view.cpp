@@ -197,6 +197,10 @@ static QString slot_label(fzn_persist_slot_t slot)
 		return QStringLiteral("a rule's load, by the hour");
 	case FZN_PERSIST_PERSON_NAME:
 		return QStringLiteral("what a person calls themselves");
+	case FZN_PERSIST_GROUP_CODE:
+		return QStringLiteral("a code that lets people into a group");
+	case FZN_PERSIST_GROUP_JOIN:
+		return QStringLiteral("a group asked to join by a code");
 	}
 	/* NO `default:` ABOVE, so a slot added to persist.h draws a -Wswitch
 	 * warning here -- once, in the build after persist.h changes, and not

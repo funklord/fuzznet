@@ -333,6 +333,10 @@ typedef enum fzn_signed_object {
 	/* WHAT A PERSON CALLS THEMSELVES, sec 2267: signed by a host of theirs, and passed
 	 * on among a group's members. See `node/person_name.h`. */
 	FZN_OBJECT_PERSON_NAME = 157u,
+	/* SOMEBODY WITH A GROUP'S CODE asking to join, and the answer, sec 2270, each signed
+	 * by the device that made it. See `node/group_code.h`. */
+	FZN_OBJECT_GROUP_ASK = 158u,
+	FZN_OBJECT_GROUP_ANSWER = 159u,
 
 	/* NOT A TAG. The next number available, computed by the compiler rather
 	 * than written down, which is what makes the assertions below able to
@@ -468,7 +472,9 @@ FZN_STATIC_ASSERT(FZN_OBJECT_HOP < FZN_OBJECT_REVOCATION
                && FZN_OBJECT_TRUSTED_FOUNDING < FZN_OBJECT_TRUSTED_CHANGE
                && FZN_OBJECT_TRUSTED_CHANGE < FZN_OBJECT_TRUSTED_HALT
                && FZN_OBJECT_TRUSTED_HALT < FZN_OBJECT_NOTHING
-               && FZN_OBJECT_NOTHING < FZN_OBJECT_PERSON_NAME,
+               && FZN_OBJECT_NOTHING < FZN_OBJECT_PERSON_NAME
+               && FZN_OBJECT_PERSON_NAME < FZN_OBJECT_GROUP_ASK
+               && FZN_OBJECT_GROUP_ASK < FZN_OBJECT_GROUP_ANSWER,
                "signed-object tags must be strictly increasing in the order "
                "they are declared: equal means two objects share a signature, "
                "and out of order means somebody reused a number");
@@ -483,7 +489,7 @@ FZN_STATIC_ASSERT(FZN_OBJECT_NEXT_FREE <= 256u,
  * does not name. This is what makes the chain's coverage total rather than
  * merely correct -- an enumerator appended anywhere moves the marker, and the
  * only way to satisfy this line again is to extend the chain to reach it. */
-FZN_STATIC_ASSERT(FZN_OBJECT_NEXT_FREE == FZN_OBJECT_PERSON_NAME + 1u,
+FZN_STATIC_ASSERT(FZN_OBJECT_NEXT_FREE == FZN_OBJECT_GROUP_ANSWER + 1u,
                "a signed-object tag was added without extending the chain above it");
 
 #endif /* FZN_BYTES_H */

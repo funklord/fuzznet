@@ -503,7 +503,7 @@ void fzn_notebook_view::add_field_row(int kind, int preferred, const QString &ty
 	int (*writes)(int);
 	size_t n, k;
 	auto *row = new QWidget(m_fields);
-	auto *line = new qtkit_flow_layout(nullptr, -1, 6, 6);
+	auto *line = new qtkit_flow_layout(nullptr, -1, -1, -1);
 	auto *chooser = new fzn_combo_box(row);
 	auto *type_edit = new QLineEdit(type, row);
 	auto *pref = new QCheckBox(QStringLiteral("Preferred"), row);
@@ -568,7 +568,7 @@ void fzn_notebook_view::add_field_row(int kind, int preferred, const QString &ty
 	prose->setTabChangesFocus(true);
 	address->setObjectName(QStringLiteral("field_address"));
 	{
-		auto *parts = new qtkit_flow_layout(nullptr, -1, 6, 6);
+		auto *parts = new qtkit_flow_layout(nullptr, -1, -1, -1);
 
 		for (r = 0; r < ADDRESS_PARTS_N; r++) {
 			auto *part = new QLineEdit(address);
@@ -1076,9 +1076,9 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
 	auto *outer = new QVBoxLayout(this);
 	auto *top = new QHBoxLayout();
-	auto *edit_row = new qtkit_flow_layout(nullptr, -1, 6, 6);
-	auto *trash_row = new qtkit_flow_layout(nullptr, -1, 6, 6);
-	auto *share_row = new qtkit_flow_layout(nullptr, -1, 6, 6);
+	auto *edit_row = new qtkit_flow_layout(nullptr, -1, -1, -1);
+	auto *trash_row = new qtkit_flow_layout(nullptr, -1, -1, -1);
+	auto *share_row = new qtkit_flow_layout(nullptr, -1, -1, -1);
 
 	m_trees = new fzn_combo_box(this);
 	/* NOT AS WIDE AS ITS LONGEST CHOICE, sec 2121: "My notes (and 1 shared
@@ -1120,7 +1120,7 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	 * hold many -- with Add field, and the lines a click away. */
 	{
 		auto *scroller = new QScrollArea(this);
-		auto *bar = new qtkit_flow_layout(nullptr, -1, 6, 6);
+		auto *bar = new qtkit_flow_layout(nullptr, -1, -1, -1);
 
 		m_fields = new QWidget(scroller);
 		m_fields->setObjectName(QStringLiteral("item_fields"));
@@ -1206,7 +1206,7 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 		 * two buttons was wider than a 1080 px phone, and the whole
 		 * notebook scrolled sideways (fuzzypickles, inbox
 		 * 20261204T1300Z). The chooser's list still shows each whole. */
-		auto *row = new qtkit_flow_layout(nullptr, -1, 6, 6);
+		auto *row = new qtkit_flow_layout(nullptr, -1, -1, -1);
 
 		m_parts_bar = new QWidget(this);
 		m_parts_bar->setObjectName(QStringLiteral("mail_parts_bar"));
@@ -1339,7 +1339,7 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_body->viewport()->installEventFilter(this);
 	m_cut_button = new QPushButton(QStringLiteral("Cut"), this);
 	m_move_here = new QPushButton(QStringLiteral("Move here"), this);
-	auto *item_row = new qtkit_flow_layout(nullptr, -1, 6, 6);
+	auto *item_row = new qtkit_flow_layout(nullptr, -1, -1, -1);
 	m_share_to = new fzn_combo_box(this);
 	/* FOR A GROUP, WHETHER A LATER MEMBER GETS WHAT CAME BEFORE, sec 986:
 	 * the group's own setting until somebody chooses, and that is a choice
@@ -1394,7 +1394,7 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_history->setAccessibleName(QStringLiteral("Earlier version"));
 	m_backfill->setAccessibleName(QStringLiteral("What a later group member gets"));
 	m_restore_version->setObjectName(QStringLiteral("restore_version"));
-	auto *history_row = new qtkit_flow_layout(nullptr, -1, 6, 6);
+	auto *history_row = new qtkit_flow_layout(nullptr, -1, -1, -1);
 
 	history_row->addWidget(fzn_plain_label(QStringLiteral("History"), this));
 	history_row->addWidget(m_history_day);

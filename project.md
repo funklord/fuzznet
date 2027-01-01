@@ -114746,3 +114746,51 @@ somebody had asked for fared worse, and was forgotten.
   machine off at a moment nobody chose.
 
 **Tests:** `records_test`, `live_hostup` n. Sabotage: `login1-silent-*`.
+
+## 2270. A group is joined by a code, and who is out of one is told although they are no contact, 2027-01-01 {#group-by-code}
+
+Status:  settled 2027-01-01
+Decides: group-by-code
+
+**A group grew only by an admin adding contacts of theirs, one at a time.** To bring thirty people together somebody had to
+be a contact of all thirty first, each with a card sent, a request and an answer. Every other chat program gives a code to
+put on a wall or send to a list.
+
+- **An admin's device makes a code** (`node/group_code_record.situ`): the group, sixteen random bytes, an end, and the
+  device's own card. Whoever has it can use it and can pass it on, which its maker is told. One is open for a group on a
+  device; a new one, or taking it back, ends the one before for whoever has not come in yet.
+- **Who is given it asks that device**, in a box sealed to the key on the card: their own card, signed, with the secret. The
+  device adds them to the group's log with the host their card names, as an admin adds a contact, and answers. Nobody else
+  hears of the code, and no server holds it. The ask says nothing in the clear, and a code that was never open, was replaced
+  or was taken back is answered alike.
+- **That one device has to be on**, and the window says so. The asking goes on for as long as the code is good, twelve times
+  five seconds apart and then once a minute, over restarts too, until it is answered.
+- **Once in, the group comes from the device that let them in**, which is asked as a member's host is although its log is not
+  here yet. They read the group in about three seconds.
+- **They give a name with it** where they never said one (sec 2267): the people in the group know them by nothing else.
+- **One an admin took out does not come back by the code they kept**, and is told why. One who left does.
+- **In the windows:** *Let people join by a code* in `group_view`, for an admin (`group_code_view`); *Join one by a code* where
+  a group is made, and the same panel where a contact's card is pasted or scanned (`group_join_view`). In the command:
+  `group-code`, `group-code-end`, `group-join`, `group-join-check`, `group-join-list`, `group-join-end`.
+
+**Found with it, and older than it: who is out of a group was not told, and was not heard, where they were nobody's contact
+there.** A host lists no more whom it took out, so the one taken out was refused as a stranger when they asked for the
+group's log, and went on seeing themselves in the group for good. And one who left refused, as strangers, the members who
+asked them for it, so that nobody heard of the leaving and lines went on being sealed to them. Groups of people who are not
+all each other's contacts have been possible since sec 2040.
+
+- **A host the group's log once named is answered up to the act that took its person out**, as a contact is (sec 649), and a
+  member of a group this user left is answered with their leave. Nothing else: no group both are in, and none to a host that
+  its own person took out. The logs are read for it once in ten minutes for a host.
+
+*Rejected:* a code any member's device answers: only an admin's act adds a member, and the secret would be with everybody. A
+code that is a signed permit, with nobody asked: it could not be taken back from one who was not told. A confirmation for
+each who asks: an admin who wants to choose adds them as before. Two or more devices in one code: it would be longer, and a
+phone's camera reads 560 letters well today.
+
+*Left:* a code made on one of an admin's devices is not seen on the others. The first line somebody writes within seconds of
+coming in can reach a member after a minute, at their next round. A host from before asks and answers none of this.
+
+**Tests:** `group_code_test`, `group_code_record_vectors`, `rpc_test`, `group_code_view_test`, `group_view_test`,
+`new_group_view_test`, `contacts_view_test`, `live_group_code`. Sabotage: `group-code-*`, `group-stranger-*`,
+`gui-group-join-*`, `gui-group-code-*`.

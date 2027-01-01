@@ -1,5 +1,6 @@
 /* A new group with its members: new_group_view.h, fuzznet sec 1508. */
 #include "new_group_view.h"
+#include "group_join_view.h"
 #include "compact.h"
 #include "answer_near.h"
 #include "plain_label.h"
@@ -41,7 +42,18 @@ fzn_new_group_view::fzn_new_group_view(fzn_notebook_view_ask_t ask, void *ask_ct
 		col->addWidget(say_name);
 		col->addWidget(m_name_edit);
 		col->addWidget(create_button);
+		m_join_ask = new QPushButton(tr("Join one by a code..."), naming);
+		m_join_ask->setToolTip(tr("Somebody sent you a group's code, or shows one to scan"));
+		m_join = new fzn_group_join_view(ask, ask_ctx, naming);
+		m_join->hide();
+		col->addWidget(m_join_ask);
+		col->addWidget(m_join);
 		col->addStretch(1);
+		connect(m_join_ask, &QPushButton::clicked, [this]() { show_join(m_join->isHidden()); });
+		m_join->on_joined([this](const QString &group) {
+			if (m_joined)
+				m_joined(group);
+		});
 		connect(create_button, &QPushButton::clicked, [this]() { create(m_name_edit->text()); });
 		qtkit_enter_key(m_name_edit, Qt::EnterKeyDone);
 		connect(m_name_edit, &QLineEdit::returnPressed, [this]() { create(m_name_edit->text()); });
@@ -111,6 +123,14 @@ fzn_new_group_view::fzn_new_group_view(fzn_notebook_view_ask_t ask, void *ask_ct
 }
 
 fzn_new_group_view::~fzn_new_group_view() { delete m_rpc; }
+
+void fzn_new_group_view::show_join(bool on)
+{
+	m_join->setVisible(on);
+	m_join_ask->setText(on ? tr("Put the code away") : tr("Join one by a code..."));
+	if (on)
+		(void)m_join->refresh();
+}
 
 int fzn_new_group_view::step() const { return m_steps->currentIndex() + 1; }
 

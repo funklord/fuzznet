@@ -642,9 +642,36 @@ static fzn_group_log_err_t act_with(const fzn_node_groups_t *g, uint8_t kind, co
 /* How many of one name a host tries before a group goes by its id. */
 #define GROUP_NAME_TRIES 16u
 
-/* WHETHER `owner` WENT BY THEIR OWN WORD, the newest act about them being their leave
- * and not somebody's taking them out. */
-static int left_by_word(const fzn_node_groups_t *g, const uint8_t *id, const fzn_group_t *held, const uint8_t *owner)
+fzn_group_log_err_t fzn_node_groups_add(const fzn_node_groups_t *g, const uint8_t id[FZN_GROUP_ID_LEN],
+                                        const uint8_t owner[FZN_PUBKEY_LEN], const fzn_contact_device_t *given, size_t n)
+{
+	static fzn_contact_device_t hosts[FZN_GROUP_ADD_HOSTS_MAX], known[FZN_GROUP_ADD_HOSTS_MAX];
+	static fzn_group_act_t a;
+	size_t i, k, n_known, n_hosts = 0, put = 0;
+
+	if (!g || !g->log.store || !id || !owner || (n && !given))
+		return FZN_GROUP_LOG_ERR_MALFORMED;
+	for (i = 0; i < n && n_hosts < FZN_GROUP_ADD_HOSTS_MAX; i++)
+		hosts[n_hosts++] = given[i];
+	n_known = known_hosts(g, owner, known, FZN_GROUP_ADD_HOSTS_MAX);
+	for (i = 0; i < n_known && n_hosts < FZN_GROUP_ADD_HOSTS_MAX; i++) {
+		for (k = 0; k < n_hosts
+		            && memcmp(fzn_contact_device_key(&hosts[k]), fzn_contact_device_key(&known[i]), FZN_PUBKEY_LEN) != 0;
+		     k++)
+			;
+		if (k == n_hosts)
+			hosts[n_hosts++] = known[i];
+	}
+	memset(&a, 0, sizeof(a));
+	a.kind = FZN_GROUP_ACT_ADD;
+	if (fzn_group_act_hosts_put(&a, hosts, n_hosts, &put) != FZN_GROUP_ACT_OK || put < n)
+		return FZN_GROUP_LOG_ERR_MALFORMED;
+	return act_with(g, FZN_GROUP_ACT_ADD, id, owner, 0, 0, a.payload, a.payload_len, 0, NULL);
+}
+
+/* THE NEWEST ACT THAT ENDED `owner`'S MEMBERSHIP: FZN_GROUP_ACT_LEAVE, FZN_GROUP_ACT_REMOVE, or 0
+ * for none. */
+static uint8_t went_by(const fzn_node_groups_t *g, const uint8_t *id, const fzn_group_t *held, const uint8_t *owner)
 {
 	static fzn_group_act_t a;
 	static uint8_t bytes[FZN_GROUP_ACT_MAX];
@@ -656,8 +683,21 @@ static int left_by_word(const fzn_node_groups_t *g, const uint8_t *id, const fzn
 		    && fzn_group_act_decode(bytes, len, &a) == FZN_GROUP_ACT_OK
 		    && (a.kind == FZN_GROUP_ACT_LEAVE || a.kind == FZN_GROUP_ACT_REMOVE)
 		    && memcmp(a.subject, owner, FZN_PUBKEY_LEN) == 0)
-			return a.kind == FZN_GROUP_ACT_LEAVE;
+			return a.kind;
 	return 0;
+}
+
+int fzn_node_groups_taken_out(const fzn_node_groups_t *g, const uint8_t id[FZN_GROUP_ID_LEN], const fzn_group_t *held,
+                              const uint8_t owner[FZN_PUBKEY_LEN])
+{
+	return g && id && held && owner && went_by(g, id, held, owner) == FZN_GROUP_ACT_REMOVE;
+}
+
+/* WHETHER `owner` WENT BY THEIR OWN WORD, the newest act about them being their leave
+ * and not somebody's taking them out. */
+static int left_by_word(const fzn_node_groups_t *g, const uint8_t *id, const fzn_group_t *held, const uint8_t *owner)
+{
+	return went_by(g, id, held, owner) == FZN_GROUP_ACT_LEAVE;
 }
 
 /* `id` NAMED `base` HERE, or `base_2` and on where another group here has it

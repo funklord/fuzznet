@@ -46,6 +46,13 @@ enum op : u8 {
 	names    = 159, // what this person calls themselves, and those in a group with them (sec 2267)
 	name_row = 160, // an answer: one of them, this person's own under a zero key
 	name_set = 161, // what this person calls themselves, an empty one for nothing
+	group_code = 162, // the code that lets people into a group, sec 2270
+	group_code_row = 163, // an answer
+	group_code_end = 164,
+	group_join = 165, // a code somebody was given
+	group_join_row = 166, // an answer
+	group_joins = 167,
+	group_join_end = 168,
 	asked     = 170, // the users this one asked who have not answered (sec 1986)
 	asked_row = 171, // an answer: one of them
 	remove_named = 172, // a contact removed by this user's name for them, as `remove contact WHO` (sec 2000)
@@ -328,6 +335,47 @@ struct name_given {
 	u8   name[name_len];
 }
 
+// A GROUP JOINED BY A CODE, sec 2270. `group_code` is the code open here for a
+// group: read, or with `days` above 0 made anew in place of the one before, good
+// for so long; answered by a `group_code_row`, its text empty where none is open.
+// `group_code_end` takes it back. `group_join` is a code somebody was given: looked
+// at, or asked by, by the name this user gives; answered by a `group_join_row`.
+// `group_joins` is answered by one for each group asked to join, and
+// `group_join_end` ends the asking, or lets go of one refused.
+struct group_code_ask {
+	u8   group[32];
+	u8   days [max = 90];                   // 0 to read it
+}
+
+struct group_code_row {
+	u8   group[32];
+	u64  expires_at;                        // seconds
+	u32  used;                              // how many came by it
+	u16  text_len [max = 2048];
+	u8   text[text_len];
+}
+
+struct group_join {
+	u8   ask [max = 1];                     // 0 only to look at the code
+	u8   self_len [max = 32];
+	u8   self[self_len];
+	u16  text_len [max = 2048];
+	u8   text[text_len];
+}
+
+struct group_join_row {
+	u8   group[32];
+	u8   state [max = 5];                   // 0 looked at, 1 asking, 2 let in, 3 refused, 4 in it already, 5 past its end
+	u64  until;                             // seconds: when the code, or the asking, ends
+	u8   name_len [max = 32];               // the group's
+	u8   name[name_len];
+	u8   by_len [max = 32];                 // what whoever made the code calls themselves
+	u8   by[by_len];
+	u8   owner[32];                         // and their key
+	u8   why_len [max = 200];
+	u8   why[why_len];
+}
+
 struct message {
 	u8   cmd [must_eq = 11];
 	op   op;
@@ -365,6 +413,13 @@ struct message {
 		case op.names: nothing names;
 		case op.name_row: name_row name_row;
 		case op.name_set: name_given name_set;
+		case op.group_code: group_code_ask group_code;
+		case op.group_code_row: group_code_row group_code_row;
+		case op.group_code_end: keyed group_code_end;
+		case op.group_join: group_join group_join;
+		case op.group_join_row: group_join_row group_join_row;
+		case op.group_joins: nothing group_joins;
+		case op.group_join_end: keyed group_join_end;
 		case op.asked: nothing asked;
 		case op.asked_row: asked_row asked_row;
 		case op.remove_named: who remove_named;

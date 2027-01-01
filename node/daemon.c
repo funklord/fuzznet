@@ -133,6 +133,7 @@
 #include "apply.h"
 #include "heard.h"
 #include "last_way.h"
+#include "group_code.h"
 #include "person_name.h"
 #include "person_picture.h"
 #ifdef FZN_LOG_PACK_ON
@@ -23225,6 +23226,7 @@ static int ours(const uint8_t key[FZN_PUBKEY_LEN])
 }
 
 static void invite_box(const uint8_t *plain, size_t len, const fzn_udp_addr_t *from);
+static void group_code_box(const uint8_t *plain, size_t len, const fzn_udp_addr_t *from);
 static int visit_audience(char audience[FZN_AUTH_AUDIENCE_MAX + 1u]);
 static int login_opens_door(const fzn_request_t *request);
 /* WHICH ALLOWANCE THE BOX IN HAND IS OF: a stranger's bare one, the door's, or one
@@ -23360,6 +23362,11 @@ static void contact_box(void *ctx, const uint8_t *box, size_t len, const fzn_udp
 	/* AN INVITE'S, sec 896, which is no contact request. */
 	if (fzn_invite_kind(plain, n)) {
 		invite_box(plain, n, from);
+		return;
+	}
+	/* A GROUP'S CODE, asked by or answered, sec 2270. */
+	if (fzn_group_code_kind(plain, n)) {
+		group_code_box(plain, n, from);
 		return;
 	}
 	if (fzn_contact_request_decode(plain, n, &r) != FZN_CONTACT_REQUEST_OK)
@@ -34579,6 +34586,101 @@ static size_t group_acts_from(const uint8_t *id, const uint8_t *asked, uint8_t *
 static int member_host_owner(const uint8_t *host, uint8_t owner[FZN_PUBKEY_LEN]);
 static int line_kept_apart(const uint8_t *host, const uint8_t *id);
 
+/* WHOSE HOST `sender` WAS, as a group's log here named it and lists it no more, sec 2270: one
+ * taken out who is nobody's contact here was refused as a stranger, and went on holding
+ * itself in the group. A host its own person took out is not one of these. OR WHOSE HOST IT IS in
+ * a group this user left: refused the same, its people never heard of the leaving. The logs are
+ * read for it once in ten minutes for a host, and the answer kept. */
+#define GONE_MEMBERS 64u
+#define GONE_MEMBER_MS 600000u
+static struct gone_member {
+	uint8_t host[FZN_PUBKEY_LEN], owner[FZN_PUBKEY_LEN];
+	uint64_t read_ms; /* 0 for a row of nobody's */
+	int found;
+} gone_members[GONE_MEMBERS];
+
+static int act_names_host(const fzn_group_act_t *a, const uint8_t *host, uint8_t owner[FZN_PUBKEY_LEN])
+{
+	static fzn_contact_device_t d;
+	const size_t hosts = a->kind == FZN_GROUP_ACT_ADD ? fzn_group_act_hosts_count(a) : 0u;
+	size_t i;
+
+	if (a->kind == FZN_GROUP_ACT_HOST && memcmp(fzn_contact_device_key(&a->signer), host, FZN_PUBKEY_LEN) == 0) {
+		memcpy(owner, a->signer.owner, FZN_PUBKEY_LEN);
+		return 1;
+	}
+	for (i = 0; i < hosts; i++)
+		if (fzn_group_act_host_at(a, i, &d) == FZN_GROUP_ACT_OK && memcmp(fzn_contact_device_key(&d), host, FZN_PUBKEY_LEN) == 0) {
+			memcpy(owner, d.owner, FZN_PUBKEY_LEN);
+			return 1;
+		}
+	return 0;
+}
+
+static int gone_member_read(const uint8_t *host, uint8_t owner[FZN_PUBKEY_LEN])
+{
+	static fzn_group_held_t ids_room;
+	static uint8_t act[FZN_GROUP_ACT_MAX];
+	static fzn_group_act_t a;
+	/* 7 MiB: allocated at the first call, not static (sec 1826). */
+	static fzn_group_t *g_room;
+	fzn_group_t *const g = group_room(&g_room);
+	uint8_t (*ids)[FZN_GROUP_ID_LEN] = NULL;
+	static fzn_contact_device_t own;
+	size_t n = 0, len = 0, i, k;
+	uint32_t at;
+
+	if (!g || !groups_signer(NULL, &own) || !groups_held(&ids_room, &ids, &n))
+		return 0;
+	for (i = 0; i < n; i++) {
+		if (fzn_group_log_get(node_apply.store, ids[i], g) != FZN_GROUP_LOG_OK || fzn_group_out(g, host))
+			continue;
+		if (!fzn_group_is_member(g, own.owner)) {
+			for (k = 0; k < g->n_hosts && memcmp(g->hosts[k].key, host, FZN_PUBKEY_LEN) != 0; k++)
+				;
+			if (k < g->n_hosts && fzn_group_is_member(g, g->hosts[k].owner)) {
+				memcpy(owner, g->hosts[k].owner, FZN_PUBKEY_LEN);
+				return 1;
+			}
+		}
+		for (at = g->seq; at-- > 0u;)
+			if (fzn_group_log_act(&node_groups.log, ids[i], at, act, sizeof(act), &len) == FZN_GROUP_LOG_OK
+			    && fzn_group_act_decode(act, len, &a) == FZN_GROUP_ACT_OK && act_names_host(&a, host, owner)
+			    && !fzn_group_is_member(g, owner))
+				return 1;
+	}
+	return 0;
+}
+
+static int gone_member_owner(const uint8_t *host, uint8_t owner[FZN_PUBKEY_LEN])
+{
+	const uint64_t now = mono_ms();
+	struct gone_member *r = &gone_members[0];
+	size_t i;
+
+	if (!node_apply.store || host_gone(host))
+		return 0;
+	for (i = 0; i < GONE_MEMBERS; i++) {
+		if (gone_members[i].read_ms && memcmp(gone_members[i].host, host, FZN_PUBKEY_LEN) == 0) {
+			r = &gone_members[i];
+			break;
+		}
+		if (gone_members[i].read_ms < r->read_ms)
+			r = &gone_members[i];
+	}
+	if (i == GONE_MEMBERS || now - r->read_ms >= GONE_MEMBER_MS) {
+		memcpy(r->host, host, FZN_PUBKEY_LEN);
+		r->found = gone_member_read(host, r->owner);
+		r->read_ms = now | 1u;
+		if (r->found)
+			say(FZN_ENTRY_INFO, "node/groups", "host %02x%02x%02x%02x, of no contact here, is told of a group that it, or this user, is out of",
+			    host[0], host[1], host[2], host[3]);
+	}
+	if (r->found)
+		memcpy(owner, r->owner, FZN_PUBKEY_LEN);
+	return r->found;
+}
+
 /* GROUP_SYNC ANSWERED: the acts of every group held that the asker's user
  * is in -- every group, for this estate's own hosts. The asker is a host of
  * this estate, a contact's, or a member's host a group held here lists
@@ -34594,7 +34696,8 @@ static size_t group_sync_remote(const uint8_t *sender, const uint8_t *request,
 	uint8_t owner[FZN_PUBKEY_LEN];
 	size_t n = 0, i, k, entries, at = 4u, count = 0;
 	size_t cap = group_page(reply_cap);
-	int own;
+	static fzn_contact_device_t self;
+	int own = 0, gone = 0;
 	if (!g)
 		return fzn_status_write(reply, reply_cap, FZN_STATUS_ERROR, "no memory for a group");
 
@@ -34602,7 +34705,8 @@ static size_t group_sync_remote(const uint8_t *sender, const uint8_t *request,
 	    || request_len != 3u + (size_t)request[2] * FZND_GROUP_ENTRY_LEN || request[2] > FZND_GROUP_SYNC_MAX)
 		return fzn_status_write(reply, reply_cap, FZN_STATUS_MALFORMED, "a group sync");
 	if (!node_apply.store || !node_groups.log.store
-	    || (!group_owner_of(sender, owner, &own) && !member_host_owner(sender, owner)))
+	    || (!group_owner_of(sender, owner, &own) && !member_host_owner(sender, owner) && !(gone = gone_member_owner(sender, owner)))
+	    || (gone && !groups_signer(NULL, &self)))
 		return fzn_status_write(reply, reply_cap, FZN_STATUS_DENIED, "groups only to members");
 	entries = request[2];
 	if (cap < 4u
@@ -34629,6 +34733,9 @@ static size_t group_sync_remote(const uint8_t *sender, const uint8_t *request,
 		 * holding itself a member. Anyone else not in the group, nothing. */
 		if (!own && !fzn_group_is_member(g, owner)
 		    && !(until = group_removal_end(ids[i], g, owner)))
+			continue;
+		/* AND NO GROUP BOTH ARE IN, by a host none lists: its own person's word is wanted. */
+		if (gone && !until && fzn_group_is_member(g, self.owner))
 			continue;
 		for (k = 0; k < entries && !asked; k++)
 			if (memcmp(request + 3u + k * FZND_GROUP_ENTRY_LEN, ids[i], FZN_GROUP_ID_LEN) == 0)
@@ -34662,16 +34769,18 @@ static size_t group_log_remote(const uint8_t *sender, const uint8_t *request, si
 	uint8_t owner[FZN_PUBKEY_LEN];
 	uint32_t until = 0;
 	size_t n;
-	int own, behind = 0;
+	static fzn_contact_device_t self;
+	int own = 0, gone = 0, behind = 0;
 
 	if (!g)
 		return fzn_status_write(reply, reply_cap, FZN_STATUS_ERROR, "no memory for a group");
 	if (!fzn_group_log_ask_read(request, request_len, &ask))
 		return fzn_status_write(reply, reply_cap, FZN_STATUS_MALFORMED, "a group log ask");
 	if (!node_apply.store || !node_groups.log.store
-	    || (!group_owner_of(sender, owner, &own) && !member_host_owner(sender, owner))
+	    || (!group_owner_of(sender, owner, &own) && !member_host_owner(sender, owner) && !(gone = gone_member_owner(sender, owner)))
 	    || fzn_group_log_get(node_apply.store, ask.group, g) != FZN_GROUP_LOG_OK
-	    || (!own && !fzn_group_is_member(g, owner) && !(until = group_removal_end(ask.group, g, owner))))
+	    || (!own && !fzn_group_is_member(g, owner) && !(until = group_removal_end(ask.group, g, owner)))
+	    || (gone && !until && (!groups_signer(NULL, &self) || fzn_group_is_member(g, self.owner))))
 		return fzn_status_write(reply, reply_cap, FZN_STATUS_DENIED, "groups only to members");
 	if (!(n = fzn_node_groups_read_answer(&node_groups, &ask, until, reply, cap, &behind)))
 		return fzn_status_write(reply, reply_cap, FZN_STATUS_ERROR, "the group did not read");
@@ -37817,6 +37926,43 @@ static void member_targets_build(uint64_t now)
 	targets_followed(&were, ngroup_shares_in);
 }
 
+/* ROOM FOR ONE MORE at `askable` of the members' hosts: NULL for none. */
+static struct member_host *member_host_room(size_t askable)
+{
+	if (askable >= member_hosts_room) {
+		const size_t room = member_hosts_room ? member_hosts_room * 2u : 32u;
+		struct member_host *more = realloc(member_hosts, room * sizeof(*more));
+
+		if (!more)
+			return NULL;
+		member_hosts = more;
+		member_hosts_room = room;
+	}
+	return &member_hosts[askable];
+}
+
+static int member_by_code(void *ctx, const fzn_group_join_t *j)
+{
+	const fzn_contact_device_t *const d = &j->code.card.host;
+	size_t *const askable = ctx, i;
+	struct member_host *m;
+
+	if (j->state != FZN_GROUP_JOIN_LET_IN || !d->port || !d->address_len || d->address_len > FZN_NODE_RECEIVED_HOST_MAX)
+		return 1;
+	for (i = 0; i < *askable; i++)
+		if (memcmp(member_hosts[i].record, d->record, sizeof(d->record)) == 0)
+			return 1;
+	if (!(m = member_host_room(*askable)))
+		return 1;
+	(*askable)++;
+	memcpy(m->owner, d->owner, FZN_PUBKEY_LEN);
+	memcpy(m->record, d->record, sizeof(m->record));
+	memcpy(m->address, d->address, d->address_len);
+	m->address[d->address_len] = '\0';
+	m->port = d->port;
+	return 1;
+}
+
 static void member_targets_anew(uint64_t now)
 {
 	static fzn_group_held_t ids_room;
@@ -37899,16 +38045,9 @@ static void member_targets_anew(uint64_t now)
 			heard = heard_way(h->key, contact_asked_way(h->key), 0, seen, &seen_port);
 			if (!heard && (!d.port || !d.address_len || d.address_len > FZN_NODE_RECEIVED_HOST_MAX))
 				continue;
-			if (askable == member_hosts_room) {
-				size_t room = member_hosts_room ? member_hosts_room * 2u : 32u;
-				struct member_host *more = realloc(member_hosts, room * sizeof(*more));
-
-				if (!more)
-					continue;
-				member_hosts = more;
-				member_hosts_room = room;
-			}
-			m = &member_hosts[askable++];
+			if (!(m = member_host_room(askable)))
+				continue;
+			askable++;
 			memcpy(m->owner, h->owner, FZN_PUBKEY_LEN);
 			memcpy(m->record, d.record, sizeof(m->record));
 			if (heard) {
@@ -37921,6 +38060,10 @@ static void member_targets_anew(uint64_t now)
 			}
 		}
 	}
+	/* THE DEVICE THAT LET THIS USER INTO A GROUP by a code, whose log is not here yet: asked
+	 * for it as a member's is (sec 2270). */
+	if (!fzn_group_join_each(node_apply.store, member_by_code, &askable))
+		say(FZN_ENTRY_WARNING, "node/groups", "the groups asked to join by a code would not list");
 	/* THIS ROUND'S TURN, wrapping past the last to the first. */
 	for (t = 0; askable && t < askable && t < turn; t++) {
 		const struct member_host *m = &member_hosts[(member_from + t) % askable];
@@ -49679,6 +49822,499 @@ static const char *name_choose(const uint8_t *name, size_t len)
 	return NULL;
 }
 
+/* ---- A GROUP JOINED BY A CODE, sec 2270 (`node/group_code.h`) -------------------
+ *
+ * An admin's device makes one; who is given it asks that device, in a box sealed to the key
+ * on the card in the code, and is added to the group by it with the device that asked. Then
+ * the group's log comes as it does to any member, from that device first. */
+
+/* ASKED AGAIN after five seconds a dozen times, then once a minute, until answered. */
+#define JOIN_ASK_SOON_MS 5000u
+#define JOIN_ASK_SOON_N 12u
+#define JOIN_ASK_MS 60000u
+/* HOW LONG a group let into is waited for, before it is said that it did not come. */
+#define JOIN_COMES_S (7u * 86400u)
+/* A card in a code is read by a camera: no more of it than this. */
+#define CODE_CARD_MAX 700u
+
+static uint64_t join_next_ms; /* mono; 0 at once */
+static unsigned join_asks;
+
+static void join_soon(void)
+{
+	join_next_ms = 0;
+	join_asks = 0;
+}
+
+static void join_said(const char *how, const uint8_t id[FZN_GROUP_ID_LEN])
+{
+	char word[2u * FZN_GROUP_ID_LEN + 16u], hex[2u * FZN_GROUP_ID_LEN + 1u];
+
+	hex_of(id, FZN_GROUP_ID_LEN, hex);
+	(void)snprintf(word, sizeof(word), "%s %s", how, hex);
+	publish_word("group-join", word);
+}
+
+/* WHETHER this user is a member of group `id` as it is held here; the group into `g`. */
+static int member_here(const uint8_t id[FZN_GROUP_ID_LEN], fzn_group_t *g, fzn_contact_device_t *own)
+{
+	return g && node_groups.log.store && groups_signer(NULL, own) && fzn_group_log_get(node_groups.log.store, id, g) == FZN_GROUP_LOG_OK
+	       && fzn_group_is_member(g, own->owner);
+}
+
+/* A BOX for the key `agree`, to `to`, from the port this host is heard on, so that the answer
+ * finds the way back. */
+static int code_box_send(const uint8_t agree[FZN_PREKEY_LEN], const fzn_udp_addr_t *to, const uint8_t *bytes, size_t len)
+{
+	static uint8_t box[FZN_UDP_DATAGRAM_MAX];
+	size_t n = 0;
+
+	return peers_state && peers_state->udp_fd >= 0
+	       && fzn_box_seal(contact_id->agree, contact_id->hash, contact_aead_ops, contact_rng_ops, agree, bytes, len, box, sizeof(box), &n)
+	                  == FZN_BOX_OK
+	       && send_box(peers_state->udp_fd, to, agree, box, n);
+}
+
+/* `a`'S PERSON LET INTO ITS GROUP by the code open here: NULL, or why not. */
+static const char *code_admit(const fzn_group_ask_t *a, fzn_group_code_open_t *open)
+{
+	/* 7 MiB: allocated at the first call, not static (sec 1826). */
+	static fzn_group_t *g_room;
+	static fzn_contact_device_t own;
+	fzn_group_t *const g = group_room(&g_room);
+	const uint8_t *const who = a->card.host.owner;
+	fzn_group_log_err_t err;
+
+	if (!member_here(a->group, g, &own) || !fzn_group_is_admin(g, own.owner))
+		return "whoever made this code is in charge of the group no more: ask for a new one";
+	/* ONE IN ALREADY: an ask sent again, or another device of theirs, which their own bring in. */
+	if (fzn_group_is_member(g, who))
+		return NULL;
+	if (fzn_node_groups_taken_out(&node_groups, a->group, g, who))
+		return "you were taken out of this group: somebody in charge of it has to add you again";
+	if (contact_device_revoked(&a->card.host) || fzn_group_out(g, fzn_contact_device_key(&a->card.host)))
+		return "this device was taken out by its own person: join from another one of yours";
+	err = fzn_node_groups_add(&node_groups, a->group, who, &a->card.host, 1u);
+	if (err != FZN_GROUP_LOG_OK) {
+		say(FZN_ENTRY_WARNING, "node/groups", "%02x%02x%02x%02x asked by a code to join group %02x%02x%02x%02x, and was not added: %s",
+		    who[0], who[1], who[2], who[3], a->group[0], a->group[1], a->group[2], a->group[3], fzn_group_log_err_str(err));
+		return err == FZN_GROUP_LOG_ERR_FULL ? "the group is full" : "the device that lets people in could not add you";
+	}
+	open->used++;
+	if (!fzn_group_code_keep(node_apply.store, a->group, open))
+		say(FZN_ENTRY_WARNING, "node/groups", "how many came into a group by its code was not kept");
+	say(FZN_ENTRY_NOTE, "node/groups", "%.*s (%02x%02x%02x%02x) let into group %02x%02x%02x%02x by its code, the %lu. by it",
+	    (int)a->card.name_len, (const char *)a->card.name, who[0], who[1], who[2], who[3], a->group[0], a->group[1], a->group[2],
+	    a->group[3], (unsigned long)open->used);
+	news_round_due = 1;
+	return NULL;
+}
+
+static void code_asked(const uint8_t *plain, size_t len, const fzn_udp_addr_t *from)
+{
+	static fzn_group_ask_t a;
+	static uint8_t last[FZN_GROUP_CODE_NONCE_LEN];
+	static uint64_t last_ms;
+	uint8_t bytes[FZN_GROUP_ANSWER_MAX];
+	fzn_group_code_open_t open;
+	const char *why;
+	size_t n;
+	int is_open;
+
+	if (!fzn_group_ask_read(plain, len, contact_id->sign, node_apply.capability, contact_id->pubkey, wall_clock(), &a)) {
+		say(FZN_ENTRY_DEBUG, "node/groups", "an ask by a group's code that is not for this host, or does not hold, is not answered");
+		return;
+	}
+	if (ours(a.card.host.owner))
+		return;
+	/* ONE ASK COMES SEVERAL TIMES, each way it was sent: answered once in two seconds. */
+	if (memcmp(last, a.nonce, sizeof(last)) == 0 && mono_ms() - last_ms < 2000u)
+		return;
+	memcpy(last, a.nonce, sizeof(last));
+	last_ms = mono_ms();
+	is_open = fzn_group_code_get(node_apply.store, a.group, &open);
+	why = fzn_group_code_refuses(is_open ? &open : NULL, &a, wall_clock());
+	if (!why)
+		why = code_admit(&a, &open);
+	if (why)
+		say(FZN_ENTRY_INFO, "node/groups", "%02x%02x%02x%02x asked by a code to join group %02x%02x%02x%02x and is told: %s",
+		    a.card.host.owner[0], a.card.host.owner[1], a.card.host.owner[2], a.card.host.owner[3], a.group[0], a.group[1], a.group[2],
+		    a.group[3], why);
+	n = fzn_group_answer_make(&a, why, contact_id->sign, bytes, sizeof(bytes));
+	if (!n || !code_box_send(a.card.host.record + FZN_PREKEY_OFF_PREKEY, from, bytes, n))
+		say(FZN_ENTRY_WARNING, "node/groups", "the answer to somebody who asked by a group's code was not sent: they ask again");
+}
+
+/* AN ANSWER held against each group asked to join: the one it is of, as it then stands. */
+struct code_answer {
+	const uint8_t *plain;
+	size_t len;
+	int how;
+	fzn_group_join_t join;
+};
+
+static int code_answer_of(void *ctx, const fzn_group_join_t *j)
+{
+	struct code_answer *const w = ctx;
+	char why[FZN_GROUP_ANSWER_WHY_MAX + 1u];
+
+	if (j->state == FZN_GROUP_JOIN_REFUSED)
+		return 1;
+	w->how = fzn_group_answer_read(w->plain, w->len, contact_id->sign, fzn_contact_device_key(&j->code.card.host), contact_id->pubkey,
+	                               j->code.group, j->nonce, why);
+	if (!w->how)
+		return 1;
+	w->join = *j;
+	memcpy(w->join.why, why, sizeof(why));
+	return 0;
+}
+
+static void group_code_box(const uint8_t *plain, size_t len, const fzn_udp_addr_t *from)
+{
+	static struct code_answer w;
+
+	if (!node_groups.log.store || !node_apply.store)
+		return;
+	if (fzn_group_code_kind(plain, len) == 1) {
+		code_asked(plain, len, from);
+		return;
+	}
+	w.plain = plain;
+	w.len = len;
+	w.how = 0;
+	(void)fzn_group_join_each(node_apply.store, code_answer_of, &w);
+	if (!w.how) {
+		say(FZN_ENTRY_DEBUG, "node/groups", "an answer about a group's code that nobody here asked by is not believed");
+		return;
+	}
+	if (w.how == 1 && w.join.state == FZN_GROUP_JOIN_LET_IN)
+		return;
+	w.join.state = w.how == 1 ? FZN_GROUP_JOIN_LET_IN : FZN_GROUP_JOIN_REFUSED;
+	if (w.how == 1)
+		w.join.until = wall_clock() + JOIN_COMES_S;
+	if (!fzn_group_join_keep(node_apply.store, &w.join))
+		say(FZN_ENTRY_WARNING, "node/groups", "what a group's code was answered was not kept: it is asked by again");
+	say(FZN_ENTRY_NOTE, "node/groups", "group %02x%02x%02x%02x, asked to join by a code: %s", w.join.code.group[0], w.join.code.group[1],
+	    w.join.code.group[2], w.join.code.group[3], w.how == 1 ? "let in" : w.join.why);
+	join_said(w.how == 1 ? "let-in" : "refused", w.join.code.group);
+	join_soon();
+	news_round_due = 1;
+}
+
+/* ONE GROUP ASKED TO JOIN, looked at: what is to become of it into the tick's, as the walk
+ * changes nothing. */
+struct joins_tick {
+	int waiting; /* some are not over */
+	int over;    /* `at` is: in it, or unanswered */
+	fzn_group_join_t at;
+	fzn_group_t *g;
+	fzn_contact_device_t own;
+};
+
+static int join_tick_one(void *ctx, const fzn_group_join_t *j)
+{
+	struct joins_tick *const t = ctx;
+	static uint8_t card_bytes[FZN_CONTACT_CARD_MAX], bytes[FZN_GROUP_ASK_MAX];
+	static fzn_group_ask_t a;
+	const fzn_contact_card_t *const c = &j->code.card;
+	size_t n, k, len = 0, sent = 0;
+
+	if (j->state != FZN_GROUP_JOIN_REFUSED && member_here(j->code.group, t->g, &t->own)) {
+		t->at = *j;
+		t->over = 1;
+		return 0;
+	}
+	if (j->state == FZN_GROUP_JOIN_REFUSED)
+		return 1;
+	if (wall_clock() >= j->until) {
+		t->at = *j;
+		t->over = 2;
+		return 0;
+	}
+	t->waiting = 1;
+	/* ASKED BY AGAIN ALSO ONCE LET IN, until the group is here: somebody who left and asks is
+	 * answered "in" by a device that has not heard of their leaving yet, and is out a moment
+	 * later. To one it has in, the device says so again and does nothing. */
+	memset(&a, 0, sizeof(a));
+	memcpy(a.target, fzn_contact_device_key(&c->host), FZN_PUBKEY_LEN);
+	memcpy(a.group, j->code.group, FZN_GROUP_ID_LEN);
+	memcpy(a.secret, j->code.secret, sizeof(a.secret));
+	memcpy(a.nonce, j->nonce, sizeof(a.nonce));
+	a.expires_at = wall_clock() + 3600u;
+	/* A PHONE AT HOME says nowhere that it is reached, and need not: the answer comes back the
+	 * way the ask went, and it asks for the log itself. */
+	if (!own_card(&a.card, (const uint8_t *)j->self, j->self_len, FZN_UDP_DATAGRAM_MAX - FZN_BOX_OVERHEAD - FZN_GROUP_ASK_FIXED - 64u, 1,
+	              card_bytes, &n)
+	    || !(len = fzn_group_ask_make(&a, contact_id->sign, bytes, sizeof(bytes)))) {
+		say(FZN_ENTRY_WARNING, "node/groups", "no ask by a group's code could be made: this host is in no estate yet");
+		return 1;
+	}
+	for (k = 0; k <= c->n_seeds; k++) {
+		const char *const host = k == 0 ? c->host.address : c->seeds[k - 1u].address;
+		const uint16_t port = k == 0 ? c->host.port : c->seeds[k - 1u].port;
+		fzn_udp_addr_t to;
+
+		/* ITS FIRST SEED is often where the card itself says it is. */
+		if (k && port == c->host.port && strcmp(host, c->host.address) == 0)
+			continue;
+		if (port && fzn_udp_resolve(contact_family, host, port, &to) == FZN_UDP_OK
+		    && code_box_send(c->host.record + FZN_PREKEY_OFF_PREKEY, &to, bytes, len))
+			sent++;
+	}
+	say(FZN_ENTRY_DEBUG, "node/groups", "group %02x%02x%02x%02x asked for by its code, in %zu datagram(s)", a.group[0], a.group[1],
+	    a.group[2], a.group[3], sent);
+	return 1;
+}
+
+/* THE GROUPS ASKED TO JOIN: asked by their codes again, those this user is in now let go of, and
+ * those nobody answered about said. */
+static void group_code_tick(void)
+{
+	/* 7 MiB: allocated at the first call, not static (sec 1826). */
+	static fzn_group_t *g_room;
+	static struct joins_tick t;
+	const uint64_t now = mono_ms();
+
+	if (now < join_next_ms || !contact_id || !node_apply.store || !node_groups.log.store || !contact_rng_ops)
+		return;
+	join_next_ms = now + JOIN_ASK_MS;
+	do {
+		t.waiting = t.over = 0;
+		if (!(t.g = group_room(&g_room)) || !fzn_group_join_each(node_apply.store, join_tick_one, &t))
+			return;
+		if (t.over == 1 && !fzn_group_join_drop(node_apply.store, t.at.code.group))
+			return;
+		if (t.over == 2) {
+			(void)snprintf(t.at.why, sizeof(t.at.why), "%s",
+			               t.at.state == FZN_GROUP_JOIN_ASKING
+			                       ? "the device that made the code did not answer before it ran out: ask for a new one"
+			                       : "you were let in, and the group never came: ask whoever gave you the code");
+			t.at.state = FZN_GROUP_JOIN_REFUSED;
+			if (!fzn_group_join_keep(node_apply.store, &t.at))
+				return;
+		}
+		if (t.over) {
+			say(FZN_ENTRY_NOTE, "node/groups", "group %02x%02x%02x%02x, asked to join by a code: %s", t.at.code.group[0],
+			    t.at.code.group[1], t.at.code.group[2], t.at.code.group[3], t.over == 1 ? "in it" : t.at.why);
+			join_said(t.over == 1 ? "in" : "refused", t.at.code.group);
+		}
+	} while (t.over);
+	if (t.waiting && join_asks < JOIN_ASK_SOON_N) {
+		join_asks++;
+		join_next_ms = now + JOIN_ASK_SOON_MS;
+		/* LET IN, and the log not here: asked for again, as the round after the answer may have
+		 * met the device before it had written the act. */
+		news_round_due = 1;
+	}
+}
+
+/* THE CODE OPEN HERE for group `id` put to the caller, its text made from this host's card of now. */
+static const char *group_code_put(int fd, const uint8_t id[FZN_GROUP_ID_LEN])
+{
+	static uint8_t card_bytes[FZN_CONTACT_CARD_MAX], row[64u + FZN_GROUP_CODE_TEXT_MAX], out[72u + FZN_GROUP_CODE_TEXT_MAX];
+	static char text[FZN_GROUP_CODE_TEXT_MAX];
+	static fzn_group_code_t c;
+	char name[FZN_CONTACT_NAME_MAX + 1u];
+	fzn_group_code_open_t open;
+	uint32_t row_len = 0, wrote = 0;
+	size_t n = 0, text_len = 0;
+
+	memset(&open, 0, sizeof(open));
+	memset(&c, 0, sizeof(c));
+	if (fzn_group_code_get(node_apply.store, id, &open) && wall_clock() < open.expires_at) {
+		if (!own_card(&c.card, NULL, 0, CODE_CARD_MAX, 0, card_bytes, &n))
+			return "this device says nowhere that others can reach it, so nobody could ask it: make the code on one that does";
+		memcpy(c.group, id, FZN_GROUP_ID_LEN);
+		memcpy(c.secret, open.secret, sizeof(c.secret));
+		c.expires_at = open.expires_at;
+		if (fzn_node_group_name(node_apply.store, id, name, &c.name_len) == FZN_CONTACT_OK && c.name_len <= FZN_GROUP_NAME_MAX)
+			memcpy(c.name, name, c.name_len);
+		else
+			c.name_len = 0;
+		if (!(text_len = fzn_group_code_text(&c, text, sizeof(text))))
+			return "no code could be written";
+	}
+	if (fzn_contacts_local_group_code_row_build(row, sizeof(row), id, text_len ? open.expires_at : 0u, open.used, (const uint8_t *)text,
+	                                            (uint32_t)text_len, &row_len)
+	            != SITU_OK
+	    || fzn_contacts_local_message_build_group_code_row(out, sizeof(out), (uint8_t)FZN_CMD_CONTACTS, row, row_len, &wrote) != SITU_OK)
+		return "no code could be written";
+	(void)local_put(&fd, out, wrote);
+	return NULL;
+}
+
+static const char *group_code_ask(int fd, const uint8_t id[FZN_GROUP_ID_LEN], unsigned days)
+{
+	/* 7 MiB: allocated at the first call, not static (sec 1826). */
+	static fzn_group_t *g_room;
+	static fzn_contact_device_t own;
+	static fzn_contact_card_t card;
+	static uint8_t card_bytes[FZN_CONTACT_CARD_MAX];
+	fzn_group_t *const g = group_room(&g_room);
+	fzn_group_code_open_t open;
+	size_t n = 0;
+
+	if (!member_here(id, g, &own))
+		return "no such group here";
+	if (!fzn_group_is_admin(g, own.owner))
+		return "only somebody in charge of the group lets people in";
+	if (days) {
+		if (!own_card(&card, NULL, 0, CODE_CARD_MAX, 0, card_bytes, &n))
+			return "this device says nowhere that others can reach it, so nobody could ask it: make the code on one that does";
+		memset(&open, 0, sizeof(open));
+		if (!contact_rng_ops->fill(contact_rng_ops->ctx, open.secret, sizeof(open.secret)))
+			return "no code could be drawn";
+		open.made_at = wall_clock();
+		open.expires_at = open.made_at + days * 86400u;
+		if (!fzn_group_code_keep(node_apply.store, id, &open))
+			return "the code could not be kept";
+		say(FZN_ENTRY_NOTE, "node/groups", "a code made that lets people into group %02x%02x%02x%02x for %u day(s), in place of any before",
+		    id[0], id[1], id[2], id[3], days);
+	}
+	return group_code_put(fd, id);
+}
+
+/* `state` is the message's: 0 looked at, 4 in it already, 5 past its end, else the join's. */
+static int group_join_row_put(int fd, const fzn_group_join_t *j, uint8_t state)
+{
+	static uint8_t row[400u], out[410u];
+	uint32_t row_len = 0, wrote = 0;
+
+	return fzn_contacts_local_group_join_row_build(row, sizeof(row), j->code.group, state, j->until, (const uint8_t *)j->code.name,
+	                                               (uint32_t)j->code.name_len, (const uint8_t *)j->code.card.name,
+	                                               (uint32_t)j->code.card.name_len, j->code.card.host.owner, (const uint8_t *)j->why,
+	                                               (uint32_t)strlen(j->why), &row_len)
+	               != SITU_OK
+	       || fzn_contacts_local_message_build_group_join_row(out, sizeof(out), (uint8_t)FZN_CMD_CONTACTS, row, row_len, &wrote) != SITU_OK
+	       || local_put(&fd, out, wrote);
+}
+
+/* A CODE SOMEBODY WAS GIVEN, looked at, or with `ask` asked by: NULL, or why not. */
+static const char *group_join_given(int fd, int ask, const char *self, size_t self_len, const char *text, size_t len)
+{
+	/* 7 MiB: allocated at the first call, not static (sec 1826). */
+	static fzn_group_t *g_room;
+	static fzn_contact_device_t own;
+	static fzn_group_join_t j, before;
+	static uint8_t card_bytes[FZN_CONTACT_CARD_MAX];
+	static fzn_contact_card_t card;
+	fzn_group_t *const g = group_room(&g_room);
+	const uint64_t now = wall_clock();
+	const char *why;
+	size_t n = 0;
+	int held;
+
+	memset(&j, 0, sizeof(j));
+	if (!fzn_group_code_from_text(text, len, &j.code))
+		return "that is not a group's code, or not all of it";
+	/* ITS CARD HOLDS, or the code was changed on its way. */
+	if (!node_apply.capability
+	    || fzn_contact_card_verify_worded(&j.code.card, contact_id->sign, node_apply.capability, now) != FZN_CONTACT_CARD_OK)
+		return "that code does not hold: ask for it again";
+	j.until = j.code.expires_at;
+	if (member_here(j.code.group, g, &own)) {
+		if (ask)
+			return "you are in that group already";
+		(void)group_join_row_put(fd, &j, 4u);
+		return NULL;
+	}
+	if (now >= j.code.expires_at) {
+		if (ask)
+			return "that code has run out: ask for a new one";
+		(void)group_join_row_put(fd, &j, 5u);
+		return NULL;
+	}
+	held = fzn_group_join_get(node_apply.store, j.code.group, &before);
+	if (!ask) {
+		(void)group_join_row_put(fd, held ? &before : &j, held && before.state != FZN_GROUP_JOIN_REFUSED ? (uint8_t)before.state : 0u);
+		return NULL;
+	}
+	if (!name_word.read_ms)
+		(void)name_word_read();
+	if (!self_len && !name_word.name_len)
+		return "say what you call yourself: the people in the group read it";
+	if (self_len && !fzn_contact_name_ok(self, self_len))
+		return fzn_contact_err_str(FZN_CONTACT_ERR_NAME);
+	if (!own_card(&card, (const uint8_t *)self, self_len, FZN_CONTACT_CARD_MAX, 1, card_bytes, &n))
+		return "this device is in no estate yet, and so nobody's to join by";
+	/* THE NAME GIVEN IS ONE'S OWN from now on, for every group: they would read a key otherwise. */
+	if (self_len && !name_word.name_len && (why = name_choose((const uint8_t *)self, self_len)) != NULL)
+		return why;
+	j.state = FZN_GROUP_JOIN_ASKING;
+	j.asked_at = now;
+	memcpy(j.self, self_len ? self : name_word.name, self_len ? self_len : name_word.name_len);
+	j.self_len = self_len ? self_len : name_word.name_len;
+	if (!contact_rng_ops->fill(contact_rng_ops->ctx, j.nonce, sizeof(j.nonce)) || !fzn_group_join_keep(node_apply.store, &j))
+		return "the asking could not be kept";
+	say(FZN_ENTRY_NOTE, "node/groups", "group %02x%02x%02x%02x is asked to join by a code, of host %02x%02x%02x%02x", j.code.group[0],
+	    j.code.group[1], j.code.group[2], j.code.group[3], fzn_contact_device_key(&j.code.card.host)[0],
+	    fzn_contact_device_key(&j.code.card.host)[1], fzn_contact_device_key(&j.code.card.host)[2],
+	    fzn_contact_device_key(&j.code.card.host)[3]);
+	join_soon();
+	(void)group_join_row_put(fd, &j, (uint8_t)j.state);
+	return NULL;
+}
+
+static int group_joins_one(void *ctx, const fzn_group_join_t *j)
+{
+	return group_join_row_put(*(const int *)ctx, j, (uint8_t)j->state);
+}
+
+/* A GROUP'S CODE IN BINARY: made, read, taken back; and the groups asked to join by one. */
+static int local_group_codes(int fd, const uint8_t *msg, size_t len)
+{
+	const char *why = NULL;
+	situ_msg_t m;
+	situ_view_t v, b;
+	fzn_group_code_open_t open;
+
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (len > UINT32_MAX || fzn_contacts_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_contacts_local_message_validate(v) != SITU_OK)
+		return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a request about a group's code"), 0;
+	if (!contact_id || !contact_rng_ops || !node_groups.log.store || !node_apply.store)
+		return local_binary_status(fd, FZN_STATUS_UNSUPPORTED, "this node keeps no groups"), 0;
+	switch (fzn_contacts_local_message_op_get(v)) {
+	case FZN_CONTACTS_LOCAL_OP_GROUP_CODE:
+		if (fzn_contacts_local_message_body_group_code_view(v, &b) != SITU_OK)
+			break;
+		why = group_code_ask(fd, fzn_contacts_local_group_code_ask_group_ptr(b), fzn_contacts_local_group_code_ask_days_get(b));
+		return local_binary_status(fd, why ? FZN_STATUS_ERROR : FZN_STATUS_OK, why ? why : ""), 0;
+	case FZN_CONTACTS_LOCAL_OP_GROUP_CODE_END:
+		if (fzn_contacts_local_message_body_group_code_end_view(v, &b) != SITU_OK)
+			break;
+		if (!fzn_group_code_get(node_apply.store, fzn_contacts_local_keyed_key_ptr(b), &open))
+			why = "no code of that group's is open on this device";
+		else if (!fzn_group_code_end(node_apply.store, fzn_contacts_local_keyed_key_ptr(b)))
+			why = "the code could not be taken back";
+		else
+			say(FZN_ENTRY_NOTE, "node/groups", "a group's code taken back: nobody more is let in by it");
+		return local_binary_status(fd, why ? FZN_STATUS_ERROR : FZN_STATUS_OK, why ? why : ""), 0;
+	case FZN_CONTACTS_LOCAL_OP_GROUP_JOIN:
+		if (fzn_contacts_local_message_body_group_join_view(v, &b) != SITU_OK)
+			break;
+		why = group_join_given(fd, fzn_contacts_local_group_join_ask_get(b), (const char *)fzn_contacts_local_group_join_self_ptr(b),
+		                       fzn_contacts_local_group_join_self_len_get(b), (const char *)fzn_contacts_local_group_join_text_ptr(b),
+		                       fzn_contacts_local_group_join_text_len_get(b));
+		return local_binary_status(fd, why ? FZN_STATUS_ERROR : FZN_STATUS_OK, why ? why : ""), 0;
+	case FZN_CONTACTS_LOCAL_OP_GROUP_JOINS:
+		if (!fzn_group_join_each(node_apply.store, group_joins_one, &fd))
+			why = "the groups asked to join would not list";
+		return local_binary_status(fd, why ? FZN_STATUS_ERROR : FZN_STATUS_OK, why ? why : ""), 0;
+	case FZN_CONTACTS_LOCAL_OP_GROUP_JOIN_END:
+		if (fzn_contacts_local_message_body_group_join_end_view(v, &b) != SITU_OK)
+			break;
+		if (!fzn_group_join_drop(node_apply.store, fzn_contacts_local_keyed_key_ptr(b)))
+			why = "no such group is asked to join";
+		else
+			join_said("ended", fzn_contacts_local_keyed_key_ptr(b));
+		return local_binary_status(fd, why ? FZN_STATUS_ERROR : FZN_STATUS_OK, why ? why : ""), 0;
+	default:
+		break;
+	}
+	return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a request about a group's code"), 0;
+}
+
 static int name_row_put(int fd, const uint8_t key[FZN_PUBKEY_LEN], const char *name, size_t len)
 {
 	uint8_t row[FZN_PUBKEY_LEN + 1u + FZN_PERSON_NAME_LEN_MAX], out[2u + sizeof(row)];
@@ -49823,6 +50459,9 @@ static int local_contacts(int fd, fzn_origin_t origin, const uint8_t *msg, size_
 		return local_pictures(fd, msg, len);
 	if (len >= 2u && msg[1] >= FZN_CONTACTS_LOCAL_OP_NAMES && msg[1] <= FZN_CONTACTS_LOCAL_OP_NAME_SET)
 		return local_names(fd, msg, len);
+	/* A GROUP JOINED BY A CODE, sec 2270. */
+	if (len >= 2u && msg[1] >= FZN_CONTACTS_LOCAL_OP_GROUP_CODE && msg[1] <= FZN_CONTACTS_LOCAL_OP_GROUP_JOIN_END)
+		return local_group_codes(fd, msg, len);
 	(void)fzn_node_contacts_binary(running_admin, msg, len, local_put, &fd);
 	return 0;
 }
@@ -81201,6 +81840,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			LOOP_TIMED("stages_tick", stages_tick());
 			LOOP_TIMED("sealed_tick", sealed_tick());
 			LOOP_TIMED("invite_tick", invite_tick());
+			LOOP_TIMED("group_code_tick", group_code_tick());
 			{
 				static int kept_read;
 

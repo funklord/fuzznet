@@ -8,6 +8,7 @@
  */
 
 #include "../group_view.h"
+#include "../group_code_view.h"
 #include "../contrast.h"
 #include "shot.h"
 #include "picture_node.h"
@@ -592,6 +593,27 @@ int main(int argc, char **argv)
 			              && pictures.at(family).isEmpty() && w.status() == "family has no picture now.",
 			      "the group's picture was not taken away");
 			pictures.refuses = false;
+
+			/* PEOPLE LET IN BY A CODE, sec 2270: an admin's to offer. */
+			{
+				QPushButton *let = nullptr;
+				char were[sizeof members];
+
+				for (QPushButton *b : w.findChildren<QPushButton *>())
+					let = b->text() == "Let people join by a code..." ? b : let;
+				CHECK(let && let->isVisible() && !w.code_panel()->isVisible(), "an admin is not offered a code to let people in by");
+				if (let)
+					let->click();
+				CHECK(w.code_panel()->isVisible() && w.code_panel()->group() == family && w.refresh() && w.code_panel()->isVisible(),
+				      "the code is not shown, or a refresh put it away");
+				CHECK(picture_until([&]() { return w.code_panel()->status().contains("too old"); }),
+				      "a node of before is not said to be one");
+				memcpy(were, members, sizeof were);
+				snprintf(members, sizeof members, "3 0 " SELF " *bob carol");
+				CHECK(w.refresh() && !w.code_panel()->isVisible() && let && !let->isVisible(), "one in charge of nothing is offered a code");
+				memcpy(members, were, sizeof members);
+				(void)w.refresh();
+			}
 
 			/* A MEMBER WHO IS NO CONTACT ASKED TO BE ONE, sec 2266. */
 			QPushButton *offer = nullptr, *send = nullptr;

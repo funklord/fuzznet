@@ -2538,6 +2538,47 @@ static void rest_contact8(struct bscript8 *b, size_t i, uint8_t op, const uint8_
 	framed8(b, i, m, body_len + 2u);
 }
 
+/* A GROUP JOINED BY A CODE, sec 2270. */
+static void test_group_codes_in_binary(void)
+{
+	static struct bscript8 b;
+	static const uint8_t group[32] = { 0xa1 }, owner[32] = { 0xd0 };
+	static fzn_rpc_group_code_t code;
+	static fzn_rpc_group_join_t joins[1], one;
+	static uint8_t row[400];
+	uint32_t row_len = 0;
+	size_t n = 7;
+
+	memset(&b, 0, sizeof(b));
+	if (fzn_contacts_local_group_code_row_build(row, sizeof(row), group, 9000u, 3u, (const uint8_t *)"FZG1:AB", 7u, &row_len) == SITU_OK)
+		rest_contact8(&b, 0, FZN_CONTACTS_LOCAL_OP_GROUP_CODE_ROW, row, row_len);
+	status8(&b, 0, FZN_STATUS_OK, NULL);
+	status8(&b, 1, FZN_STATUS_OK, NULL);
+	if (fzn_contacts_local_group_join_row_build(row, sizeof(row), group, 1u, 9000u, (const uint8_t *)"kin", 3u, (const uint8_t *)"A\033a", 3u,
+	                                            owner, (const uint8_t *)"", 0u, &row_len) == SITU_OK) {
+		rest_contact8(&b, 2, FZN_CONTACTS_LOCAL_OP_GROUP_JOIN_ROW, row, row_len);
+		rest_contact8(&b, 3, FZN_CONTACTS_LOCAL_OP_GROUP_JOIN_ROW, row, row_len);
+		rest_contact8(&b, 3, FZN_CONTACTS_LOCAL_OP_GROUP_JOIN_ROW, row, row_len);
+	}
+	status8(&b, 2, FZN_STATUS_OK, NULL);
+	status8(&b, 3, FZN_STATUS_OK, NULL);
+	status8(&b, 4, FZN_STATUS_ERROR, "no such group is asked to join");
+	status8(&b, 5, FZN_STATUS_MALFORMED, "not a channel's asking");
+	bon8(&c, &b);
+	CHECK(fzn_rpc_group_code(&c, group, 7u, &code) == FZN_RPC_OK && code.expires_at == 9000u && code.used == 3u && !strcmp(code.text, "FZG1:AB")
+	              && b.asked_len[0] == 35u && b.asked[0][1] == 0xa2 && !memcmp(b.asked[0] + 2, group, 32) && b.asked[0][34] == 7u,
+	      "a group's code was not asked for, or not read");
+	CHECK(fzn_rpc_group_code_end(&c, group) == FZN_RPC_OK && b.asked_len[1] == 34u && b.asked[1][1] == 0xa4, "or not taken back");
+	CHECK(fzn_rpc_group_join(&c, "FZG1:AB", 7, 1, "Bob", 3, &one) == FZN_RPC_OK && !memcmp(one.group, group, 32)
+	              && !memcmp(one.owner, owner, 32) && one.state == FZN_RPC_GROUP_JOIN_ASKING && !strcmp(one.name, "kin") && !one.by[0]
+	              && b.asked_len[2] == 16u && !memcmp(b.asked[2], "\x0b\xa5\1\3Bob\0\7FZG1:AB", 16),
+	      "a code given was not asked by, or a name no screen should show was shown");
+	CHECK(fzn_rpc_group_join_list(&c, joins, 1, &n) == FZN_RPC_OK && n == 2u, "the groups asked to join were not all counted");
+	CHECK(fzn_rpc_group_join_end(&c, group) != FZN_RPC_OK, "a refusal passed for a yes");
+	CHECK(fzn_rpc_group_code(&c, group, 0u, &code) == FZN_RPC_ERR_UNKNOWN_MSG_TYPE, "a node of before was taken to have answered");
+	CHECK(fzn_rpc_group_join(&c, "FZG1:AB", 7, 1, "@b", 2, &one) == FZN_RPC_ERR_INVALID_PEER_NAME && b.at == 6u, "what is no name was sent");
+}
+
 /* WHAT PEOPLE CALL THEMSELVES, sec 2267. */
 static void test_names_in_binary(void)
 {
@@ -10238,6 +10279,7 @@ int main(void)
 	test_rest_contacts_in_binary();
 	test_a_member_asked_in_binary();
 	test_names_in_binary();
+	test_group_codes_in_binary();
 	test_rule_evaluated_by();
 	test_rest_files_in_binary();
 	test_export_whole_in_parts();

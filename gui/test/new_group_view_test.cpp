@@ -9,6 +9,7 @@
  * with a space typed and kept (sec 2017).
  */
 #include "../new_group_view.h"
+#include "../group_join_view.h"
 #include "shot.h"
 
 #include <QApplication>
@@ -68,6 +69,16 @@ int main(int argc, char **argv)
 		v.on_notice([&told](const QString &line) { told << line; });
 		v.on_open([&opened](const QString &to) { opened = to; });
 		CHECK(v.step() == 1 && v.title() == "New group", "a new form did not start at the name");
+		/* OR ONE JOINED BY A CODE, sec 2270. */
+		for (QPushButton *b : v.findChildren<QPushButton *>())
+			if (b->text() == "Join one by a code...") {
+				const bool before = v.join_panel()->isVisibleTo(&v);
+				b->click();
+				CHECK(!before && v.join_panel()->isVisibleTo(&v) && b->text() == "Put the code away",
+				      "joining a group by a code is not offered with making one");
+				b->click();
+			}
+		CHECK(!v.join_panel()->isVisibleTo(&v), "the code is not put away");
 		CHECK(!v.create("  ") && !asked[0] && v.status() == "Name the group.", "a group of no name was asked for");
 		/* NO NAME IS BOTH, sec 1513. */
 		CHECK(!v.create("bob") && !asked[0] && v.status() == "A contact is already called bob; name the group otherwise.",

@@ -1,0 +1,322 @@
+# situ wire signature v4
+# schema: group_code_record.situ
+#
+# What the bytes mean, and nothing about what they cost. Committed and
+# checked so that a change here is a change somebody reviews.
+#
+# One line per member: where it starts, how wide it is, and every
+# constraint a sender has to satisfy or a receiver may rely on.
+# Positions are byte offsets, or byte:bit off a boundary; `~` marks one
+# the data decides rather than the schema.
+#
+# A construct whose contract is a list rather than an extent -- a
+# variant's arms, a tlv region's grammar, an indexed region's offset
+# table, the bytes a tag covers -- states it on `name what: value`
+# lines below the members, one line per entry so that a diff names the
+# entry that moved.
+
+endian big
+target buffer
+
+enum group_verdict : u8 unknown=error
+  in=1 refused=2
+
+enum group_join_state : u8 unknown=error
+  asking=1 let_in=2 refused=3
+
+struct fzn_contact_act_listed size=4..1027
+  @0x0000   2         u16        len  big min=2 max=1025
+  @0x0002   1         u8         spine  max=1
+  @0x0003   1..1024   u8         bytes  sized-by=len-1
+
+struct fzn_contact_card size=78..66677
+  @0x0000   1         u8         version  must_eq=1
+  @0x0001   1         u8         tag  must_eq=148
+  @0x0002   2         u16        host_len  big
+  @0x0004   0..65535  u8         host  sized-by=host_len holds=fzn_contact_device
+  ~         1         u8         seed_count  max=4
+  ~         0..1032   fzn_contact_card_seed seeds  sized-by=seed_count
+  ~         1         u8         name_len  max=32
+  ~         0..32     u8         name  sized-by=name_len
+  ~         8         u64        expires_at  big
+  ~         64        u8         sig  big
+
+struct fzn_contact_card_seed size=6..258
+  @0x0000   1         u8         address_len  min=1 max=253
+  @0x0001   1..253    u8         address  sized-by=address_len chars="\x2D.0-:A-Za-z"
+  ~         2         u16        port  big min=1
+  ~         1         u8         transport
+  ~         1         u8         metric
+
+struct fzn_contact_device size=175..1860
+  @0x0000   1         u8         version  must_eq=1
+  @0x0001   32        u8         owner  big
+  @0x0021   138       u8         record  big
+  @0x00ab   1         u8         address_len  max=253
+  @0x00ac   0..253    u8         address  sized-by=address_len
+  ~         2         u16        port  big
+  ~         1         u8         hop_count  max=8
+  ~         0..1432   u8         hops  sized-by=hop_count*179
+
+struct fzn_contact_devices_act_entries size=8..261893
+  @0x0000   1         u8         version  must_eq=11
+  @0x0001   1         u8         type  must_eq=56
+  @0x0002   4         u32        from  big
+  @0x0006   1         u8         count
+  @0x0007   1         u8         more  max=1
+  @0x0008   0..261885 fzn_contact_act_listed entries  sized-by=count
+
+struct fzn_contact_devices_acts size=38
+  @0x0000   1         u8         version  must_eq=11
+  @0x0001   1         u8         type  must_eq=55
+  @0x0002   32        u8         key  big
+  @0x0022   4         u32        from  big
+
+struct fzn_contact_devices_estate size=6
+  @0x0000   1         u8         version  must_eq=11
+  @0x0001   1         u8         type  must_eq=59
+  @0x0002   4         u32        from  big
+
+struct fzn_contact_devices_group_line_told size=92..604
+  @0x0000   1         u8         version  must_eq=11
+  @0x0001   1         u8         type  must_eq=79
+  @0x0002   32        u8         device  big
+  @0x0022   32        u8         group  big
+  @0x0042   16        u8         id  big
+  @0x0052   8         u64        stime  big
+  @0x005a   2         u16        text_len  big max=512
+  @0x005c   0..512    u8         text  sized-by=text_len
+
+struct fzn_contact_devices_items size=9..758379
+  @0x0000   1         u8         version  must_eq=11
+  @0x0001   1         u8         type  must_eq=60
+  @0x0002   4         u32        from  big
+  @0x0006   1         u8         count
+  @0x0007   1         u8         more  max=1
+  @0x0008   1         u8         k  min=1
+  @0x0009   0..758370 fzn_contact_estate_listed items  sized-by=count
+
+struct fzn_contact_devices_kept_estate size=6
+  @0x0000   1         u8         version  must_eq=11
+  @0x0001   1         u8         type  must_eq=53
+  @0x0002   4         u32        from  big
+
+struct fzn_contact_devices_kept_rows size=8..436568
+  @0x0000   1         u8         version  must_eq=11
+  @0x0001   1         u8         type  must_eq=54
+  @0x0002   4         u32        from  big
+  @0x0006   1         u8         count
+  @0x0007   1         u8         more  max=1
+  @0x0008   0..436560 fzn_contact_estate_row rows  sized-by=count
+
+struct fzn_contact_devices_level size=3
+  @0x0000   1         u8         version  must_eq=11
+  @0x0001   1         u8         type  must_eq=85
+  @0x0002   1         u8         level
+
+struct fzn_contact_devices_level_ask size=3
+  @0x0000   1         u8         version  must_eq=11
+  @0x0001   1         u8         type  must_eq=84
+  @0x0002   1         u8         level
+
+struct fzn_contact_devices_line_disown size=50
+  @0x0000   1         u8         version  must_eq=11
+  @0x0001   1         u8         type  must_eq=80
+  @0x0002   32        u8         group  big
+  @0x0022   16        u8         id  big
+
+struct fzn_contact_devices_line_disowned size=19
+  @0x0000   1         u8         version  must_eq=11
+  @0x0001   1         u8         type  must_eq=81
+  @0x0002   16        u8         id  big
+  @0x0012   1         u8         outcome  max=3
+
+struct fzn_contact_devices_line_seen size=4..704
+  @0x0000   1         u8         version  must_eq=11
+  @0x0001   1         u8         type  must_eq=77
+  @0x0002   2         u16        record_len  big max=700
+  @0x0004   0..700    u8         record  sized-by=record_len
+
+struct fzn_contact_devices_line_show size=5..704
+  @0x0000   1         u8         version  must_eq=11
+  @0x0001   1         u8         type  must_eq=76
+  @0x0002   2         u16        record_len  big min=1 max=700
+  @0x0004   1..700    u8         record  sized-by=record_len
+
+struct fzn_contact_devices_line_taken size=19
+  @0x0000   1         u8         version  must_eq=11
+  @0x0001   1         u8         type  must_eq=75
+  @0x0002   16        u8         id  big
+  @0x0012   1         u8         outcome  max=3
+
+struct fzn_contact_devices_line_told size=60..572
+  @0x0000   1         u8         version  must_eq=11
+  @0x0001   1         u8         type  must_eq=74
+  @0x0002   32        u8         device  big
+  @0x0022   16        u8         id  big
+  @0x0032   8         u64        stime  big
+  @0x003a   2         u16        text_len  big max=512
+  @0x003c   0..512    u8         text  sized-by=text_len
+
+struct fzn_contact_devices_line_unheld size=34
+  @0x0000   1         u8         version  must_eq=11
+  @0x0001   1         u8         type  must_eq=78
+  @0x0002   32        u8         id  big
+
+struct fzn_contact_devices_list size=5..16711940
+  @0x0000   1         u8         version  must_eq=11
+  @0x0001   1         u8         type  must_eq=32
+  @0x0002   1         u8         from
+  @0x0003   1         u8         count
+  @0x0004   1         u8         more  max=1
+  @0x0005   0..16711935 fzn_contact_devices_listed entries  sized-by=count
+
+struct fzn_contact_devices_list_in size=12..16711947
+  @0x0000   1         u8         version  must_eq=11
+  @0x0001   1         u8         type  must_eq=83
+  @0x0002   4         u32        from  big
+  @0x0006   4         u32        total  big
+  @0x000a   1         u8         count
+  @0x000b   1         u8         more  max=1
+  @0x000c   0..16711935 fzn_contact_devices_listed entries  sized-by=count
+
+struct fzn_contact_devices_listed size=2..65537
+  @0x0000   2         u16        len  big
+  @0x0002   0..65535  u8         entry  sized-by=len
+
+struct fzn_contact_devices_news size=2
+  @0x0000   1         u8         version  must_eq=11
+  @0x0001   1         u8         type  must_eq=72
+
+struct fzn_contact_devices_offer size=2..1862
+  @0x0000   1         u8         version  must_eq=11
+  @0x0001   1         u8         type  must_eq=29
+  @0x0002   0..1860   u8         entry  sized-by=remaining
+
+struct fzn_contact_devices_picture size=43..49195
+  @0x0000   1         u8         version  must_eq=11
+  @0x0001   1         u8         type  must_eq=87
+  @0x0002   1         u8         state  max=3
+  @0x0003   8         u64        at  big
+  @0x000b   32        u8         hash  big
+  @0x002b   0..49152  u8         bytes  sized-by=remaining
+
+struct fzn_contact_devices_picture_ask size=34
+  @0x0000   1         u8         version  must_eq=11
+  @0x0001   1         u8         type  must_eq=86
+  @0x0002   32        u8         have  big
+
+struct fzn_contact_devices_picture_news size=42
+  @0x0000   1         u8         version  must_eq=11
+  @0x0001   1         u8         type  must_eq=88
+  @0x0002   8         u64        at  big
+  @0x000a   32        u8         hash  big
+
+struct fzn_contact_devices_query size=4
+  @0x0000   1         u8         version  must_eq=11
+  @0x0001   1         u8         type  must_eq=31
+  @0x0002   1         u8         from
+  @0x0003   1         u8         whose  max=1
+
+struct fzn_contact_devices_query_in size=25..2057
+  @0x0000   1         u8         version  must_eq=11
+  @0x0001   1         u8         type  must_eq=82
+  @0x0002   1         u8         whose  max=1
+  @0x0003   4         u32        from  big
+  @0x0007   2         u16        buckets  big min=1 max=128
+  @0x0009   16..2048  fzn_contact_devices_sum sums  big sized-by=buckets
+
+struct fzn_contact_devices_records size=8..61718
+  @0x0000   1         u8         version  must_eq=11
+  @0x0001   1         u8         type  must_eq=58
+  @0x0002   4         u32        from  big
+  @0x0006   1         u8         count
+  @0x0007   1         u8         more  max=1
+  @0x0008   0..61710  u8         records  sized-by=count*242
+
+struct fzn_contact_devices_revoked size=6
+  @0x0000   1         u8         version  must_eq=11
+  @0x0001   1         u8         type  must_eq=57
+  @0x0002   4         u32        from  big
+
+struct fzn_contact_devices_sum size=16
+  @0x0000   16        u8         bytes  big
+
+struct fzn_contact_devices_taken size=3
+  @0x0000   1         u8         version  must_eq=11
+  @0x0001   1         u8         type  must_eq=30
+  @0x0002   1         u8         taken  max=1
+
+struct fzn_contact_devices_told size=2..1538
+  @0x0000   1         u8         version  must_eq=11
+  @0x0001   1         u8         type  must_eq=73
+  @0x0002   0..1536   u8         record  sized-by=remaining
+
+struct fzn_contact_estate_item size=5..2972
+  @0x0000   1         u8         kind  min=1 max=4
+  @0x0001   2         u16        record_len  big min=1 max=1536
+  @0x0003   1..1536   u8         record  sized-by=record_len
+  ~         1         u8         hop_count  max=8
+  ~         0..1432   u8         hops  sized-by=hop_count*179
+
+struct fzn_contact_estate_listed size=7..2974
+  @0x0000   2         u16        len  big
+  @0x0002   5..2972   fzn_contact_estate_item item  big
+
+struct fzn_contact_estate_row size=36..1712
+  @0x0000   2         u16        len  big min=34 max=1710
+  @0x0002   32        u8         owner  big
+  @0x0022   2..1678   u8         rest  big sized-by=len-32
+
+struct fzn_group_answer size=148..348
+  @0x0000   1         u8         version  must_eq=1
+  @0x0001   1         u8         tag  must_eq=159
+  @0x0002   32        u8         target  big
+  @0x0022   32        u8         group  big
+  @0x0042   16        u8         nonce  big
+  @0x0052   1         group_verdict verdict
+  @0x0053   1         u8         why_len  max=200
+  @0x0054   0..200    u8         why  sized-by=why_len
+  ~         64        u8         sig  big
+
+struct fzn_group_ask size=172..65707
+  @0x0000   1         u8         version  must_eq=1
+  @0x0001   1         u8         tag  must_eq=158
+  @0x0002   32        u8         target  big
+  @0x0022   32        u8         group  big
+  @0x0042   16        u8         secret  big
+  @0x0052   16        u8         nonce  big
+  @0x0062   8         u64        expires_at  big
+  @0x006a   2         u16        card_len  big
+  @0x006c   0..65535  u8         card  sized-by=card_len holds=fzn_contact_card
+  ~         64        u8         sig  big
+
+struct fzn_group_code size=60..65627
+  @0x0000   1         u8         version  must_eq=1
+  @0x0001   32        u8         group  big
+  @0x0021   16        u8         secret  big
+  @0x0031   8         u64        expires_at  big
+  @0x0039   1         u8         name_len  max=32
+  @0x003a   0..32     u8         name  sized-by=name_len
+  ~         2         u16        card_len  big
+  ~         0..65535  u8         card  sized-by=card_len holds=fzn_contact_card
+
+struct fzn_group_code_row size=37
+  @0x0000   1         u8         version  must_eq=1
+  @0x0001   16        u8         secret  big
+  @0x0011   8         u64        made_at  big
+  @0x0019   8         u64        expires_at  big
+  @0x0021   4         u32        used  big
+
+struct fzn_group_join_row size=38..65805
+  @0x0000   1         u8         version  must_eq=1
+  @0x0001   1         group_join_state state
+  @0x0002   8         u64        asked_at  big
+  @0x000a   8         u64        until  big
+  @0x0012   16        u8         nonce  big
+  @0x0022   1         u8         self_len  max=32
+  @0x0023   0..32     u8         self  sized-by=self_len
+  ~         1         u8         why_len  max=200
+  ~         0..200    u8         why  sized-by=why_len
+  ~         2         u16        code_len  big
+  ~         0..65535  u8         code  sized-by=code_len holds=fzn_group_code

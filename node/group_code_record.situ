@@ -1,0 +1,92 @@
+// Joining a group by a code, project.md sec 2270: what the code says, the ask of who
+// has it, the answer, and the rows both ends keep. node/group_code.c builds and reads
+// them through the code situ generates from this; `_record`, so that the generated
+// file's name meets no source's (sec 1313).
+//
+// THE CODE is text, `FZG1:` and unpadded uppercase base32 of `fzn_group_code`. It
+// names the group and one device of an admin's, which alone lets people in by it:
+// the secret is that device's to judge.
+//
+// THE ASK goes to that device in a box sealed to the key on its card
+// (session/box.h), and THE ANSWER comes back the same way. Each is signed by the
+// device that made it, over every byte before the signature; the tags are
+// signed-object tags 158 and 159.
+//
+// What the schema cannot say and the reader checks: a card's signature, that a name
+// is one, and that the two times are in order.
+
+target buffer;
+endian big;
+
+import "contact_card_record.situ";
+
+struct fzn_group_code {
+	u8   version [must_eq = 1];
+	u8   group[32];
+	u8   secret[16];
+	u64  expires_at;                        // seconds
+	u8   name_len [max = 32];
+	u8   name[name_len];                    // the group's, when the code was made
+	u16  card_len;
+	u8   card[card_len] [holds = fzn_contact_card];   // the device that lets people in
+}
+
+struct fzn_group_ask {
+	u8   version [must_eq = 1];
+	u8   tag [must_eq = 158];               // FZN_OBJECT_GROUP_ASK
+	u8   target[32];                        // the device it is for
+	u8   group[32];
+	u8   secret[16];
+	u8   nonce[16];
+	u64  expires_at;                        // seconds; at most 30 days ahead
+	u16  card_len;
+	u8   card[card_len] [holds = fzn_contact_card];   // who asks, and by what name
+	u8   sig[64];                           // by the card's host
+}
+
+enum group_verdict : u8 {
+	in      = 1,                            // a member now: the group's log is given
+	refused = 2,
+}
+
+struct fzn_group_answer {
+	u8   version [must_eq = 1];
+	u8   tag [must_eq = 159];               // FZN_OBJECT_GROUP_ANSWER
+	u8   target[32];                        // the device that asked
+	u8   group[32];
+	u8   nonce[16];                         // the ask's
+	group_verdict verdict;
+	u8   why_len [max = 200];
+	u8   why[why_len];                      // words for a person; none where let in
+	u8   sig[64];                           // by the code's device
+}
+
+// THE CODE OPEN HERE for a group, under the group's id: one at a time.
+struct fzn_group_code_row {
+	u8   version [must_eq = 1];
+	u8   secret[16];
+	u64  made_at;                           // seconds
+	u64  expires_at;
+	u32  used;                              // how many were let in by it
+}
+
+enum group_join_state : u8 {
+	asking  = 1,
+	let_in  = 2,                            // and the group's log on its way
+	refused = 3,
+}
+
+// A GROUP THIS USER ASKED TO JOIN, under its id.
+struct fzn_group_join_row {
+	u8   version [must_eq = 1];
+	group_join_state state;
+	u64  asked_at;                          // seconds
+	u64  until;                             // and when it is asked no more
+	u8   nonce[16];
+	u8   self_len [max = 32];
+	u8   self[self_len];                    // the name this user asked by
+	u8   why_len [max = 200];
+	u8   why[why_len];
+	u16  code_len;
+	u8   code[code_len] [holds = fzn_group_code];
+}

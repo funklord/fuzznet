@@ -64,7 +64,7 @@ fzn_kept_view::fzn_kept_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 	m_status = fzn_plain_label(this);
 	m_status->setWordWrap(true);
 
-	auto *acts = new qtkit_flow_layout(nullptr, -1, 6, 6);
+	auto *acts = new qtkit_flow_layout(nullptr, -1, -1, -1);
 	acts->addWidget(m_show);
 	acts->addWidget(m_let_go);
 	acts->addWidget(m_more);

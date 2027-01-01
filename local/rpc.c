@@ -2761,6 +2761,8 @@ static int rest_contacts_row(const uint8_t *msg, size_t len, uint8_t op, situ_vi
 	case FZN_CONTACTS_LOCAL_OP_CARD_ROW: return fzn_contacts_local_message_body_card_row_view(v, b) == SITU_OK;
 	case FZN_CONTACTS_LOCAL_OP_HOST_ROW: return fzn_contacts_local_message_body_host_row_view(v, b) == SITU_OK;
 	case FZN_CONTACTS_LOCAL_OP_GROUP_WITH: return fzn_contacts_local_message_body_group_with_view(v, b) == SITU_OK;
+	case FZN_CONTACTS_LOCAL_OP_GROUP_CODE_ROW: return fzn_contacts_local_message_body_group_code_row_view(v, b) == SITU_OK;
+	case FZN_CONTACTS_LOCAL_OP_GROUP_JOIN_ROW: return fzn_contacts_local_message_body_group_join_row_view(v, b) == SITU_OK;
 	case FZN_CONTACTS_LOCAL_OP_NAME_ROW: return fzn_contacts_local_message_body_name_row_view(v, b) == SITU_OK;
 	case FZN_CONTACTS_LOCAL_OP_PICTURE_ROW: return fzn_contacts_local_message_body_picture_row_view(v, b) == SITU_OK;
 	case FZN_CONTACTS_LOCAL_OP_PICTURE_PART: return fzn_contacts_local_message_body_picture_part_view(v, b) == SITU_OK;
@@ -8589,6 +8591,108 @@ int fzn_rpc_name_set(fzn_rpc_t *c, const char *name, size_t name_len) {
 		return encode_failed(c);
 	const int rc = rest_ask(c, ask, 2u + wrote, NULL, NULL, &text);
 	return text ? names_unknown(c) : rc;
+}
+
+/* A GROUP JOINED BY A CODE, sec 2270, in binary alone. */
+static int codes_unknown(fzn_rpc_t *c) {
+	return node_unasked(c, FZN_RPC_ERR_UNKNOWN_MSG_TYPE, "this fuzznet is too old to let people into a group by a code");
+}
+
+/* TEXT OF ANOTHER'S into `out`, empty where a terminal or a label should not be handed it. */
+static void code_word(char *out, size_t cap, const uint8_t *from, size_t len) {
+	size_t i;
+	for (i = 0; i < len && from[i] >= 0x20u && from[i] != 0x7fu; i++)
+		;
+	snprintf(out, cap, "%.*s", i == len ? (int)len : 0, (const char *)from);
+}
+
+static int group_code_row(void *ctx, const uint8_t *msg, size_t len) {
+	fzn_rpc_group_code_t *o = ctx;
+	situ_view_t b;
+	if (!rest_contacts_row(msg, len, FZN_CONTACTS_LOCAL_OP_GROUP_CODE_ROW, &b)) return 0;
+	o->expires_at = fzn_contacts_local_group_code_row_expires_at_get(b);
+	o->used = fzn_contacts_local_group_code_row_used_get(b);
+	code_word(o->text, sizeof o->text, fzn_contacts_local_group_code_row_text_ptr(b), fzn_contacts_local_group_code_row_text_len_get(b));
+	return 1;
+}
+
+int fzn_rpc_group_code(fzn_rpc_t *c, const uint8_t group[32], unsigned days, fzn_rpc_group_code_t *out) {
+	uint8_t ask[2 + 33] = {FZN_CMD_CONTACTS, FZN_CONTACTS_LOCAL_OP_GROUP_CODE};
+	int text = 0;
+	if (!group || !out || days > 90u) return encode_failed(c);
+	memset(out, 0, sizeof *out);
+	memcpy(ask + 2, group, 32);
+	ask[34] = (uint8_t)days;
+	const int rc = rest_ask(c, ask, sizeof ask, group_code_row, out, &text);
+	return text ? codes_unknown(c) : rc;
+}
+
+/* `op` of the key alone, a group's id. */
+static int group_code_keyed(fzn_rpc_t *c, uint8_t op, const uint8_t group[32]) {
+	uint8_t ask[2 + 32] = {FZN_CMD_CONTACTS, op};
+	int text = 0;
+	if (!group) return encode_failed(c);
+	memcpy(ask + 2, group, 32);
+	const int rc = rest_ask(c, ask, sizeof ask, NULL, NULL, &text);
+	return text ? codes_unknown(c) : rc;
+}
+
+int fzn_rpc_group_code_end(fzn_rpc_t *c, const uint8_t group[32]) { return group_code_keyed(c, FZN_CONTACTS_LOCAL_OP_GROUP_CODE_END, group); }
+int fzn_rpc_group_join_end(fzn_rpc_t *c, const uint8_t group[32]) { return group_code_keyed(c, FZN_CONTACTS_LOCAL_OP_GROUP_JOIN_END, group); }
+
+struct join_rows {
+	fzn_rpc_group_join_t *rows;
+	size_t cap, n;
+};
+
+static int group_join_row(void *ctx, const uint8_t *msg, size_t len) {
+	struct join_rows *p = ctx;
+	situ_view_t b;
+	if (!rest_contacts_row(msg, len, FZN_CONTACTS_LOCAL_OP_GROUP_JOIN_ROW, &b)) return 0;
+	if (p->n < p->cap) {
+		fzn_rpc_group_join_t *r = &p->rows[p->n];
+		memset(r, 0, sizeof *r);
+		memcpy(r->group, fzn_contacts_local_group_join_row_group_ptr(b), 32);
+		memcpy(r->owner, fzn_contacts_local_group_join_row_owner_ptr(b), 32);
+		r->state = fzn_contacts_local_group_join_row_state_get(b);
+		r->until = fzn_contacts_local_group_join_row_until_get(b);
+		code_word(r->name, sizeof r->name, fzn_contacts_local_group_join_row_name_ptr(b), fzn_contacts_local_group_join_row_name_len_get(b));
+		code_word(r->by, sizeof r->by, fzn_contacts_local_group_join_row_by_ptr(b), fzn_contacts_local_group_join_row_by_len_get(b));
+		code_word(r->why, sizeof r->why, fzn_contacts_local_group_join_row_why_ptr(b), fzn_contacts_local_group_join_row_why_len_get(b));
+	}
+	p->n++;
+	return 1;
+}
+
+int fzn_rpc_group_join(fzn_rpc_t *c, const char *code, size_t code_len, int asked, const char *self, size_t self_len,
+                       fzn_rpc_group_join_t *out) {
+	uint8_t ask[2 + 4 + FZN_RPC_PEER_NAME_MAX + FZN_RPC_GROUP_CODE_TEXT_MAX] = {FZN_CMD_CONTACTS, FZN_CONTACTS_LOCAL_OP_GROUP_JOIN};
+	struct join_rows p = {out, 1, 0};
+	uint32_t wrote = 0;
+	int text = 0;
+	if (!code || !out || (self_len && !self)) return encode_failed(c);
+	if (self_len && !node_name_ok(self, self_len))
+		return node_unasked(c, FZN_RPC_ERR_INVALID_PEER_NAME, fzn_contact_err_str(FZN_CONTACT_ERR_NAME));
+	if (code_len > FZN_RPC_GROUP_CODE_TEXT_MAX)
+		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "that is not a group's code, or not all of it");
+	memset(out, 0, sizeof *out);
+	if (fzn_contacts_local_group_join_build(ask + 2, sizeof ask - 2, asked ? 1u : 0u, (const uint8_t *)self, (uint32_t)self_len,
+	                                        (const uint8_t *)code, (uint32_t)code_len, &wrote) != SITU_OK)
+		return encode_failed(c);
+	const int rc = rest_ask(c, ask, 2u + wrote, group_join_row, &p, &text);
+	if (text) return codes_unknown(c);
+	return rc == FZN_RPC_OK && p.n != 1u ? unreadable(c) : rc;
+}
+
+int fzn_rpc_group_join_list(fzn_rpc_t *c, fzn_rpc_group_join_t *rows, size_t cap, size_t *count) {
+	static const uint8_t ask[] = {FZN_CMD_CONTACTS, FZN_CONTACTS_LOCAL_OP_GROUP_JOINS};
+	struct join_rows p = {rows, cap, 0};
+	int text = 0;
+	*count = 0;
+	const int rc = rest_ask(c, ask, sizeof ask, group_join_row, &p, &text);
+	if (text) return codes_unknown(c);
+	if (rc == FZN_RPC_OK) *count = p.n;
+	return rc;
 }
 
 /* A GROUP'S MEMBER ASKED TO BE A CONTACT, and the groups shared with somebody, sec 2266. */

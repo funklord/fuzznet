@@ -53,6 +53,11 @@ public:
 
 	/* WHAT A PERSON DOES, public because a headless test cannot click. */
 	bool create(const QString &name);
+	/* OR ONE JOINED by a code somebody gave, sec 2270: its panel in the first step, and the
+	 * group by its name once it is among this user's. */
+	void show_join(bool on);
+	class fzn_group_join_view *join_panel() const { return m_join; }
+	void on_joined(std::function<void(const QString &group)> joined) { m_joined = joined; }
 	/* The contacts offered, as shown; which can be ticked; ticking one. */
 	QStringList contacts() const;
 	bool tickable(const QString &contact) const;
@@ -84,6 +89,9 @@ private:
 	int m_pressed_state = -1;
 	std::function<void(const QString &)> m_open, m_notice_told;
 	QStackedLayout *m_steps;
+	class fzn_group_join_view *m_join;
+	QPushButton *m_join_ask;
+	std::function<void(const QString &)> m_joined;
 	QLineEdit *m_name_edit;
 	QListWidget *m_contacts;
 	QLabel *m_summary;

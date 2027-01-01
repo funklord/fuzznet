@@ -517,13 +517,20 @@ typedef enum fzn_persist_slot {
 	 * user's own: the name they give themselves, signed by a host of theirs.
 	 * STORE: lost, it is asked for again. `node/person_name.h` keeps it. sec 2267. */
 	FZN_PERSIST_PERSON_NAME = 91u,
+	/* Per group this user lets people into by a code made here, keyed by the
+	 * group's id: the code's secret, its end, and how many came by it. Lost, the
+	 * code lets nobody in. `node/group_code.h` keeps it. sec 2270. */
+	FZN_PERSIST_GROUP_CODE = 92u,
+	/* Per group this user asked to join by a code, keyed by its id: the code and
+	 * how the asking stands. Lost, it is asked again by hand. sec 2270. */
+	FZN_PERSIST_GROUP_JOIN = 93u,
 } fzn_persist_slot_t;
 
 /* ONE PAST THE HIGHEST SLOT, for a caller that walks every slot: the
  * operation journal's snapshot (sec 524) lists each in turn. A slot added
  * above moves it, and persist_test holds it to the highest slot its core
  * and store lists name. */
-#define FZN_PERSIST_SLOT_END 92u
+#define FZN_PERSIST_SLOT_END 94u
 
 /* WHAT GOES FIRST WHEN THINGS GET HAIRY, sec 917: every kind of data a host
  * holds has a rank, and traffic has the same ones (`node/pressure.h`). Lowest

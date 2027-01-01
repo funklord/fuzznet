@@ -118,6 +118,12 @@ fzn_contact_card_err_t fzn_contact_card_verify_worded(const fzn_contact_card_t *
 int fzn_contact_card_on_word(const fzn_contact_card_t *card, const fzn_contact_estate_t *e,
                              const fzn_sign_ops_t *sign, const fzn_cap_id_t *member, uint64_t now);
 
+/* BYTES AS TEXT, `prefix` and RFC 4648 base32, uppercase and unpadded, NUL ended: its length, or 0
+ * where it would not fit. And read again: 1, or 0 for another prefix, a character that is none, a
+ * spare one, or more than `cap`. */
+size_t fzn_b32_text(const char *prefix, const uint8_t *bytes, size_t len, char *out, size_t cap);
+int fzn_b32_read(const char *prefix, const char *text, size_t text_len, uint8_t *out, size_t cap, size_t *len);
+
 /* The card as text, NUL ended, in `out` of FZN_CONTACT_CARD_TEXT_MAX. */
 fzn_contact_card_err_t fzn_contact_card_text(const uint8_t *bytes, size_t len, char *out,
                                              size_t cap);

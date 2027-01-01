@@ -223,6 +223,7 @@
 #include <fuzznet/node/last_way.h>
 #include <fuzznet/node/person_picture.h>
 #include <fuzznet/node/person_name.h>
+#include <fuzznet/node/group_code.h>
 #include <fuzznet/node/events.h>
 #include <fuzznet/node/routing.h>
 #include <fuzznet/node/contact_devices.h>

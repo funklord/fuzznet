@@ -161,6 +161,16 @@ fzn_group_log_err_t fzn_node_groups_act(const fzn_node_groups_t *g, uint8_t kind
                                         uint8_t setting, uint64_t value,
                                         uint8_t made[FZN_GROUP_ID_LEN]);
 
+/* `owner` ADDED to `id` with the hosts of theirs given, and those this host knows, sec 2270: for
+ * one who asked by a code, and is no contact here. */
+fzn_group_log_err_t fzn_node_groups_add(const fzn_node_groups_t *g, const uint8_t id[FZN_GROUP_ID_LEN],
+                                        const uint8_t owner[FZN_PUBKEY_LEN], const fzn_contact_device_t *given, size_t n);
+
+/* WHETHER `owner`, no member of `held` now, was last taken out of it by an admin, rather than
+ * gone by their own word or never in it. */
+int fzn_node_groups_taken_out(const fzn_node_groups_t *g, const uint8_t id[FZN_GROUP_ID_LEN], const fzn_group_t *held,
+                              const uint8_t owner[FZN_PUBKEY_LEN]);
+
 /* THIS HOST'S OWN ACTS A FORK DROPPED, sec 626, kept until the sync that
  * dropped them is done: the log is not offered into from inside an offer.
  * As many as were dropped, sec 947: each is something the user did.

@@ -18,6 +18,7 @@
 #include <qtkit/qtkit_refill.h>
 #include "qr_view.h"
 #include "qr_frame.h"
+#include "group_join_view.h"
 #include "camera_feed.h"
 #include <qtkit/qtkit_flow_layout.h>
 #include "allow_way.h"
@@ -167,7 +168,7 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	 * dialog was a second window, the abort under TalkBack. */
 	m_card_row = new QWidget(this);
 	m_card = new QLineEdit(m_card_row);
-	m_card->setPlaceholderText(tr("Their card, as they sent it (FZC1:...)"));
+	m_card->setPlaceholderText(tr("Their card, or a group's code, as they sent it (FZC1:..., FZG1:...)"));
 	m_card->setAccessibleName(tr("Their card"));
 	auto *ask_card = m_ask_card = new QPushButton(tr("Ask"), m_card_row);
 	auto *cancel_card = new QPushButton(tr("Cancel"), m_card_row);
@@ -348,6 +349,15 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	connect(m_picture_clear, &QPushButton::clicked, [this]() { (void)clear_picture(); });
 	col->addLayout(cards);
 	col->addWidget(m_card_row);
+	/* A GROUP'S CODE, sec 2270, comes the way a card does, and is another thing: shown here
+	 * once one is pasted or scanned. */
+	m_join = new fzn_group_join_view(ask, ask_ctx, this);
+	m_join->hide();
+	m_join->on_joined([this](const QString &group) {
+		if (m_group_joined)
+			m_group_joined(group);
+	});
+	col->addWidget(m_join);
 	/* MY CARD AS A CODE TO SCAN (sec 1555), shown with Copy my card. */
 	m_card_qr = new fzn_qr_view(this);
 	m_card_qr->setAccessibleName(tr("Your card as a code to scan"));
@@ -607,6 +617,8 @@ int fzn_contacts_view::add_cards(const QString &text)
 	 * base32 holds no colon, so FZC1: begins a card and nothing else. */
 	const QString flat = text.simplified().remove(QLatin1Char(' '));
 	QStringList cards;
+	if (fzn_group_join_view::is_code(flat))
+		return look_at_group(flat) ? 1 : 0;
 	int asked = 0, refused = 0;
 	QString last_refusal;
 
@@ -648,6 +660,12 @@ bool fzn_contacts_view::scan_frame(const QImage &frame)
 	if (text.isEmpty() || text == m_scanned)
 		return false;
 	m_scanned = text;
+	if (fzn_group_join_view::is_code(QString::fromLatin1(text))) {
+		stop_camera();
+		m_card->clear();
+		m_card_row->hide();
+		return look_at_group(QString::fromLatin1(text));
+	}
 	if (!text.startsWith("FZC1:")) {
 		say(tr("That code is not a card. Scan the code under Copy my card on their screen."));
 		return false;
@@ -663,6 +681,13 @@ bool fzn_contacts_view::scan_frame(const QImage &frame)
 	m_card->clear();
 	m_card_row->hide();
 	return true;
+}
+
+bool fzn_contacts_view::look_at_group(const QString &code)
+{
+	m_join->show();
+	(void)m_join->refresh();
+	return m_join->look(code);
 }
 
 /* WHY THE CAMERA WILL NOT SCAN, and the way on where it was refused. */
@@ -1429,7 +1454,11 @@ QString fzn_contacts_view::my_name() const { return m_faces->my_name(); }
 
 void fzn_contacts_view::picture_event(const QString &) { m_faces->picture_event(); }
 
-void fzn_contacts_view::answer_binary(fzn_rpc_binary_answer_t answer, void *ctx) { m_faces->answer_binary(answer, ctx); }
+void fzn_contacts_view::answer_binary(fzn_rpc_binary_answer_t answer, void *ctx)
+{
+	m_faces->answer_binary(answer, ctx);
+	m_join->answer_binary(answer, ctx);
+}
 
 bool fzn_contacts_view::picture_offered() const { return m_faces->known(); }
 
