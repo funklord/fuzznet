@@ -35,6 +35,7 @@ struct picture_node {
 	QMap<QByteArray, QByteArray> called; /* what people call themselves by key, sec 2267 */
 	QMap<QByteArray, QByteArray> met;  /* who introduced a requester, by the requester's key, sec 2284 */
 	QByteArray meet_asked;             /* the last asking of somebody introduced, its body */
+	QMap<QByteArray, QByteArray> blocked; /* who is, what they were called, sec 2293 */
 	int lists = 0, gets = 0;
 	bool old = false;    /* a node of before pictures */
 	bool refuses = false;
@@ -175,6 +176,23 @@ struct picture_node {
 				n->called.insert(QByteArray(32, '\0'), QByteArray((const char *)msg + 3, msg[2]));
 			else
 				n->called.remove(QByteArray(32, '\0'));
+		} else if (msg[1] == FZN_CONTACTS_LOCAL_OP_BLOCK && len == 35u) {
+			const QByteArray key((const char *)msg + 2, 32);
+
+			if (n->refuses)
+				code = FZN_STATUS_DENIED;
+			else if (msg[34])
+				n->blocked.insert(key, n->called.value(key));
+			else
+				n->blocked.remove(key);
+		} else if (msg[1] == FZN_CONTACTS_LOCAL_OP_BLOCKED) {
+			for (auto it = n->blocked.constBegin(); it != n->blocked.constEnd(); ++it)
+				if (fzn_contacts_local_blocked_row_build(body, sizeof body, (const uint8_t *)it.key().constData(), 1u,
+				                                         (const uint8_t *)it.value().constData(), (uint32_t)it.value().size(), &body_len)
+				            == SITU_OK
+				    && fzn_contacts_local_message_build_blocked_row(out, sizeof out, FZN_CMD_CONTACTS, body, body_len, &out_len)
+				               == SITU_OK)
+					put(out, out_len);
 		} else if (msg[1] == FZN_CONTACTS_LOCAL_OP_PICTURE_CLEAR) {
 			n->of.remove(QByteArray(32, '\0'));
 		} else {

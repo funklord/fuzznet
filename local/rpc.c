@@ -2763,6 +2763,7 @@ static int rest_contacts_row(const uint8_t *msg, size_t len, uint8_t op, situ_vi
 	case FZN_CONTACTS_LOCAL_OP_HOST_ROW: return fzn_contacts_local_message_body_host_row_view(v, b) == SITU_OK;
 	case FZN_CONTACTS_LOCAL_OP_GROUP_WITH: return fzn_contacts_local_message_body_group_with_view(v, b) == SITU_OK;
 	case FZN_CONTACTS_LOCAL_OP_MEET_BY_ROW: return fzn_contacts_local_message_body_meet_by_row_view(v, b) == SITU_OK;
+	case FZN_CONTACTS_LOCAL_OP_BLOCKED_ROW: return fzn_contacts_local_message_body_blocked_row_view(v, b) == SITU_OK;
 	case FZN_CONTACTS_LOCAL_OP_GROUP_CODE_ROW: return fzn_contacts_local_message_body_group_code_row_view(v, b) == SITU_OK;
 	case FZN_CONTACTS_LOCAL_OP_GROUP_JOIN_ROW: return fzn_contacts_local_message_body_group_join_row_view(v, b) == SITU_OK;
 	case FZN_CONTACTS_LOCAL_OP_NAME_ROW: return fzn_contacts_local_message_body_name_row_view(v, b) == SITU_OK;
@@ -8770,6 +8771,61 @@ int fzn_rpc_meet_by(fzn_rpc_t *c, const uint8_t key[32], uint8_t by[32], int *is
 	const int rc = rest_ask(c, ask, sizeof ask, met_row, &w, &text);
 	if (text) return meet_unknown(c);
 	if (rc == FZN_RPC_OK) *is = w.is;
+	return rc;
+}
+
+static int block_unknown(fzn_rpc_t *c) {
+	return node_unasked(c, FZN_RPC_ERR_UNKNOWN_MSG_TYPE, "this fuzznet is too old to block somebody");
+}
+
+int fzn_rpc_block(fzn_rpc_t *c, const uint8_t key[32], int on) {
+	uint8_t ask[2 + 33] = {FZN_CMD_CONTACTS, FZN_CONTACTS_LOCAL_OP_BLOCK};
+	int text = 0;
+	if (!key) return encode_failed(c);
+	memcpy(ask + 2, key, 32);
+	ask[34] = on ? 1 : 0;
+	const int rc = rest_ask(c, ask, sizeof ask, NULL, NULL, &text);
+	return text ? block_unknown(c) : rc;
+}
+
+struct blocked_rows {
+	fzn_rpc_blocked_t *row;
+	size_t n, cap;
+};
+
+static int blocked_row(void *ctx, const uint8_t *msg, size_t len) {
+	struct blocked_rows *w = ctx;
+	situ_view_t b;
+	if (!rest_contacts_row(msg, len, FZN_CONTACTS_LOCAL_OP_BLOCKED_ROW, &b)) return 0;
+	if (w->n == w->cap) {
+		const size_t cap = w->cap ? w->cap * 2 : 8;
+		fzn_rpc_blocked_t *more = realloc(w->row, cap * sizeof *more);
+		if (!more) return 0;
+		w->row = more;
+		w->cap = cap;
+	}
+	fzn_rpc_blocked_t *r = &w->row[w->n++];
+	memcpy(r->key, fzn_contacts_local_blocked_row_key_ptr(b), 32);
+	r->at = fzn_contacts_local_blocked_row_at_get(b);
+	snprintf(r->name, sizeof r->name, "%.*s", (int)fzn_contacts_local_blocked_row_name_len(b),
+	         (const char *)fzn_contacts_local_blocked_row_name_ptr(b));
+	return 1;
+}
+
+int fzn_rpc_blocked_list(fzn_rpc_t *c, fzn_rpc_blocked_t **out, size_t *count) {
+	const uint8_t ask[2] = {FZN_CMD_CONTACTS, FZN_CONTACTS_LOCAL_OP_BLOCKED};
+	struct blocked_rows w = {NULL, 0, 0};
+	int text = 0;
+	if (!out || !count) return encode_failed(c);
+	*out = NULL;
+	*count = 0;
+	const int rc = rest_ask(c, ask, sizeof ask, blocked_row, &w, &text);
+	if (rc != FZN_RPC_OK || text) {
+		free(w.row);
+		return text ? block_unknown(c) : rc;
+	}
+	*out = w.row;
+	*count = w.n;
 	return rc;
 }
 

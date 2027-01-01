@@ -124,7 +124,7 @@ static void test_the_table_is_made_from_the_registry(void)
 		                               "library/keep", "library/duplicates", "library/duplicates-by",
 		                               "library/trump", "message/mute/", "message/muteall/", "message/hours/", "message/away/", "auth/decide", "auth/method/", "visit/audience", "visit/admin",
 		                               "visit/permit/", "visit/rule/", "visit/default", "visit/member/",
-		                               "host/beside", "ring/refused/", "ring/let/", "host/wake", "person/picture", "person/name", "contact/refused/" };
+		                               "host/beside", "ring/refused/", "ring/let/", "host/wake", "person/picture", "person/name", "contact/refused/", "contact/blocked/" };
 	const fzn_schema_entry_t *own = fzn_node_schema_own();
 	size_t i, k, with_check = 0, untyped = 0;
 

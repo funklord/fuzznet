@@ -209,6 +209,9 @@ static const char *const usage_pieces[] = {
 	      "  prekey-show\n"
 	      "  peer-list\n"
 	      "  peer-remove --name NAME\n"
+	      "  peer-block --name NAME|KEY | peer-unblock --name NAME|KEY | peer-blocked\n"
+	      "                (nothing they ask reaches you, on any device of yours; a contact\n"
+	      "                is one no longer, and they are told nothing)\n"
 	      "  contact-check --name NAME [--code THEIRS | --value yes|no]\n"
 	      "                 (a number that is the same at both ends unless somebody stands\n"
 	      "                 between: shown, held against theirs, or said to be checked)\n"
@@ -10284,6 +10287,17 @@ static int do_peer_rename(const cli_opts_t *o) {
 	return 0;
 }
 
+static int do_block_key(const uint8_t key[32], int on, const char *called) {
+	const int rc = fzn_rpc_block(&g_call, key, on);
+	cli_safe_t n;
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (on)
+		printf("%s is blocked, on every device of yours\n", cli_safe(called, &n));
+	else
+		printf("%s is blocked no more, and may ask to be a contact\n", cli_safe(called, &n));
+	return 0;
+}
+
 static int do_peer_remove(const cli_opts_t *o) {
 	if (!o->name) {
 		say("peer-remove requires --name NAME\n");
@@ -10296,6 +10310,61 @@ static int do_peer_remove(const cli_opts_t *o) {
 	const int rc = fzn_rpc_peer_remove(&g_call, o->name, strlen(o->name));
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	printf("peer removed\n");
+	return 0;
+}
+
+/* SOMEBODY BLOCKED, sec 2293: a contact by name, somebody who asks to be one by the name they
+ * give, somebody blocked by the name kept, or anybody by key. */
+static int do_peer_block(const cli_opts_t *o, int on) {
+	const char *cmd = on ? "peer-block" : "peer-unblock";
+	uint8_t key[32];
+	int found = 0, rc;
+	cli_safe_t n;
+	if (!o->name) {
+		say("%s requires --name NAME|KEY\n", cmd);
+		return 2;
+	}
+	if (strlen(o->name) == 64 && hex_decode(o->name, key, 32) == 0) {
+		found = 1;
+	} else if (on) {
+		static fzn_rpc_peer_list_resp_t peers;
+		if ((rc = peer_list_active(&g_call, &peers)) != FZN_RPC_OK) return call_failed(rc);
+		for (size_t k = 0; k < peers.count && !found; k++)
+			if (strcmp(peers.entries[k].name, o->name) == 0) {
+				memcpy(key, peers.entries[k].root_pubkey, 32);
+				found = 1;
+			}
+		if (!found) return request_named(cmd, o->name, key) ? do_block_key(key, 1, o->name) : 1;
+	} else {
+		fzn_rpc_blocked_t *rows = NULL;
+		size_t count = 0;
+		if ((rc = fzn_rpc_blocked_list(&g_call, &rows, &count)) != FZN_RPC_OK) return call_failed(rc);
+		for (size_t k = 0; k < count; k++)
+			if (strcmp(rows[k].name, o->name) == 0 && !found++) memcpy(key, rows[k].key, 32);
+		free(rows);
+		if (found != 1) {
+			say(found ? "%s: more than one of those blocked is called %s: give the key peer-blocked prints\n"
+			          : "%s: nobody called %s is blocked (peer-blocked lists them)\n", cmd, cli_safe(o->name, &n));
+			return 1;
+		}
+	}
+	return do_block_key(key, on, o->name);
+}
+
+static int do_peer_blocked(void) {
+	fzn_rpc_blocked_t *rows = NULL;
+	size_t count = 0;
+	const int rc = fzn_rpc_blocked_list(&g_call, &rows, &count);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (!count) printf("(nobody is blocked)\n");
+	for (size_t k = 0; k < count; k++) {
+		cli_safe_t n;
+		print_hex(rows[k].key, 32);
+		printf(" name=%-16s since: ", rows[k].name[0] ? cli_safe(rows[k].name, &n) : "-");
+		print_timestamp(rows[k].at);
+		printf("\n");
+	}
+	free(rows);
 	return 0;
 }
 
@@ -11563,6 +11632,9 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "peer-list") == 0) return do_peer_list();
 	if (strcmp(cmd, "peer-rename") == 0) return do_peer_rename(o);
 	if (strcmp(cmd, "peer-remove") == 0) return do_peer_remove(o);
+	if (strcmp(cmd, "peer-block") == 0) return do_peer_block(o, 1);
+	if (strcmp(cmd, "peer-unblock") == 0) return do_peer_block(o, 0);
+	if (strcmp(cmd, "peer-blocked") == 0) return do_peer_blocked();
 	if (strcmp(cmd, "contact-check") == 0) return do_contact_check(o);
 	if (strcmp(cmd, "peer-request") == 0) return do_peer_request(o);
 	if (strcmp(cmd, "peer-request-list") == 0) return do_peer_request_list();

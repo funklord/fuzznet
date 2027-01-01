@@ -61,6 +61,9 @@ public:
 	/* Ask for its members, the contacts not in it, and its earlier-lines
 	 * setting. Whether the node answered. */
 	bool refresh();
+	/* THE MEMBER AT `row`, who is no contact, blocked or no more, sec 2293: what they ask reaches
+	 * this user no longer, and their lines are not shown. False where it is not begun. */
+	bool block(int row, bool on);
 
 	/* WHAT A PERSON DOES, public because a headless test cannot click.
 	 * A row is a member, counted from 0 as shown. */
@@ -144,6 +147,9 @@ private:
 	QPushButton *m_code_ask = nullptr;
 	QWidget *m_contact_row = nullptr;
 	QPushButton *m_contact_ask = nullptr;
+	QPushButton *m_block = nullptr;
+	class fzn_blocked_list *m_blocked = nullptr;
+	void judge_block();
 	QLineEdit *m_contact_name = nullptr, *m_contact_self = nullptr;
 	void show_contact_ask(bool on);
 	void judge_contact_ask();

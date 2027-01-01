@@ -7,6 +7,7 @@
  * the client's words (not as a silent node), and a node that does not answer.
  */
 
+#include "../blocked_people.h"
 #include "../contacts_view.h"
 #include "../group_join_view.h"
 #include "../qr_view.h"
@@ -1017,6 +1018,37 @@ int main(int argc, char **argv)
 				CHECK(!b->isVisible() || b->width() >= b->sizeHint().width(), qPrintable("cut at a phone's large words: " + b->text()));
 			if (const char *to = getenv("FZN_SHOT_DIR"))
 				(void)phone.grab().save(QString::fromUtf8(to) + "/contacts_view_picture-dark.png");
+		}
+
+		/* SOMEBODY BLOCKED, sec 2293: a contact, asked twice; listed, and let ask again. */
+		{
+			QPushButton *block = nullptr, *let = nullptr, *asks = nullptr;
+
+			for (QPushButton *b : w.findChildren<QPushButton *>()) {
+				block = b->accessibleName() == "Block this contact" ? b : block;
+				let = b->text() == "Unblock" ? b : let;
+				asks = b->accessibleName() == "Block who asks" ? b : asks;
+			}
+			pictures.call(bob, "Bob B");
+			w.select_contact(0);
+			CHECK(block && let && asks && block->isEnabled() && !asks->isEnabled() && w.blocked()->isHidden(), "a contact chosen cannot be blocked");
+			block->click();
+			CHECK(pictures.blocked.isEmpty() && w.status().startsWith("Press Block again to remove bob and block them"),
+			      qPrintable("blocked at one press: " + w.status()));
+			block->click();
+			CHECK(picture_until([&]() { return !w.blocked()->isHidden(); }) && pictures.blocked.contains(bob)
+			              && w.blocked()->shown() == QStringList("Bob B"),
+			      qPrintable("those blocked are listed as " + w.blocked()->shown().join('|')));
+			fzn_test_shot(&w, "contacts_view_blocked");
+			pictures.refuses = true;
+			CHECK(w.blocked()->unblock(0) && picture_until([&]() { return w.status() == "Bob B is blocked still: not kept here"; }),
+			      qPrintable("a refusal to unblock is said as " + w.status()));
+			pictures.refuses = false;
+			CHECK(!w.blocked()->unblock(1) && w.blocked()->unblock(0) && picture_until([&]() { return w.blocked()->isHidden(); })
+			              && pictures.blocked.isEmpty(),
+			      "somebody blocked could not be let ask again");
+			CHECK(picture_until([&]() { return !w.blocked()->busy(); }), "fixture: the last look at who is blocked");
+			pictures.call(bob, "");
 		}
 
 		/* WHAT IS NONE, and what the node will not have, said; the one before stays. */

@@ -969,6 +969,11 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap,
 		                        "ok 0 2 0 " BOB ",@crew," ID4 ",out,read,1700005800000,1700005800000,1,and%%20more "
 		                        BOB ",@crew:anna," ID1 ",in,-,1700005600000,1700005600000,1,hello\n");
+	/* A STRANGER'S FILE AND BOB'S LINE, sec 2293. */
+	if (crew_on == 41 && !strcmp(line, "list message @crew 0"))
+		return (size_t)snprintf(reply, cap,
+		                        "ok 0 2 0 " BOB ",@crew:bob," ID4 ",in,-,1700005800000,1700005800000,1,and%%20more "
+		                        BOB ",@crew:0570000000000000," ID1 ",in,-,1700005600000,1700005600000,1,a%%20foul%%20word\n");
 	if (crew_on == 4 && !strcmp(line, "list message @crew 0"))
 		return (size_t)snprintf(reply, cap, "ok 0 1 0 " BOB ",@crew:anna," ID3 ",in,-,1700005800000,1700005800000,1,ask\n");
 	/* EMPHASIS, sec 2273: anna's line, and the same without. */
@@ -5758,6 +5763,36 @@ int main(int argc, char **argv)
 		CHECK(!last_add[0] && ask->ask() && strstr(last_add, "message @crew ") && strstr(last_add, "fzn:poll/any%20Where%20to?%0aHere%0aThere"),
 		      qPrintable(QString("a poll was asked as ") + last_add));
 		CHECK(!ask->opened() && ask->options() == 2, "a poll sent was still being written");
+		n.hide();
+		crew_on = 0;
+	}
+
+	/* A LINE OF SOMEBODY BLOCKED, sec 2293: that there is one, and its words where asked for. */
+	{
+		fzn_conversation_view n(node, nullptr);
+		picture_node people;
+
+		n.answer_binary(picture_node::answer, &people);
+		n.answer_binary_here(picture_node::answer, &people);
+		n.set_now(NOW);
+		n.resize(320, 460);
+		n.show();
+		crew_on = 41;
+		CHECK(n.open("@crew") && n.lines().size() == 2 && n.lines().value(0).contains("a foul word"),
+		      qPrintable("fixture: a stranger's line: " + n.lines().join('|')));
+		people.blocked.insert(QByteArray::fromHex("0570000000000000" "0000000000000000" "0000000000000000" "0000000000000000"), "Zed");
+		CHECK(n.refresh() && n.lines().value(0).endsWith("A line of somebody you blocked") && !n.lines().value(0).contains("0570")
+		              && n.lines().value(1).contains("and more"),
+		      qPrintable("lines of one blocked and one not: " + n.lines().join('|')));
+		CHECK(n.line_actions(0) == QStringList("Show the line") && n.line_actions(1).contains("Reply"),
+		      qPrintable("a line of one blocked offers " + n.line_actions(0).join('|')));
+		n.select_line(0);
+		CHECK(n.status() == "Somebody you blocked wrote this." && n.offered() == "Show the line", qPrintable(n.status() + "|" + n.offered()));
+		QApplication::processEvents();
+		fzn_test_shot(&n, "conversation_view_blocked");
+		n.resize(320, 460);
+		CHECK(n.take_offer() && n.lines().value(0).contains("a foul word") && n.refresh() && n.lines().value(0).contains("a foul word"),
+		      qPrintable("a line asked for is not shown: " + n.lines().join('|')));
 		n.hide();
 		crew_on = 0;
 	}

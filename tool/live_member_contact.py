@@ -18,6 +18,12 @@ by her phone's code; and dan and bob, who say no address, as a phone at home has
     f  dan asks carol, on her phone and her tablet; she refuses on the phone, and within
        60 s the tablet asks her no more, nor over two rounds after; dan asks afresh, and
        both ask her again
+    g  carol blocks dan, who is asking, on her phone: gone from the tablet within 60 s, and
+       asked afresh he is shown on neither over two rounds; of a line of his and one of
+       bob's in the group, one counts as unread on each, bob's
+    h  she blocks bob, a contact: one no longer on either, listed as blocked by the name she
+       had for him; dan blocked no more, said on the tablet, asks afresh and
+       both ask her
 
 Against a daemon that does not carry a request in the group's round, a never sees it on
 the tablet and d never at all.
@@ -41,7 +47,7 @@ from live_rejoin import command, daemon, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 780.0
+live_trim.DEADLINE = time.monotonic() + 1020.0
 WHO = ("alice", "bob", "carol", "tablet", "dan")
 HOSTS_RE = re.compile(r"contact pass: \d+ contact\(s\) asked, \d+ kept from members, \d+ "
                       r"paired, ([1-9]\d*) host\(s\) to deliver to")
@@ -142,8 +148,9 @@ def main(argv):
 			return r.stdout + r.stderr
 
 		def contacts(who):
-			"""The contacts there: each key by its name."""
-			return {r.split(",")[0]: r.split(",")[1] for r in does(who, "list contact 0").split()[3:]}
+			"""The contacts there, without those gone: each key by its name."""
+			return {r.split(",")[0]: r.split(",")[1] for r in does(who, "list contact 0").split()[3:]
+			        if not r.endswith((",suspended", ",retired", ",absent"))}
 
 		def has_group(who):
 			return said(who, "get epoch kin").endswith(" held")
@@ -246,6 +253,56 @@ def main(argv):
 			# A SECOND APART AT LEAST, as what is refused is told by when it runs out.
 			dan_asks()
 			print("livecheck: f: refused on the phone, gone from the tablet after %.1f s, and asked afresh on both" % took)
+
+			def blocked(who):
+				return {l.split()[0]: l.split("name=")[1].split()[0] for l in cli(who, "peer-blocked").splitlines() if "name=" in l}
+
+			out = cli("carol", "peer-block", "--name", "Dan")
+			if "Dan is blocked" not in out:
+				raise failed("g: carol could not block dan: %r" % out)
+			if requests("carol"):
+				raise failed("g: dan is blocked, and asks still where he was blocked")
+			took = until("g: dan is blocked, and asks still on the tablet", lambda: not requests("tablet"), 60.0)
+			if blocked("tablet") != {keys["dan"]: "Dan"}:
+				raise failed("g: the tablet lists %r as blocked" % blocked("tablet"))
+			counted = {k: int(does(k, "get message @kin unread").split()[1]) for k in ("carol", "tablet")}
+			time.sleep(1.1)
+			code, why = member_ask(socks["dan"], group, keys["carol"], "carol", "Dan")
+			if code:
+				raise failed("g: dan is told that he is blocked: %s" % why)
+			does("dan", "add message @kin out %s from%%20dan" % ("7d" * 16))
+			does("bob", "add message @kin out %s from%%20bob" % ("7b" * 16))
+			for k in ("carol", "tablet"):
+				until("g: %s has not both lines" % k, lambda: "from%20dan" in said(k, "list message @kin")
+				      and "from%20bob" in said(k, "list message @kin"), 90.0)
+				now = said(k, "get message @kin unread")
+				if now.split()[1:2] != [str(counted[k] + 1)]:
+					raise failed("g: of two lines, one of them dan's, and %d before, %s counts %r" % (counted[k], k, now))
+			ends = time.monotonic() + 25.0
+			while time.monotonic() < ends:
+				if requests("tablet") or requests("carol"):
+					raise failed("g: dan is blocked, and asks")
+				time.sleep(0.5)
+			print("livecheck: g: blocked, gone from the tablet after %.1f s, not asked by him again, and his line uncounted" % took)
+
+			out = cli("carol", "peer-block", "--name", "bob")
+			if "bob is blocked" not in out or keys["bob"] in contacts("carol").values():
+				raise failed("h: bob is blocked, and a contact still: %r" % out)
+			until("h: the tablet has bob for a contact", lambda: keys["bob"] not in contacts("tablet").values(), 60.0)
+			until("h: the tablet does not know bob blocked", lambda: blocked("tablet") == {keys["dan"]: "Dan", keys["bob"]: "bob"}, 60.0)
+			out = cli("tablet", "peer-unblock", "--name", "Dan")
+			if "blocked no more" not in out:
+				raise failed("h: dan could not be let ask again: %r" % out)
+			until("h: her phone has dan blocked still", lambda: blocked("carol") == {keys["bob"]: "bob"}, 60.0)
+			time.sleep(1.1)
+			code, why = member_ask(socks["dan"], group, keys["carol"], "carol", "Dan")
+			if code:
+				raise failed("h: dan could not ask again: %s" % why)
+			for k in ("carol", "tablet"):
+				until("h: dan asks again, and %s does not show it" % k, lambda: keys["dan"] in requests(k), 90.0)
+			if blocked("carol") != {keys["bob"]: "bob"}:
+				raise failed("h: carol's phone lists %r as blocked" % blocked("carol"))
+			print("livecheck: h: a contact blocked is one no longer, and one blocked no more asks again")
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e, file=sys.stderr)
 			for who, d in started.items():

@@ -17,6 +17,7 @@
 #include "draft_keeper.h"
 #include "file_steps.h"
 #include "find_lines.h"
+#include "blocked_people.h"
 #include "later_lines.h"
 #include "later_when.h"
 #include "line_people.h"
@@ -125,6 +126,8 @@ extern "C" {
 #define ROLE_POLL (Qt::UserRole + 62)
 /* A LINE THAT INTRODUCES SOMEBODY, sec 2284. */
 #define ROLE_PERSON (Qt::UserRole + 63)
+/* A GROUP'S LINE of somebody blocked, its words not shown (sec 2293). */
+#define ROLE_BLOCKED (Qt::UserRole + 64)
 #define ROLE_IN (Qt::UserRole + 2)
 /* A LINE'S PARTS FOR A BUBBLE, sec 1241: what it says -- with who said it,
  * for a group member's -- and when, with where this user's has got to. */
@@ -682,6 +685,7 @@ struct fzn_conversation_view::held {
 	QVector<fzn_rpc_group_line_t> again, was;
 	fzn_rpc_lines_place_t again_place;
 	QSet<QByteArray> let_go;
+	QSet<QByteArray> unhidden; /* of somebody blocked, shown though (sec 2293) */
 	held()
 	{
 		memset(&place, 0, sizeof place);
@@ -950,7 +954,7 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	      draw_names();
 	      if (m_face_changed)
 		      m_face_changed();
-      })), m_held(new held)
+      })), m_held(new held), m_blocked(new fzn_blocked_people)
 {
 	/* TOLD WHEN A HOST PINS THE LAYOUT, sec 1580. */
 	fzn_phone_layout_watch(this);
@@ -2075,7 +2079,9 @@ QListWidgetItem *fzn_conversation_view::line_item(const fzn_rpc_group_line_t &h,
 		fzn_rpc_tty_escape(l->sender_name, l->sender_name_len, who, sizeof who);
 		writer = m_faces->writer(QString::fromUtf8(who));
 	}
-	const QString said = shown_words(l, about);
+	const bool blocked = about.group && !l->outgoing && m_blocked->hides(l->sender_name, l->sender_name_len)
+	                     && !m_held->unhidden.contains(id_of(l));
+	const QString said = blocked ? fzn_blocked_people::said(true) : shown_words(l, about);
 	const bool kept = about.kept.contains(id_of(l));
 	/* KEPT, said after where it has got to, by a word a screen reader reads too. */
 	const qint64 due = l->outgoing ? about.late.value(id_of(l)) : 0;
@@ -2091,6 +2097,20 @@ QListWidgetItem *fzn_conversation_view::line_item(const fzn_rpc_group_line_t &h,
 	                                                            : writer,
 	                                              said)
 	                                 + state);
+	/* SOMEBODY BLOCKED, sec 2293: that there is a line, and nothing of what it says or carries. */
+	if (blocked) {
+		const QString row = tr("%1 %2").arg(when_words(now, l->stime), said);
+
+		item->setText(row);
+		item->setData(ROLE_BLOCKED, true);
+		item->setData(ROLE_ID, id_of(l));
+		item->setData(ROLE_AT, (qulonglong)l->stime);
+		item->setData(ROLE_IN, true);
+		item->setData(ROLE_BODY, said);
+		item->setData(ROLE_META, when_words(now, l->stime));
+		item->setData(ROLE_ROW_SAYS, (int)row.size());
+		return item;
+	}
 	item->setData(ROLE_TAKEN_OUT, taken_out);
 	item->setData(ROLE_KEPT, kept);
 	item->setData(ROLE_ID, id_of(l));
@@ -2854,7 +2874,7 @@ bool fzn_conversation_view::refresh_lines()
 		const QByteArray id = it->data(ROLE_ID).toByteArray();
 		const QString read = it->data(Qt::AccessibleTextRole).toString();
 
-		if (!it->data(ROLE_IN).toBool() || id.isEmpty() || shown.contains(id))
+		if (!it->data(ROLE_IN).toBool() || id.isEmpty() || shown.contains(id) || it->data(ROLE_BLOCKED).toBool())
 			continue;
 		qtkit_announce(m_lines, read.isEmpty() ? it->text() : read);
 		break;
@@ -2945,6 +2965,9 @@ bool fzn_conversation_view::fill_lines()
 		m_mark_owed = true;
 	if (m_contact.isEmpty())
 		return false;
+	/* WHOM THIS USER BLOCKED, whose lines in a group are not shown (sec 2293). */
+	if (m_contact.startsWith(QLatin1Char('@')))
+		(void)m_blocked->read(m_rpc);
 	const uint32_t now = m_now ? m_now : (uint32_t)time(NULL);
 	fzn_rpc_lines_place_t place;
 	QVector<fzn_rpc_group_line_t> page;
@@ -2984,6 +3007,8 @@ bool fzn_conversation_view::fill_lines()
 				page << h;
 		m_held->lines = page;
 	} else {
+		if (m_held->of != m_contact)
+			m_held->unhidden.clear();
 		m_held->of = m_contact;
 		m_held->lines = page;
 		m_held->place = place;
@@ -3775,6 +3800,12 @@ void fzn_conversation_view::offer_for(QListWidgetItem *item)
 	 * work came to being said until then. */
 	if (m_work->running() || m_sending->running())
 		return;
+	if (item && item->data(ROLE_BLOCKED).toBool()) {
+		const QByteArray of = item->data(ROLE_ID).toByteArray();
+
+		m_notice->offer(tr("Somebody you blocked wrote this."), tr("Show the line"), [this, of]() { (void)show_blocked(of); });
+		return;
+	}
 	const QByteArray ref = item ? item->data(ROLE_FILE).toByteArray() : QByteArray();
 	const QByteArray sticker = item ? item->data(ROLE_STICKER).toByteArray() : QByteArray();
 
@@ -3922,6 +3953,8 @@ QStringList fzn_conversation_view::line_actions(int row)
 
 	if (!item)
 		return out;
+	if (item->data(ROLE_BLOCKED).toBool())
+		return out << tr("Show the line");
 	const QByteArray ref = item->data(ROLE_FILE).toByteArray();
 	const QByteArray sticker = item->data(ROLE_STICKER).toByteArray();
 	const QByteArray id = item->data(ROLE_ID).toByteArray();
@@ -4314,6 +4347,16 @@ bool fzn_conversation_view::delete_several()
 	return refused.isEmpty() && gone;
 }
 
+/* ONE LINE OF SOMEBODY BLOCKED, shown until the conversation is opened again. */
+bool fzn_conversation_view::show_blocked(const QByteArray &id)
+{
+	if (id.isEmpty())
+		return false;
+	m_held->unhidden.insert(id);
+	m_chosen.clear();
+	return refresh();
+}
+
 bool fzn_conversation_view::line_act(int row, const QString &action)
 {
 	QListWidgetItem *item = row >= 0 ? m_lines->item(row) : nullptr;
@@ -4322,6 +4365,8 @@ bool fzn_conversation_view::line_act(int row, const QString &action)
 		return false;
 	const QByteArray id = item->data(ROLE_ID).toByteArray();
 	select_line(row);
+	if (action == tr("Show the line"))
+		return show_blocked(id);
 	if (action == tr("Save the file"))
 		return save_to(QString());
 	if (action == tr("Get the file"))

@@ -149,6 +149,8 @@ registry node {
 		"a file shared with a contact, a group or every contact by any of the user's devices, or off, by `grant file` and `revoke file`";
 	"contact/name/" : words [min_size = 1, max_size = 96, scope = estate, display = verb]
 		"a contact's name, the user's on every host, by `add contact`, which checks it";
+	"contact/blocked/" : text [min_size = 3, max_size = 161, scope = host]
+		"a person who may ask nothing of this user, named by their key's first 24 bytes in hex: their whole key in hex and, after a space, what they were called, or off; of what this user's hosts say the latest stands on all of them; written by blocking them, which takes them off the contacts";
 	"contact/refused/" : text [min_size = 7, max_size = 32, scope = host]
 		"a contact request refused, named by the first 24 bytes of who asked in hex: until T, for what of theirs runs out at T at the latest, in seconds, or until T known, for whatever says that the two are contacts already as well; what any of this user's hosts says stands on all of them, which ask no more; written by `remove request`";
 	"contact/checked/" : text [min_size = 62, max_size = 81, scope = estate, display = verb]

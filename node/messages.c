@@ -4043,6 +4043,7 @@ typedef struct named_line {
 } named_line_t;
 
 struct named_walk {
+	const fzn_messages_t *m;
 	const uint8_t *user, *key;
 	named_line_t *rows; /* grown, kept for the next asking */
 	size_t n, room;
@@ -4053,7 +4054,7 @@ static void named_line_seen(void *ctx, const uint8_t id[FZN_MESSAGE_ID_LEN], uin
 {
 	struct named_walk *w = ctx;
 
-	if (w->failed || !fzn_message_names_user(text, len, w->user))
+	if (w->failed || !fzn_message_names_user(text, len, w->user) || (w->m->unheard && w->m->unheard(w->m->unheard_ctx, w->key, id)))
 		return;
 	if (w->n == w->room) {
 		const size_t room = w->room ? w->room * 2u : 32u;
@@ -4086,6 +4087,7 @@ static const named_line_t *named_gather(fzn_node_messages_t *nm, size_t *n_out)
 	*n_out = 0;
 	w.n = 0;
 	w.failed = 0;
+	w.m = &nm->m;
 	w.user = nm->user ? *nm->user : NULL;
 	if (!w.user)
 		return &none;

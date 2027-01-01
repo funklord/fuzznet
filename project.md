@@ -115407,3 +115407,35 @@ reaches every device of a person's; yes on one was heard by all, as the contact 
 *Left:* where the settings are not heard, the device apart asks until they are.
 
 **Tests:** `schema_test`, `live_member_contact` f. Sabotage: `request-refused-*`.
+
+## 2293. Somebody blocked, on every device of a person's, 2027-01-01 {#blocked-people}
+
+Status:  settled 2027-01-01
+Decides: blocked-people
+
+**Nobody could be kept away.** A contact can be removed, and may ask again a second later; a stranger refused may ask afresh as
+often as they like, by their card, from a group or through an introduction; and what they write in a group shared with them
+counted as unread like a friend's. Every messenger has a block, and it is the first thing looked for when it is needed.
+
+- **What a block is**: they are no contact, and nothing they ask reaches this person, on any device of theirs. A request is
+  dropped whoever brings it; a group's code lets them in no more, in the words an old code is refused with; their lines in a
+  group are counted unread by nobody, name nobody, and stand there as *a line of somebody you blocked*, whose words are a press
+  away. A call from who is no contact was never rung.
+- **They are told nothing.** Their asking stays unanswered, as one nobody has looked at.
+- **It is a setting of the device it was done on**, `contact/blocked/ROOT48`: their key and what they were called, or `off`. Of
+  what the person's devices say the latest stands on all of them, as a mute's does.
+- **A contact is removed first, and by the same right**: a device that may take none off is refused, and nobody is half
+  blocked. Somebody this person adds again is blocked no more, and somebody let ask again is no contact until they have: what they asked while blocked is not shown.
+- **Where**: *Block* beside *Remove* and beside *Reject*, and for a member of a group who is no contact; each asked twice. Those
+  blocked are listed under the contacts, with *Unblock*. From a command line: `peer-block`, `peer-unblock`, `peer-blocked`.
+
+*Rejected:* their lines left out of the group altogether: the answers to them would make no sense, and that somebody is hidden
+would not be seen by the one who hid them. The group told, or its admins: it is this person's own matter. Telling a program
+which lines are hidden by a mark of its own on the row: a client from before would refuse the page.
+
+*Left:* that a code refuses them is read in code and not pinned. Their reactions and votes in a group are shown still, and so are their words where another quotes them. They read what
+this person writes in a group they share: only an admin takes somebody out. Where settings are not heard, a device apart does not
+know of it until they are. A program that lists a group's lines itself sees the sender by key and asks `_blocked_list`.
+
+**Tests:** `schema_test`, `rpc_test`, `contacts_view_test`, `group_view_test`, `conversation_view_test`, `live_member_contact` g
+and h. Sabotage: `blocked-*`.

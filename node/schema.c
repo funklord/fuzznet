@@ -440,13 +440,29 @@ uint64_t fzn_node_wall_away(const struct tm *t, uint64_t now, int64_t by)
 	return (uint64_t)then > now ? (uint64_t)then - now : now - (uint64_t)then;
 }
 
+/* 64 HEX DIGITS, lower case. */
+static int whole_key(const uint8_t *at, uint8_t key[FZN_PUBKEY_LEN])
+{
+	size_t i;
+
+	memset(key, 0, FZN_PUBKEY_LEN);
+	for (i = 0; i < 2u * FZN_PUBKEY_LEN; i++) {
+		const int d = at[i] >= '0' && at[i] <= '9' ? at[i] - '0' : at[i] >= 'a' && at[i] <= 'f' ? at[i] - 'a' + 10 : -1;
+
+		if (d < 0)
+			return 0;
+		key[i / 2u] = (uint8_t)(key[i / 2u] << 4 | d);
+	}
+	return 1;
+}
+
 /* A LINE'S TIME IS ITS WRITER'S WORD, so any 64 bits: past this it is held at it. */
 #define AWAY_AFTER_MAX 999999999999999999ull
 #define AWAY_AT_MAX 99999999999999ull
 
 int fzn_node_away_read(const uint8_t *value, size_t len, uint64_t *at, uint64_t *after, uint8_t key[FZN_PUBKEY_LEN])
 {
-	size_t p = 5u, i;
+	size_t p = 5u;
 
 	*at = *after = 0;
 	memset(key, 0, FZN_PUBKEY_LEN);
@@ -462,13 +478,22 @@ int fzn_node_away_read(const uint8_t *value, size_t len, uint64_t *at, uint64_t 
 	    || memcmp(value + p, " of ", 4u) != 0)
 		return -1;
 	p += 4u;
-	for (i = 0; i < 2u * FZN_PUBKEY_LEN; i++) {
-		const uint8_t c = value[p + i];
-		const int d = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+	return whole_key(value + p, key) ? 1 : -1;
+}
 
-		if (d < 0)
-			return -1;
-		key[i / 2u] = (uint8_t)(key[i / 2u] << 4 | d);
+int fzn_node_blocked_read(const uint8_t *value, size_t len, uint8_t key[FZN_PUBKEY_LEN], const uint8_t **name, size_t *name_len)
+{
+	const size_t n = 2u * FZN_PUBKEY_LEN;
+
+	*name = value;
+	*name_len = 0;
+	if (value && len == 3u && !memcmp(value, "off", 3u))
+		return 0;
+	if (!value || len < n || !whole_key(value, key) || len == n + 1u || (len > n && value[n] != ' '))
+		return -1;
+	if (len > n) {
+		*name = value + n + 1u;
+		*name_len = len - n - 1u;
 	}
 	return 1;
 }
@@ -584,6 +609,17 @@ static const char *refused_check(const uint8_t *value, size_t len)
 	return fzn_node_refused_read(value, len, &until) ? NULL : "until T, in seconds, or until T known; `remove request ROOT` writes it";
 }
 
+static const char *blocked_check(const uint8_t *value, size_t len)
+{
+	uint8_t key[FZN_PUBKEY_LEN];
+	const uint8_t *name;
+	size_t name_len;
+
+	return fzn_node_blocked_read(value, len, key, &name, &name_len) < 0
+	               ? "their key in 64 hex and, after a space, what they are called, or off; blocking them writes it"
+	               : NULL;
+}
+
 static const char *mute_check(const uint8_t *value, size_t len)
 {
 	uint64_t until, span;
@@ -655,7 +691,7 @@ static const struct {
 	{ "host/beside", beside_check },         { "ring/refused/", ring_held_check },
 	{ "ring/let/", ring_let_check },         { "host/wake", wake_check },
 	{ "person/picture", picture_check },     { "person/name", name_check },
-	{ "contact/refused/", refused_check },
+	{ "contact/refused/", refused_check },    { "contact/blocked/", blocked_check },
 	{ "visit/audience", visit_audience_check }, { "visit/permit/", visit_permit_check },
 	{ "visit/admin", visit_admin_check },     { "visit/rule/", visit_rule_check }, { "visit/default", visit_default_check }, { "visit/member/", visit_member_check },
 };

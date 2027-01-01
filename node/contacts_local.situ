@@ -70,6 +70,9 @@ enum op : u8 {
 	host_row  = 181, // an answer: one host
 	request_send = 182, // a request to become a contact sent by card, as `add contact NAME CARD [as SELF]`
 	request_sent = 183, // an answer: the card's user, as the contact is keyed
+	block     = 184, // a person who may ask nothing of this user, or may again (sec 2293)
+	blocked   = 185, // those who may not
+	blocked_row = 186, // an answer: one of them
 	default = error,
 }
 
@@ -344,6 +347,21 @@ struct name_row {
 	u8   name[name_len];
 }
 
+// KEY a person's. ON takes them off the contacts too, where they are one, and the
+// answer is denied where this device may not; off, they may ask again and are no contact.
+struct block {
+	u8   key[32];
+	u8   on [max = 1];
+}
+
+// AT when they were blocked, in seconds, and NAME what they were called, empty for nothing.
+struct blocked_row {
+	u8   key[32];
+	u64  at;
+	u8   name_len [max = 32];
+	u8   name[name_len];
+}
+
 struct name_given {
 	u8   name_len [max = 32];
 	u8   name[name_len];
@@ -451,6 +469,9 @@ struct message {
 		case op.host_row: host_row host_row;
 		case op.request_send: request_send request_send;
 		case op.request_sent: keyed request_sent;
+		case op.block: block block;
+		case op.blocked: nothing blocked;
+		case op.blocked_row: blocked_row blocked_row;
 		default: error;
 	}
 }

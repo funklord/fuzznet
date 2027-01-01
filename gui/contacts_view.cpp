@@ -3,6 +3,7 @@
 #include "face.h"
 #include "type_here.h"
 #include "ask_aside.h"
+#include "blocked_people.h"
 #include "contrast.h"
 #include "compact.h"
 #include "count_words.h"
@@ -130,6 +131,16 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_approve_why->setAccessibleName(tr("Why Approve waits"));
 	m_approve_why->hide();
 	m_reject = new QPushButton(tr("Reject"), this);
+	m_block_request = new QPushButton(tr("Block"), this);
+	m_block_request->setAccessibleName(tr("Block who asks"));
+	m_block_request->setToolTip(tr("Turned away, and never asked by them again, on any device of yours"));
+	m_block_contact = new QPushButton(tr("Block"), this);
+	m_block_contact->setAccessibleName(tr("Block this contact"));
+	m_block_contact->setToolTip(tr("Removed, and never asked by them again, on any device of yours"));
+	m_blocked = new fzn_blocked_list(ask, ask_ctx, this);
+	m_blocked->point([this]() { return m_faces->point(); });
+	m_blocked->on_said([this](const QString &line) { say(line); });
+	m_blocked->on_changed([this]() { (void)refresh(); });
 	m_rename = new QPushButton(tr("Rename"), this);
 	m_remove = new QPushButton(tr("Remove"), this);
 	m_refresh = new QPushButton(tr("Refresh"), this);
@@ -149,15 +160,15 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_requests->setAccessibleName(tr("Waiting to become contacts"));
 	m_contacts->setAccessibleName(tr("Contacts"));
 	m_name->setAccessibleName(tr("Name"));
-	auto *answer = new QHBoxLayout;
+	auto *answer = new qtkit_flow_layout(nullptr, 0, -1, -1);
 	answer->addWidget(m_approve);
 	answer->addWidget(m_reject);
-	answer->addStretch(1);
-	auto *change = new QHBoxLayout;
+	answer->addWidget(m_block_request);
+	auto *change = new qtkit_flow_layout(nullptr, 0, -1, -1);
 	change->addWidget(m_rename);
 	change->addWidget(m_remove);
+	change->addWidget(m_block_contact);
 	change->addWidget(m_refresh);
-	change->addStretch(1);
 	/* ONE UNDER THE OTHER where side by side they would not fit
 	 * (fuzzypickles' Android walk, item 10): at a phone's font scale 2.0
 	 * the two side by side made the page scroll sideways. A flow wraps
@@ -276,6 +287,7 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_answer_row->hide();
 	col->addWidget(m_answer_row);
 	col->addLayout(change);
+	col->addWidget(m_blocked);
 	/* IS IT REALLY THEM, sec 1873: for a contact chosen, and closed until asked for. */
 	m_check_open = new QPushButton(tr("Is it really them?"), this);
 	m_check_open->setCheckable(true);
@@ -439,6 +451,26 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 			say(tr("Press Reject again to turn away the request that gives no name, key %1.").arg(key.left(16)));
 		else
 			say(tr("Press Reject again to turn away %1's request.").arg(proposed));
+	});
+	connect(m_block_request, &QPushButton::clicked, [this]() {
+		const int row = m_requests->currentRow();
+		if (row < 0 || row >= m_keys->request.size())
+			return;
+		const QString key = QString::fromLatin1(m_keys->request.at(row).toHex());
+		if (m_again.confirmed(QStringLiteral("block ") + key))
+			(void)block_request();
+		else
+			say(tr("Press Block again to block %1: nothing they ask will reach you, and they are not told.").arg(asker(row)));
+	});
+	connect(m_block_contact, &QPushButton::clicked, [this]() {
+		const int row = m_contacts->currentRow();
+		if (row < 0 || row >= m_keys->contact.size() || !m_contacts->item(row, 0))
+			return;
+		if (m_again.confirmed(QStringLiteral("block ") + QString::fromLatin1(m_keys->contact.at(row).toHex())))
+			(void)block_contact();
+		else
+			say(tr("Press Block again to remove %1 and block them: nothing they ask will reach you, and they are not told.")
+			            .arg(m_contacts->item(row, 0)->text()));
 	});
 	connect(m_rename, &QPushButton::clicked, [this]() { rename(); });
 	connect(m_remove, &QPushButton::clicked, [this]() {
@@ -1017,6 +1049,7 @@ bool fzn_contacts_view::refresh()
 		m_keys->request.append(QByteArray((const char *)r->requester_host_pubkey, 32));
 	}
 	read_groups_with();
+	m_blocked->refresh();
 	free(list.entries);
 	say(list.count || pending->count ? QString() : tr("No contacts yet."));
 	delete pending;
@@ -1105,8 +1138,10 @@ void fzn_contacts_view::select_contact(int row)
 			(void)open_check(true);
 	}
 	m_remove->setEnabled(chosen);
+	m_block_contact->setEnabled(chosen);
 	approve_state();
 	m_reject->setEnabled(false);
+	m_block_request->setEnabled(false);
 }
 
 /* NAMED FIRST (sec 1553): Approve waits for a name, as the node would
@@ -1210,6 +1245,8 @@ void fzn_contacts_view::select_request(int row)
 	}
 	approve_state();
 	m_reject->setEnabled(chosen);
+	m_block_request->setEnabled(chosen);
+	m_block_contact->setEnabled(false);
 	m_rename->setText(tr("Rename"));
 	m_rename->setEnabled(false);
 	m_remove->setEnabled(false);
@@ -1254,6 +1291,29 @@ bool fzn_contacts_view::reject()
 	refresh();
 	say(tr("The request was turned away."));
 	return true;
+}
+
+/* WHO ASKS, as they say, or by key where they say nothing. */
+QString fzn_contacts_view::asker(int row) const
+{
+	const QString proposed = m_requests->item(row, 0) ? m_requests->item(row, 0)->text() : QString();
+
+	return proposed.isEmpty() || proposed == tr("(no name given)") ? QString::fromLatin1(m_keys->request.at(row).left(8).toHex()) : proposed;
+}
+
+bool fzn_contacts_view::block_request()
+{
+	const int row = m_requests->currentRow();
+
+	return row >= 0 && row < m_keys->request.size() && m_blocked->set(m_keys->request.at(row), true, asker(row));
+}
+
+bool fzn_contacts_view::block_contact()
+{
+	const int row = m_contacts->currentRow();
+
+	return row >= 0 && row < m_keys->contact.size() && m_contacts->item(row, 0)
+	       && m_blocked->set(m_keys->contact.at(row), true, m_contacts->item(row, 0)->text());
 }
 
 bool fzn_contacts_view::rename()
@@ -1399,7 +1459,11 @@ void fzn_contacts_view::ask_shared()
 
 bool fzn_contacts_view::reading_shared() const { return m_aside->busy(); }
 
-void fzn_contacts_view::ask_from_threads(bool safe) { m_aside->ask_from_threads(safe); }
+void fzn_contacts_view::ask_from_threads(bool safe)
+{
+	m_aside->ask_from_threads(safe);
+	m_blocked->ask_from_threads(safe);
+}
 
 /* A PHONE'S WIDTH, sec 1558 -- below sec 1271's line, or as the host pins
  * it: the key column folds away, choosing a row saying the whole key

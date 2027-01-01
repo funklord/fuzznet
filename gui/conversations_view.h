@@ -32,6 +32,7 @@
 #include "press_again.h"
 
 #include <QHash>
+#include <QScopedPointer>
 #include <QColor>
 #include <QFontMetrics>
 #include <QString>
@@ -249,6 +250,7 @@ public:
 
 private:
 	class fzn_later_lines *m_later = nullptr;
+	QScopedPointer<class fzn_blocked_people> m_blocked;
 	class fzn_quiet_page *m_quiet = nullptr;
 	QPushButton *m_quiet_button = nullptr;
 	bool m_controls = true; /* as `set_controls_shown` has it */

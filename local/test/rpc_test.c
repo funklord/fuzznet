@@ -2706,6 +2706,39 @@ static void test_a_member_asked_in_binary(void)
 	      "that a node of before cannot ask is not said");
 }
 
+/* SOMEBODY BLOCKED, sec 2293, and who is. */
+static void test_blocking_in_binary(void)
+{
+	static struct bscript8 b;
+	static const uint8_t key[32] = { 0xd0 };
+	fzn_rpc_blocked_t *rows = NULL;
+	uint8_t row[64];
+	uint32_t row_len = 0;
+	size_t n = 7;
+
+	memset(&b, 0, sizeof(b));
+	status8(&b, 0, FZN_STATUS_OK, NULL);
+	status8(&b, 1, FZN_STATUS_DENIED, "another device must take them off");
+	status8(&b, 2, FZN_STATUS_MALFORMED, "not a contacts request");
+	if (fzn_contacts_local_blocked_row_build(row, sizeof(row), key, 86400u, (const uint8_t *)"Dan", 3u, &row_len) == SITU_OK)
+		rest_contact8(&b, 3, FZN_CONTACTS_LOCAL_OP_BLOCKED_ROW, row, row_len);
+	status8(&b, 3, FZN_STATUS_OK, NULL);
+	status8(&b, 4, FZN_STATUS_OK, NULL);
+	bon8(&c, &b);
+	CHECK(fzn_rpc_block(&c, key, 1) == FZN_RPC_OK && b.asked_len[0] == 35u && b.asked[0][0] == 0x0b && b.asked[0][1] == 0xb8
+	              && !memcmp(b.asked[0] + 2, key, 32) && b.asked[0][34] == 1,
+	      "somebody was not blocked in the schema's bytes");
+	CHECK(fzn_rpc_block(&c, key, 0) == FZN_RPC_ERR_DENIED && b.asked[1][34] == 0 && !strcmp(c.error, "another device must take them off"),
+	      "a device that may not block a contact does not say so");
+	CHECK(fzn_rpc_block(&c, key, 1) != FZN_RPC_OK, "a refused block was taken for one done");
+	CHECK(fzn_rpc_blocked_list(&c, &rows, &n) == FZN_RPC_OK && n == 1u && rows && rows[0].at == 86400u && !strcmp(rows[0].name, "Dan")
+	              && !memcmp(rows[0].key, key, 32) && b.asked[3][1] == 0xb9 && b.asked_len[3] == 2u,
+	      "who is blocked was not read");
+	free(rows);
+	rows = NULL;
+	CHECK(fzn_rpc_blocked_list(&c, &rows, &n) == FZN_RPC_OK && !n && !rows, "nobody blocked was not read as nobody");
+}
+
 /* SOMEBODY INTRODUCED, sec 2284, asked by the line that says so, and who introduced one who asks. */
 static void test_a_meeting_in_binary(void)
 {
@@ -10366,6 +10399,7 @@ int main(void)
 	test_quiet();
 	test_rest_contacts_in_binary();
 	test_a_member_asked_in_binary();
+	test_blocking_in_binary();
 	test_a_meeting_in_binary();
 	test_names_in_binary();
 	test_group_codes_in_binary();

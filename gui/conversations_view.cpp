@@ -15,6 +15,7 @@
 #include "phone_layout.h"
 #include <qtkit/qtkit_contrast.h>
 #include <qtkit/qtkit_list.h>
+#include "blocked_people.h"
 #include "later_lines.h"
 #include "quiet_page.h"
 #include <qtkit/qtkit_refill.h>
@@ -206,8 +207,12 @@ static QString mute_words(uint32_t now, uint32_t left, bool here = false)
 /* WHAT THE NEWEST LINE SAYS, with who wrote it where that is not plain;
  * a file not to be had in `hidden`'s words (sec 2089), and a group's writer who is no contact
  * by what they call themselves, as `faces` has it (sec 2282). */
-static QString line_words(const fzn_rpc_newest_entry_t *e, const fzn_hidden_file_words_t &hidden, const fzn_faces &faces)
+static QString line_words(const fzn_rpc_newest_entry_t *e, const fzn_hidden_file_words_t &hidden, const fzn_faces &faces,
+                          const fzn_blocked_people &blocked)
 {
+	/* NOR HERE THE WORDS of somebody blocked, sec 2293. */
+	if (blocked.hides(e->sender, e->sender_len))
+		return fzn_blocked_people::said(false);
 	QString what;
 	switch ((fzn_rpc_newest_kind_t)e->kind) {
 	case FZN_RPC_NEWEST_FILE:
@@ -324,7 +329,7 @@ static bool place_of(const QTreeWidget *tree, QTreeWidgetItem *item, bool flat, 
 fzn_conversations_view::fzn_conversations_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
                                                QWidget *parent)
     : QWidget(parent), m_rpc(new fzn_gui_rpc),
-      m_faces(new fzn_faces(this, ask, ask_ctx, [this]() { draw_faces(); })), m_now(0)
+      m_faces(new fzn_faces(this, ask, ask_ctx, [this]() { draw_faces(); })), m_blocked(new fzn_blocked_people), m_now(0)
 {
 	/* TOLD WHEN A HOST PINS THE LAYOUT, sec 1580. */
 	fzn_phone_layout_watch(this);
@@ -1432,6 +1437,7 @@ bool fzn_conversations_view::refresh()
 		m_can_put_away = keys_of(AWAY, &aways);
 		/* AND WHAT DO NOT DISTURB KEEPS QUIET, sec 2288, everybody or one in its own hours:
 		 * named with the muted, which is how a program that only notifies follows it. */
+		(void)m_blocked->read(m_rpc);
 		m_quiet->set_now(m_now);
 		if (m_quiet->read()) {
 			keys_of(KEPT_QUIET, &hushed);
@@ -1506,7 +1512,7 @@ bool fzn_conversations_view::refresh()
 		row r;
 		r.name = name;
 		const QString shown_name = said(name.toUtf8().constData(), (size_t)name.toUtf8().size());
-		r.text = QStringLiteral("%1 -- %2").arg(shown_name, line_words(e, m_hidden_file_words, *m_faces));
+		r.text = QStringLiteral("%1 -- %2").arg(shown_name, line_words(e, m_hidden_file_words, *m_faces, *m_blocked));
 		if (e->kind == FZN_RPC_NEWEST_NONE && !is_group && waiting.contains(key))
 			r.text = QStringLiteral("%1 -- %2").arg(shown_name, tr("waiting for them to answer"));
 		r.name_len = shown_name.size();

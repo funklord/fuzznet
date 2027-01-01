@@ -24026,6 +24026,210 @@ static void meets_go(uint64_t now)
  * brought it (sec 2284) -- however it came: checked, and queued for this user to
  * approve -- or, from a contact already standing, its card's host kept as that contact's
  * device. 1 where it is held or was answered here; 0 where it was not taken. */
+/* ---- PEOPLE BLOCKED, sec 2293 ----------------------------------------------------
+ *
+ * Each of this user's hosts says in settings of its own whom they blocked and whom no more,
+ * and the latest word stands on all of them. Somebody blocked is no contact, and nothing they
+ * ask is put before this user: not a request, whoever carries it, nor to be let into a group
+ * by its code; and what they write in a group is counted unread by nobody. They are told
+ * nothing. Added again by this user, they are blocked no more. */
+#define BLOCKED_PREFIX "contact/blocked/"
+#define BLOCKED_KEY_LEN (sizeof(BLOCKED_PREFIX) - 1u + 48u)
+_Static_assert(BLOCKED_KEY_LEN <= FZN_SETTING_KEY_MAX, "a blocked person's key fits a setting's");
+#define BLOCKED_READ_MS 1000u
+struct blocked_one {
+	char name[48];
+	uint8_t key[FZN_PUBKEY_LEN], host[FZN_PUBKEY_LEN];
+	uint64_t at;
+	int on;
+	char called[FZN_CONTACT_NAME_MAX + 1u];
+	size_t called_len;
+};
+static struct {
+	struct blocked_one *rows;
+	size_t n, cap, standing;
+	uint64_t read_ms;
+	int ok;
+} blocked;
+
+static int blocked_order(const void *a, const void *b)
+{
+	const struct blocked_one *x = a, *y = b;
+	const int k = memcmp(x->name, y->name, sizeof(x->name));
+
+	return k ? k : x->at != y->at ? (x->at > y->at ? -1 : 1) : memcmp(y->host, x->host, FZN_PUBKEY_LEN);
+}
+
+static void blocked_walked(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t rank)
+{
+	struct blocked_one *r;
+	const uint8_t *name;
+	size_t name_len;
+
+	(void)ctx;
+	(void)rank;
+	if (s->scope != FZN_SCOPE_HOST || s->key_len != BLOCKED_KEY_LEN || memcmp(s->key, BLOCKED_PREFIX, sizeof(BLOCKED_PREFIX) - 1u) != 0)
+		return;
+	if (!heap_room((void **)&blocked.rows, &blocked.cap, blocked.n + 1u, sizeof(*blocked.rows))) {
+		blocked.ok = 0;
+		return;
+	}
+	r = &blocked.rows[blocked.n];
+	memset(r, 0, sizeof(*r));
+	r->on = fzn_node_blocked_read(s->value, s->value_len, r->key, &name, &name_len);
+	if (r->on < 0)
+		return;
+	if (name_len && !fzn_contact_name_word(name, name_len, r->called, &r->called_len))
+		r->called_len = 0;
+	r->called[r->called_len] = '\0';
+	memcpy(r->name, s->key + sizeof(BLOCKED_PREFIX) - 1u, sizeof(r->name));
+	memcpy(r->host, s->about, FZN_PUBKEY_LEN);
+	r->at = s->version;
+	blocked.n++;
+}
+
+/* READ ANEW, `now` whatever was read within the second, else no oftener. */
+static void blocked_read(int now)
+{
+	size_t i, kept = 0;
+
+	if (!now && blocked.read_ms && mono_ms() - blocked.read_ms < BLOCKED_READ_MS)
+		return;
+	blocked.n = blocked.standing = 0;
+	blocked.ok = 1;
+	blocked.read_ms = mono_ms();
+	if (!node_settings.store)
+		return;
+	if (fzn_node_settings_each(&node_settings, blocked_walked, NULL) != FZN_NODE_SETTINGS_OK || !blocked.ok)
+		say(FZN_ENTRY_WARNING, "contact/blocked", "not all of whom this user blocked could be read: somebody may be shown who is");
+	if (blocked.n)
+		qsort(blocked.rows, blocked.n, sizeof(*blocked.rows), blocked_order);
+	for (i = 0; i < blocked.n; i++)
+		if (!kept || memcmp(blocked.rows[kept - 1u].name, blocked.rows[i].name, sizeof(blocked.rows[i].name)) != 0) {
+			blocked.rows[kept] = blocked.rows[i];
+			blocked.standing += blocked.rows[kept++].on == 1;
+		}
+	blocked.n = kept;
+}
+
+/* WHAT WAS LAST SAID OF `key`, blocked or no more; NULL for nothing. */
+static const struct blocked_one *blocked_of(const uint8_t key[FZN_PUBKEY_LEN])
+{
+	char hex[2u * FZN_PUBKEY_LEN + 1u];
+	size_t i;
+
+	blocked_read(0);
+	if (!blocked.n)
+		return NULL;
+	hex_of(key, FZN_PUBKEY_LEN, hex);
+	for (i = 0; i < blocked.n; i++)
+		if (memcmp(blocked.rows[i].name, hex, sizeof(blocked.rows[i].name)) == 0)
+			return &blocked.rows[i];
+	return NULL;
+}
+
+static int blocked_is(const uint8_t key[FZN_PUBKEY_LEN])
+{
+	const struct blocked_one *r = blocked_of(key);
+
+	return r && r->on == 1;
+}
+
+/* THIS DEVICE'S WORD on `key`, later than every one held. */
+static fzn_node_settings_err_t blocked_write(const uint8_t key[FZN_PUBKEY_LEN], int on, const char *called, size_t called_len)
+{
+	char cell[sizeof(BLOCKED_PREFIX) + 2u * FZN_PUBKEY_LEN], value[2u * FZN_PUBKEY_LEN + 2u + FZN_CONTACT_NAME_WORD_MAX + 1u] = "off";
+	const struct blocked_one *last;
+	fzn_node_settings_err_t err;
+	size_t n = 3u, word;
+
+	if (!contact_id || !node_settings.store)
+		return FZN_NODE_SETTINGS_MALFORMED;
+	blocked_read(1);
+	last = blocked_of(key);
+	memcpy(cell, BLOCKED_PREFIX, sizeof(BLOCKED_PREFIX) - 1u);
+	hex_of(key, FZN_PUBKEY_LEN, cell + sizeof(BLOCKED_PREFIX) - 1u);
+	if (on) {
+		hex_of(key, FZN_PUBKEY_LEN, value);
+		n = 2u * FZN_PUBKEY_LEN;
+		if (called_len && (word = fzn_contact_name_value(called, called_len, value + n + 1u, sizeof(value) - n - 1u)) != 0u) {
+			value[n] = ' ';
+			n += 1u + word;
+		}
+	}
+	err = fzn_node_settings_write_after(&node_settings, FZN_SCOPE_HOST, contact_id->pubkey, (const uint8_t *)cell, BLOCKED_KEY_LEN, 1,
+	                                    (const uint8_t *)value, n, last ? last->at : 0u);
+	blocked_read(1);
+	news_round_due = 1;
+	return err;
+}
+
+/* `key` BLOCKED, or no more. 0; -3 where they are a contact and this device may take none off;
+ * -1 otherwise -- *WHY saying so. */
+static int person_block(const uint8_t key[FZN_PUBKEY_LEN], int on, const char **why)
+{
+	static fzn_contact_request_held_t held;
+	char called[FZN_CONTACT_NAME_MAX + 1u] = "", hex[2u * FZN_PUBKEY_LEN + 1u];
+	size_t called_len = 0;
+	fzn_node_settings_err_t err;
+	fzn_contact_t c;
+	int r;
+
+	*why = NULL;
+	if (ours(key)) {
+		*why = "that is you";
+		return -1;
+	}
+	if (blocked_is(key) == !!on && !(on && fzn_node_admin_contact_stands(running_admin, key)))
+		return 0;
+	if (on) {
+		const fzn_person_name_t *said;
+
+		/* WHAT THIS USER CALLS THEM, else what they call themselves. */
+		if (fzn_contact_get(node_apply.store, key, &c) == FZN_CONTACT_OK) {
+			memcpy(called, c.name, c.name_len);
+			called_len = c.name_len;
+		} else if (fzn_contact_request_get(node_apply.store, key, &held) == FZN_CONTACT_REQUEST_OK && held.request.card.name_len < sizeof(called)) {
+			memcpy(called, held.request.card.name, held.request.card.name_len);
+			called_len = held.request.card.name_len;
+		} else if ((said = fzn_person_name_of(&person_names, key)) && said->name_len < sizeof(called)) {
+			memcpy(called, said->name, said->name_len);
+			called_len = said->name_len;
+		}
+		/* THE CONTACT FIRST: where this device may not, they are not half blocked. */
+		if (fzn_node_admin_contact_stands(running_admin, key) && (r = fzn_node_admin_contact_remove(running_admin, key, why)) != 0) {
+			if (!*why)
+				*why = "they could not be taken off the contacts";
+			return r;
+		}
+		(void)fzn_contact_meet_drop(node_apply.store, key, 1);
+		(void)fzn_contact_request_refuse(node_apply.store, key);
+	}
+	err = blocked_write(key, on, called, called_len);
+	say(err == FZN_NODE_SETTINGS_OK ? FZN_ENTRY_INFO : FZN_ENTRY_WARNING, "contact/blocked", "%02x%02x%02x%02x is %s: %s", key[0], key[1], key[2],
+	    key[3], on ? "blocked, on every device of this user's" : "blocked no more", fzn_node_settings_err_str(err));
+	if (err != FZN_NODE_SETTINGS_OK) {
+		*why = fzn_node_settings_err_str(err);
+		return -1;
+	}
+	hex_of(key, FZN_PUBKEY_LEN, hex);
+	publish("contact", hex);
+	return 0;
+}
+
+#ifdef FZN_MESSAGES_ON
+/* A GROUP'S LINE OF SOMEBODY BLOCKED, `fzn_messages_t`'s `unheard`. */
+static int line_unheard(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], const uint8_t id[FZN_MESSAGE_ID_LEN])
+{
+	const fzn_group_lines_t lines = { node_messages.m.store, node_messages.m.hash };
+	uint8_t by[FZN_PUBKEY_LEN];
+
+	(void)ctx;
+	blocked_read(0);
+	return blocked.standing && fzn_group_lines_sender(&lines, contact, id, by) == FZN_GROUP_LINES_OK && blocked_is(by);
+}
+#endif
+
 /* REFUSED ON ANOTHER DEVICE of this user's, sec 2292: `contact/refused/` and the first 24
  * bytes of who asked. Whichever of them says so, it stands. */
 #define REFUSED_PREFIX "contact/refused/"
@@ -24083,6 +24287,11 @@ static int request_came(const fzn_contact_request_t *r, const uint8_t self[FZN_P
 		 * could say yes for them. */
 		else
 			(void)worded_take(&r->card.host, r->expires_at);
+		return 1;
+	}
+	/* SOMEBODY BLOCKED, sec 2293, whoever brought it. */
+	if (blocked_is(r->card.host.owner)) {
+		say(FZN_ENTRY_DEBUG, "contact/request", "%.16s, whom this user has blocked, asks: not shown", hex);
 		return 1;
 	}
 	/* A REQUEST THIS USER REFUSED, sent again by the asker's rounds: not
@@ -24571,7 +24780,7 @@ static int requests_list(size_t *n)
 	 * one is, or the asker's rounds would put it here again were the contact removed. */
 	for (i = 0, kept = 0; i < *n; i++) {
 		if ((running_admin && fzn_node_admin_contact_stands(running_admin, requests_held[i].request.card.host.owner))
-		    || refused_elsewhere(&requests_held[i].request)) {
+		    || blocked_is(requests_held[i].request.card.host.owner) || refused_elsewhere(&requests_held[i].request)) {
 			(void)fzn_contact_request_refuse(node_apply.store, requests_held[i].request.card.host.owner);
 			continue;
 		}
@@ -40615,6 +40824,13 @@ static void contact_named(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], const ch
 	int had;
 
 	(void)ctx;
+	/* ADDED BY THIS USER, and so blocked no more, sec 2293. */
+	if (name && blocked_is(key)) {
+		const fzn_node_settings_err_t berr = blocked_write(key, 0, NULL, 0);
+
+		say(berr == FZN_NODE_SETTINGS_OK ? FZN_ENTRY_INFO : FZN_ENTRY_WARNING, "contact/blocked",
+		    "%02x%02x%02x%02x is added as a contact, and blocked no more: %s", key[0], key[1], key[2], key[3], fzn_node_settings_err_str(berr));
+	}
 	if (!node_settings.store || !node_settings.estate)
 		return;
 	/* PAST ASCII ESCAPED, sec 2078: a setting's value is printable ASCII,
@@ -50895,6 +51111,26 @@ static int local_requests(int fd, const uint8_t *msg, size_t len)
 		if (fzn_contacts_local_message_body_groups_with_view(v, &b) != SITU_OK)
 			return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a contacts request"), 0;
 		return local_groups_with(fd, fzn_contacts_local_keyed_key_ptr(b));
+	case FZN_CONTACTS_LOCAL_OP_BLOCK:
+		if (fzn_contacts_local_message_body_block_view(v, &b) != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a contacts request"), 0;
+		r = person_block(fzn_contacts_local_block_key_ptr(b), fzn_contacts_local_block_on_get(b), &why);
+		return local_binary_status(fd, r == 0 ? FZN_STATUS_OK : r == -3 ? FZN_STATUS_DENIED : FZN_STATUS_ERROR, why), 0;
+	case FZN_CONTACTS_LOCAL_OP_BLOCKED:
+		blocked_read(1);
+		for (i = 0; i < blocked.n; i++) {
+			const struct blocked_one *p = &blocked.rows[i];
+			uint8_t row[FZN_PUBKEY_LEN + 8u + 1u + FZN_CONTACT_NAME_MAX], out[sizeof(row) + 2u];
+			uint32_t row_len = 0, k = 0;
+
+			if (p->on == 1
+			    && (fzn_contacts_local_blocked_row_build(row, sizeof(row), p->key, p->at / 1000u, (const uint8_t *)p->called,
+			                                             (uint32_t)p->called_len, &row_len) != SITU_OK
+			        || fzn_contacts_local_message_build_blocked_row(out, sizeof(out), (uint8_t)FZN_CMD_CONTACTS, row, row_len, &k) != SITU_OK
+			        || !local_put(&fd, out, k)))
+				return 0;
+		}
+		return local_binary_status(fd, blocked.ok ? FZN_STATUS_OK : FZN_STATUS_ERROR, blocked.ok ? NULL : "the settings did not read"), 0;
 	case FZN_CONTACTS_LOCAL_OP_REFUSE:
 		if (fzn_contacts_local_message_body_refuse_view(v, &b) != SITU_OK)
 			return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a contacts request"), 0;
@@ -51186,7 +51422,8 @@ static const char *code_admit(const fzn_group_ask_t *a)
 	how = fzn_node_groups_went(&node_groups, a->group, g, who, &left_at, &leaves);
 	if (how == FZN_GROUP_ACT_REMOVE && !fzn_group_is_member(g, who))
 		return "you were taken out of this group: somebody in charge of it has to add you again";
-	why = fzn_group_code_refuses(code_open(a->group, g, open) ? open : NULL, a, wall_clock());
+	/* SOMEBODY BLOCKED, sec 2293, is told what whoever has an old code is. */
+	why = fzn_group_code_refuses(code_open(a->group, g, open) && !blocked_is(who) ? open : NULL, a, wall_clock());
 	if (why)
 		return why;
 	if (!fzn_group_is_admin(g, own.owner)) {
@@ -51765,7 +52002,8 @@ static int local_contacts(int fd, fzn_origin_t origin, const uint8_t *msg, size_
 	    && (msg[1] == FZN_CONTACTS_LOCAL_OP_REQUESTS || msg[1] == FZN_CONTACTS_LOCAL_OP_GRANT
 	        || msg[1] == FZN_CONTACTS_LOCAL_OP_REFUSE || msg[1] == FZN_CONTACTS_LOCAL_OP_ASKED
 	        || msg[1] == FZN_CONTACTS_LOCAL_OP_MEMBER_ASK || msg[1] == FZN_CONTACTS_LOCAL_OP_GROUPS_WITH
-	        || msg[1] == FZN_CONTACTS_LOCAL_OP_MEET_ASK || msg[1] == FZN_CONTACTS_LOCAL_OP_MEET_BY))
+	        || msg[1] == FZN_CONTACTS_LOCAL_OP_MEET_ASK || msg[1] == FZN_CONTACTS_LOCAL_OP_MEET_BY
+	        || msg[1] == FZN_CONTACTS_LOCAL_OP_BLOCK || msg[1] == FZN_CONTACTS_LOCAL_OP_BLOCKED))
 		return local_requests(fd, msg, len);
 	/* THE PICTURES, sec 2225, which the daemon asks for and answers with. */
 	if (len >= 2u && msg[1] >= FZN_CONTACTS_LOCAL_OP_PICTURES && msg[1] <= FZN_CONTACTS_LOCAL_OP_GROUP_PICTURE_CLEAR)
@@ -81997,6 +82235,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					node_messages.user = &node_apply.root;
 					node_messages.tells_named = tells_named;
 					node_messages.quiet = quiet_conversation;
+					node_messages.m.unheard = line_unheard;
 					node_messages.letting_go = away_letting_go;
 					node_messages.unsends = unsends_here;
 					node_messages.fade_get = fade_said;

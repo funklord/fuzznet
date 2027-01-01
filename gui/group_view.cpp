@@ -9,6 +9,7 @@
 #include "contrast.h"
 #include "face.h"
 #include "ask_aside.h"
+#include "blocked_people.h"
 #include "staged_file.h"
 #include "compact.h"
 #include "count_words.h"
@@ -103,6 +104,29 @@ fzn_group_view::fzn_group_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	/* A CONTACT, sec 2266: of anybody in the group, admin or not. */
 	m_contact_ask = new QPushButton(tr("Ask to be a contact..."), this);
 	m_contact_ask->setToolTip(tr("Ask this member to be your contact; they answer from their requests"));
+	m_block = new QPushButton(tr("Block"), this);
+	m_block->setObjectName(QStringLiteral("group_block"));
+	m_block->hide();
+	m_blocked = new fzn_blocked_list(ask, ask_ctx, this, false);
+	m_blocked->point([this]() { return m_faces->point(); });
+	m_blocked->on_said([this](const QString &line) { m_status->setText(line); });
+	m_blocked->on_read([this]() { judge_block(); });
+	m_blocked->on_changed([this]() {
+		if (m_members_changed)
+			m_members_changed(m_group);
+	});
+	connect(m_block, &QPushButton::clicked, [this]() {
+		QListWidgetItem *item = m_members->currentItem();
+		if (!contact_ask_offered(m_members->currentRow()))
+			return;
+		const QByteArray key = item->data(ROLE_NAME).toByteArray();
+		const bool on = !m_blocked->people().holds(QByteArray::fromHex(key));
+		if (!on || m_again.confirmed(QStringLiteral("block ") + QString::fromLatin1(key)))
+			(void)block(m_members->currentRow(), on);
+		else
+			m_status->setText(tr("Press Block again to block %1: nothing they ask will reach you, their lines here are not shown, "
+			                     "and they are not told.").arg(item->data(ROLE_SAID).toString()));
+	});
 	m_contact_row = new QWidget(this);
 	m_contact_name = new QLineEdit(m_contact_row);
 	m_contact_name->setPlaceholderText(tr("What you call them"));
@@ -174,6 +198,7 @@ fzn_group_view::fzn_group_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	member_row->addWidget(m_make_admin);
 	member_row->addWidget(m_unmake_admin);
 	member_row->addWidget(m_contact_ask);
+	member_row->addWidget(m_block);
 	auto *col = new QVBoxLayout(this);
 	auto *head = new QHBoxLayout;
 	head->addWidget(m_picture);
@@ -519,6 +544,7 @@ bool fzn_group_view::refresh()
 	}
 	m_names_drawn = m_faces->names_drawn();
 	m_faces->look();
+	m_blocked->refresh();
 	draw_faces();
 	/* THE CONTACTS TO ADD, PUT BACK ONLY WHEN THEY DIFFER and never while
 	 * their list is open (sec 1989, as sec 1735's choosers): a host's poll
@@ -784,8 +810,30 @@ void fzn_group_view::judge_contact_ask()
 	                 && m_contact_of == m_members->item(row)->data(ROLE_NAME).toByteArray());
 }
 
+/* BLOCK, or Unblock for one who is: of a member who is no contact, as a contact's is where
+ * the contacts are. */
+void fzn_group_view::judge_block()
+{
+	const int row = m_members->currentRow();
+	const bool offered = contact_ask_offered(row);
+
+	if (offered)
+		m_block->setText(m_blocked->people().holds(QByteArray::fromHex(m_members->item(row)->data(ROLE_NAME).toByteArray()))
+		                         ? tr("Unblock")
+		                         : tr("Block"));
+	m_block->setVisible(offered);
+}
+
+bool fzn_group_view::block(int row, bool on)
+{
+	return contact_ask_offered(row)
+	       && m_blocked->set(QByteArray::fromHex(m_members->item(row)->data(ROLE_NAME).toByteArray()), on,
+	                         m_members->item(row)->data(ROLE_SAID).toString());
+}
+
 void fzn_group_view::show_contact_ask(bool on)
 {
+	judge_block();
 	m_contact_row->setVisible(on);
 	m_contact_ask->setVisible(!on && contact_ask_offered(m_members->currentRow()));
 }

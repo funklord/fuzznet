@@ -4760,7 +4760,7 @@ static fzn_messages_err_t unread_walk(const fzn_messages_t *m, const uint8_t con
 			return FZN_MESSAGES_OK;
 		}
 		see(&n_seen, e.direction, contact, e.id);
-		if (e.direction != FZN_MESSAGE_IN || folded(m, &e))
+		if (e.direction != FZN_MESSAGE_IN || folded(m, &e) || (m->unheard && m->unheard(m->unheard_ctx, contact, e.id)))
 			continue;
 		(*count)++;
 		if (each && e.size >= least && stored_load(m, e.device, e.seq, buf, &s) && s.opened)

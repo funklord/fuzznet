@@ -61,6 +61,12 @@ public:
 	void set_name(const QString &name);
 	bool approve();
 	bool reject();
+	/* THE CHOSEN REQUEST'S PERSON, OR THE CHOSEN CONTACT, BLOCKED, sec 2293, on every device of
+	 * this user's and told nothing. False where it is not begun; what came of it is said. */
+	bool block_request();
+	bool block_contact();
+	/* THOSE WHO ARE, each let ask again there. */
+	class fzn_blocked_list *blocked() const { return m_blocked; }
 	bool rename();
 	bool remove();
 	/* MAKING A CONTACT, sec 1484: this host's card as text -- `FZC1:...`,
@@ -201,6 +207,7 @@ private:
 	/* THE GROUPS EACH ASKER IS IN WITH THIS USER, sec 2266, asked aside. */
 	class fzn_ask_aside *m_with;
 	void read_groups_with();
+	QString asker(int row) const;
 	struct keys;
 	keys *m_keys; /* each row's full key, contacts' and requests' */
 
@@ -215,6 +222,8 @@ private:
 	/* Approve on, or off with its reason beside it and as its tooltip. */
 	void approve_state();
 	QPushButton *m_reject;
+	QPushButton *m_block_request = nullptr, *m_block_contact = nullptr;
+	class fzn_blocked_list *m_blocked = nullptr;
 	QPushButton *m_rename;
 	QPushButton *m_remove;
 	QPushButton *m_refresh;

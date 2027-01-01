@@ -130,6 +130,12 @@ int fzn_node_refused_read(const uint8_t *value, size_t len, uint64_t *until);
 /* WHETHER SUCH A WORD COVERS a request running out at `expires`, which `knows` or not. */
 int fzn_node_refused_covers(const uint8_t *value, size_t len, uint64_t expires, int knows);
 
+/* A PERSON BLOCKED, `contact/blocked/KEY`, sec 2293, a host's own cell read on every host of the
+ * user's, the latest standing: their whole key in hex, of which the cell's name holds 24 bytes,
+ * and after a space what this user called them, as a setting carries a name; or `off`. 1 blocked,
+ * 0 no longer, -1 for neither. NAME into `value`, 0 bytes of it for none. */
+int fzn_node_blocked_read(const uint8_t *value, size_t len, uint8_t key[FZN_PUBKEY_LEN], const uint8_t **name, size_t *name_len);
+
 /* A CONVERSATION PUT AWAY, `message/away/KEY`, sec 2168, a host's own cell read
  * on every host of the user's: `away T after A of KEY`, T when it was put away,
  * in ms, A when the newest line from another that was there then was written, 0

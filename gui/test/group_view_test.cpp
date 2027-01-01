@@ -647,6 +647,26 @@ int main(int argc, char **argv)
 				CHECK(!oneself && !offer->isVisible(), "oneself, or a contact, is offered to be asked to be a contact");
 				rows->setCurrentRow(3);
 				CHECK(offer->isVisible() && !send->isVisible(), "one who is no contact is not offered to be asked");
+				/* AND BLOCKED, or no more, sec 2293. */
+				if (auto *block = w.findChild<QPushButton *>("group_block")) {
+					const QByteArray zed = QByteArray::fromHex(STRANGER);
+
+					rows->setCurrentRow(1);
+					CHECK(!block->isVisible(), "a contact is blocked where the contacts are, and is offered here");
+					rows->setCurrentRow(3);
+					CHECK(block->isVisible() && block->text() == "Block", "one who is no contact is not offered to be blocked");
+					block->click();
+					CHECK(pictures.blocked.isEmpty() && w.status().startsWith("Press Block again to block ~Zed Z"),
+					      qPrintable("blocked at one press: " + w.status()));
+					block->click();
+					CHECK(picture_until([&]() { return block->text() == "Unblock"; }) && pictures.blocked.contains(zed)
+					              && w.status() == "~Zed Z is blocked, on all your devices. They are not told.",
+					      qPrintable("one blocked is said as " + w.status()));
+					fzn_test_shot(&w, "group_view_blocked");
+					block->click();
+					CHECK(picture_until([&]() { return block->text() == "Block"; }) && !pictures.blocked.contains(zed),
+					      "one blocked could not be let ask again");
+				}
 				offer->click();
 				CHECK(called_here->isVisible() && !offer->isVisible(), "the names are not asked for");
 				fzn_test_shot(&w, "group_view_ask_contact");

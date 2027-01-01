@@ -731,6 +731,8 @@ private:
 	/* WHEN WHAT IS SENT NEXT GOES, 0 for at once, and the waiting line it changes, by its id;
 	 * when each file chosen goes, by its path, as it was as it was chosen (sec 2186). */
 	class fzn_later_lines *m_later = nullptr;
+	QScopedPointer<class fzn_blocked_people> m_blocked;
+	bool show_blocked(const QByteArray &id);
 	class fzn_later_when *m_later_when = nullptr;
 	class QWidget *m_later_row = nullptr;
 	QLabel *m_later_said = nullptr;

@@ -236,6 +236,10 @@ typedef struct fzn_messages {
 	void (*on_slip)(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t what, uint8_t direction,
 	                 const uint8_t id[FZN_MESSAGE_ID_LEN], const uint8_t *text, size_t len, int stands);
 	void *on_slip_ctx;
+	/* WHETHER A LINE THAT CAME IN `contact`'S CONVERSATION is of somebody this user has blocked,
+	 * sec 2293: kept and listed, and counted unread and told of by nobody. NULL for none. */
+	int (*unheard)(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], const uint8_t id[FZN_MESSAGE_ID_LEN]);
+	void *unheard_ctx;
 	/* FZN_MESSAGES_HOLD_MS where 0. */
 	uint64_t hold_ms;
 	/* WHETHER `device` IS IN SOMEBODY ELSE'S HANDS, sec 2158: what it lets go is

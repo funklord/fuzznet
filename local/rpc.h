@@ -1006,6 +1006,19 @@ typedef struct fzn_rpc_group_with {
 	char name[FZN_RPC_PEER_NAME_MAX + 1];
 } fzn_rpc_group_with_t;
 int fzn_rpc_groups_with(fzn_rpc_t *c, const uint8_t key[32], fzn_rpc_group_with_t **out, size_t *count);
+/* KEY BLOCKED, sec 2293, or no more: nothing they ask reaches this user on any device of theirs, what
+ * they write in a group is counted unread by nobody, and where they are a contact they are one no
+ * longer -- FZN_RPC_ERR_DENIED where this device may not take a contact off, and then nothing is
+ * changed. They are told nothing. `_list` says who is, by key: *OUT for the caller to free, NULL for
+ * nobody, NAME what they were called, empty for nothing, AT seconds since 1970. A node from before
+ * answers FZN_RPC_ERR_UNKNOWN_MSG_TYPE to both. */
+typedef struct fzn_rpc_blocked {
+	uint8_t key[32];
+	uint64_t at;
+	char name[FZN_RPC_PEER_NAME_MAX + 1];
+} fzn_rpc_blocked_t;
+int fzn_rpc_block(fzn_rpc_t *c, const uint8_t key[32], int on);
+int fzn_rpc_blocked_list(fzn_rpc_t *c, fzn_rpc_blocked_t **out, size_t *count);
 int fzn_rpc_card_show(fzn_rpc_t *c, const char *display_name, size_t display_name_len,
                        fzn_rpc_card_show_resp_t *out);
 /*
