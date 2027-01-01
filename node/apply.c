@@ -1125,15 +1125,20 @@ fzn_node_pull_err_t fzn_node_apply_round(fzn_node_apply_t *ap, fzn_node_apply_ta
 	static uint8_t buf[FZN_RECORD_MAX_LEN];
 	size_t pass, e;
 	int progress = 1;
+	const uint64_t began = ap && ap->mono_ms && ap->slice_ms ? ap->mono_ms() : 0u;
 
 	if (!ap || !tally || !ap->journal || !ap->store || !ap->store->save || !ap->revocations
 	    || !ap->root || !ap->capability || !ap->sign || !ap->hash || !ap->hash->hash)
 		return FZN_NODE_PULL_MALFORMED;
 	memset(tally, 0, sizeof(*tally));
-	for (pass = 0; pass < FZN_NODE_APPLY_PASSES && progress; pass++) {
-		progress = 0;
+	for (pass = 0; pass < FZN_NODE_APPLY_PASSES && progress && !tally->more; pass++) {
+		/* FROM WHERE THE LAST WAS CUT, sec 2278, and the streams before it after: what it had
+		 * passed there may wait on what comes now. */
+		e = ap->cut_at;
+		progress = e != 0u;
+		ap->cut_at = 0;
 		tally->waiting = 0;
-		for (e = 0; e < ap->journal->journal.used; e++) {
+		for (; e < ap->journal->journal.used && !tally->more; e++) {
 			fzn_journal_entry_t *entry = &ap->journal->journal.entries[e];
 			uint64_t seq;
 
@@ -1179,9 +1184,20 @@ fzn_node_pull_err_t fzn_node_apply_round(fzn_node_apply_t *ap, fzn_node_apply_ta
 				(void)fzn_journal_confirm(&ap->journal->journal, entry->issuer,
 				                          FZN_NODE_JOURNAL_STREAM, seq);
 				progress = 1;
+				/* LONG ENOUGH, sec 2278: a device that joined an estate of hundreds took
+				 * their thousands of acts in at one go, half a minute and more on a busy
+				 * machine, and answered nobody until it was done. */
+				if (ap->mono_ms && ap->slice_ms && ap->mono_ms() - began >= ap->slice_ms) {
+					tally->more = 1;
+					ap->cut_at = e;
+					break;
+				}
 			}
 		}
 	}
+	/* WHAT WAITS ON THE STANDINGS IS JUDGED ONCE, with all of them in. */
+	if (tally->more)
+		return FZN_NODE_PULL_OK;
 	/* AND WHAT WAS PARKED, sec 728, judged again once this round's
 	 * standings are in: a root's add arriving after the setting it raised
 	 * is what takes the setting at its stated rank. */

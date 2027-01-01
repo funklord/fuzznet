@@ -44,6 +44,8 @@ enum fzn_reconcile_type : u8 {
 	items         = 30,  // "Of each: its bytes, or nothing, or ask for it alone."
 	leave_query   = 31,  // "Take me out of the estate, for good." sec 2256.
 	leave         = 32,  // "You are out", or what it waits for, or no.
+	lists_query   = 33,  // "Those buckets' ids, each from that one." sec 2278.
+	lists         = 34,  // "Each, as `bucket_ids_query` is answered", as many as fit.
 }
 
 // What a device in charge says to a host of its estate that is to leave it.
@@ -382,6 +384,33 @@ struct fzn_reconcile_opening {
 	u8                  version [must_eq = 6];
 	fzn_reconcile_type  type    [must_eq = fzn_reconcile_type.opening];
 	u8                  count   [min = 1, max = 5];
+	fzn_reconcile_part  parts[count];
+}
+
+// ---- the lists of many buckets in one message, sec 2278 --------------------
+//
+// An estate of hundreds has a bucket of records a host, and nearly all of them
+// have a few ids more each round: each was an ask of its own, one after another.
+// Each part is the very `bucket_ids` message its own query is answered with, a
+// long list cut short; those that do not fit are left off the end.
+struct fzn_reconcile_list_from {
+	u8                  subject[32];
+	u32                 month;
+	u32                 from;
+}
+
+struct fzn_reconcile_lists_query {
+	u8                       version [must_eq = 6];
+	fzn_reconcile_type       type    [must_eq = lists_query];
+	u8                       kind    [max = 3];
+	u8                       count   [min = 1, max = 48];
+	fzn_reconcile_list_from  wanted[count];
+}
+
+struct fzn_reconcile_lists {
+	u8                  version [must_eq = 6];
+	fzn_reconcile_type  type    [must_eq = fzn_reconcile_type.lists];
+	u8                  count   [min = 1, max = 48];
 	fzn_reconcile_part  parts[count];
 }
 

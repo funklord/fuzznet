@@ -316,6 +316,7 @@ int fzn_node_messages_use_devices(fzn_node_messages_t *nm, uint8_t (*devices)[FZ
 		return 0;
 	memmove(devices, nm->devices, nm->m.device_count * sizeof(*devices));
 	memmove(cursors, nm->cursors, nm->n_cursors * sizeof(*cursors));
+	memset(work, 0, cap * sizeof(*work)); /* it holds nothing known yet */
 	nm->devices = devices;
 	nm->cursors = cursors;
 	nm->at = at;
@@ -712,12 +713,20 @@ int fzn_node_messages_keys_save(fzn_node_messages_t *nm, const char *path)
  * to be noted. NULL with no room, `devices_wanted` then set. */
 static uint64_t *cursor_at(fzn_node_messages_t *nm, const uint8_t device[FZN_PUBKEY_LEN], int make)
 {
+	static size_t next;
 	fzn_node_message_cursor_t *c;
 	size_t k;
 
-	for (k = 0; k < nm->n_cursors; k++)
-		if (same_key(nm->cursors[k].key, device))
-			return &nm->cursors[k].at;
+	/* THE NEXT AFTER THE LAST FOUND FIRST: an absorb goes through them in order, and looked
+	 * through from the first for each, hundreds were looked through hundreds of times. */
+	for (k = 0; k < nm->n_cursors; k++) {
+		const size_t at = (next + k) % nm->n_cursors;
+
+		if (same_key(nm->cursors[at].key, device)) {
+			next = at + 1u;
+			return &nm->cursors[at].at;
+		}
+	}
 	if (!make)
 		return NULL;
 	if (nm->n_cursors >= nm->devices_cap) {

@@ -262,6 +262,31 @@ struct fzn_reconcile_leave_query size=2
   fzn_reconcile_leave_query.version      offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
   fzn_reconcile_leave_query.type         offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
 
+struct fzn_reconcile_list_from size=40 repr=ValueConverted atomic=NonAtomic
+  fzn_reconcile_list_from.subject        offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+  fzn_reconcile_list_from.month          offset=AbsoluteStatic(0x20) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  fzn_reconcile_list_from.from           offset=AbsoluteStatic(0x24) size=Fixed(4) align=Aligned(4) repr=ValueConverted atomic=AtomicWord
+
+struct fzn_reconcile_lists size=7..206158430355 access=Sequential mutate=Shifting repr=ValueConverted atomic=NonAtomic
+  fzn_reconcile_lists.version            offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_reconcile_lists.type               offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  fzn_reconcile_lists.count              offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  fzn_reconcile_lists.parts              offset=AbsoluteStatic(0x03) size=Bounded(4, 206158430352) align=Aligned(1) repr=ValueConverted atomic=NonAtomic access=Sequential mutate=Shifting
+  fzn_reconcile_lists.parts[]            offset=FrameStatic(0x00) size=Bounded(4, 4294967299) align=Aligned(8) repr=ValueConverted atomic=NonAtomic access=Sequential mutate=Shifting
+  fzn_reconcile_lists.parts[].len        offset=FrameStatic(0x00) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  fzn_reconcile_lists.parts[].bytes      offset=FrameStatic(0x04) size=Bounded(0, 4294967295) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+
+struct fzn_reconcile_lists_query size=44..1924 mutate=Shifting repr=ValueConverted atomic=NonAtomic
+  fzn_reconcile_lists_query.version      offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_reconcile_lists_query.type         offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  fzn_reconcile_lists_query.kind         offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  fzn_reconcile_lists_query.count        offset=AbsoluteStatic(0x03) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  fzn_reconcile_lists_query.wanted       offset=AbsoluteStatic(0x04) size=Bounded(40, 1920) align=Aligned(4) repr=ValueConverted atomic=NonAtomic mutate=Shifting
+  fzn_reconcile_lists_query.wanted[]     offset=FrameStatic(0x00) size=Fixed(40) align=Aligned(8) repr=ValueConverted atomic=NonAtomic
+  fzn_reconcile_lists_query.wanted[].subject offset=FrameStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+  fzn_reconcile_lists_query.wanted[].month offset=FrameStatic(0x20) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  fzn_reconcile_lists_query.wanted[].from offset=FrameStatic(0x24) size=Fixed(4) align=Aligned(4) repr=ValueConverted atomic=AtomicWord
+
 struct fzn_reconcile_object size=5..2050 mutate=Shifting repr=ValueConverted atomic=NonAtomic
   fzn_reconcile_object.len               offset=AbsoluteStatic(0x00) size=Fixed(2) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
   fzn_reconcile_object.object            offset=AbsoluteStatic(0x02) size=Bounded(3, 2048) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting

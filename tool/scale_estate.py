@@ -94,7 +94,8 @@ WRAP_FAILED_RE = re.compile(r"refused: unsupported|wrap keys with \S+: the peer'
 RECONCILE_RE = re.compile(r"reconcile pass moved [^:]*:((?: \d+\.\d+:\d+/\d+/\d+)+)")
 RECONCILE_TYPES = {1: "digest", 3: "ids", 5: "objects", 7: "base", 9: "buckets", 11: "bucket-ids",
                    13: "item", 15: "item-put", 17: "held", 19: "card", 21: "row-put",
-                   22: "class-sums", 24: "class-bucket-ids", 27: "opening"}
+                   22: "class-sums", 24: "class-bucket-ids", 27: "opening",
+                   29: "items", 33: "lists"}
 RECONCILE_CLASSES = ["grants", "roots", "votes", "confirms", "retention", "roster", "successions",
                      "settings", "notes"]
 RECONCILE_KINDS = ["messages", "logs", "pieces", "records"]

@@ -1000,14 +1000,49 @@ static int save_number(const fzn_messages_t *m, const char *what,
 
 /* How far `device`'s stream has been taken in, and how many lines a
  * conversation's index holds. */
+/* WHERE `device`'S IS HELD, in the working room the caller keeps, by its place among the devices;
+ * NULL with no such room, or for a device that is not among them. */
+static fzn_messages_work_t *cursor_held(const fzn_messages_t *m, const uint8_t device[FZN_PUBKEY_LEN])
+{
+	static size_t next;
+	size_t k;
+
+	if (!m->work || !m->devices || m->device_count > m->work_cap)
+		return NULL;
+	/* THE NEXT AFTER THE LAST FOUND FIRST: they are mostly gone through in order. */
+	for (k = 0; k < m->device_count; k++) {
+		const size_t d = (next + k) % m->device_count;
+
+		if (memcmp(m->devices[d], device, FZN_PUBKEY_LEN) == 0) {
+			next = d + 1u;
+			return &m->work[d];
+		}
+	}
+	return NULL;
+}
+
 static uint64_t cursor_of(const fzn_messages_t *m, const uint8_t device[FZN_PUBKEY_LEN])
 {
-	return load_number(m, "cursor", device);
+	fzn_messages_work_t *const w = cursor_held(m, device);
+
+	if (!w)
+		return load_number(m, "cursor", device);
+	if (!w->known || memcmp(w->device, device, FZN_PUBKEY_LEN) != 0) {
+		w->cursor = load_number(m, "cursor", device);
+		memcpy(w->device, device, FZN_PUBKEY_LEN);
+		w->known = 1;
+	}
+	return w->cursor;
 }
 
 static int set_cursor(const fzn_messages_t *m, const uint8_t device[FZN_PUBKEY_LEN],
                       uint64_t seq)
 {
+	fzn_messages_work_t *const w = cursor_held(m, device);
+
+	/* READ AGAIN, so that what is held is never more than the store has. */
+	if (w)
+		w->known = 0;
 	return save_number(m, "cursor", device, seq);
 }
 

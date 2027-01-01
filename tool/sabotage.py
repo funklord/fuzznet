@@ -21610,8 +21610,8 @@ SABOTAGES = [
 	(
 		"apply-passes-while-progressing",
 		"node/apply.c",
-		"\tfor (pass = 0; pass < FZN_NODE_APPLY_PASSES && progress; pass++) {\n",
-		"\tfor (pass = 0; pass < 1u && progress; pass++) {\n",
+		"\tfor (pass = 0; pass < FZN_NODE_APPLY_PASSES && progress && !tally->more; pass++) {\n",
+		"\tfor (pass = 0; pass < 1u && progress && !tally->more; pass++) {\n",
 		"one pass a round leaves a vote waiting on a grant applied in the same round, a round late every time -- sec 503",
 	),
 	(
@@ -27758,8 +27758,8 @@ SABOTAGES = [
 	(
 		"node-messages-cursor-kept",
 		"node/messages.c",
-		"\t\tif (same_key(nm->cursors[k].key, device))\n\t\t\treturn &nm->cursors[k].at;\n\tif (!make)",
-		"\t\tif (0)\n\t\t\treturn &nm->cursors[k].at;\n\tif (!make)",
+		"\t\tif (same_key(nm->cursors[at].key, device)) {",
+		"\t\tif (0) {",
 		"every absorb reads every stream from the beginning again -- sec 527",
 	),
 	(
@@ -29440,8 +29440,8 @@ SABOTAGES = [
 	(
 		"pulled-member-waits",
 		"node/daemon.c",
-		"\t\t\t\t\t\tif (apply_journal())\n\t\t\t\t\t\t\tround_soon(\"a new member\");\n",
-		"\t\t\t\t\t\tif (apply_journal() && 0)\n\t\t\t\t\t\t\tround_soon(\"a new member\");\n",
+		"\tif (grants)\n\t\tround_soon(\"a new member\");\n\troots_tended();",
+		"\tif (grants && 0)\n\t\tround_soon(\"a new member\");\n\troots_tended();",
 		"a machine that joined just before another is unanswered by it for a minute; live_together 0 only -- sec 1917",
 	),
 	(
@@ -37199,6 +37199,55 @@ SABOTAGES = [
 		"\tmemcpy(named, p.line, FZN_MESSAGE_ID_LEN);\n",
 		"\tmemcpy(named, p.own, FZN_MESSAGE_ID_LEN);\n",
 		"this user's line pinned in a group is named by an id no listing has; messages_test -- sec 2277",
+	),
+	(
+		"lists-never-asked",
+		"node/reconcile.c",
+		"\tif (n < 2u)\n\t\treturn 0;\n\tt->request[0]",
+		"\tif (n)\n\t\treturn 0;\n\tt->request[0]",
+		"each of an estate's hundreds of record lists is an ask of its own; buckets_test -- sec 2278",
+	),
+	(
+		"lists-come-and-unused",
+		"node/reconcile.c",
+		"\t\t\tt->list[k].len = 0;\n\t\t\treturn 1;",
+		"\t\t\tt->list[k].len = 0;\n\t\t\treturn 0;",
+		"the lists that came together are asked for again one by one; buckets_test -- sec 2278",
+	),
+	(
+		"lists-older-host-asked-again",
+		"node/reconcile.c",
+		"\t\t\t\t\tt->unlisted = 1;\n\t\t\t\t\tsettle(filer->settled, SETTLED_UNLISTED, no_id, NULL);",
+		"\t\t\t\t\tt->unlisted = 1;",
+		"a host from before is asked for many lists every round; buckets_test -- sec 2278",
+	),
+	(
+		"lists-not-for-a-push",
+		"node/reconcile.c",
+		"\t\t\tif ((i = lists_to_push(t)) != 0u) {",
+		"\t\t\tif ((i = 0u) != 0u) {",
+		"a push asks for each list alone; buckets_test -- sec 2278",
+	),
+	(
+		"apply-never-cut",
+		"node/apply.c",
+		"\t\t\t\t\ttally->more = 1;\n\t\t\t\t\tap->cut_at = e;\n\t\t\t\t\tbreak;",
+		"\t\t\t\t\t;",
+		"a host catching up on hundreds of others answers nobody until it has; apply_test -- sec 2278",
+	),
+	(
+		"apply-cut-and-done",
+		"node/apply.c",
+		"\tif (tally->more)\n\t\treturn FZN_NODE_PULL_OK;\n",
+		"\tif (tally->more) {\n\t\ttally->more = 0;\n\t\treturn FZN_NODE_PULL_OK;\n\t}\n",
+		"what a cut round left is not gone on with; apply_test -- sec 2278",
+	),
+	(
+		"messages-cursor-held-past-a-write",
+		"messages/messages.c",
+		"\tif (w)\n\t\tw->known = 0;\n",
+		"",
+		"how far a device was taken in is read as it was before the last line; messages_test -- sec 2278",
 	),
 	(
 		"machine-named-a-minute-late",

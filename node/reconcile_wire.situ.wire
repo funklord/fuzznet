@@ -19,7 +19,7 @@ endian big
 target buffer
 
 enum fzn_reconcile_type : u8 unknown=error
-  digest_query=1 digest=2 ids_query=3 ids=4 objects_query=5 objects=6 base_query=7 base=8 buckets_query=9 buckets=10 bucket_ids_query=11 bucket_ids=12 item_query=13 item=14 item_put=15 item_took=16 held_query=17 held=18 card_query=19 card=20 row_put=21 class_sums_query=22 class_sums=23 class_bucket_ids_query=24 item_put_ruled=25 item_took_ruled=26 opening_query=27 opening=28 items_query=29 items=30 leave_query=31 leave=32
+  digest_query=1 digest=2 ids_query=3 ids=4 objects_query=5 objects=6 base_query=7 base=8 buckets_query=9 buckets=10 bucket_ids_query=11 bucket_ids=12 item_query=13 item=14 item_put=15 item_took=16 held_query=17 held=18 card_query=19 card=20 row_put=21 class_sums_query=22 class_sums=23 class_bucket_ids_query=24 item_put_ruled=25 item_took_ruled=26 opening_query=27 opening=28 items_query=29 items=30 leave_query=31 leave=32 lists_query=33 lists=34
 
 enum fzn_reconcile_leaves : u8 unknown=error
   out=0 waits=1 not_mine=2
@@ -257,6 +257,24 @@ struct fzn_reconcile_leave size=4
 struct fzn_reconcile_leave_query size=2
   @0x0000   1         u8         version  must_eq=6
   @0x0001   1         fzn_reconcile_type type  must_eq=31
+
+struct fzn_reconcile_list_from size=40
+  @0x0000   32        u8         subject  big
+  @0x0020   4         u32        month  big
+  @0x0024   4         u32        from  big
+
+struct fzn_reconcile_lists size=7..206158430355
+  @0x0000   1         u8         version  must_eq=6
+  @0x0001   1         fzn_reconcile_type type  must_eq=34
+  @0x0002   1         u8         count  min=1 max=48
+  @0x0003   4..206158430352 fzn_reconcile_part parts  big sized-by=count
+
+struct fzn_reconcile_lists_query size=44..1924
+  @0x0000   1         u8         version  must_eq=6
+  @0x0001   1         fzn_reconcile_type type  must_eq=33
+  @0x0002   1         u8         kind  max=3
+  @0x0003   1         u8         count  min=1 max=48
+  @0x0004   40..1920  fzn_reconcile_list_from wanted  big sized-by=count
 
 struct fzn_reconcile_object size=5..2050
   @0x0000   2         u16        len  big min=3 max=2048

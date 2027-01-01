@@ -538,6 +538,14 @@ static uint64_t clock_now_ms(void)
 	return clock_at * 1000u;
 }
 
+/* A CLOCK A SECOND FURTHER each time it is read, sec 2278. */
+static uint64_t cut_clock(void)
+{
+	static uint64_t at;
+
+	return at += 1000u;
+}
+
 static int mem_remove(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject)
 {
 	(void)ctx;
@@ -1466,6 +1474,28 @@ static void test_settings_judged(void)
 		              && said(&ns, FZN_ORIGIN_SAME_USER, "set setting estate routing/public maybe")
 		              && replied("malformed routing/public: a flag"),
 		      "a text's own grammar, a duration's unit or a flag's spelling was not checked");
+	}
+
+	/* A ROUND CUT, sec 2278: with no time at all each call takes one object and says there is
+	 * more, and the next goes on from there until nothing is left. */
+	{
+		size_t i, calls = 0, applied = 0;
+
+		CHECK(fzn_node_apply_round(&ap, &t) == FZN_NODE_PULL_OK && !t.more, "what was there did not apply");
+		for (i = 0; i < 5u; i++)
+			CHECK(setting_by(&nj, i % 2u ? 0x91 : 0x93, FZN_SCOPE_HOST, 0x91, clock_now() + 200u + i,
+			                 "x/cut", 1, "v"),
+			      "a setting was not journalled");
+		ap.mono_ms = cut_clock;
+		ap.slice_ms = 1u;
+		do {
+			CHECK(fzn_node_apply_round(&ap, &t) == FZN_NODE_PULL_OK && t.applied <= 1u, "a cut round took more than one");
+			applied += t.applied;
+			calls++;
+		} while (t.more && calls < 20u);
+		CHECK(!t.more && applied == 5u && calls == 6u, "a cut round did not go on to the end");
+		ap.slice_ms = 0;
+		CHECK(fzn_node_apply_round(&ap, &t) == FZN_NODE_PULL_OK && !t.more && !t.applied, "something was left");
 	}
 
 	/* ANOTHER HOST'S RECORD IS NEVER REFUSED FOR ITS VALUE, sec 686: held,

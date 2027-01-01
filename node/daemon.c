@@ -878,7 +878,7 @@ static uint64_t node_started;
 
 /* THE STORE'S DELTA AND THE HOST'S PRESSURE, sec 917. */
 static fzn_persist_delta_t store_delta;
-static fzn_persist_cache_t contact_cache, note_cache, label_cache, setting_cache;
+static fzn_persist_cache_t contact_cache, note_cache, label_cache, setting_cache, base_cache;
 /* WHAT HAS VERIFIED, and where it is kept across a start, sec 938. */
 static fzn_verify_memo_t verify_memo;
 static char verify_memo_path[512];
@@ -940,7 +940,7 @@ static int store_file_gone(const char *path)
 #define FZND_PLACES_EVERY_S 600u
 #define FZND_VERIFY_MEMO_EVERY_S 600u
 #define FZND_VERIFY_MEMO_MOVED 256u
-static fzn_persist_ops_t contact_cached, note_cached, label_cached, setting_cached;
+static fzn_persist_ops_t contact_cached, note_cached, label_cached, setting_cached, base_cached;
 static fzn_persist_ops_t store_delta_ops;
 static int store_delta_on;
 /* THE ROWS A SHARE'S REACH IS WORKED OUT FROM, sec 1598: the share rows and
@@ -6872,9 +6872,17 @@ static void removed_again(void *ctx, const uint8_t subject[FZN_PUBKEY_LEN], size
 		(void)fzn_node_admin_contact_remove(admin, subject, NULL);
 }
 
+/* MORE TO APPLY than one pass of the loop takes, sec 2278: a device that catches up on an estate
+ * of hundreds has their thousands of acts to judge. Each pass goes on with it, a round's next step
+ * waiting; what came of them all is told with the last. */
+#define APPLY_SLICE_MS 100u
+static int apply_more;
+
 static size_t apply_journal(void)
 {
-	fzn_node_apply_tally_t tally, one;
+	static fzn_node_apply_tally_t tally;
+	static int going_on;
+	fzn_node_apply_tally_t one;
 	fzn_node_pull_err_t err;
 	size_t tries;
 
@@ -6882,7 +6890,8 @@ static size_t apply_journal(void)
 		return 0;
 	/* A ROUND STOPPED FOR ROOM is given it and taken again, a few times at
 	 * most: each try at least doubles the table it stopped on. sec 704. */
-	memset(&tally, 0, sizeof(tally));
+	if (!going_on)
+		memset(&tally, 0, sizeof(tally));
 	for (tries = 0;; tries++) {
 		err = fzn_node_apply_round(&node_apply, &one);
 		tally.applied += one.applied;
@@ -6891,6 +6900,9 @@ static size_t apply_journal(void)
 		way_came |= one.ways != 0u;
 		tally.refused += one.refused;
 		tally.waiting = one.waiting;
+		apply_more = going_on = err == FZN_NODE_PULL_OK && one.more;
+		if (going_on)
+			return 0;
 		if (err != FZN_NODE_PULL_REFUSED || tries == 8u || !room_for_round())
 			break;
 	}
@@ -39544,6 +39556,14 @@ static uint64_t scope_stamp(void *ctx, fzn_persist_slot_t slot)
 }
 
 /* `base` WITH ITS SHARE AND GROUP WRITES COUNTED, into `ops`. */
+/* A SLOT WALKED for the cache above it to fill, and nothing else. */
+static int base_walked(void *ctx, const uint8_t subject[FZN_PUBKEY_LEN])
+{
+	(void)ctx;
+	(void)subject;
+	return 1;
+}
+
 static void scope_count_ops(const fzn_persist_ops_t *base, fzn_persist_ops_t *ops)
 {
 	memset(ops, 0, sizeof(*ops));
@@ -62926,6 +62946,17 @@ static void roots_tended(void)
 		rules_founded();
 }
 
+/* WHAT A ROUND'S JOURNAL BROUGHT IS APPLIED, `grants` of it grants: nothing while there is more
+ * (sec 2278), as who is in charge is not known from half of the acts. */
+static void round_applied(size_t grants)
+{
+	if (apply_more)
+		return;
+	if (grants)
+		round_soon("a new member");
+	roots_tended();
+}
+
 static int call_steps_now(const uint8_t host[FZN_PUBKEY_LEN]);
 /* A LOGIN ASKED WHILE A ROUND WAITS ON A PEER, sec 1740: one that is relayed
  * waits its turn. Served in the wait it could ask nobody, and was decided
@@ -79109,13 +79140,17 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 		 * file each -- at 20000 contacts, 20000 files a walk and 0.45 s a round. */
 		fzn_persist_cache_init(&setting_cache, &label_cached, FZN_PERSIST_SETTING,
 		                       &setting_cached);
+		/* AND WHERE EACH STREAM BEGINS, sec 2278: asked of a file a device at every record that
+		 * came, and in an estate of hundreds of each of them. */
+		fzn_persist_cache_init(&base_cache, &setting_cached, FZN_PERSIST_JOURNAL_BASE, &base_cached);
 		/* THE SHARE AND GROUP WRITES COUNTED, sec 1598. */
-		scope_count_ops(&setting_cached, &scope_counted);
+		scope_count_ops(&base_cached, &scope_counted);
 		/* A STORE THAT GOES ON WHEN ITS DISK WILL NOT, sec 917. */
 		fzn_persist_delta_init(&store_delta, &scope_counted, 0u, &store_delta_ops);
 		store_delta_on = 1;
 		store_ops = &store_delta_ops;
 		dlog.store = store_ops;
+		(void)fzn_persist_each(store_ops, FZN_PERSIST_JOURNAL_BASE, base_walked, NULL);
 		/* WHAT THE LAST RUN LOST, said at the first tick and alarmed, sec 1981. */
 		held_mark_read();
 	} else if (cli.store) {
@@ -80362,6 +80397,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				rounds_settled.hash = &hash_ops;
 				node_apply.settled = &rounds_settled;
 				node_apply.now = wall_clock;
+				node_apply.mono_ms = mono_ms;
 				/* WHO MAKES THIS DEVICE RING NO MORE, sec 2194. */
 				rings_load(store_ops);
 				/* STAGED CHANGES, sec 873. */
@@ -80534,7 +80570,9 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 						(void)fzn_node_apply_object(&node_apply, own_admin.hops[h], FZN_HOP_LEN,
 						                            &own);
 				}
+				/* ALL OF THEM AT THE START, in slices after it. */
 				apply_journal();
+				node_apply.slice_ms = (uint32_t)FZN_TUNE("APPLY_SLICE_MS", APPLY_SLICE_MS, 60000u);
 				retention_to_settings(&identity);
 				carry_prekey(&identity);
 				/* THE ESTATE'S k AS A ROOT SET IT, sec 542, from the start
@@ -81236,8 +81274,17 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				round_step = plan[0];
 			}
 #endif
+#ifdef FZN_RECORD_STORE_FILE_ON
+			/* THE ESTATE'S ACTS, THE REST OF THEM, sec 2278, a while each pass. */
+			if (apply_more && round_step) {
+				size_t grants = 0;
+
+				LOOP_TIMED("apply_journal", grants = apply_journal());
+				round_applied(grants);
+			}
+#endif
 			/* A STEP STILL WAITING on its conversations holds the next. */
-			step_held = round_step && !round_pending && step_waits(round_step) && tick_near();
+			step_held = round_step && !round_pending && (apply_more || (step_waits(round_step) && tick_near()));
 			if (round_step && !round_pending && !step_held) {
 				const uint64_t step_began = mono_ms();
 
@@ -81342,9 +81389,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 						 * then what it asks here is dropped: a machine that joined
 						 * just before this one waited out its timed round, a
 						 * minute, to be answered. */
-						if (apply_journal())
-							round_soon("a new member");
-						roots_tended();
+						round_applied(apply_journal());
 					}
 #endif
 					break;
@@ -81836,12 +81881,12 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				static uint64_t arrived_at;
 				const uint64_t ms = mono_ms();
 
-				if (!arrived_at || ms - arrived_at >= FZND_ARRIVED_GAP_MS) {
+				if (!arrived_at || apply_more || ms - arrived_at >= FZND_ARRIVED_GAP_MS) {
 					size_t grants = 0;
 
 					arrived_at = ms;
-					journal_arrived = 0;
 					LOOP_TIMED("apply_journal", grants = apply_journal());
+					journal_arrived = apply_more;
 					if (contact_came)
 						news_round_due = 1;
 					contact_came = 0;
@@ -82004,7 +82049,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				(void)fzn_node_records_due(&node_records, node_records.now_ms());
 			LOOP_TIMED("group_tend_slice", group_tend_slice());
 			loop_before_answering();
-			(void)fzn_node_run_once(&state, visit_calls_wait(tick_wait((round_step && !round_pending && !step_held)
+			(void)fzn_node_run_once(&state, visit_calls_wait(tick_wait((apply_more || (round_step && !round_pending && !step_held))
 			                                                                     || logs_verifying() || tending.on
 			                                                                     || log_packing_on()
 			                                                                     || put_running() || keep_pressing() || duplicates_behind() || duplicates_letting()

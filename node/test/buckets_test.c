@@ -439,6 +439,9 @@ static struct asked {
 	 * how many it was put, and refused ones among them. */
 	int many;
 	size_t many_asks;
+	/* THE SAME of an ask for many buckets' lists (sec 2278). */
+	int lists;
+	size_t lists_asks;
 } asked;
 
 static int ask(void *ctx, const uint8_t *request, size_t request_len, uint8_t *reply,
@@ -452,6 +455,14 @@ static int ask(void *ctx, const uint8_t *request, size_t request_len, uint8_t *r
 		a->many_asks++;
 		if (!a->many) {
 			/* As an older host refuses what it does not know. */
+			memcpy(reply, "malformed no such message", 25u);
+			*reply_len = 25u;
+			return 1;
+		}
+	}
+	if (request_len > 1u && request[1] == (uint8_t)FZN_RECONCILE_LISTS_QUERY) {
+		a->lists_asks++;
+		if (!a->lists) {
 			memcpy(reply, "malformed no such message", 25u);
 			*reply_len = 25u;
 			return 1;
@@ -2794,6 +2805,83 @@ static void test_many_items_at_once(void)
 	asked.store = &store_a;
 }
 
+/* THE LISTS OF MANY BUCKETS IN ONE ASK, sec 2278: an estate of hundreds has a bucket of records
+ * a host, and nearly every one differs between any two of them at any moment; each was an ask of
+ * its own, one after another, so a round with eight peers took longer than the next waited. */
+#define LISTED 120u
+static void test_many_lists_at_once(void)
+{
+	static uint8_t reply[8192];
+	fzn_reconcile_filer_t filer = { keep_it, NULL, (void *)&B, NULL, NULL, NULL, NULL, NULL, NULL, NULL };
+	fzn_reconcile_settled_t settled;
+	fzn_reconcile_bucket_tally_t t;
+	uint8_t s[FZN_PUBKEY_LEN], id[FZN_BUCKETS_ID_LEN], item[FZN_BUCKETS_ITEM_MAX];
+	unsigned i, round;
+	size_t held;
+	int all = 1;
+
+	memset(refused_subject, 0xff, sizeof(refused_subject));
+	wanted_months_below = 0;
+	/* AN OLDER HOST FIRST, then one that answers it, then one whose answer holds few. */
+	for (round = 0; round < 3u; round++) {
+		fresh();
+		memset(&settled, 0, sizeof(settled));
+		settled.hash = &HASH;
+		settled.now = 1000u;
+		memset(settled.peer, 7, sizeof(settled.peer));
+		filer.settled = &settled;
+		memset(&asked, 0, sizeof(asked));
+		asked.store = &store_a;
+		asked.many = 1;
+		asked.lists = round > 0;
+		asked.cap = round == 2u ? 2400u : 0;
+		for (i = 0; i < LISTED; i++) {
+			subject_of(s, (uint8_t)i);
+			s[1] = 0x77;
+			all &= add_n(&A, s, 750u, 3u * i, 25u) && add_n(&A, s, 750u, 3u * i + 1u, 25u)
+			       && add_n(&B, s, 750u, 3u * i, 25u) && add_n(&B, s, 750u, 3u * i + 2u, 25u);
+		}
+		/* ONE LIST TOO LONG for company, which is asked for alone. */
+		subject_of(s, 200);
+		for (i = 0; i < 2u * FZN_RECONCILE_LIST_SHORT; i++)
+			all &= add_n(&A, s, 750u, 5000u + i, 25u);
+		CHECK(all, "fixture: a hundred and twenty buckets that differ by one each way, and a long one");
+		CHECK(fzn_reconcile_buckets(&B, FZN_BUCKETS_MESSAGES, &filer, ask, &asked, reply, sizeof(reply), &t)
+		              == FZN_RECONCILE_OK
+		              && t.applied == LISTED + 2u * FZN_RECONCILE_LIST_SHORT && t.refused == 0u,
+		      "what A holds did not come");
+		for (i = 0, held = 0; i < LISTED; i++)
+			held += fzn_buckets_id(&HASH, item, item_of(item, 3u * i + 1u, 25u), id)
+			        && fzn_buckets_has(&B, FZN_BUCKETS_MESSAGES, id);
+		CHECK(held == LISTED, "B does not hold what A does");
+		/* B HAS ONE MORE OF EACH NOW, and A nothing for it: the lists alone are asked for. */
+		asked.asks = asked.lists_asks = 0;
+		for (i = 0; i < LISTED; i++) {
+			subject_of(s, (uint8_t)i);
+			s[1] = 0x77;
+			all &= add_n(&A, s, 750u, 9000u + i, 25u) && add_n(&B, s, 750u, 9000u + i, 25u);
+		}
+		CHECK(all && fzn_reconcile_buckets(&B, FZN_BUCKETS_MESSAGES, &filer, ask, &asked, reply, sizeof(reply), &t)
+		                     == FZN_RECONCILE_OK
+		              && t.lacked == 0u && t.buckets == LISTED,
+		      "a second round lacked something, or did not go through every bucket");
+		if (!round)
+			CHECK(asked.lists_asks == 0u && asked.asks > LISTED, "an older host was asked for lists together again");
+		else
+			CHECK(asked.asks < (round == 1u ? 8u : 40u), "a hundred and twenty lists took an ask each (sec 2278)");
+		/* AND A PUSH, which looks for what it sends in the same lists. */
+		asked.asks = asked.lists_asks = 0;
+		CHECK(fzn_reconcile_push(&B, FZN_BUCKETS_MESSAGES, NULL, &filer, NULL, ask, &asked, reply, sizeof(reply), &t)
+		              == FZN_RECONCILE_OK
+		              && t.buckets == LISTED && t.lacked == LISTED,
+		      "a push did not find the one of each bucket that A lacks");
+		CHECK(round ? asked.lists_asks > 0u : asked.lists_asks == 0u, "a push did not ask for the lists together");
+		fzn_reconcile_settled_free(&settled);
+	}
+	memset(&asked, 0, sizeof(asked));
+	asked.store = &store_a;
+}
+
 /* A ROUND OPENED IN ONE MESSAGE, sec 2141: what the opening answered is not
  * asked again -- by the kind's fetch, nor by its push -- and what comes of each
  * is what comes of asking alone. An answer that is none, a host's from before
@@ -3210,7 +3298,7 @@ static int endless_ask(void *ctx, const uint8_t *request, size_t request_len, ui
 		return 0;
 	lists_left--;
 	memset(reply, 0, reply_cap);
-	if (request[1] == FZN_RECONCILE_ITEMS_QUERY) {
+	if (request[1] == FZN_RECONCILE_ITEMS_QUERY || request[1] == FZN_RECONCILE_LISTS_QUERY) {
 		*reply_len = 9u;
 		return 1; /* no such ask here */
 	}
@@ -3386,6 +3474,7 @@ int main(void)
 	test_two_talks_at_once();
 	test_a_failed_talk_s_claims();
 	test_many_items_at_once();
+	test_many_lists_at_once();
 	test_a_round_opened_in_one_message();
 	test_one_large_item_staged_at_once();
 	test_a_peer_that_withholds();

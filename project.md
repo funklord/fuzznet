@@ -115009,3 +115009,35 @@ group is not a setting of it.
 
 **Tests:** `reply_test`, `messages_test`, node `messages_test`, `conversation_view_test`, `live_group_reading` q. Sabotage:
 `pin-*`, `gui-pin-*`, `gui-unpin-another`.
+
+## 2278. A host that catches up on hundreds of others answers meanwhile, and asks for their lists together, 2027-01-01 {#catching-up}
+
+Status:  settled 2027-01-01
+Decides: catching-up
+
+**600 hosts on one machine did not settle in three hours**, where 300 had: a setting changed on one reached none of the
+others, loops stood still for up to 55 s, and a round made 268 asks for ids one after another. Three things grew with the
+estate, and each is bounded now.
+
+- **Acts are applied a tenth of a second at a time** (`fzn_node_apply_t`, `slice_ms`; `FZN_TUNE_APPLY_SLICE_MS`). A host that
+  joined took the thousands of acts of the others in at one go, 23 s at 200 hosts and load 100, and answered nobody until it
+  was done. What is next goes on from the stream it was cut in; between two slices the loop answers as ever. **In a round the
+  next step waits for the last slice, and who is in charge, the votes and the parked settings are judged once all are in**, as
+  half of the acts say nothing certain of that. At a start all are applied before anybody is answered, as before.
+- **The lists of up to 48 buckets are asked for in one message** (`LISTS_QUERY`, 33, answered by 34: each part is the answer a
+  list's own ask gets, and is judged as it). An estate of hundreds has a bucket of records a host, and nearly every one
+  differs between two of them at any moment: 478 asks, one after another, were seen to one peer. Both halves do it, what is
+  taken and what is pushed. A list past 64 ids is asked for alone, as its pages are. A host from before does not know the
+  message, and is asked singly for six hours before it is tried again.
+- **How far each device's lines were taken in, and where its stream begins, is read once** (`fzn_messages_work_t`, and a cache
+  of the slot): three files were opened a device each time a record came.
+
+*Rejected:* applying in a thread, as the store has one writer and everything judged is judged from it. A longer step instead
+of a slice: what is long is the count, and it is the estate's.
+
+*Left:* the signatures are most of what an act costs: some three thousand of them, one each, for a host that joins an estate
+of hundreds. A store read at a start applies them all before the host answers.
+
+**Tests:** `apply_test` (a round cut after each act ends where a whole one does), `buckets_test` (a hundred and twenty buckets
+each way, with an older host, and with one whose answers hold few), `messages_test`; `reconcile_wire.vectors`. Sabotage:
+`lists-*`, `apply-never-cut`, `apply-cut-and-done`, `messages-cursor-held-past-a-write`.

@@ -140,6 +140,12 @@ typedef struct fzn_node_apply {
 	 * counted, sec 2257. */
 	size_t roots_at;
 	size_t admins_of; /* the grants there were when admins' chains were last looked at */
+	/* A ROUND CUT, sec 2278: with `slice_ms` and a clock a round stops once it has gone on for so
+	 * long, one object at the least having been tried, and the next goes on from the same stream.
+	 * 0 takes all there is. */
+	uint64_t (*mono_ms)(void);
+	uint32_t slice_ms;
+	size_t cut_at;
 	fzn_node_grant_t grants_own[FZN_NODE_APPLY_GRANTS_MAX];
 } fzn_node_apply_t;
 
@@ -150,6 +156,7 @@ typedef struct fzn_node_apply_tally {
 	size_t ways;      /* settings and prekeys among them: where a member is, what pairs with it */
 	size_t refused;   /* objects refused with a chain, or of no kind applied */
 	size_t waiting;   /* streams stopped at an object whose chain is not here */
+	int more;         /* 1 where the round was cut, sec 2278: another goes on from there */
 } fzn_node_apply_tally_t;
 
 /* ONE ROUND: every followed stream, from applied to received, in passes until

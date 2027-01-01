@@ -78,6 +78,11 @@
 typedef struct fzn_messages_work {
 	uint64_t to, done, start, issued;
 	int loaded;
+	/* HOW FAR `device` WAS TAKEN IN, as the store has it, sec 2278: asked of a file for each of an
+	 * estate's hundreds of devices, twice, at every record that came. */
+	int known;
+	uint64_t cursor;
+	uint8_t device[FZN_PUBKEY_LEN];
 } fzn_messages_work_t;
 /* The most lines a page holds; and the most lines seen a count holds
  * (`fzn_messages_unread`), and as far as some callers look back. */

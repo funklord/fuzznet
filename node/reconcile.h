@@ -72,7 +72,10 @@ typedef enum fzn_reconcile_type {
 	FZN_RECONCILE_ITEMS = 30,
 	/* A host's own going, sec 2256: `node/handover.h`'s. */
 	FZN_RECONCILE_LEAVE_QUERY = 31,
-	FZN_RECONCILE_LEAVE = 32
+	FZN_RECONCILE_LEAVE = 32,
+	/* The lists of many buckets in one ask, sec 2278. */
+	FZN_RECONCILE_LISTS_QUERY = 33,
+	FZN_RECONCILE_LISTS = 34
 } fzn_reconcile_type_t;
 
 /* What a receiver says of a pushed item: `node/reconcile_wire.situ`'s
@@ -115,6 +118,13 @@ typedef enum fzn_reconcile_has {
 #define FZN_RECONCILE_ONE_HEAD_LEN 3u
 /* The places of a bucket one ITEMS_QUERY covers, a bit each. */
 #define FZN_RECONCILE_MANY_MAX 512u
+#define FZN_RECONCILE_LISTS_QUERY_HEAD_LEN 4u
+#define FZN_RECONCILE_LIST_FROM_LEN 40u
+#define FZN_RECONCILE_LISTS_HEAD_LEN 3u
+/* The buckets one LISTS_QUERY names, within a request; the longest list asked for
+ * with others, and the most ids answered of one. */
+#define FZN_RECONCILE_LISTS_MAX 48u
+#define FZN_RECONCILE_LIST_SHORT 64u
 #define FZN_RECONCILE_ITEM_PUT_HEAD_LEN 81u
 #define FZN_RECONCILE_ITEM_TOOK_LEN 40u
 #define FZN_RECONCILE_ITEM_TOOK_RULED_LEN 49u
