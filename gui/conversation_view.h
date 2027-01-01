@@ -269,7 +269,6 @@ public:
 	bool tick(int row);
 	QList<int> ticked() const;
 	QString several_words() const;
-	bool forward_several(const QString &conversation, const QByteArray &key = QByteArray());
 	bool delete_several();
 	class fzn_several_bar *several() const { return m_several; }
 	class fzn_pin_bar *pin_bar() const { return m_pin; }
@@ -282,7 +281,11 @@ public:
 	 * host's `open`, or by the desktop; only http and https, and the menu says
 	 * whose it is, as the words around one need not. */
 	QString line_words(int row) const;
-	QStringList forward_to(QHash<QString, QByteArray> *keys = nullptr);
+	QStringList forward_to();
+	/* THE PAGE WHERE THEY ARE CHOSEN, sec 2291, which "Forward" opens of one line or of all
+	 * ticked: several conversations at once, and what came of each said. */
+	class fzn_send_on *send_on_page() const { return m_send_on; }
+	bool sending_on() const;
 	bool forward(int row, const QString &conversation, const QByteArray &key = QByteArray());
 	QString line_link(int row) const;
 	void on_open_link(std::function<bool(const QString &url)> open);
@@ -684,7 +687,14 @@ private:
 	class fzn_several_bar *m_several = nullptr;
 	QSet<QString> m_ticked;
 	void show_ticks();
-	void ask_forward_several();
+	/* LINES BEING SENT ON, sec 2291: each by what it is, and which has gone where. */
+	class fzn_long_work *m_sending_on = nullptr;
+	class fzn_send_on *m_send_on = nullptr;
+	QStringList m_on_lines;
+	QSet<QString> m_on_went;
+	QVector<struct fzn_send_place> send_places();
+	bool ask_send_on(const QStringList &lines);
+	void send_on(const QVector<struct fzn_send_place> &to);
 	void ask_delete_several();
 	class QGridLayout *m_write = nullptr;
 	void lay_write(bool narrow);

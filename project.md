@@ -115423,6 +115423,29 @@ the words (`gui/share_view.h`); a search result gives the file's name and its wo
 **Tests:** `attachment_test`, `attachment_fuzz`, `names_test`, `reply_test`, `messages_test`, `rpc_test`, `conversation_view_test`,
 `conversations_view_test`. Sabotage: `caption-*`.
 
+## 2291. A line is sent on to several conversations at once, 2027-01-01 {#send-on-several}
+
+Status:  settled 2027-01-01
+Decides: send-on-several
+
+**Each conversation more was the whole of it again**: the line's menu, Forward, and a menu of every contact there is, which
+took one and could not be looked through. Somebody with sixty contacts read sixty rows on a phone, for each.
+
+- **Forward opens a page in the lines' place** (`gui/send_on.h`), of one line and of all ticked (sec 2274) alike: every
+  conversation with a box, contacts by name and then groups, found by any part of the name where there are more than seven. A
+  press anywhere on a row ticks it, and Space or Return; who is chosen is said by name under the list, those looked past too.
+- **What came of each is said**: the ones it did not reach stay ticked with why, "Sent on to family (group). Not to ada: ...",
+  and "Send on" is then for them alone. What has gone somewhere from this page is not sent there twice, whoever is ticked again.
+- **One line to one conversation a step**, so the window is never held, and Stop, Back or another conversation ends it there.
+- **Two contacts by one name** are two rows, each with the start of its key, where the menu's one answer was refused.
+
+*Rejected:* a menu that stays open while rows are ticked: no desktop's does, and a phone's shows eight. Sending as each row is
+pressed, as some messengers do: a slip of the finger has then told somebody.
+
+*Left:* no limit to how many, and nothing tells the reader that a line went to others too; those written to last are not first.
+
+**Tests:** `conversation_view_test`. Sabotage: `send-on-*`, `conversation-forward-by-row`.
+
 ## 2292. A contact request refused on one device is refused on all, 2027-01-01 {#refused-everywhere}
 
 Status:  settled 2027-01-01

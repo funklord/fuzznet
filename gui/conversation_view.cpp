@@ -24,6 +24,7 @@
 #include "meet_view.h"
 #include "poll_view.h"
 #include "line_styles.h"
+#include "send_on.h"
 #include "several_lines.h"
 #include "staged_bar.h"
 #include "line_words.h"
@@ -58,7 +59,9 @@ extern "C" {
 #include "../sticker/pack.h"
 }
 
+#include <algorithm>
 #include <array>
+#include <memory>
 
 #include <QByteArray>
 #include <QDateTime>
@@ -101,6 +104,7 @@ extern "C" {
 #include <QBuffer>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QLocale>
 #include <QPainter>
 #include <QPushButton>
 #include <QScrollBar>
@@ -975,6 +979,8 @@ static QString both_drafts(const QString &first, const QString &second)
 	return first.trimmed().isEmpty() ? second : second.trimmed().isEmpty() ? first : first + QLatin1Char('\n') + second;
 }
 
+static QString choice_key(const QListWidgetItem *item);
+
 fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
                                              QWidget *parent)
     : QWidget(parent), m_rpc(new fzn_gui_rpc), m_art(new art), m_now(0),
@@ -990,6 +996,7 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
 	m_work = new fzn_long_work(this);
 	m_sending = new fzn_long_work(this);
+	m_sending_on = new fzn_long_work(this);
 
 	m_title = fzn_plain_label(this);
 	m_title->setWordWrap(true);
@@ -1267,6 +1274,20 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 		if (!on)
 			m_lines->setFocus();
 	});
+	/* LINES SENT ON, sec 2291, there as well; the bar of several chosen is not for it. */
+	m_send_on = new fzn_send_on(this);
+	m_send_on->on_open([this](bool on) {
+		/* CLOSED, WHAT HAS NOT GONE YET does not go. With all of it gone there is nothing to
+		 * stop, and the page is closed from the job's own last step, which a stop would take
+		 * from under itself. */
+		if (!on && !m_on_lines.isEmpty())
+			m_sending_on->cancel();
+		m_several->setEnabled(!on);
+		m_lines->setVisible(!on);
+		if (!on)
+			m_lines->setFocus();
+	});
+	m_send_on->on_send([this](const QVector<fzn_send_place> &to) { send_on(to); });
 	m_meet_pick->on_introduce([this](const QByteArray &text) { return ask_poll(text); });
 	m_meet_ask->on_ask([this](const QByteArray &line, const QByteArray &who, const QString &name, const QString &self) {
 		return meet(line, who, name, self);
@@ -1287,6 +1308,7 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	col->insertWidget(6, m_poll_ask, 1);
 	col->insertWidget(7, m_meet_pick, 1);
 	col->insertWidget(8, m_meet_ask, 1);
+	col->insertWidget(9, m_send_on, 1);
 	col->addWidget(m_later->strip());
 	/* THE LINE BEING WRITTEN LAST, sec 1253: on a phone the window ends at
 	 * the keyboard, so what is last sits right above it -- the notice and
@@ -1361,9 +1383,21 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 		choose_no_more();
 		m_notice->say(tr("Copied."));
 	};
-	m_several->forward = [this]() { ask_forward_several(); };
+	m_several->forward = [this]() {
+		QStringList lines;
+
+		for (const int row : ticked())
+			lines << choice_key(m_lines->item(row));
+		(void)ask_send_on(lines);
+	};
 	m_several->let_go = [this]() { ask_delete_several(); };
-	m_several->done = [this]() { choose_no_more(); };
+	m_several->done = [this]() {
+		/* ESCAPE ENDS WHAT WAS OPENED LAST: the page of whom to send to, and then the choosing. */
+		if (m_send_on->opened())
+			m_send_on->close_it();
+		else
+			choose_no_more();
+	};
 	col->addWidget(m_several);
 	m_send_later = new QPushButton(tr("Later"), this);
 	m_send_later->setAccessibleName(tr("Choose when it is to be sent"));
@@ -1654,6 +1688,7 @@ bool fzn_conversation_view::open(const QString &contact)
 		m_poll_ask->close_it();
 		m_meet_pick->close_it();
 		m_meet_ask->close_it();
+		m_send_on->close_it();
 		m_later->let_go();
 		m_older->setEnabled(false);
 		m_notice->clear();
@@ -4329,16 +4364,33 @@ void fzn_conversation_view::on_open_link(std::function<bool(const QString &url)>
 	m_open_link = std::move(open);
 }
 
-QStringList fzn_conversation_view::forward_to(QHash<QString, QByteArray> *keys)
+QStringList fzn_conversation_view::forward_to()
+{
+	QStringList out;
+
+	for (const fzn_send_place &p : send_places())
+		out << p.name;
+	return out;
+}
+
+/* EVERY OTHER CONVERSATION, contacts by name and then groups, each with whose the name is. */
+QVector<fzn_send_place> fzn_conversation_view::send_places()
 {
 	fzn_rpc_peer_list_resp_t peers;
 	fzn_rpc_group_list_resp_t groups;
-	QStringList out, named;
-	/* AND WHOSE EACH NAME IS; nobody's where two have it. */
-	const auto add = [keys](QStringList *to, const QString &name, const uint8_t *key) {
-		if (keys)
-			keys->insert(name, keys->contains(name) ? QByteArray() : QByteArray((const char *)key, 32));
-		*to << name;
+	QVector<fzn_send_place> out, named;
+	const QByteArray here = typing_key();
+	const auto add = [this, &here](QVector<fzn_send_place> *to, const QString &name, const uint8_t *key) {
+		const QByteArray whose((const char *)key, 32);
+
+		/* THE ONE SHOWN, by its key where that is known: another by its name is not it. */
+		if (!name.isEmpty() && (here.size() == 32 ? whose != here : name != m_contact))
+			*to << fzn_send_place{ name, whose };
+	};
+	const auto by_name = [](const fzn_send_place &a, const fzn_send_place &b) {
+		const int c = a.name.compare(b.name, Qt::CaseInsensitive);
+
+		return c ? c < 0 : a.key < b.key;
 	};
 
 	memset(&peers, 0, sizeof peers);
@@ -4353,12 +4405,9 @@ QStringList fzn_conversation_view::forward_to(QHash<QString, QByteArray> *keys)
 			add(&named, QLatin1Char('@') + QString::fromUtf8(groups.entries[i].name, (int)groups.entries[i].name_len),
 			    groups.entries[i].chat_id);
 	fzn_rpc_group_list_release(&groups);
-	out.sort(Qt::CaseInsensitive);
-	named.sort(Qt::CaseInsensitive);
-	out += named;
-	out.removeAll(m_contact);
-	out.removeAll(QString());
-	return out;
+	std::sort(out.begin(), out.end(), by_name);
+	std::sort(named.begin(), named.end(), by_name);
+	return out + named;
 }
 
 bool fzn_conversation_view::forward(int row, const QString &conversation, const QByteArray &key)
@@ -4505,54 +4554,100 @@ QString fzn_conversation_view::several_words() const
 	return out.join(QLatin1Char('\n'));
 }
 
-void fzn_conversation_view::ask_forward_several()
+/* WHOM TO SEND LINES ON TO, sec 2291: asked in the lines' place, of one or of all ticked. Each
+ * by what it is and not its row, as the list is read again while it is asked. */
+bool fzn_conversation_view::ask_send_on(const QStringList &lines)
 {
-	QMenu menu;
-	QHash<QString, QByteArray> keys;
-	const QByteArray in = open_who();
-	QPushButton *by = m_several->forward_button();
+	const QVector<fzn_send_place> places = send_places();
 
-	for (const QString &to : forward_to(&keys))
-		menu.addAction(fzn_conversation_name(to).replace(QLatin1Char('&'), QStringLiteral("&&")))->setData(to);
-	if (menu.isEmpty()) {
+	if (lines.isEmpty())
+		return false;
+	if (places.isEmpty()) {
 		m_notice->say(tr("There is nobody else to send it to."));
-		return;
+		return false;
 	}
-	const QAction *chosen = fzn_menu_exec(&menu, by, by->mapToGlobal(QPoint(0, by->height())));
-	if (chosen && in == open_who())
-		(void)forward_several(chosen->data().toString(), keys.value(chosen->data().toString()));
+	close_pages();
+	m_on_lines = lines;
+	m_on_went.clear();
+	QString ask;
+	if (lines.size() == 1) {
+		/* ITS OWN WORDS, which are all that goes: not what it answered, nor who reacted. */
+		const QByteArray raw = m_lines->item(row_still(lines[0], m_contact))->data(ROLE_RAW).toByteArray();
+
+		ask = fzn_line_brief(raw.constData(), (size_t)raw.size(), m_hidden_file_words).simplified();
+		ask = tr("Send \"%1\" on to:").arg(ask.size() > 60 ? ask.left(59) + QChar(0x2026) : ask);
+	} else {
+		ask = tr("Send %n line(s) on to:", nullptr, (int)lines.size());
+	}
+	m_send_on->open(ask, places);
+	return true;
 }
 
-/* EACH IN ITS TURN, the oldest first. What could not go stays ticked, and why is said, so that
- * it is sent again without the rest. */
-bool fzn_conversation_view::forward_several(const QString &conversation, const QByteArray &key)
+/* EACH LINE TO EACH CONVERSATION, one a step, the oldest first. What has gone somewhere is not
+ * sent there again: those it did not reach stay ticked, with why, and "Send on" is for them alone. */
+void fzn_conversation_view::send_on(const QVector<fzn_send_place> &to)
 {
-	QStringList each;
-	QString refused;
-	int sent = 0;
+	struct going {
+		QVector<fzn_send_place> to;
+		QStringList lines;
+		int at = 0, line = 0;
+		QVector<QString> why; /* of each, the first thing that stopped a line */
+	};
+	auto g = std::make_shared<going>();
 
-	for (const int row : ticked())
-		each << choice_key(m_lines->item(row));
-	for (const QString &one : each) {
-		if (sent)
-			QThread::msleep(2); /* in their order, as send_words has it */
-		if (forward(row_still(one, m_contact), conversation, key)) {
-			sent++;
-			m_ticked.remove(one);
-		} else if (refused.isEmpty()) {
-			refused = m_notice->text();
-		}
-	}
-	if (each.isEmpty())
-		return false;
-	if (sent == (int)each.size()) {
-		choose_no_more();
-		m_notice->say_briefly(tr("%n line(s) sent on to %1.", nullptr, sent).arg(fzn_conversation_name(conversation)));
-		return true;
-	}
-	show_ticks();
-	m_notice->say(tr("%1 of %2 sent on. Those still ticked were not: %3").arg(sent).arg(each.size()).arg(refused));
-	return false;
+	g->to = to;
+	g->lines = m_on_lines;
+	g->why.resize(to.size());
+	m_sending_on->start(
+	        [this, g]() {
+		        const fzn_send_place &p = g->to[g->at];
+		        const QString line = g->lines[g->line];
+		        const QString went = line + QLatin1Char('\n') + p.name + QLatin1Char('\n') + QString::fromLatin1(p.key.toHex());
+
+		        if (!m_on_went.contains(went)) {
+			        const int row = row_still(line, m_contact);
+
+			        if (row >= 0 && forward(row, p.name, p.key))
+				        m_on_went.insert(went);
+			        else if (g->why[g->at].isEmpty())
+				        g->why[g->at] = row < 0 ? tr("the line is here no more") : m_notice->text();
+		        }
+		        if (++g->line == g->lines.size()) {
+			        g->line = 0;
+			        g->at++;
+		        }
+		        if (g->at < g->to.size())
+			        return (int)FZN_WORK_MORE;
+		        QVector<fzn_send_place> left;
+		        QStringList there, not_there;
+		        for (int i = 0; i < g->to.size(); i++) {
+			        const QString who = fzn_conversation_name(g->to[i].name);
+
+			        if (g->why[i].isEmpty()) {
+				        there << who;
+				        continue;
+			        }
+			        left << g->to[i];
+			        not_there << tr("Not to %1: %2").arg(who, g->why[i]);
+		        }
+		        const QString who = QLocale().createSeparatedList(there);
+		        const QString sent = there.isEmpty() ? QString()
+		                             : g->lines.size() == 1
+		                                     ? tr("Sent on to %1.").arg(who)
+		                                     : tr("%n line(s) sent on to %1.", nullptr, (int)g->lines.size()).arg(who);
+		        if (left.isEmpty()) {
+			        m_on_lines.clear();
+			        m_send_on->close_it();
+			        choose_no_more();
+			        m_notice->say_briefly(sent);
+			        return (int)FZN_WORK_DONE;
+		        }
+		        /* SAID ON THE PAGE, over who is still ticked; the notice would say it twice. */
+		        m_notice->clear();
+		        m_send_on->left(left, (QStringList(sent) + not_there).join(QLatin1Char('\n')).trimmed());
+		        return (int)FZN_WORK_DONE;
+	        },
+	        [this]() { m_notice->say(tr("Stopped. What had gone already stays sent.")); });
 }
 
 void fzn_conversation_view::ask_delete_several()
@@ -4687,21 +4782,7 @@ bool fzn_conversation_view::line_act(int row, const QString &action)
 		return true;
 	}
 	if (action == tr("Forward")) {
-		QMenu menu;
-		QHash<QString, QByteArray> keys;
-		for (const QString &to : forward_to(&keys))
-			menu.addAction(fzn_conversation_name(to).replace(QLatin1Char('&'), QStringLiteral("&&")))->setData(to);
-		if (menu.isEmpty()) {
-			m_notice->say(tr("There is nobody else to send it to."));
-			return false;
-		}
-		/* THE LINE AND NOT ITS ROW: the list is read again while the menu is
-		 * open, and a line that comes in moves every row of a full page. */
-		const QString key = choice_key(item), in = m_contact;
-		const QAction *chosen = fzn_menu_exec(&menu, m_lines,
-		                                      m_lines->viewport()->mapToGlobal(m_lines->visualItemRect(item).topLeft()));
-		const QString to = chosen ? chosen->data().toString() : QString();
-		return chosen && forward(row_still(key, in), to, keys.value(to));
+		return ask_send_on({ choice_key(item) });
 	}
 	if (action == tr("Open %1").arg(QUrl(line_link(row)).host())) {
 		const QString link = line_link(row);
@@ -5108,6 +5189,8 @@ void fzn_conversation_view::save_stopped()
 	                      : tr("Stopped saving %1; nothing was kept.").arg(fzn_picked_shown(where)));
 }
 
+bool fzn_conversation_view::sending_on() const { return m_sending_on->running(); }
+
 bool fzn_conversation_view::working() const { return m_work->running() || m_sending->running(); }
 
 void fzn_conversation_view::stop()
@@ -5161,6 +5244,7 @@ void fzn_conversation_view::close_pages()
 	m_poll_ask->close_it();
 	m_meet_pick->close_it();
 	m_meet_ask->close_it();
+	m_send_on->close_it();
 }
 
 /* THE POLL THAT IS OPEN, as it stands by what is held: closed where its line is gone. */
@@ -5294,9 +5378,7 @@ void fzn_conversation_view::write_poll()
 
 void fzn_conversation_view::write_introduction()
 {
-	QHash<QString, QByteArray> keys;
 	QVector<QPair<QString, QByteArray>> others;
-	const QByteArray here = typing_key();
 
 	if (m_contact.isEmpty() || m_contact.startsWith(QLatin1Char('@')))
 		return;
@@ -5309,10 +5391,14 @@ void fzn_conversation_view::write_introduction()
 		for (size_t i = 0; i < asked.count; i++)
 			waiting << QByteArray((const char *)asked.entries[i].root_pubkey, 32);
 	fzn_rpc_contact_asked_list_release(&asked);
-	/* A NAME TWO OF THEM SHARE has no key here, and would be one of the two. */
-	for (const QString &name : forward_to(&keys))
-		if (!name.startsWith(QLatin1Char('@')) && keys.value(name).size() == 32 && keys.value(name) != here && !waiting.contains(keys.value(name)))
-			others << qMakePair(name, keys.value(name));
+	const QVector<fzn_send_place> places = send_places();
+	/* A NAME TWO OF THEM SHARE would be one of the two. */
+	for (const fzn_send_place &p : places) {
+		const auto by_it = std::count_if(places.begin(), places.end(), [&p](const fzn_send_place &o) { return o.name == p.name; });
+
+		if (!p.name.startsWith(QLatin1Char('@')) && by_it == 1 && !waiting.contains(p.key))
+			others << qMakePair(p.name, p.key);
+	}
 	close_pages();
 	m_meet_pick->open(fzn_conversation_name(m_contact), others);
 }
@@ -7165,6 +7251,7 @@ void fzn_conversation_view::apply_touch()
 	for (QPushButton *b : m_several->buttons())
 		b->setMinimumHeight(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	m_poll_ask->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
+	m_send_on->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	m_meet_pick->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	m_meet_ask->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	m_later->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);

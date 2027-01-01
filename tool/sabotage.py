@@ -7150,8 +7150,8 @@ SABOTAGES = [
 	(
 		"conversation-forward-by-row",
 		"gui/conversation_view.cpp",
-		"forward(row_still(key, in), to",
-		"forward(row, to",
+		"const int row = row_still(line, m_contact);",
+		"const int row = m_lines->currentRow();",
 		"a line that comes in while it is asked whom to sends the next one on -- sec 1776",
 	),
 	(
@@ -38179,6 +38179,41 @@ SABOTAGES = [
 		"{ return m_staged.value(open_who()); }",
 		"{ return m_staged.isEmpty() ? QStringList() : m_staged.begin().value(); }",
 		"a file chosen for one person is ready to go to whoever's conversation is opened next; conversation_view_test -- sec 2290",
+	),
+	(
+		"send-on-only-the-first",
+		"gui/conversation_view.cpp",
+		"\t\t        if (g->at < g->to.size())\n\t\t\t        return (int)FZN_WORK_MORE;\n",
+		"",
+		"of several conversations chosen only the first is sent to; conversation_view_test -- sec 2291",
+	),
+	(
+		"send-on-sent-twice",
+		"gui/conversation_view.cpp",
+		"\t\t\t\t        m_on_went.insert(went);\n",
+		"\t\t\t\t        (void)went;\n",
+		"sent again for one it did not reach, a line goes twice to who had it; conversation_view_test -- sec 2291",
+	),
+	(
+		"send-on-refusal-unsaid",
+		"gui/conversation_view.cpp",
+		"\t\t\t\t        g->why[g->at] = row < 0 ? tr(\"the line is here no more\") : m_notice->text();\n",
+		"\t\t\t\t        (void)0;\n",
+		"a conversation a line did not reach is said to have it; conversation_view_test -- sec 2291",
+	),
+	(
+		"send-on-after-stop",
+		"gui/conversation_view.cpp",
+		"\t\tif (!on && !m_on_lines.isEmpty())\n\t\t\tm_sending_on->cancel();\n",
+		"",
+		"what was stopped, or left with its page, is sent on; conversation_view_test -- sec 2291",
+	),
+	(
+		"send-on-loses-who-is-hidden",
+		"gui/send_on.h",
+		"\t\t\tif (m_list->item(i)->checkState() == Qt::Checked)\n\t\t\t\tout << m_places[i];\n",
+		"\t\t\tif (m_list->item(i)->checkState() == Qt::Checked && !m_list->item(i)->isHidden())\n\t\t\t\tout << m_places[i];\n",
+		"one chosen and then looked past is named and not sent to; conversation_view_test -- sec 2291",
 	),
 	(
 		"machine-named-a-minute-late",

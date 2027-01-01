@@ -26,6 +26,7 @@
 #include "../line_styles.h"
 #include "../pin_bar.h"
 #include "../several_lines.h"
+#include "../send_on.h"
 #include "../day_words.h"
 #include "../allow_way.h"
 #include "../open_way.h"
@@ -110,6 +111,7 @@ static int checks, failures;
 #define NOW 1700005600u
 
 static int silent, refuse_send;
+static QByteArray refuse_to; /* whom alone nothing is sent to */
 /* What a staged pick held when the node read it (sec 1524). */
 static char staged_read[64];
 /* Dan's pack's art not here yet (sec 1534). */
@@ -1088,9 +1090,9 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strcmp(line, "list typing 0"))
 		return (size_t)snprintf(reply, cap, bob_typing ? "ok 2 0 " ID1 ID1 " " BOB "\n" : "ok 0 0\n");
 	if (!strcmp(line, "list contact 0") && forwarding)
-		return (size_t)snprintf(reply, cap, "ok 2 0 gil," BOB " bo%%26b," BOB "\n");
+		return (size_t)snprintf(reply, cap, "ok 3 0 gil," BOB " bo%%26b," ID2 ID2 " ada," ID3 ID3 "\n");
 	if (!strncmp(line, "list group", 10) && forwarding)
-		return (size_t)snprintf(reply, cap, "ok 1 0 family," ID1 ID1 ",1,3,9\n");
+		return (size_t)snprintf(reply, cap, "ok 1 0 family,3," GROUP_ID ",1\n");
 	if (const size_t said = pictures_node(line, reply, cap))
 		return said;
 	if (const size_t said = pix_node(line, reply, cap))
@@ -1272,7 +1274,7 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	}
 	if (!strncmp(line, "add ", 4)) {
 		snprintf(last_add, sizeof last_add, "%s", line);
-		if (refuse_send)
+		if (refuse_send || (!refuse_to.isEmpty() && strstr(line, refuse_to.constData())))
 			return (size_t)snprintf(reply, cap, "denied bob is not reachable\n");
 	}
 	return (size_t)snprintf(reply, cap, "ok\n");
@@ -3568,30 +3570,94 @@ int main(int argc, char **argv)
 		              && strstr(last_add, "add message bob ") && strstr(last_add, "the%20usual%20place")
 		              && !strstr(last_add, "fzn:reply") && f.status().startsWith("Sent on to bob"),
 		      "a line sent on went with what it answered, or not at all");
-		/* BY THE MENU, the second one, through the host's hook. */
-		fzn_menu_set_exec([](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
-			return menu->actions().isEmpty() ? nullptr : menu->actions().last();
-		});
-		last_add[0] = '\0';
-		CHECK(f.line_act(1, "Forward") && strstr(last_add, "the%20usual%20place"), "Forward asked nobody where");
+		/* TO SEVERAL AT ONCE, sec 2291: every conversation with a box, on a page in the
+		 * lines' place. */
+		fzn_send_on *page = f.send_on_page();
+		const auto went = [&f]() { return pictures_until([&f]() { return !f.sending_on(); }); };
+		f.resize(360, 640);
+		f.show();
+		CHECK(f.line_act(1, "Forward") && page->opened() && page->said() == "Send \"the usual place\" on to:"
+		              && page->rows() == QStringList({ "ada", "bo&b", "family (group)" }) && !page->may_send()
+		              && page->to() == "Nobody is chosen yet.",
+		      qPrintable("Forward asked nobody where, or of a conversation already chosen: " + page->rows().join('|')));
+		{
+			/* BY THE ROW, AND BY SPACE. */
+			QListWidget *list = page->findChild<QListWidget *>();
+			QKeyEvent space(QEvent::KeyPress, Qt::Key_Space, Qt::NoModifier);
+
+			Q_EMIT list->itemClicked(list->item(0));
+			CHECK(page->chosen().size() == 1 && page->button() == "Send on", "a press on a conversation did not choose it");
+			list->setCurrentRow(2);
+			QApplication::sendEvent(list, &space);
+			CHECK(page->chosen().size() == 2 && page->to() == "To ada and family (group)." && page->button() == "Send on to 2",
+			      qPrintable("Space did not choose a conversation, or whom it goes to is not said: " + page->to()));
+		}
+		fzn_test_shot(&f, "send_on");
+		if (const QString shots = qEnvironmentVariable("FZN_SHOT_DIR"); !shots.isEmpty()) {
+			QCoreApplication::processEvents();
+			(void)f.grab().save(shots + "/send_on-360.png");
+			f.resize(800, 600);
+			QCoreApplication::processEvents();
+			(void)f.grab().save(shots + "/send_on-800.png");
+			f.resize(360, 640);
+		}
+		/* ONE REFUSED: said of whom, the rest sent, and Send again is for that one alone. */
+		asked_of_lines.clear();
+		ask_lines = true;
+		refuse_to = ID3 ID3;
+		CHECK(page->send() && !page->may_send() && went() && page->opened() && asked_of_lines.size() == 2
+		              && page->said().startsWith("Sent on to family (group).\nNot to ada: ") && page->chosen().size() == 1
+		              && page->chosen().value(0).name == "ada",
+		      qPrintable("what came of each conversation is not said, or not who is left: " + page->said()));
+		fzn_test_shot(&f, "send_on_refused");
+		refuse_to.clear();
+		asked_of_lines.clear();
+		CHECK(page->send() && went() && asked_of_lines.size() == 1 && asked_of_lines.value(0).contains(ID3 ID3) && !page->opened()
+		              && f.status() == "Sent on to ada.",
+		      qPrintable("sent again, it went to those who had it, or was not said: " + asked_of_lines.join('|') + f.status()));
+		/* SENT TWICE OVER where one who has it is ticked again beside another who has not. */
+		refuse_to = ID3 ID3;
+		CHECK(f.line_act(1, "Forward") && page->choose("ada") && page->choose("bo&b") && page->send() && went(), "fixture: one refused");
+		refuse_to.clear();
+		asked_of_lines.clear();
+		CHECK(page->choose("bo&b") && page->send() && went() && asked_of_lines.size() == 1, "one who had the line was sent it again");
+		/* LOOKED FOR, one chosen before still among them. */
+		CHECK(f.line_act(1, "Forward") && page->choose("ada"), "fixture: one chosen");
+		page->find("FAM");
+		CHECK(page->rows() == QStringList({ "family (group)" }) && page->choose("family (group)") && page->chosen().size() == 2
+		              && page->to() == "To ada and family (group).",
+		      "a conversation was not found by its name, or looking for one let another go");
+		{
+			/* TWO BY ONE NAME are two, each told by its key, and the one chosen is the one sent to. */
+			const QByteArray a = QByteArray::fromHex(ID2 ID2), b = QByteArray::fromHex(ID3 ID3);
+			fzn_send_on two;
+			QVector<fzn_send_place> sent;
+
+			two.on_send([&sent](const QVector<fzn_send_place> &chosen) { sent = chosen; });
+			two.open("Send it on to:", { { "ada", a }, { "ada", b }, { "bo", a } });
+			CHECK(two.rows() == QStringList({ "ada (key 22222222)", "ada (key 33333333)", "bo" }) && two.choose("ada (key 33333333)")
+			              && two.send() && sent.size() == 1 && sent.value(0).key == b,
+			      qPrintable("two by one name cannot be told apart, or the other was sent to: " + two.rows().join('|')));
+		}
+		/* STOPPED, and Back: no more of it goes. */
+		asked_of_lines.clear();
+		CHECK(page->send(), "fixture: sending");
+		page->close_it();
+		CHECK(!f.sending_on() && (pictures_settle(100), true) && asked_of_lines.isEmpty() && f.status().startsWith("Stopped."),
+		      "what was stopped went on");
 		/* A LINE GONE FROM THE TOP while it asked: the one chosen goes, though
 		 * its row is another's now; and nothing, opened elsewhere meanwhile. */
-		static fzn_conversation_view *asked;
-		asked = &f;
-		fzn_menu_set_exec([](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
-			delete asked->findChildren<QListWidget *>().first()->takeItem(0);
-			return menu->actions().last();
-		});
-		last_add[0] = '\0';
-		CHECK(f.line_act(1, "Forward") && strstr(last_add, "the%20usual%20place"), "the line after the one chosen was sent on");
+		CHECK(f.line_act(1, "Forward") && page->choose("ada"), "fixture: one chosen");
+		delete f.findChildren<QListWidget *>().first()->takeItem(0);
+		asked_of_lines.clear();
+		CHECK(page->send() && went() && asked_of_lines.size() == 1 && asked_of_lines.value(0).contains("the%20usual%20place"),
+		      "the line after the one chosen was sent on");
 		CHECK(f.refresh(), "the lines did not come back");
-		fzn_menu_set_exec([](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
-			(void)asked->open("bob");
-			return menu->actions().last();
-		});
-		last_add[0] = '\0';
-		CHECK(!f.line_act(1, "Forward") && !strstr(last_add, "message"), "a line of another conversation was sent on");
-		fzn_menu_set_exec(nullptr);
+		asked_of_lines.clear();
+		CHECK(f.line_act(1, "Forward") && page->choose("ada") && f.open("bob") && !page->opened() && !page->send()
+		              && asked_of_lines.isEmpty(),
+		      "a line of another conversation was sent on");
+		ask_lines = false;
 
 		CHECK(f.open("lia") && f.line_link(0) == "https://example.org/a?b=1,c&d"
 		              && f.line_actions(0).contains("Open example.org") && f.line_act(0, "Open example.org")
@@ -3615,10 +3681,10 @@ int main(int argc, char **argv)
 	}
 
 	/* THE CONVERSATION GONE WHILE A MENU OF ITS STOOD (sec 2182), as a program
-	 * that closes its window from another event does: React's, a line's, Forward's,
+	 * that closes its window from another event does: React's, a line's,
 	 * and the choice between a photo and a file. Nothing is sent, and the program
 	 * goes on. */
-	for (int which = 0; which < 4; which++) {
+	for (int which = 0; which < 3; which++) {
 		static fzn_conversation_view *gone;
 		static int menus;
 		QPushButton *react = nullptr, *file = nullptr;
@@ -3650,8 +3716,6 @@ int main(int argc, char **argv)
 			react->click();
 		else if (which == 1 && file)
 			file->click();
-		else if (which == 2)
-			CHECK(!gone->line_act(0, "Forward"), "a line was sent on from a view that is gone");
 		else if (lines)
 			lines->customContextMenuRequested(lines->visualItemRect(lines->item(0)).center());
 		fzn_menu_set_exec(nullptr);
@@ -5527,9 +5591,11 @@ int main(int argc, char **argv)
 		(void)n.tick(0);
 		asked_of_lines.clear();
 		ask_lines = true;
-		fzn_menu_set_exec([](QMenu *menu, QWidget *, const QPoint &) -> QAction * { return menu->actions().value(0); });
 		press("Forward");
-		fzn_menu_set_exec(nullptr);
+		CHECK(n.send_on_page()->opened() && n.send_on_page()->said() == "Send 2 line(s) on to:", "several ticked, Forward asked nobody where");
+		fzn_test_shot(&n, "send_on_several");
+		(void)n.send_on_page()->choose(n.send_on_page()->rows().value(0));
+		CHECK(n.send_on_page()->send() && pictures_until([&n]() { return !n.sending_on(); }), "several lines were not sent on");
 		CHECK(asked_of_lines.size() == 2 && asked_of_lines.value(0).contains("Bring%20*warm") && asked_of_lines.value(1).contains("so%20_just_")
 		              && !bar->choosing() && n.status().startsWith("2 line(s) sent on to "),
 		      qPrintable("several were sent on as " + asked_of_lines.join('|') + ": " + n.status()));
