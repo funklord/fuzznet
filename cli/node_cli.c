@@ -668,7 +668,13 @@ static const char *const usage_pieces[] = {
 	      "  picture-get [--name NAME | --group NAME] --out PATH\n"
 	      "                                               (yours, a contact's or a group's, into\n"
 	      "                a file; theirs is not looked into here)\n"
-	      "  picture-list                                 (whose pictures are here)\n",
+	      "  picture-list                                 (whose pictures are here)\n"
+	      "  name-set --name NAME                         (what you call yourself: read by everybody\n"
+	      "                in a group with you who has you as no contact, and put in the card\n"
+	      "                and the requests you send)\n"
+	      "  name-clear                                   (taken away again, everywhere)\n"
+	      "  name-list                                    (yours, and those of the people in\n"
+	      "                your groups: each is their own word, and may be anything)\n",
 	      "  peer-request --card FZC1:...|HEX --name LOCAL_NAME\n"
 	      "                [--propose-name NAME]\n"
 	      "                                               (adopt a contact card, add its issuer\n"
@@ -9057,6 +9063,48 @@ static int do_picture_list(void) {
 	return 0;
 }
 
+/* name-set and name-list, sec 2267. */
+static int do_name_set(const char *name) {
+	if (!name) {
+		say("name-set requires --name NAME\n");
+		return 2;
+	}
+	const int rc = fzn_rpc_name_set(&g_call, name, strlen(name));
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf(*name ? "you are called that now, for everybody in a group with you\n" : "you call yourself nothing now\n");
+	return 0;
+}
+
+static int do_name_list(void) {
+	static const uint8_t own[32];
+	static fzn_rpc_name_row_t *rows;
+	static size_t room;
+	size_t count = 0;
+	int rc;
+	while ((rc = fzn_rpc_name_list(&g_call, rows, room, &count)) == FZN_RPC_OK && count > room) {
+		fzn_rpc_name_row_t *grown = realloc(rows, count * sizeof *rows);
+		if (!grown) {
+			say("no memory for %zu names\n", count);
+			return 1;
+		}
+		rows = grown;
+		room = count;
+	}
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	for (size_t k = 0; k < count; k++) {
+		cli_safe_t n;
+		printf("%-32s  ", cli_safe(rows[k].name, &n));
+		if (memcmp(rows[k].key, own, 32) == 0) printf("(you)");
+		else {
+			printf("key=");
+			print_hex(rows[k].key, 32);
+		}
+		printf("\n");
+	}
+	if (!count) printf("(nobody calls themselves anything here)\n");
+	return 0;
+}
+
 /* group-ask-contact, sec 2266: a member who is no contact, by key. */
 static int do_group_ask_contact(const cli_opts_t *o) {
 	uint8_t group[32], key[32];
@@ -11028,6 +11076,9 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "group-picture-clear") == 0) return do_picture_clear(o, 1);
 	if (strcmp(cmd, "picture-get") == 0) return do_picture_get(o);
 	if (strcmp(cmd, "picture-list") == 0) return do_picture_list();
+	if (strcmp(cmd, "name-set") == 0) return do_name_set(o->name);
+	if (strcmp(cmd, "name-clear") == 0) return do_name_set("");
+	if (strcmp(cmd, "name-list") == 0) return do_name_list();
 	if (strcmp(cmd, "message-send") == 0) return do_message_send(o);
 	if (strcmp(cmd, "search") == 0) return do_search(o);
 	if (strcmp(cmd, "inbox") == 0) return do_inbox(o);

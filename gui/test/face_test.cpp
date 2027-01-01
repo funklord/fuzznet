@@ -185,6 +185,37 @@ static void test_held()
 	      "what cannot be drawn did not give way to the initial");
 }
 
+/* WHAT PEOPLE CALL THEMSELVES, sec 2267: apart from a contact's name, two of one name apart. */
+static void test_called()
+{
+	const QByteArray ann(32, '\x11'), other(32, '\x22'), own(32, '\0');
+	QWidget w;
+	picture_node node;
+	int told = 0;
+	fzn_faces faces(&w, no_lines, nullptr, [&]() { told++; });
+
+	faces.answer_binary(picture_node::answer, &node);
+	node.call(ann, "Ann");
+	node.call(own, "Me");
+	faces.look();
+	CHECK(picture_until([&]() { return told == 1; }) && faces.called(ann) == "~Ann" && faces.called(other).isEmpty() && faces.my_name() == "Me"
+	              && faces.names_known(),
+	      "what somebody calls themselves did not come, or reads as a contact's name");
+	CHECK(faces.writer("1111111111111111") == "~Ann" && faces.writer("2222222222222222") == "2222222222222222" && faces.writer("ann") == "ann"
+	              && faces.writer("0000000000000000") == "0000000000000000",
+	      "a line's writer is not named by their own word, or somebody else is");
+	node.call(other, "ann");
+	node.call(own, "Ann");
+	const unsigned drawn = faces.names_drawn();
+	faces.picture_event();
+	CHECK(picture_until([&]() { return told == 2; }) && faces.called(ann) == "~Ann (1111)" && faces.called(other) == "~ann (2222)"
+	              && faces.names_drawn() != drawn,
+	      "two who call themselves the same read as one");
+	node.call(other, QByteArray());
+	faces.picture_event();
+	CHECK(picture_until([&]() { return told == 3; }) && faces.called(other).isEmpty() && faces.called(ann) == "~Ann", "a name taken back is shown");
+}
+
 static void test_an_old_node()
 {
 	QWidget w;
@@ -210,6 +241,7 @@ int main(int argc, char **argv)
 	test_made();
 	test_drawn();
 	test_held();
+	test_called();
 	test_an_old_node();
 	printf("face_test: %d checks, %d failure(s)\n", checks, failures);
 	return failures ? 1 : 0;

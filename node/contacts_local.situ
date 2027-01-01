@@ -43,6 +43,9 @@ enum op : u8 {
 	member_ask = 145, // a group's member, no contact, asked to be one (sec 2266)
 	groups_with = 146, // the groups somebody is in with this user
 	group_with  = 147, // an answer: one of them
+	names    = 159, // what this person calls themselves, and those in a group with them (sec 2267)
+	name_row = 160, // an answer: one of them, this person's own under a zero key
+	name_set = 161, // what this person calls themselves, an empty one for nothing
 	asked     = 170, // the users this one asked who have not answered (sec 1986)
 	asked_row = 171, // an answer: one of them
 	remove_named = 172, // a contact removed by this user's name for them, as `remove contact WHO` (sec 2000)
@@ -314,6 +317,17 @@ struct group_with {
 	u8   name[name_len];
 }
 
+struct name_row {
+	u8   key[32];
+	u8   name_len [max = 32];
+	u8   name[name_len];
+}
+
+struct name_given {
+	u8   name_len [max = 32];
+	u8   name[name_len];
+}
+
 struct message {
 	u8   cmd [must_eq = 11];
 	op   op;
@@ -348,6 +362,9 @@ struct message {
 		case op.member_ask: member_ask member_ask;
 		case op.groups_with: keyed groups_with;
 		case op.group_with: group_with group_with;
+		case op.names: nothing names;
+		case op.name_row: name_row name_row;
+		case op.name_set: name_given name_set;
 		case op.asked: nothing asked;
 		case op.asked_row: asked_row asked_row;
 		case op.remove_named: who remove_named;

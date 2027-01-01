@@ -263,6 +263,12 @@ fzn_group_view::~fzn_group_view()
 /* EVERY FACE DRAWN, the rows left where they are. */
 void fzn_group_view::draw_faces()
 {
+	/* WHAT SOMEBODY CALLS THEMSELVES is in a row's words, so the rows are made again. */
+	if (m_names_drawn != m_faces->names_drawn() && !m_group.isEmpty()) {
+		m_names_drawn = m_faces->names_drawn();
+		(void)refresh();
+		return;
+	}
 	m_faces->on_rows(m_members);
 	const bool has = m_faces->has(m_id);
 
@@ -444,10 +450,14 @@ bool fzn_group_view::refresh()
 		const bool you = !memcmp(m->root_pubkey, show.self_root, 32);
 		const QString key = QString::fromLatin1(QByteArray((const char *)m->root_pubkey, 32).toHex());
 		/* ONE WHO IS NO CONTACT, BY THE KEY'S FIRST DIGITS (sec 1985): two such
-		 * read "(not a contact)" both, and their lines are signed by those digits. */
+		 * read "(not a contact)" both, and their lines are signed by those digits --
+		 * or by what they call themselves, where they said (sec 2267). */
+		const QString called = you || !name.isEmpty() ? QString() : m_faces->called(QByteArray((const char *)m->root_pubkey, 32));
 		QString said = you ? tr("you")
 		               : !name.isEmpty() ? name
-		                                 : tr("%1 %2").arg(QString::fromUtf8(fzn_rpc_group_nameless_label(&show, i)), key.left(16));
+		               : !called.isEmpty()
+		                       ? tr("%1 %2").arg(called, QString::fromUtf8(fzn_rpc_group_nameless_label(&show, i)))
+		                       : tr("%1 %2").arg(QString::fromUtf8(fzn_rpc_group_nameless_label(&show, i)), key.left(16));
 		if (m->admin)
 			said += tr(" (admin)");
 		if (!you && !name.isEmpty() && waiting.contains(QByteArray((const char *)m->root_pubkey, 32)))
@@ -468,16 +478,19 @@ bool fzn_group_view::refresh()
 			                                            : tr(" -- has not all your lines yet");
 		auto *item = new QListWidgetItem(said, m_members);
 		item->setData(ROLE_NAME, you ? QString() : !name.isEmpty() ? name : key);
-		item->setData(ROLE_SAID, you ? QString() : !name.isEmpty() ? name : tr("the member %1").arg(key.left(16)));
+		item->setData(ROLE_SAID, you ? QString() : !name.isEmpty() ? name : !called.isEmpty() ? called : tr("the member %1").arg(key.left(16)));
 		item->setData(ROLE_ADMIN, (bool)m->admin);
 		item->setData(ROLE_STRANGER, !you && name.isEmpty());
 		/* THIS PERSON'S OWN PICTURE beside "you", kept by the key of no one. */
-		fzn_faces::of_row(item, name, you ? fzn_faces::own() : QByteArray((const char *)m->root_pubkey, 32));
+		if (!called.isEmpty())
+			item->setToolTip(fzn_plain_tip(tr("What they call themselves. Their key: %1").arg(key)));
+		fzn_faces::of_row(item, name.isEmpty() ? called.mid(1) : name, you ? fzn_faces::own() : QByteArray((const char *)m->root_pubkey, 32));
 		if (!badge.isEmpty() && stale)
 			item->setForeground(fzn_dim(palette()));
 		if (!name.isEmpty())
 			in.insert(name);
 	}
+	m_names_drawn = m_faces->names_drawn();
 	m_faces->look();
 	draw_faces();
 	/* THE CONTACTS TO ADD, PUT BACK ONLY WHEN THEY DIFFER and never while
@@ -753,6 +766,8 @@ void fzn_group_view::ask_contact()
 		return;
 	m_contact_of = m_members->item(row)->data(ROLE_NAME).toByteArray();
 	m_contact_name->clear(); /* the last one's; the name this user gives itself stays */
+	if (m_contact_self->text().isEmpty())
+		m_contact_self->setText(m_faces->my_name());
 	show_contact_ask(true);
 	fzn_type_here(m_contact_name);
 }

@@ -354,6 +354,16 @@ int main(int argc, char **argv)
 			CHECK(p.refresh() && now != list && now->count() == 1 && middle(on_row(now, 0)) == QColor(0, 90, 0),
 			      "bob rings, and his face is not on the call");
 			fzn_test_shot(&p, "call_view_faces");
+			/* ONE WHO IS NO CONTACT, by what they call themselves, sec 2267. */
+			{
+				const QByteArray zed(32, '\x57');
+
+				pictures.call(zed, "Zed");
+				p.picture_event("zed");
+				snprintf(live, sizeof live, "1 " IN ",ringing-in,3,%s", zed.toHex().constData());
+				CHECK(picture_until([&]() { return p.refresh() && now->count() == 1 && now->item(0)->text().startsWith("~Zed is calling"); }),
+				      "a stranger rings, and what they call themselves is not said");
+			}
 			memcpy(live, had, sizeof live);
 			(void)p.refresh();
 		}

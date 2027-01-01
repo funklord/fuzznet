@@ -124,6 +124,7 @@ private:
 
 	struct fzn_gui_rpc *m_rpc;
 	class fzn_faces *m_faces;
+	unsigned m_names_drawn = 0;
 	class fzn_ask_aside *m_giving; /* a picture being given */
 	void draw_faces();
 	std::function<void(const QString &)> m_left, m_members_changed;

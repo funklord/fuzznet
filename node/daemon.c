@@ -133,6 +133,7 @@
 #include "apply.h"
 #include "heard.h"
 #include "last_way.h"
+#include "person_name.h"
 #include "person_picture.h"
 #ifdef FZN_LOG_PACK_ON
 #include "log_buckets.h"
@@ -19941,6 +19942,21 @@ static size_t n_picture_told, picture_told_cap;
 static int picture_told_due;
 static uint64_t picture_told_next_ms;
 
+/* ---- WHAT A PERSON CALLS THEMSELVES, sec 2267 (`node/person_name.h`) -------
+ *
+ * THIS PERSON'S is what one of their devices last said, in a cell of its own, as
+ * the picture is. This host signs it for the groups they are in. */
+static fzn_person_names_t person_names;
+#define NAME_KEY "person/name"
+#define NAME_KEY_LEN (sizeof(NAME_KEY) - 1u)
+static struct {
+	uint64_t at;
+	char name[FZN_PERSON_NAME_LEN_MAX + 1u];
+	size_t name_len;
+	uint64_t read_ms; /* when it was last read, 0 for never */
+	int due;
+} name_word;
+
 static fzn_person_picture_t *picture_of(const uint8_t key[FZN_PUBKEY_LEN])
 {
 	const int read = person_pictures.loaded;
@@ -19973,6 +19989,8 @@ static void setting_kept(void *ctx, const fzn_setting_t *s)
 	(void)ctx;
 	if (s->scope == FZN_SCOPE_HOST && s->key_len == PICTURE_KEY_LEN && memcmp(s->key, PICTURE_KEY, PICTURE_KEY_LEN) == 0)
 		picture_word.due = 1;
+	if (s->scope == FZN_SCOPE_HOST && s->key_len == NAME_KEY_LEN && memcmp(s->key, NAME_KEY, NAME_KEY_LEN) == 0)
+		name_word.due = 1;
 }
 
 struct picture_words {
@@ -22496,6 +22514,11 @@ static int own_card(fzn_contact_card_t *card, const uint8_t *name, size_t name_l
 	memset(card, 0, sizeof(*card));
 	if (name_len > FZN_CONTACT_CARD_NAME_MAX || !contact_id || estate_devices(own, 1u, 0) != 1u)
 		return 0;
+	/* THE NAME THIS PERSON GIVES THEMSELVES, where the caller gives none, sec 2267. */
+	if (!name_len) {
+		name = (const uint8_t *)name_word.name;
+		name_len = name_word.name_len;
+	}
 	/* NO NAME IS NULL AND 0, from the box's own card: a copy from a null
 	 * pointer is undefined even of nothing (cppcheck). */
 	if (name_len)
@@ -35902,6 +35925,360 @@ static size_t group_picture_remote(const uint8_t *sender, const uint8_t *request
 	return got;
 }
 
+/* ---- THE NAMES A GROUP'S MEMBERS GIVE THEMSELVES, sec 2267 ----------------
+ *
+ * EACH GROUP'S SUMS, worked out again once a name changed here, and hourly as its
+ * members may have; and when each host was last asked, and had been told all. */
+#define NAMES_EVERY_MS (1000u * (uint64_t)FZN_TUNE("NAMES_EVERY_S", 3600u, 86400u))
+
+static struct names_group {
+	uint8_t id[FZN_GROUP_ID_LEN];
+	uint64_t gen, changed, read_ms; /* the names as summed, when the sums last changed, and when read */
+	uint8_t sums[FZN_GROUP_NAMES_SUMS][FZN_GROUP_NAMES_SUM_LEN];
+} *names_groups;
+static size_t n_names_groups, names_groups_cap;
+
+static struct names_asked {
+	uint8_t host[FZN_PUBKEY_LEN], id[FZN_GROUP_ID_LEN];
+	uint64_t gen, at_ms;
+} *names_asked;
+static size_t n_names_asked, names_asked_cap;
+static uint64_t names_swept_ms;
+
+static const fzn_person_name_t *name_held(const uint8_t *root)
+{
+	const int read = person_names.loaded;
+	const fzn_person_name_t *r;
+
+	person_names.store = node_apply.store;
+	r = fzn_person_name_of(&person_names, root);
+	if (!read && (person_names.n || person_names.unread))
+		say(person_names.unread ? FZN_ENTRY_WARNING : FZN_ENTRY_INFO, "node/groups",
+		    "what %zu person(s) call themselves is read; %zu would not read", person_names.n, person_names.unread);
+	return r;
+}
+
+/* WHETHER A NAME COUNTS IN GROUP `ctx`: its person is in it, and the host that signed it theirs. */
+static int name_counts(void *ctx, const fzn_person_name_t *n)
+{
+	return fzn_person_name_in_group(ctx, n) && !host_gone(n->host);
+}
+
+struct names_word {
+	uint64_t at;
+	const char *name;
+	char kept[FZN_PERSON_NAME_LEN_MAX + 1u];
+};
+
+static void name_word_one(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t rank)
+{
+	struct names_word *const w = ctx;
+	const uint8_t *name;
+	char padded[FZN_PERSON_NAME_LEN_MAX + 1u];
+	size_t len;
+
+	(void)rank;
+	if (s->scope != FZN_SCOPE_HOST || s->key_len != NAME_KEY_LEN || memcmp(s->key, NAME_KEY, NAME_KEY_LEN) != 0
+	    || !fzn_node_name_word_read(s->value, s->value_len, &name, &len) || (len && !fzn_contact_name_ok((const char *)name, len)))
+		return;
+	memset(padded, 0, sizeof(padded));
+	memcpy(padded, name, len);
+	if (s->version < w->at || (s->version == w->at && memcmp(padded, w->kept, sizeof(padded)) <= 0))
+		return;
+	w->at = s->version;
+	memcpy(w->kept, padded, sizeof(w->kept));
+}
+
+/* WHAT THIS PERSON CALLS THEMSELVES, read where something says it may be another, and once an
+ * hour; and signed by this host where no device of theirs that is theirs still has said as much. */
+static int name_word_read(void)
+{
+	static fzn_contact_device_t own;
+	struct names_word w;
+	fzn_person_name_t n;
+	const fzn_person_name_t *held;
+	fzn_person_name_err_t err;
+
+	memset(&w, 0, sizeof(w));
+	name_word.read_ms = mono_ms() | 1u;
+	if (fzn_node_settings_each(&node_settings, name_word_one, &w) != FZN_NODE_SETTINGS_OK) {
+		say(FZN_ENTRY_WARNING, "node/groups", "what this person calls themselves would not read from the settings: read again later");
+		return 0;
+	}
+	name_word.due = 0;
+	if (w.at != name_word.at || memcmp(w.kept, name_word.name, sizeof(w.kept)) != 0) {
+		say(FZN_ENTRY_INFO, "node/groups", "this person calls themselves %s%s", w.kept[0] ? "another name" : "nothing",
+		    name_word.at ? " now" : "");
+		picture_published(fzn_person_picture_own);
+	}
+	name_word.at = w.at;
+	memcpy(name_word.name, w.kept, sizeof(name_word.name));
+	name_word.name_len = strlen(w.kept);
+	if (!w.at || !contact_id || !groups_signer(NULL, &own))
+		return 1;
+	memset(&n, 0, sizeof(n));
+	memcpy(n.root, own.owner, FZN_PUBKEY_LEN);
+	memcpy(n.host, contact_id->pubkey, FZN_PUBKEY_LEN);
+	n.at = w.at;
+	n.name_len = (uint8_t)name_word.name_len;
+	memcpy(n.name, w.kept, n.name_len);
+	held = name_held(n.root);
+	if (held && fzn_person_name_cmp(&n, held) == 0 && memcmp(held->host, n.host, FZN_PUBKEY_LEN) == 0)
+		return 1;
+	if (!fzn_person_name_sign(&n, contact_id->sign))
+		return 0;
+	/* THIS DEVICE'S CLOCK MAY BE BEHIND what another said: its own person's word is not refused for it. */
+	err = fzn_person_name_keep(&person_names, &n, contact_id->sign, w.at, 1);
+	if (err < 0) {
+		say(FZN_ENTRY_WARNING, "node/groups", "what this person calls themselves could not be kept (%d): tried again within the hour", (int)err);
+		return 0;
+	}
+	return 1;
+}
+
+static void name_word_tend(void)
+{
+	const uint64_t now = mono_ms();
+
+	if (!node_settings.store || !node_apply.store)
+		return;
+	if (!name_word.read_ms || now - name_word.read_ms >= PICTURE_WORD_EVERY_MS
+	    || (name_word.due && now - name_word.read_ms >= 1000u))
+		(void)name_word_read();
+}
+
+/* THE SUMS OF GROUP `id`, its log in `g` where the caller has read it. NULL for none. */
+static struct names_group *names_group_of(const uint8_t id[FZN_GROUP_ID_LEN], const fzn_group_t *g)
+{
+	/* 7 MiB: allocated at the first call, not static (sec 1826). */
+	static fzn_group_t *g_room;
+	uint8_t sums[FZN_GROUP_NAMES_SUMS][FZN_GROUP_NAMES_SUM_LEN];
+	const uint64_t now = mono_ms();
+	struct names_group *r = NULL;
+	size_t i;
+
+	(void)name_held(NULL);
+	for (i = 0; i < n_names_groups && !r; i++)
+		if (memcmp(names_groups[i].id, id, FZN_GROUP_ID_LEN) == 0)
+			r = &names_groups[i];
+	if (r && !g && r->gen == person_names.gen && now - r->read_ms < NAMES_EVERY_MS)
+		return r;
+	if (!g) {
+		fzn_group_t *const room = group_room(&g_room);
+
+		if (!room || fzn_group_log_get(node_apply.store, id, room) != FZN_GROUP_LOG_OK)
+			return NULL;
+		g = room;
+	}
+	if (!fzn_group_names_sums(&person_names, contact_hash_ops, name_counts, (void *)(uintptr_t)g, sums))
+		return NULL;
+	if (!r) {
+		if (!heap_room((void **)&names_groups, &names_groups_cap, n_names_groups + 1u, sizeof(*names_groups)))
+			return NULL;
+		r = &names_groups[n_names_groups++];
+		memset(r, 0, sizeof(*r));
+		memcpy(r->id, id, FZN_GROUP_ID_LEN);
+		r->changed = person_names.gen;
+	} else if (memcmp(r->sums, sums, sizeof(sums)) != 0)
+		r->changed = person_names.gen;
+	memcpy(r->sums, sums, sizeof(sums));
+	r->gen = person_names.gen;
+	r->read_ms = now;
+	return r;
+}
+
+static struct names_asked *names_asked_of(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t id[FZN_GROUP_ID_LEN], int make)
+{
+	size_t i;
+
+	for (i = 0; i < n_names_asked; i++)
+		if (memcmp(names_asked[i].host, host, FZN_PUBKEY_LEN) == 0 && memcmp(names_asked[i].id, id, FZN_GROUP_ID_LEN) == 0)
+			return &names_asked[i];
+	if (!make || !heap_room((void **)&names_asked, &names_asked_cap, n_names_asked + 1u, sizeof(*names_asked)))
+		return NULL;
+	memset(&names_asked[n_names_asked], 0, sizeof(*names_asked));
+	memcpy(names_asked[n_names_asked].host, host, FZN_PUBKEY_LEN);
+	memcpy(names_asked[n_names_asked].id, id, FZN_GROUP_ID_LEN);
+	return &names_asked[n_names_asked++];
+}
+
+/* A STATEMENT COME, for the group the message is of. */
+struct names_taking {
+	const fzn_group_t *g;
+	const uint8_t *own; /* this person's root, whose name their own settings say */
+	size_t taken, refused;
+};
+
+static void name_take(void *ctx, const fzn_person_name_t *n)
+{
+	struct names_taking *const w = ctx;
+	const fzn_person_name_t *held;
+	uint8_t owner[FZN_PUBKEY_LEN], root[FZN_PUBKEY_LEN];
+	fzn_person_name_err_t err;
+	int over = 0;
+
+	if (memcmp(n->root, w->own, FZN_PUBKEY_LEN) == 0)
+		return;
+	if (!name_counts((void *)(uintptr_t)w->g, n)) {
+		w->refused++;
+		return;
+	}
+	/* THE HOST THAT SAID THE ONE HELD IS NOBODY'S NOW: what it said goes with it. */
+	if ((held = name_held(n->root)) != NULL && fzn_person_name_cmp(n, held) <= 0 && memcmp(held->host, n->host, FZN_PUBKEY_LEN) != 0)
+		over = !member_host_owner(held->host, owner);
+	memcpy(root, n->root, sizeof(root));
+	err = fzn_person_name_keep(&person_names, n, contact_id->sign, wall_clock(), over);
+	if (err == FZN_PERSON_NAME_OK) {
+		w->taken++;
+		picture_published(root);
+	} else if (err < 0)
+		w->refused++;
+}
+
+static void names_taken_say(const struct names_taking *w, const uint8_t id[FZN_GROUP_ID_LEN], const uint8_t host[FZN_PUBKEY_LEN])
+{
+	if (w->taken || w->refused)
+		say(w->taken ? FZN_ENTRY_INFO : FZN_ENTRY_DEBUG, "node/groups",
+		    "what %zu of group %02x%02x%02x%02x call themselves came from host %02x%02x%02x%02x; %zu not taken", w->taken, id[0], id[1], id[2],
+		    id[3], host[0], host[1], host[2], host[3], w->refused);
+}
+
+/* ASKED by a member's host, or by a device of this person's: what it learned is taken first. */
+static size_t group_names_remote(const uint8_t *sender, const uint8_t *request, size_t len, uint8_t *reply, size_t cap)
+{
+	/* 7 MiB: allocated at the first call, not static (sec 1826). */
+	static fzn_group_t *g_room;
+	static fzn_contact_device_t mine;
+	fzn_group_t *const g = group_room(&g_room);
+	uint8_t owner[FZN_PUBKEY_LEN], theirs[FZN_GROUP_NAMES_SUMS][FZN_GROUP_NAMES_SUM_LEN], id[FZN_GROUP_ID_LEN];
+	const uint8_t *group, *sums;
+	struct names_group *r;
+	struct names_asked *a;
+	struct names_taking w = { g, mine.owner, 0, 0 };
+	size_t n;
+	int own;
+
+	if (!g)
+		return fzn_status_write(reply, cap, FZN_STATUS_ERROR, "no memory for a group");
+	if (!fzn_group_names_ask_read(request, len, &group, &sums))
+		return fzn_status_write(reply, cap, FZN_STATUS_MALFORMED, "a group's names");
+	if (!node_apply.store || !contact_hash_ops || !contact_id || !groups_signer(NULL, &mine)
+	    || (!group_owner_of(sender, owner, &own) && !member_host_owner(sender, owner))
+	    || fzn_group_log_get(node_apply.store, group, g) != FZN_GROUP_LOG_OK || (!own && !fzn_group_is_member(g, owner)))
+		return fzn_status_write(reply, cap, FZN_STATUS_DENIED, "a group's names only to members");
+	memcpy(theirs, sums, sizeof(theirs));
+	memcpy(id, group, sizeof(id));
+	(void)fzn_group_names_each(request, len, name_take, &w, NULL);
+	names_taken_say(&w, id, sender);
+	/* THE LOG ROOM IS THIS CALL'S; the one behind `member_host_owner` is another. */
+	if (!(r = names_group_of(id, g)))
+		return fzn_status_write(reply, cap, FZN_STATUS_ERROR, "the names did not read");
+	n = fzn_group_names_answer(&person_names, (const uint8_t(*)[FZN_GROUP_NAMES_SUM_LEN])r->sums,
+	                           (const uint8_t(*)[FZN_GROUP_NAMES_SUM_LEN])theirs, name_counts, g, reply, cap);
+	/* IT HOLDS WHAT THIS HOST DOES: nothing to tell it until something changes. */
+	if (memcmp(r->sums, theirs, sizeof(theirs)) == 0 && (a = names_asked_of(sender, id, 1)) != NULL) {
+		a->gen = person_names.gen;
+		a->at_ms = mono_ms();
+	}
+	return n ? n : fzn_status_write(reply, cap, FZN_STATUS_ERROR, "the names do not fit the answer");
+}
+
+/* GROUP `id`'S NAMES ASKED OF `host` where it was not within the hour, or something changed
+ * since: the request's length, or 0. */
+static size_t group_names_ask_now(const uint8_t id[FZN_GROUP_ID_LEN], const uint8_t host[FZN_PUBKEY_LEN], uint8_t *request, size_t cap)
+{
+	/* 7 MiB: allocated at the first call, not static (sec 1826). */
+	static fzn_group_t *g_room;
+	const struct names_group *const r = contact_hash_ops && node_apply.store ? names_group_of(id, NULL) : NULL;
+	struct names_asked *const a = r ? names_asked_of(host, id, 1) : NULL;
+	static fzn_contact_device_t mine;
+	const uint64_t now = mono_ms();
+	fzn_group_t *g;
+	size_t len;
+
+	if (!a || (a->at_ms && a->gen >= r->changed && now - a->at_ms < NAMES_EVERY_MS))
+		return 0;
+	if (!(g = group_room(&g_room)) || fzn_group_log_get(node_apply.store, id, g) != FZN_GROUP_LOG_OK)
+		return 0;
+	/* ALL THIS HOST LEARNED SINCE IT LAST ASKED; of a first asking this person's own alone, which
+	 * the other would else have at its next round: what else it lacks the sums tell it. */
+	len = fzn_group_names_ask(&person_names, id, (const uint8_t(*)[FZN_GROUP_NAMES_SUM_LEN])r->sums,
+	                          !a->at_ms && groups_signer(NULL, &mine) ? mine.owner : NULL, a->at_ms ? a->gen : person_names.gen,
+	                          name_counts, g, request, cap);
+	a->at_ms = now | 1u;
+	a->gen = person_names.gen;
+	return len;
+}
+
+static void group_names_answered(const uint8_t id[FZN_GROUP_ID_LEN], const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *reply, size_t reply_len)
+{
+	/* 7 MiB: allocated at the first call, not static (sec 1826). */
+	static fzn_group_t *g_room;
+	static fzn_contact_device_t mine;
+	fzn_group_t *const g = group_room(&g_room);
+	struct names_taking w = { g, mine.owner, 0, 0 };
+	struct names_asked *a;
+	int more = 0;
+
+	if (!g || !reply || !contact_id || !groups_signer(NULL, &mine) || fzn_group_log_get(node_apply.store, id, g) != FZN_GROUP_LOG_OK)
+		return;
+	/* A HOST FROM BEFORE answers a status, and is asked again in an hour. */
+	if (!fzn_group_names_each(reply, reply_len, name_take, &w, &more))
+		return;
+	names_taken_say(&w, id, host);
+	if ((a = names_asked_of(host, id, 0)) != NULL) {
+		/* WHAT CAME FROM IT IS NOT NEWS TO IT; and the rest are asked for in the next round. */
+		a->gen = person_names.gen;
+		if (more && w.taken)
+			a->at_ms = 0;
+	}
+}
+
+/* THE HOSTS NOT ASKED FOR LONG, and the groups and people no longer held, let go of, hourly. */
+static int names_sweep_begin(uint8_t **seen)
+{
+	const uint64_t now = mono_ms();
+	size_t i;
+
+	*seen = NULL;
+	if (names_swept_ms && now - names_swept_ms < NAMES_EVERY_MS)
+		return 0;
+	names_swept_ms = now | 1u;
+	for (i = 0; i < n_names_asked;)
+		if (now - names_asked[i].at_ms >= 2u * NAMES_EVERY_MS)
+			names_asked[i] = names_asked[--n_names_asked];
+		else
+			i++;
+	n_names_groups = 0;
+	(void)name_held(NULL);
+	return person_names.n != 0u && (*seen = calloc(person_names.n, 1u)) != NULL;
+}
+
+static void names_sweep_group(uint8_t *seen, const fzn_group_t *g)
+{
+	size_t i;
+
+	for (i = 0; i < person_names.n; i++)
+		if (!seen[i] && name_counts((void *)(uintptr_t)g, &person_names.row[i]))
+			seen[i] = 1;
+}
+
+static void names_sweep_end(uint8_t *seen, const uint8_t own[FZN_PUBKEY_LEN])
+{
+	size_t i, gone = 0;
+
+	/* FROM THE LAST, whose place the one let go of leaves to none not yet looked at. */
+	for (i = person_names.n; i-- > 0;)
+		if (!seen[i] && memcmp(person_names.row[i].root, own, FZN_PUBKEY_LEN) != 0) {
+			uint8_t root[FZN_PUBKEY_LEN];
+
+			memcpy(root, person_names.row[i].root, sizeof(root));
+			gone += fzn_person_name_forget(&person_names, root) == 1;
+		}
+	if (gone)
+		say(FZN_ENTRY_INFO, "node/groups", "what %zu person(s) call themselves let go of: no group is shared with them any more", gone);
+}
+
 /* THE PICTURE OF GROUP `id` IS `hash`, zeros for none, by this user, an admin of it: an act
  * of its log, and the bytes kept. NULL, or why not. */
 static const char *group_picture_choose(const uint8_t id[FZN_GROUP_ID_LEN], const uint8_t hash[FZN_PERSON_PICTURE_HASH_LEN],
@@ -37724,6 +38101,8 @@ struct lines_talk {
 	size_t page; /* the page of `at`'s heads asked next, sec 1604 */
 	int end;     /* whether the page asked was the group's last */
 	int typing;  /* whether `at`'s typing was asked, sec 1796 */
+	int naming;  /* whether the names of `names_at` were, sec 2267 */
+	size_t names_at;
 	int picture; /* whether the picture of `pictures_at` was, sec 2265 */
 	size_t pictures_at;
 	int asking; /* whether a contact request was, sec 2266 */
@@ -37869,8 +38248,8 @@ static size_t contact_ask_remote(const uint8_t *sender, const uint8_t *request, 
 	                                      : fzn_status_write(reply, cap, FZN_STATUS_ERROR, "the request was not taken");
 }
 
-/* A CONTACT REQUEST TO THE PEER'S PERSON, where this user made one; then THE GROUPS' PICTURES
- * ASKED, where one is not here: after every group's lines, as one that does not come ends the
+/* A CONTACT REQUEST TO THE PEER'S PERSON, where this user made one; then WHAT THE GROUPS' PEOPLE
+ * CALL THEMSELVES, where it was not asked within the hour; then THE GROUPS' PICTURES ASKED, where one is not here: after every group's lines, as one that does not come ends the
  * talk. */
 static int lines_picture(struct lines_talk *lt, uint8_t *request, size_t cap, size_t *len)
 {
@@ -37882,6 +38261,12 @@ static int lines_picture(struct lines_talk *lt, uint8_t *request, size_t cap, si
 			return 1;
 		}
 	}
+	for (; lt->names_at < lt->n; lt->names_at++)
+		if ((*len = group_names_ask_now(lines_groups[lt->groups[lt->names_at]], lt->pt->pairing.node, request, cap)) != 0u) {
+			lt->naming = 1;
+			meter_asked(&lt->m, *len);
+			return 1;
+		}
 	for (; lt->pictures_at < lt->n; lt->pictures_at++)
 		if ((*len = group_picture_ask_now(lines_groups[lt->groups[lt->pictures_at]], lt->pt->pairing.node, request, cap)) != 0u) {
 			lt->picture = 1;
@@ -37910,6 +38295,11 @@ static int lines_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, ui
 	if (lt->asking) {
 		lt->asking = 0;
 		contact_ask_answered(lt->pt->pairing.node, reply, reply_len);
+		return reply && lines_picture(lt, request, cap, request_len);
+	}
+	if (lt->naming) {
+		lt->naming = 0;
+		group_names_answered(lines_groups[lt->groups[lt->names_at++]], lt->pt->pairing.node, reply, reply_len);
 		return reply && lines_picture(lt, request, cap, request_len);
 	}
 	if (!reply) {
@@ -38002,6 +38392,8 @@ static struct lines_talk *lines_talk_for(struct pull_target *pt, int silences)
 	lines_talks[n_lines_talks].page = 0;
 	lines_talks[n_lines_talks].end = 1;
 	lines_talks[n_lines_talks].typing = 0;
+	lines_talks[n_lines_talks].naming = 0;
+	lines_talks[n_lines_talks].names_at = 0;
 	lines_talks[n_lines_talks].picture = 0;
 	lines_talks[n_lines_talks].pictures_at = 0;
 	lines_talks[n_lines_talks].asking = 0;
@@ -38041,6 +38433,8 @@ static void group_lines_start(struct pull_target *pulls, size_t npulls, uint64_t
 	static fzn_contact_device_t own;
 	uint8_t (*done)[FZN_PUBKEY_LEN] = lines_done;
 	size_t n = 0, i, j, k, ndone, len;
+	uint8_t *names_seen = NULL;
+	int sweeping;
 	if (!g)
 		return;
 
@@ -38065,13 +38459,20 @@ static void group_lines_start(struct pull_target *pulls, size_t npulls, uint64_t
 		lines_room.cap = n;
 	}
 	lines_on = 1;
+	sweeping = names_sweep_begin(&names_seen);
 	for (i = 0; i < n; i++) {
 		size_t gi;
 		struct lines_talk *lt;
 
-		if (fzn_group_log_get(node_apply.store, ids[i], g) != FZN_GROUP_LOG_OK
-		    || !fzn_group_is_member(g, own.owner))
+		if (fzn_group_log_get(node_apply.store, ids[i], g) != FZN_GROUP_LOG_OK) {
+			/* ONE THAT WOULD NOT READ may be the one that names them. */
+			sweeping = 0;
 			continue;
+		}
+		if (!fzn_group_is_member(g, own.owner))
+			continue;
+		if (sweeping)
+			names_sweep_group(names_seen, g);
 		lines_sealed += group_seal_own(g, &own);
 		if (!group_carried_here(g->id))
 			continue;
@@ -38105,6 +38506,9 @@ static void group_lines_start(struct pull_target *pulls, size_t npulls, uint64_t
 				(void)lines_add(lt, gi);
 		}
 	}
+	if (sweeping)
+		names_sweep_end(names_seen, own.owner);
+	free(names_seen);
 	for (i = 0; i < n_lines_talks; i++) {
 		struct lines_talk *lt = &lines_talks[i];
 		const uint8_t *const node = lt->pt->pairing.node;
@@ -49221,6 +49625,83 @@ static int local_picture_get(int fd, situ_view_t b)
 	return local_binary_status(fd, FZN_STATUS_OK, ""), 0;
 }
 
+/* THIS PERSON CALLS THEMSELVES `name` from now, nothing where it is empty, sec 2267: this
+ * device's word, later than every one held. NULL, or why not. */
+static const char *name_choose(const uint8_t *name, size_t len)
+{
+	char word[7u + FZN_PERSON_NAME_LEN_MAX + 1u] = "none";
+	fzn_node_settings_err_t err;
+
+	if (!node_settings.store || !node_settings.journal || !contact_id || !node_apply.store)
+		return "this host keeps no settings, and so no name";
+	if (len && !fzn_contact_name_ok((const char *)name, len))
+		return fzn_contact_err_str(FZN_CONTACT_ERR_NAME);
+	if (!name_word_read() && name_word.due)
+		return "what you call yourself would not read from the settings";
+	if (len == name_word.name_len && memcmp(name, name_word.name, len) == 0)
+		return "unchanged";
+	if (len)
+		(void)snprintf(word, sizeof(word), "called %.*s", (int)len, (const char *)name);
+	err = fzn_node_settings_write_after(&node_settings, FZN_SCOPE_HOST, contact_id->pubkey, (const uint8_t *)NAME_KEY, NAME_KEY_LEN, 1,
+	                                    (const uint8_t *)word, strlen(word), name_word.at);
+	if (err != FZN_NODE_SETTINGS_OK) {
+		say(FZN_ENTRY_WARNING, "node/groups", "what this person calls themselves could not be written (%d)", (int)err);
+		return "it could not be written";
+	}
+	journal_pushed = 1;
+	/* THEIR OTHER DEVICES, and the groups' people, hear of it now. */
+	news_round_due = 1;
+	(void)name_word_read();
+	return NULL;
+}
+
+static int name_row_put(int fd, const uint8_t key[FZN_PUBKEY_LEN], const char *name, size_t len)
+{
+	uint8_t row[FZN_PUBKEY_LEN + 1u + FZN_PERSON_NAME_LEN_MAX], out[2u + sizeof(row)];
+	uint32_t row_len = 0, wrote = 0;
+
+	return fzn_contacts_local_name_row_build(row, sizeof(row), key, (const uint8_t *)name, (uint32_t)len, &row_len) != SITU_OK
+	       || fzn_contacts_local_message_build_name_row(out, sizeof(out), (uint8_t)FZN_CMD_CONTACTS, row, row_len, &wrote) != SITU_OK
+	       || local_put(&fd, out, wrote);
+}
+
+static int local_names(int fd, const uint8_t *msg, size_t len)
+{
+	static const uint8_t own[FZN_PUBKEY_LEN];
+	static fzn_contact_device_t self;
+	const int mine = groups_signer(NULL, &self);
+	const char *why;
+	situ_msg_t m;
+	situ_view_t v, b;
+	size_t i;
+
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (len > UINT32_MAX || fzn_contacts_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_contacts_local_message_validate(v) != SITU_OK)
+		return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a request about names"), 0;
+	if (fzn_contacts_local_message_op_get(v) == FZN_CONTACTS_LOCAL_OP_NAME_SET) {
+		if (fzn_contacts_local_message_body_name_set_view(v, &b) != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a name"), 0;
+		why = name_choose(fzn_contacts_local_name_given_name_ptr(b), fzn_contacts_local_name_given_name_len_get(b));
+		return local_binary_status(fd, why && strcmp(why, "unchanged") != 0 ? FZN_STATUS_ERROR : FZN_STATUS_OK, why ? why : ""), 0;
+	}
+	if (fzn_contacts_local_message_op_get(v) != FZN_CONTACTS_LOCAL_OP_NAMES)
+		return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a request about names"), 0;
+	if (!name_word.read_ms)
+		(void)name_word_read();
+	if (name_word.name_len && !name_row_put(fd, own, name_word.name, name_word.name_len))
+		return 0;
+	(void)name_held(NULL);
+	for (i = 0; i < person_names.n; i++) {
+		const fzn_person_name_t *const r = &person_names.row[i];
+
+		/* THIS PERSON'S IS SAID ABOVE, by their settings. */
+		if (r->name_len && (!mine || memcmp(r->root, self.owner, FZN_PUBKEY_LEN) != 0) && !name_row_put(fd, r->root, r->name, r->name_len))
+			return 0;
+	}
+	return local_binary_status(fd, FZN_STATUS_OK, ""), 0;
+}
+
 static int local_pictures(int fd, const uint8_t *msg, size_t len)
 {
 	static const uint8_t none[FZN_PERSON_PICTURE_HASH_LEN];
@@ -49316,6 +49797,8 @@ static int local_contacts(int fd, fzn_origin_t origin, const uint8_t *msg, size_
 	/* THE PICTURES, sec 2225, which the daemon asks for and answers with. */
 	if (len >= 2u && msg[1] >= FZN_CONTACTS_LOCAL_OP_PICTURES && msg[1] <= FZN_CONTACTS_LOCAL_OP_GROUP_PICTURE_CLEAR)
 		return local_pictures(fd, msg, len);
+	if (len >= 2u && msg[1] >= FZN_CONTACTS_LOCAL_OP_NAMES && msg[1] <= FZN_CONTACTS_LOCAL_OP_NAME_SET)
+		return local_names(fd, msg, len);
 	(void)fzn_node_contacts_binary(running_admin, msg, len, local_put, &fd);
 	return 0;
 }
@@ -69173,6 +69656,9 @@ static size_t relay_remote(void *ctx, const uint8_t *sender, const uint8_t *requ
 	    && request[1] == FZN_SUBCMD_GROUPS_CONTACT_ASK)
 		return contact_ask_remote(sender, request, request_len, reply, reply_cap);
 	if (request_len >= 2u && request[0] == FZN_CMD_GROUPS
+	    && request[1] == FZN_SUBCMD_GROUPS_NAMES_ASK)
+		return group_names_remote(sender, request, request_len, reply, reply_cap);
+	if (request_len >= 2u && request[0] == FZN_CMD_GROUPS
 	    && request[1] == FZN_SUBCMD_GROUPS_PICTURE_ASK)
 		return group_picture_remote(sender, request, request_len, reply, reply_cap);
 	if (request_len >= 2u && request[0] == FZN_CMD_STREAMS
@@ -80543,6 +81029,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 
 					contact_news_told();
 					picture_word_tend();
+					name_word_tend();
 					picture_news_told();
 					group_pictures_tend();
 					if ((contact_news_due && (!asked_at || mono_ms() - asked_at >= CONTACT_NEWS_GAP_MS)) || picture_fetch_due()) {

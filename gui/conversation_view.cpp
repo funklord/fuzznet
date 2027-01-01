@@ -800,6 +800,7 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
     : QWidget(parent), m_rpc(new fzn_gui_rpc), m_art(new art), m_now(0),
       m_faces(new fzn_faces(this, ask, ask_ctx, [this]() {
 	      draw_face();
+	      draw_names();
 	      if (m_face_changed)
 		      m_face_changed();
       })), m_held(new held)
@@ -1843,7 +1844,7 @@ QListWidgetItem *fzn_conversation_view::line_item(const fzn_rpc_group_line_t &h,
 
 	if (about.group) {
 		fzn_rpc_tty_escape(l->sender_name, l->sender_name_len, who, sizeof who);
-		writer = QString::fromUtf8(who);
+		writer = m_faces->writer(QString::fromUtf8(who));
 	}
 	const QString said = shown_words(l, about);
 	const bool kept = about.kept.contains(id_of(l));
@@ -2401,6 +2402,16 @@ void fzn_conversation_view::draw_face()
 	m_face->setVisible(!pm.isNull());
 }
 
+/* WHAT SOMEBODY IN THE GROUP CALLS THEMSELVES is another: the lines held are drawn again. */
+void fzn_conversation_view::draw_names()
+{
+	if (m_names_drawn == m_faces->names_drawn())
+		return;
+	m_names_drawn = m_faces->names_drawn();
+	if (m_contact.startsWith(QLatin1Char('@')) && m_lines->count())
+		(void)refresh();
+}
+
 void fzn_conversation_view::typing_event(const QString &name)
 {
 	(void)name;
@@ -2437,7 +2448,8 @@ bool fzn_conversation_view::look_typing()
 				}
 				/* A MEMBER THE ROSTER NAMES NOT, a stranger to this user. */
 				const QString name = m_typing_names.value(k);
-				who << (name.isEmpty() ? tr("Someone") : name);
+				const QString called = name.isEmpty() ? m_faces->called(k) : name;
+				who << (called.isEmpty() ? tr("Someone") : called);
 				typing = true;
 			}
 	}

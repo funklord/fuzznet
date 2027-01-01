@@ -310,6 +310,35 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	}
 	m_picture_box->hide();
 	col->addWidget(m_picture_box);
+	/* WHAT THEY CALL THEMSELVES, sec 2267: for those who know them only from a group. */
+	m_called_row = new QWidget(this);
+	{
+		auto *side = new QVBoxLayout(m_called_row);
+		auto *row = new QHBoxLayout;
+		auto *told = fzn_plain_label(tr("Your name, for people in your groups who do not have you as a contact:"), m_called_row);
+
+		fzn_no_margins(side);
+		told->setWordWrap(true);
+		m_called = new QLineEdit(m_called_row);
+		m_called->setObjectName(QStringLiteral("contacts_my_name"));
+		m_called->setPlaceholderText(tr("None: they see a few digits of your key"));
+		m_called->setAccessibleName(tr("Your name, for people in your groups"));
+		m_called_save = new QPushButton(tr("Save name"), m_called_row);
+		m_called_save->setEnabled(false);
+		row->addWidget(m_called, 1);
+		row->addWidget(m_called_save);
+		side->addWidget(told);
+		side->addLayout(row);
+	}
+	m_called_row->hide();
+	col->addWidget(m_called_row);
+	qtkit_enter_key(m_called, Qt::EnterKeyDone);
+	connect(m_called, &QLineEdit::textChanged, [this](const QString &now) { m_called_save->setEnabled(now.trimmed() != m_called_was); });
+	connect(m_called, &QLineEdit::returnPressed, [this]() {
+		if (m_called_save->isEnabled())
+			m_called_save->click();
+	});
+	connect(m_called_save, &QPushButton::clicked, [this]() { (void)set_my_name(m_called->text()); });
 	connect(m_picture_choose, &QPushButton::clicked, [this]() {
 		const QString path = QFileDialog::getOpenFileName(this, tr("A picture of you"), QString(),
 		                                                  qtkit_name_filter(tr("Pictures (*.png *.jpg *.jpeg *.webp *.gif *.heic *.bmp)")));
@@ -1355,7 +1384,48 @@ void fzn_contacts_view::draw_faces()
 	m_picture_choose->setText(has ? tr("Choose another...") : tr("Choose a picture..."));
 	m_picture_clear->setVisible(has);
 	m_picture_box->setVisible(m_faces->known());
+	/* THE NAME AS THE NODE HAS IT, unless another is being typed over it. */
+	if (m_called_was != m_faces->my_name()) {
+		const bool typed = m_called->text().trimmed() != m_called_was;
+
+		m_called_was = m_faces->my_name();
+		if (!typed || m_called->text().trimmed() == m_called_was)
+			m_called->setText(m_called_was);
+		m_called_save->setEnabled(m_called->text().trimmed() != m_called_was);
+	}
+	m_called_row->setVisible(m_faces->names_known());
 }
+
+bool fzn_contacts_view::set_my_name(const QString &name)
+{
+	const QString said = name.trimmed();
+	const QByteArray bytes = said.toUtf8();
+	const auto pointed = m_faces->point();
+
+	if (bytes.size() > FZN_RPC_PEER_NAME_MAX) {
+		say(tr("That name is too long."));
+		return false;
+	}
+	if (m_giving->busy()) {
+		say(tr("What was changed before it is still on its way."));
+		return false;
+	}
+	return m_giving->start([this, bytes, said, pointed](fzn_gui_rpc *rpc) -> std::function<void()> {
+		QString why;
+
+		pointed(rpc);
+		if (fzn_rpc_name_set(&rpc->c, bytes.constData(), (size_t)bytes.size()) != FZN_RPC_OK)
+			why = tr("Your name was not kept: %1").arg(failed_words(rpc));
+		return [this, why, said]() {
+			say(!why.isEmpty()   ? why
+			    : said.isEmpty() ? tr("Your name is taken away: people in your groups see a few digits of your key.")
+			                     : tr("People in your groups see you as %1 from now.").arg(said));
+			m_faces->picture_event();
+		};
+	});
+}
+
+QString fzn_contacts_view::my_name() const { return m_faces->my_name(); }
 
 void fzn_contacts_view::picture_event(const QString &) { m_faces->picture_event(); }
 

@@ -32,6 +32,7 @@ struct picture_node {
 	QByteArray given;
 	QByteArray member_asked; /* the last member ask, its body */
 	QMap<QByteArray, QByteArray> with; /* a group's name by who shares it, sec 2266 */
+	QMap<QByteArray, QByteArray> called; /* what people call themselves by key, sec 2267 */
 	int lists = 0, gets = 0;
 	bool old = false;    /* a node of before pictures */
 	bool refuses = false;
@@ -45,6 +46,15 @@ struct picture_node {
 			of.remove(key);
 		else
 			of.insert(key, bytes);
+	}
+	void call(const QByteArray &key, const QByteArray &name)
+	{
+		QMutexLocker hold(&lock);
+
+		if (name.isEmpty())
+			called.remove(key);
+		else
+			called.insert(key, name);
 	}
 	QByteArray at(const QByteArray &key)
 	{
@@ -137,6 +147,21 @@ struct picture_node {
 			    && fzn_contacts_local_message_build_group_with(out, sizeof out, FZN_CMD_CONTACTS, body, body_len, &out_len)
 			               == SITU_OK)
 				put(out, out_len);
+		} else if (msg[1] == FZN_CONTACTS_LOCAL_OP_NAMES) {
+			for (auto it = n->called.constBegin(); it != n->called.constEnd(); ++it)
+				if (fzn_contacts_local_name_row_build(body, sizeof body, (const uint8_t *)it.key().constData(),
+				                                      (const uint8_t *)it.value().constData(), (uint32_t)it.value().size(), &body_len)
+				            == SITU_OK
+				    && fzn_contacts_local_message_build_name_row(out, sizeof out, FZN_CMD_CONTACTS, body, body_len, &out_len)
+				               == SITU_OK)
+					put(out, out_len);
+		} else if (msg[1] == FZN_CONTACTS_LOCAL_OP_NAME_SET && len > 2u) {
+			if (n->refuses)
+				code = FZN_STATUS_ERROR;
+			else if (msg[2])
+				n->called.insert(QByteArray(32, '\0'), QByteArray((const char *)msg + 3, msg[2]));
+			else
+				n->called.remove(QByteArray(32, '\0'));
 		} else if (msg[1] == FZN_CONTACTS_LOCAL_OP_PICTURE_CLEAR) {
 			n->of.remove(QByteArray(32, '\0'));
 		} else {

@@ -142,6 +142,10 @@ public:
 	QByteArray my_picture() const;
 	bool set_picture(const QString &path);
 	bool clear_picture();
+	/* What this user calls themselves for those who know them from a group alone, empty for
+	 * nothing, sec 2267; and what the node has. */
+	bool set_my_name(const QString &name);
+	QString my_name() const;
 	/* A PERSON'S PICTURE CHANGED: a host subscribed to fuzznetd's events calls this on
 	 * `event picture WHOSE`; without it the view looks again as it refreshes, at most each
 	 * half minute. The pictures are asked for in binary, which a test answers. */
@@ -180,6 +184,11 @@ private:
 	QWidget *m_picture_box = nullptr;
 	QLabel *m_picture = nullptr, *m_picture_said = nullptr;
 	QPushButton *m_picture_choose = nullptr, *m_picture_clear = nullptr;
+	/* What this user calls themselves, sec 2267. */
+	QWidget *m_called_row = nullptr;
+	QLineEdit *m_called = nullptr;
+	QPushButton *m_called_save = nullptr;
+	QString m_called_was;
 	void draw_faces();
 	/* THE GROUPS EACH ASKER IS IN WITH THIS USER, sec 2266, asked aside. */
 	class fzn_ask_aside *m_with;

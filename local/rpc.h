@@ -1027,6 +1027,18 @@ int fzn_rpc_picture_list(fzn_rpc_t *c, fzn_rpc_picture_row_t *rows, size_t cap, 
 int fzn_rpc_picture_get(fzn_rpc_t *c, const uint8_t key[32], uint8_t *out, size_t cap, size_t *len);
 int fzn_rpc_picture_set(fzn_rpc_t *c, const uint8_t *bytes, size_t len);
 int fzn_rpc_picture_clear(fzn_rpc_t *c);
+/* WHAT PEOPLE CALL THEMSELVES, sec 2267: this person's, KEY all zeros, and each of those in a
+ * group with them who said one. `_set` is this person's, of a contact name's letters, on every
+ * device of theirs and for everybody in a group with them; an empty one takes it away. `*count`
+ * how many there are, the first `cap` written. THEIR OWN WORD: anybody may call themselves
+ * anything, so show one apart from a contact's name, and never decide by it. A change is told
+ * as `event picture KEY`. A node from before answers FZN_RPC_ERR_UNKNOWN_MSG_TYPE. */
+typedef struct fzn_rpc_name_row {
+	uint8_t key[32]; /* the person's root key */
+	char name[FZN_RPC_PEER_NAME_MAX + 1];
+} fzn_rpc_name_row_t;
+int fzn_rpc_name_list(fzn_rpc_t *c, fzn_rpc_name_row_t *rows, size_t cap, size_t *count);
+int fzn_rpc_name_set(fzn_rpc_t *c, const char *name, size_t name_len);
 /* A GROUP'S PICTURE, sec 2265, for everyone in it: an admin's to set, as this person's
  * own is, and to take away. GROUP its id, by which `_list` and `_get` have it too and
  * `event picture` names it. A node from before answers FZN_RPC_ERR_UNKNOWN_MSG_TYPE. */

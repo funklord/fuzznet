@@ -2538,6 +2538,39 @@ static void rest_contact8(struct bscript8 *b, size_t i, uint8_t op, const uint8_
 	framed8(b, i, m, body_len + 2u);
 }
 
+/* WHAT PEOPLE CALL THEMSELVES, sec 2267. */
+static void test_names_in_binary(void)
+{
+	static struct bscript8 b;
+	static const uint8_t key[32] = { 0xd0 }, own[32];
+	fzn_rpc_name_row_t rows[2];
+	uint8_t row[80];
+	uint32_t row_len = 0;
+	size_t n = 7;
+
+	memset(&b, 0, sizeof(b));
+	if (fzn_contacts_local_name_row_build(row, sizeof(row), own, (const uint8_t *)"Me", 2u, &row_len) == SITU_OK)
+		rest_contact8(&b, 0, FZN_CONTACTS_LOCAL_OP_NAME_ROW, row, row_len);
+	if (fzn_contacts_local_name_row_build(row, sizeof(row), key, (const uint8_t *)"a\nb", 3u, &row_len) == SITU_OK)
+		rest_contact8(&b, 0, FZN_CONTACTS_LOCAL_OP_NAME_ROW, row, row_len);
+	if (fzn_contacts_local_name_row_build(row, sizeof(row), key, (const uint8_t *)"Dan", 3u, &row_len) == SITU_OK)
+		rest_contact8(&b, 0, FZN_CONTACTS_LOCAL_OP_NAME_ROW, row, row_len);
+	status8(&b, 0, FZN_STATUS_OK, NULL);
+	status8(&b, 1, FZN_STATUS_OK, NULL);
+	status8(&b, 2, FZN_STATUS_OK, NULL);
+	status8(&b, 3, FZN_STATUS_MALFORMED, "not a channel's asking");
+	status8(&b, 4, FZN_STATUS_MALFORMED, "not a channel's asking");
+	bon8(&c, &b);
+	CHECK(fzn_rpc_name_list(&c, rows, 2, &n) == FZN_RPC_OK && n == 2u && !memcmp(rows[0].key, own, 32) && !strcmp(rows[0].name, "Me")
+	              && !memcmp(rows[1].key, key, 32) && !strcmp(rows[1].name, "Dan") && b.asked[0][1] == 0x9f && b.asked_len[0] == 2u,
+	      "what people call themselves was not read, or what is no name was");
+	CHECK(fzn_rpc_name_set(&c, "Ada", 3) == FZN_RPC_OK && b.asked_len[1] == 6u && !memcmp(b.asked[1], "\x0b\xa1\3Ada", 6), "a name was not set in the schema's bytes");
+	CHECK(fzn_rpc_name_set(&c, "", 0) == FZN_RPC_OK && b.asked_len[2] == 3u && b.asked[2][2] == 0, "or not taken away");
+	CHECK(fzn_rpc_name_set(&c, "@ab", 3) == FZN_RPC_ERR_INVALID_PEER_NAME && b.at == 3u, "what is no name was asked for");
+	CHECK(fzn_rpc_name_list(&c, rows, 2, &n) == FZN_RPC_ERR_UNKNOWN_MSG_TYPE && !n && fzn_rpc_name_set(&c, "Ada", 3) == FZN_RPC_ERR_UNKNOWN_MSG_TYPE,
+	      "a node of before was taken to have answered");
+}
+
 /* A GROUP'S MEMBER ASKED TO BE A CONTACT, sec 2266, and the groups shared with who asks. */
 static void test_a_member_asked_in_binary(void)
 {
@@ -10204,6 +10237,7 @@ int main(void)
 	test_mute_all();
 	test_rest_contacts_in_binary();
 	test_a_member_asked_in_binary();
+	test_names_in_binary();
 	test_rule_evaluated_by();
 	test_rest_files_in_binary();
 	test_export_whole_in_parts();

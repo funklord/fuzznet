@@ -114669,3 +114669,41 @@ own person's request alone is read in the code, and not pinned by a test.
 **Tests:** `contact_card_test`, `group_log_test`, `rpc_test`, `group_view_test`, `contacts_view_test`, and
 `live_member_contact`. Sabotage: `member-ask-*`, `rpc-groups-with-unread`, `rpc-member-ask-old-node-unsaid`,
 `gui-member-ask-*`, `gui-member-asked-reads-as-a-contact`, `gui-request-says-no-group`.
+
+## 2267. What somebody in a group calls themselves, read by those who do not have them, 2027-01-01 {#member-names}
+
+Status:  settled 2027-01-01
+Decides: member-names
+
+**In a group of eight where one knows three, five wrote as sixteen digits.** A person has no name of their own here: each
+contact gives them one. So whoever had nobody's card read a key, in the lines, in the member list and when it rang.
+
+- **A person says what they call themselves**, once, on any of their devices: *Your name, for people in your groups* in
+  `contacts_view`, `name-set` and `name-clear` in the command. It is the setting `person/name`, each device's own cell, the
+  latest word of them all standing, as the picture's is (sec 2225).
+- **Each of their hosts signs it** (`node/person_name_record.situ`: root, host, version, name), and the groups' hosts tell each
+  other in the lines round: sixteen sums of what is held, answered with what differs, and with the asking what the asker
+  learned since. So it is passed on by members who never meet the person, and costs 163 bytes an hour where nothing changed.
+- **Taken only where the group's own log lists the host as that person's**, and never by one taken out: a stranger cannot say
+  what another is called. A version a day ahead of the clock is refused, since it would stand for ever. Of two the later
+  stands, and of two said at once the greater.
+- **It is their own word, and is shown as one**: `~Anna`, in the lines, the members, who is typing and who rings; `~Anna
+  (0570)` where two in one's groups say the same. A contact is by the name this user gave them, always. Nothing is decided by
+  it: lines, edits and reactions go by the key as before, and the daemon still gives the digits to whoever asks it for lines,
+  so that two who call themselves alike are never taken for one.
+- **It stands on a card and a request** that give no other name.
+- **Let go of** within the hour where no group is shared with them any more.
+
+*Rejected:* the name as an act in the group's log, as its own name is (sec 2142): a member of thirty groups would write
+thirty, and every host keep each for good. Names only from the person's own hosts: they come late or never from somebody
+whose phone is off. Names put in the daemon's answers in place of the digits: a view tells writers apart by them.
+
+*Measured* in `live_member_name`, on one machine: at the others within 2 s, and from a third within 1 s where the person's own
+host is off.
+
+*Left:* a program's notice of a stranger's line still says the digits: only the views know the names. A host from before asks
+nobody, and is asked once an hour.
+
+**Tests:** `person_name_test`, `types_test`, `rpc_test`, `face_test`, `group_view_test`, `conversation_view_test`,
+`contacts_view_test`, `call_view_test`, and `live_member_name`. Sabotage: `person-name-*`, `person-names-*`,
+`name-word-any-word`, `rpc-name-any-bytes`, `gui-called-*`.

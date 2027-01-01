@@ -8,6 +8,10 @@
  * something changed the view is called to draw again. A picture's bytes are held once in the
  * program, by their hash, for as long as a view has the person.
  *
+ * WHAT A STRANGER CALLS THEMSELVES, sec 2267, comes with the pictures: `called` says it of a
+ * person in a group who is no contact, as `~Anna`, so that no one's own word is read as a
+ * contact's name; where two in one's groups say the same, the key's first digits follow.
+ *
  * SOMEBODY ELSE CHOSE THESE PICTURES: they are decoded by picture_load.h alone, and one of more
  * than 512 by 512, that moves, or that is damaged is not drawn at all.
  *
@@ -253,6 +257,36 @@ public:
 
 		return it == m_of.constEnd() ? QByteArray() : *it->bytes;
 	}
+	/* WHAT THE PERSON OF `key` CALLS THEMSELVES, apart from a contact's name; empty for one who
+	 * said nothing. */
+	QString called(const QByteArray &key) const
+	{
+		const QString name = m_called.value(key);
+
+		if (name.isEmpty())
+			return QString();
+		for (auto it = m_called.constBegin(); it != m_called.constEnd(); ++it)
+			if (it.key() != key && it.key() != own() && it->compare(name, Qt::CaseInsensitive) == 0)
+				return QStringLiteral("~%1 (%2)").arg(name, QString::fromLatin1(key.left(2).toHex()));
+		return QLatin1Char('~') + name;
+	}
+	/* The same of the key whose first digits `writer` is, as a group's line names one who is no
+	 * contact; `writer` itself where it is none, or its person said nothing. */
+	QString writer(const QString &writer) const
+	{
+		if (writer.size() != 16)
+			return writer;
+		for (auto it = m_called.constBegin(); it != m_called.constEnd(); ++it)
+			if (it.key() != own() && QLatin1String(it.key().left(8).toHex()) == writer)
+				return called(it.key());
+		return writer;
+	}
+	/* What this user calls themselves, as the node has it, and whether it can say. */
+	QString my_name() const { return m_called.value(own()); }
+	bool names_known() const { return m_names_known; }
+	/* Another number whenever a name changed. */
+	unsigned names_drawn() const { return m_names; }
+
 	/* This user's own, by the key of no one. */
 	static QByteArray own() { return QByteArray(32, '\0'); }
 
@@ -321,6 +355,8 @@ private:
 		int rc = FZN_RPC_ERR_SEND_FAILED;
 		QHash<QByteArray, QByteArray> hash; /* by key */
 		QHash<QByteArray, QByteArray> bytes; /* by hash */
+		int names_rc = FZN_RPC_ERR_SEND_FAILED;
+		QHash<QByteArray, QString> called; /* by key */
 	};
 
 	/* EVERY VIEW'S PICTURES BY HASH, the window's thread's alone. */
@@ -366,6 +402,13 @@ private:
 				}
 				got->hash.insert(key, hash);
 			}
+			std::vector<fzn_rpc_name_row_t> names;
+
+			got->names_rc = fzn_gui_every(names, [rpc](fzn_rpc_name_row_t *r, size_t cap, size_t *n) {
+				return fzn_rpc_name_list(&rpc->c, r, cap, n);
+			});
+			for (const fzn_rpc_name_row_t &r : names)
+				got->called.insert(QByteArray((const char *)r.key, 32), QString::fromUtf8(r.name));
 			return [this, got]() { land(*got); };
 		});
 	}
@@ -393,6 +436,13 @@ private:
 			m_of = now;
 			m_known = true;
 		}
+		if (got.names_rc == FZN_RPC_OK && (got.called != m_called || !m_names_known)) {
+			changed = changed || got.called != m_called || !m_names_known;
+			if (got.called != m_called)
+				m_names++;
+			m_called = got.called;
+			m_names_known = true;
+		}
 		if (m_again) {
 			m_again = false;
 			ask();
@@ -405,7 +455,9 @@ private:
 	std::function<void()> m_changed;
 	fzn_rpc_binary_answer_t m_answer = nullptr;
 	void *m_answer_ctx = nullptr;
-	bool m_socket = false, m_again = false, m_known = false;
+	bool m_socket = false, m_again = false, m_known = false, m_names_known = false;
+	unsigned m_names = 0;
+	QHash<QByteArray, QString> m_called; /* by the person's key */
 	QElapsedTimer m_asked;
 	QHash<QByteArray, held> m_of; /* by the person's key */
 };

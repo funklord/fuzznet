@@ -136,6 +136,10 @@
 /* A CONTACT REQUEST to a member of a group, carried to their host in the group's round,
  * sec 2266: `fzn_group_contact_ask`. */
 #define FZN_SUBCMD_GROUPS_CONTACT_ASK 82u
+/* THE NAMES A GROUP'S MEMBERS GIVE THEMSELVES, asked and answered, sec 2267:
+ * node/person_name_record.situ's `fzn_group_names_ask` and `fzn_group_names_said`. */
+#define FZN_SUBCMD_GROUPS_NAMES_ASK 83u
+#define FZN_SUBCMD_GROUPS_NAMES 84u
 #define FZN_RRPC_OK 0u
 #define FZN_RRPC_UNKNOWN 1u
 #define FZN_RRPC_DENIED 2u

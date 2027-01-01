@@ -2430,6 +2430,20 @@ int main(int argc, char **argv)
 	                                            "23:51 c0c0c0c0c0c0c0c0: who is this" }),
 	      "the group's lines were not shown with each member named, and its call among them as the group's, "
 	      "said with who rang");
+	/* ONE WHO IS NO CONTACT BY WHAT THEY CALL THEMSELVES, sec 2267, once it is known. */
+	{
+		picture_node pictures;
+
+		g.answer_binary(picture_node::answer, &pictures);
+		pictures.call(QByteArray::fromHex("c0c0c0c0c0c0c0c0" "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0"), "Cy");
+		g.picture_event("cy");
+		CHECK(picture_until([&]() { return g.lines().value(3) == "23:51 ~Cy: who is this"; }) && g.lines().value(0) == "23:48 carol: hi all",
+		      "a stranger's line is not by what they call themselves");
+		pictures.call(QByteArray::fromHex("c0c0c0c0c0c0c0c0" "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0"), QByteArray());
+		g.picture_event("cy");
+		CHECK(picture_until([&]() { return g.lines().value(3) == "23:51 c0c0c0c0c0c0c0c0: who is this"; }), "a name taken back stayed on a line");
+		g.answer_binary(nullptr, nullptr);
+	}
 	group_callers = 0;
 	/* A GROUP BY ITS NAME OVER ITS LINES, not by its @ address
 	 * (fuzzypickles' Android walk, item 11). */

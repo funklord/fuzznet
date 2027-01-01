@@ -414,6 +414,29 @@ int fzn_node_picture_word_read(const uint8_t *value, size_t len, uint8_t hash[32
 	return 1;
 }
 
+int fzn_node_name_word_read(const uint8_t *value, size_t len, const uint8_t **name, size_t *name_len)
+{
+	if (!value || !name || !name_len)
+		return 0;
+	*name = value;
+	*name_len = 0;
+	if (len == 4u && memcmp(value, "none", 4u) == 0)
+		return 1;
+	if (len < 8u || len > 39u || memcmp(value, "called ", 7u) != 0)
+		return 0;
+	*name = value + 7;
+	*name_len = len - 7u;
+	return 1;
+}
+
+static const char *name_check(const uint8_t *value, size_t len)
+{
+	const uint8_t *name;
+	size_t name_len;
+
+	return fzn_node_name_word_read(value, len, &name, &name_len) ? NULL : "`called NAME`, or none; `name-set` writes it";
+}
+
 static const char *picture_check(const uint8_t *value, size_t len)
 {
 	uint8_t hash[32];
@@ -494,7 +517,7 @@ static const struct {
 	{ "auth/decide", decide_check },         { "auth/method/", method_check },
 	{ "host/beside", beside_check },         { "ring/refused/", ring_held_check },
 	{ "ring/let/", ring_let_check },         { "host/wake", wake_check },
-	{ "person/picture", picture_check },
+	{ "person/picture", picture_check },     { "person/name", name_check },
 	{ "visit/audience", visit_audience_check }, { "visit/permit/", visit_permit_check },
 	{ "visit/admin", visit_admin_check },     { "visit/rule/", visit_rule_check }, { "visit/default", visit_default_check }, { "visit/member/", visit_member_check },
 };

@@ -457,6 +457,10 @@ bool fzn_call_view::refresh()
 		QString who = e->has_user && fzn_rpc_user_name(&m_rpc->c, e->user, name, sizeof name)
 		                      ? QString::fromUtf8(name)
 		                      : tr("someone");
+		/* A GROUP'S MEMBER WHO IS NO CONTACT, by what they call themselves (sec 2267). */
+		const QString called = who == tr("someone") && e->has_user ? m_faces->called(QByteArray((const char *)e->user, 32)) : QString();
+		if (!called.isEmpty())
+			who = called;
 		/* A GROUP'S CALL as the group's, sec 1984. */
 		char group[FZN_RPC_PEER_NAME_MAX + 1];
 		const bool in_group = e->has_group && fzn_rpc_group_name_of(&m_rpc->c, e->group, group, sizeof group);
@@ -488,7 +492,7 @@ bool fzn_call_view::refresh()
 		/* WHO RINGS HERE HAS THEIR FACE, though it is the group's call; one rung from here,
 		 * or up, has the group's mark. */
 		const bool person = e->has_user && !(in_group && e->state != FZN_RPC_RINGING_IN);
-		const QString named = who == tr("someone") ? QString() : who;
+		const QString named = !called.isEmpty() ? called.mid(1) : who == tr("someone") ? QString() : who;
 		if (in_group)
 			who = tr("%1 in %2").arg(who, g);
 		auto *item = new QListWidgetItem(said, m_list);

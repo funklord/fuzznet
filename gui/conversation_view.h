@@ -708,6 +708,8 @@ private:
 	QLabel *m_title;
 	QLabel *m_face = nullptr;
 	class fzn_faces *m_faces;
+	void draw_names();
+	unsigned m_names_drawn = 0;
 	std::function<void()> m_face_changed;
 	void draw_face();
 	/* "NAME is typing", under the lines (sec 1785). */

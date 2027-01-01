@@ -610,6 +610,15 @@ int main(int argc, char **argv)
 			snprintf(members, sizeof members, "4 0 " SELF " *bob carol " STRANGER);
 			CHECK(w.refresh() && offer && send && called_here && own_name && rows && rows->count() == 4, "fixture: the members and the lines");
 			if (offer && send && called_here && own_name && rows && rows->count() == 4) {
+				/* BY WHAT THEY CALL THEMSELVES, sec 2267, and not as a contact. */
+				CHECK(rows->item(3)->text() == "(not a contact) 0570000000000000", "one who said no name is not known by their key");
+				pictures.call(QByteArray::fromHex(STRANGER), "Zed Z");
+				pictures.call(QByteArray(32, '\0'), "Ada L");
+				w.picture_event("zed");
+				CHECK(picture_until([&]() { return rows->item(3) && rows->item(3)->text() == "~Zed Z (not a contact)"; })
+				              && rows->item(3)->toolTip().contains(STRANGER) && rows->item(1)->text().startsWith("bob"),
+				      "what a stranger in the group calls themselves is not on their row");
+				fzn_test_shot(&w, "group_view_called");
 				rows->setCurrentRow(0);
 				const bool oneself = offer->isVisible();
 				rows->setCurrentRow(1);
@@ -622,6 +631,8 @@ int main(int argc, char **argv)
 				send->click();
 				CHECK(w.status().startsWith("Say what you call them") && pictures.member_asked.isEmpty(), "one was asked under no name");
 				called_here->setText("zed");
+				CHECK(own_name->text() == "Ada L", "this user's own name is to be typed again");
+				own_name->clear();
 				send->click();
 				CHECK(w.status().startsWith("Give your own name too") && pictures.member_asked.isEmpty(),
 				      "one was asked by nobody: they read a key alone");

@@ -2761,6 +2761,7 @@ static int rest_contacts_row(const uint8_t *msg, size_t len, uint8_t op, situ_vi
 	case FZN_CONTACTS_LOCAL_OP_CARD_ROW: return fzn_contacts_local_message_body_card_row_view(v, b) == SITU_OK;
 	case FZN_CONTACTS_LOCAL_OP_HOST_ROW: return fzn_contacts_local_message_body_host_row_view(v, b) == SITU_OK;
 	case FZN_CONTACTS_LOCAL_OP_GROUP_WITH: return fzn_contacts_local_message_body_group_with_view(v, b) == SITU_OK;
+	case FZN_CONTACTS_LOCAL_OP_NAME_ROW: return fzn_contacts_local_message_body_name_row_view(v, b) == SITU_OK;
 	case FZN_CONTACTS_LOCAL_OP_PICTURE_ROW: return fzn_contacts_local_message_body_picture_row_view(v, b) == SITU_OK;
 	case FZN_CONTACTS_LOCAL_OP_PICTURE_PART: return fzn_contacts_local_message_body_picture_part_view(v, b) == SITU_OK;
 	default: return 0;
@@ -8539,6 +8540,55 @@ int fzn_rpc_picture_get(fzn_rpc_t *c, const uint8_t key[32], uint8_t *out, size_
 	if (p.got != p.total) return unreadable(c);
 	*len = p.got;
 	return FZN_RPC_OK;
+}
+
+/* WHAT PEOPLE CALL THEMSELVES, sec 2267, in binary alone. */
+struct name_rows {
+	fzn_rpc_name_row_t *rows;
+	size_t cap, n;
+};
+
+static int rest_name_row(void *ctx, const uint8_t *msg, size_t len) {
+	struct name_rows *p = ctx;
+	situ_view_t b;
+	if (!rest_contacts_row(msg, len, FZN_CONTACTS_LOCAL_OP_NAME_ROW, &b)) return 0;
+	/* ONE THAT IS NO NAME is nobody's. */
+	if (!node_name_ok((const char *)fzn_contacts_local_name_row_name_ptr(b), fzn_contacts_local_name_row_name_len_get(b))) return 1;
+	if (p->n < p->cap) {
+		fzn_rpc_name_row_t *r = &p->rows[p->n];
+		memcpy(r->key, fzn_contacts_local_name_row_key_ptr(b), 32);
+		snprintf(r->name, sizeof r->name, "%.*s", (int)fzn_contacts_local_name_row_name_len_get(b),
+		         (const char *)fzn_contacts_local_name_row_name_ptr(b));
+	}
+	p->n++;
+	return 1;
+}
+
+static int names_unknown(fzn_rpc_t *c) {
+	return fail(c, FZN_RPC_ERR_UNKNOWN_MSG_TYPE, "this fuzznet is too old to hold what people call themselves");
+}
+
+int fzn_rpc_name_list(fzn_rpc_t *c, fzn_rpc_name_row_t *rows, size_t cap, size_t *count) {
+	static const uint8_t ask[] = {FZN_CMD_CONTACTS, FZN_CONTACTS_LOCAL_OP_NAMES};
+	struct name_rows p = {rows, cap, 0};
+	int text = 0;
+	*count = 0;
+	const int rc = rest_ask(c, ask, sizeof ask, rest_name_row, &p, &text);
+	if (text) return names_unknown(c);
+	if (rc == FZN_RPC_OK) *count = p.n;
+	return rc;
+}
+
+int fzn_rpc_name_set(fzn_rpc_t *c, const char *name, size_t name_len) {
+	uint8_t ask[2 + 1 + FZN_RPC_PEER_NAME_MAX] = {FZN_CMD_CONTACTS, FZN_CONTACTS_LOCAL_OP_NAME_SET};
+	uint32_t wrote = 0;
+	int text = 0;
+	if (name_len && (!name || !node_name_ok(name, name_len)))
+		return node_unasked(c, FZN_RPC_ERR_INVALID_PEER_NAME, fzn_contact_err_str(FZN_CONTACT_ERR_NAME));
+	if (fzn_contacts_local_name_given_build(ask + 2, sizeof ask - 2, (const uint8_t *)name, (uint32_t)name_len, &wrote) != SITU_OK)
+		return encode_failed(c);
+	const int rc = rest_ask(c, ask, 2u + wrote, NULL, NULL, &text);
+	return text ? names_unknown(c) : rc;
 }
 
 /* A GROUP'S MEMBER ASKED TO BE A CONTACT, and the groups shared with somebody, sec 2266. */

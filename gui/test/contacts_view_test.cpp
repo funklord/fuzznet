@@ -1024,6 +1024,39 @@ int main(int argc, char **argv)
 		              && w.status() == "Your picture is taken away: your contacts see your initial again.",
 		      "the picture was not taken away");
 
+		/* WHAT THIS USER CALLS THEMSELVES, sec 2267. */
+		{
+			auto *called = w.findChild<QLineEdit *>("contacts_my_name");
+			QPushButton *keep = nullptr;
+
+			pictures.refuses = false;
+			for (QPushButton *b : w.findChildren<QPushButton *>())
+				keep = b->text() == "Save name" ? b : keep;
+			CHECK(called && keep && called->isVisible() && !keep->isEnabled() && called->text().isEmpty(), "one's own name is not offered to be said");
+			if (called && keep) {
+				called->setText(" Ada L ");
+				CHECK(keep->isEnabled(), "a name typed cannot be kept");
+				keep->click();
+				CHECK(picture_until([&]() { return w.my_name() == "Ada L" && !keep->isEnabled(); }) && called->text() == "Ada L"
+				              && w.status() == "People in your groups see you as Ada L from now.",
+				      "a name given was not kept, or not said to be");
+				fzn_test_shot(&w, "contacts_view_name");
+				/* SAID ON ANOTHER DEVICE while one is typed here: the typed one stays. */
+				called->setText("Ada Lo");
+				pictures.call(own, "Countess");
+				w.picture_event("own");
+				CHECK(picture_until([&]() { return w.my_name() == "Countess"; }) && called->text() == "Ada Lo" && keep->isEnabled(),
+				      "a name said elsewhere took what was being typed");
+				CHECK(!w.set_my_name(QString(33, 'a')) && w.status() == "That name is too long.", "a name too long was sent");
+				pictures.refuses = true;
+				CHECK(w.set_my_name("Zoe") && picture_until([&]() { return w.status() == "Your name was not kept: not kept here"; }),
+				      "a refused name is not said to be");
+				pictures.refuses = false;
+				CHECK(w.set_my_name("") && picture_until([&]() { return w.my_name().isEmpty(); }) && w.status().startsWith("Your name is taken away"),
+				      "a name could not be taken away");
+			}
+		}
+
 		/* WHO A STRANGER ASKING MAY BE, sec 2266: one in a group with this user is said to be. */
 		pictures.with.insert(QByteArray::fromHex(EVE), "kin");
 		pictures.refuses = false;

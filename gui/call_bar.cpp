@@ -330,9 +330,14 @@ bool fzn_call_bar::refresh()
 		const QString id = QString::fromLatin1(e->id);
 		char name[FZN_RPC_PEER_NAME_MAX + 1];
 		/* WHOM THIS WINDOW RANG, where the node names no user (sec 1491). */
-		const QString who = e->has_user && fzn_rpc_user_name(&m_rpc->c, e->user, name, sizeof name)
-		                            ? QString::fromUtf8(name)
-		                            : m_rung.value(id, tr("someone"));
+		QString who = e->has_user && fzn_rpc_user_name(&m_rpc->c, e->user, name, sizeof name)
+		                      ? QString::fromUtf8(name)
+		                      : m_rung.value(id);
+		/* A GROUP'S MEMBER WHO IS NO CONTACT, by what they call themselves (sec 2267). */
+		if (who.isEmpty() && e->has_user)
+			who = m_faces->called(QByteArray((const char *)e->user, 32));
+		if (who.isEmpty())
+			who = tr("someone");
 		const auto before = was.constFind(id);
 		const uint32_t up_at = e->state == FZN_RPC_UP
 		                               ? (before != was.constEnd() && before->state == FZN_RPC_UP ? before->up_at : t)

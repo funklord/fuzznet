@@ -94,6 +94,11 @@ int fzn_node_mute_stands(const uint8_t *value, size_t len, uint64_t now, uint64_
  * `none`, zeros in `hash`. 1 where it reads as one. */
 int fzn_node_picture_word_read(const uint8_t *value, size_t len, uint8_t hash[32]);
 
+/* WHAT A DEVICE'S PERSON LAST CALLED THEMSELVES THERE, `person/name`, sec 2267, as
+ * the picture is: `called NAME`, or `none`, no bytes in `name`. 1 where it reads as
+ * one; the name is into `value`, and whether it is a contact name the caller's to ask. */
+int fzn_node_name_word_read(const uint8_t *value, size_t len, const uint8_t **name, size_t *name_len);
+
 /* A CONVERSATION PUT AWAY, `message/away/KEY`, sec 2168, a host's own cell read
  * on every host of the user's: `away T after A of KEY`, T when it was put away,
  * in ms, A when the newest line from another that was there then was written, 0

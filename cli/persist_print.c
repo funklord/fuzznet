@@ -136,6 +136,8 @@ static const char *slot_words(fzn_persist_slot_t slot, int *known)
 		return "a contact's picture, or this person's own";
 	case FZN_PERSIST_GROUP_PICTURE:
 		return "a group's picture";
+	case FZN_PERSIST_PERSON_NAME:
+		return "the name somebody in a group gives themselves";
 	case FZN_PERSIST_ROUTING:
 		return "a user's routing manifest: where their hosts may be reached";
 	case FZN_PERSIST_CONTACT_DEVICE:

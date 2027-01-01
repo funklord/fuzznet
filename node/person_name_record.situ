@@ -1,0 +1,49 @@
+// What a person calls themselves, as the groups they are in carry it, project.md
+// sec 2267: one signed statement a person, passed on by any member's host, so
+// that it comes although none of theirs is ever met. node/person_name.c builds
+// and reads it through the code situ generates from this; `_record`, so that the
+// generated file's name meets no source's (sec 1313). A statement is also the row
+// kept, in persist slot FZN_PERSIST_PERSON_NAME under the person's root key.
+//
+// SIGNED BY A HOST of theirs, over every byte before the signature; the tag is
+// signed-object tag 157. That the host is theirs is the group's log to say, and
+// no proof is carried.
+//
+// What the schema cannot say and the reader checks: NAME is a contact name
+// (contact/contact.h), or none, which takes back the one before.
+
+target buffer;
+endian big;
+
+struct fzn_person_name {
+	u8   version [must_eq = 1];
+	u8   tag [must_eq = 157];               // FZN_OBJECT_PERSON_NAME
+	u8   root[32];                          // whose
+	u8   host[32];                          // the host of theirs that signed
+	u64  at;                                // the version of the setting that says so, in seconds
+	u8   name_len [max = 32];
+	u8   name[name_len];
+	u8   sig[64];                           // by host, over all before it
+}
+
+// THE NAMES A GROUP'S MEMBERS GIVE, asked of one host (CMD GROUPS 13, SUBCMD 83,
+// answered 84): what the asker holds, as sixteen sums, one for each first four
+// bits of a root key; and with them what it learned since it last asked that
+// host. Answered by the statements of every sixteenth whose sum is another, as
+// many as fit. A host from before answers a STATUS.
+struct fzn_group_names_ask {
+	u8   cmd [must_eq = 13];
+	u8   subcmd [must_eq = 83];
+	u8   group[32];
+	u8   sums[128];
+	u8   count [max = 32];
+	fzn_person_name names[count];
+}
+
+struct fzn_group_names_said {
+	u8   cmd [must_eq = 13];
+	u8   subcmd [must_eq = 84];
+	u8   more [max = 1];                    // 1 where some did not fit: asked again
+	u16  count [max = 1024];
+	fzn_person_name names[count];
+}
