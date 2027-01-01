@@ -208,7 +208,7 @@ class fzn_blocked_list : public QWidget {
 		m_let->setEnabled(m_list->currentRow() >= 0);
 		/* A FEW ROWS, and the list's own bar past them. */
 		const int one_high = m_list->count() ? m_list->sizeHintForRow(0) : 0;
-		m_list->setFixedHeight(one_high * qMin(m_list->count(), 4) + 2 * m_list->frameWidth() + 2);
+		m_list->setFixedHeight(one_high * qMin(m_list->count(), 4) + 2 * m_list->frameWidth() + 2); /* qtty-allow: measured from its rows, in whatever unit they are */
 		setVisible(m_listed && m_list->count() > 0);
 		if (m_read)
 			m_read();
