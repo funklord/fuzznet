@@ -115388,6 +115388,41 @@ subscribed to or a catalog pulled, stays. And a file sent in a group stays its m
 **Tests:** `live_no_contact`, `notes_test`, `files_test`, `records_test`, `streams_test`, `admin_test`, and node's
 `messages_test`. Sabotage: `gone-*` from `gone-notes-by-name` on, `streams-named-over`.
 
+## 2290. A file and the words written with it are one line, 2027-01-01 {#file-words}
+
+Status:  settled 2027-01-01
+Decides: file-words
+
+**A photo could not be sent with a word about it.** A file was a line whose whole text is its reference (sec 794), so what was
+written with it went as a line before or after: two notices, two things to answer, and the words sent on without the photo.
+
+- **The form** is the reference, a newline and the words, `fzn:file/ROOT/KEY/SIZE NAME\nWORDS`. A name holds no control byte, so
+  nothing read before is read otherwise. A newline with nothing after it is refused, so that one line has one spelling.
+- **244 bytes of words**, whatever the name and whether it answers a line or not (`FZN_ATTACHMENT_WORDS_MAX`): a limit that moved
+  with the name could be explained to nobody. Past it the app says by how many letters, and nothing is sent or cut.
+- **Every place that says what a line says has the words**: the line itself, the list of conversations and a quote ("a photo: us at
+  the lake"), search, the export, what is kept, what waits for its time, Copy, and Forward. Whom they name (sec 2156) is counted
+  from where the words begin.
+- **An edit changes the words and never the file** (`fzn_message_edited`). It carries the new words alone, or the bare reference to
+  take them away; one that names another file changes nothing but the words, so nobody can put a second file under what was
+  already answered.
+- **What is dropped, pasted, chosen or photographed is staged**: a row over the box names it, what is written goes with it, and
+  Remove lets it go. It is kept for the conversation it was chosen in, as a draft is. Of several files the first has the words.
+  A file that could not be sent comes back with them. What a host sends by call goes at once, as it did.
+- **A file sent in answer to a line** was shown as its raw reference; it is a file now.
+- **An older build** shows such a line as "a file, not to be had: what it says of the file cannot be read", and cannot fetch it.
+
+*Rejected:* a line of its own kind beside the file's, which the two ends could hold one of without the other. A field in the
+message's record: each reader of a line's text, twelve of them, would need a second thing to read, and an older build would show
+the file and never say that words are missing. Words of up to 512 bytes by leaving the line's limit for these: every store and
+frame that carries a line is sized by it.
+
+*Left:* the row over the box has no picture of what is staged; a file shared from another app still goes as its own line beside
+the words (`gui/share_view.h`); a search result gives the file's name and its words as one run.
+
+**Tests:** `attachment_test`, `attachment_fuzz`, `names_test`, `reply_test`, `messages_test`, `rpc_test`, `conversation_view_test`,
+`conversations_view_test`. Sabotage: `caption-*`.
+
 ## 2292. A contact request refused on one device is refused on all, 2027-01-01 {#refused-everywhere}
 
 Status:  settled 2027-01-01

@@ -6,6 +6,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "../messages.h"
+#include "../../messages/attachment.h"
 #include "../../messages/names.h"
 #include "../../messages/reply.h"
 #include "../../sticker/pack.h"
@@ -3147,6 +3148,126 @@ static void test_a_conversation_written_out(void)
 	unlink(path);
 }
 
+/* A FILE SENT WITH WORDS, sec 2290: one line of the two, by the verb, from a file and in binary;
+ * the list of conversations, a search and a conversation written out with both in them, and a
+ * change of the words that leaves the file. */
+static char kept_says[FZN_MESSAGE_NAMES_SAID_MAX];
+
+static int kept_take(void *ctx, const fzn_node_kept_t *k)
+{
+	(void)ctx;
+	(void)snprintf(kept_says, sizeof(kept_says), "%.*s", (int)k->text_len, k->text);
+	return 0;
+}
+
+static void test_a_file_with_words(void)
+{
+	static const char REF[] = "fzn:file/" FILE_ROOT "/" FILE_KEY "/4096 holiday photo.jpg";
+	static fzn_node_search_t s;
+	fzn_request_t r;
+	char path[256], line[900], got[2048], words[300], want[600];
+	const char *dir = getenv("TMPDIR");
+	size_t i, n;
+	FILE *f;
+
+	setup();
+	setenv("TZ", "UTC", 1);
+	tzset();
+	A.nm.file_of = file_of_test;
+	CHECK(fzn_contact_add(&A.store_ops, X, "carol", 5u, 1u) == FZN_CONTACT_OK, "fixture: carol is a contact");
+#define SENDS(id, rest) (verb(&A, FZN_ORIGIN_SAME_USER, "add message carol out " id " attach " FILE_ROOT " holiday%20photo.jpg" rest))
+	CHECK(SENDS(ID1, " words us%20at%0athe%20lake") && replied("ok") && verb(&A, FZN_ORIGIN_SAME_USER, "list message carol")
+	              && strstr(reply, ID1 ",out,-,")
+	              && strstr(reply, "fzn:file/" FILE_ROOT "/" FILE_KEY "/4096%20holiday%20photo.jpg%0aus%20at%0athe%20lake"),
+	      "a file sent with words was not one line of its reference and them");
+	CHECK(SENDS(ID2, " reply " ID1 " words again") && replied("ok") && verb(&A, FZN_ORIGIN_SAME_USER, "list message carol")
+	              && strstr(reply, "fzn:reply/" ID1 "%20fzn:file/") && strstr(reply, "photo.jpg%0aagain"),
+	      "a file sent with words in an answer was not both");
+	CHECK(SENDS(ID3, " words") && replied("malformed") && SENDS(ID3, " words a b") && replied("malformed")
+	              && SENDS(ID3, " reply " ID1 " again") && replied("malformed") && SENDS(ID3, " words-file there") && replied("malformed")
+	              && SENDS(ID3, "%0ahi") && replied("malformed"),
+	      "no words, a raw space, words with no word for them, a relative path or a newline in the name were taken");
+	/* THE MOST THERE ARE, and a byte more, from a file as a client gives what does not fit a request. */
+	snprintf(path, sizeof(path), "%s/fzn-words-test-%ld.txt", dir && dir[0] == '/' ? dir : "/tmp", (long)getpid());
+	for (i = 0; i < 2u; i++) {
+		memset(words, 'w', sizeof(words));
+		f = fopen(path, "wb");
+		CHECK(f && fwrite(words, 1u, FZN_ATTACHMENT_WORDS_MAX + 1u - i, f) && fclose(f) == 0, "fixture: words in a file");
+		snprintf(line, sizeof(line), "add message carol out " ID3 " attach " FILE_ROOT " holiday%%20photo.jpg words-file %s", path);
+		CHECK(verb(&A, FZN_ORIGIN_SAME_USER, line) && (i ? replied("ok") : replied("malformed a file goes with at most 244 bytes")),
+		      i ? "the most words a file goes with were refused" : "more words than a file goes with were taken");
+	}
+	unlink(path);
+	/* IN BINARY, the name and the words on two lines of one text. */
+	{
+		uint8_t req[2 + 32 + 16 + 1 + 32 + 2 + 80] = { 0x0a, 0x86 };
+		const size_t head = 2u + 32u + 16u + 1u + 32u;
+
+		memcpy(req + 2, X, 32);
+		memset(req + 34, 0x09, 16);
+		req[50] = 1;
+		memset(req + 51, 0xab, 32);
+		req[head + 1] = 10;
+		memcpy(req + head + 2, "a.jpg\nsnow", 10);
+		memset(&bin, 0, sizeof(bin));
+		CHECK(fzn_node_messages_binary(&A.nm, req, head + 2u + 10u, bin_put, NULL) && bin.n == 1u && bin.m[0][1] == 0
+		              && verb(&A, FZN_ORIGIN_SAME_USER, "list message carol") && strstr(reply, "/4096%20a.jpg%0asnow"),
+		      "a file with words sent in binary was not one line of both");
+		req[head + 1] = 6;
+		memset(req + 34, 0x08, 16);
+		memset(&bin, 0, sizeof(bin));
+		CHECK(fzn_node_messages_binary(&A.nm, req, head + 2u + 6u, bin_put, NULL) && bin.n == 1u && bin.m[0][1] != 0,
+		      "a name that ends in a newline, and no words, was taken");
+	}
+	/* IN THE LIST, the name and the first of the words, whatever the line answers. */
+	clock_ms += 1000u;
+	memset(words, 'z', 70u);
+	words[70] = '\0';
+	snprintf(line, sizeof(line), "add message carol out " ID4 " attach " FILE_ROOT " a.jpg reply " ID1 " words %s", words);
+	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, line) && replied("ok") && verb(&A, FZN_ORIGIN_SAME_USER, "list message newest"),
+	      "fixture: a newest line");
+	words[60] = '\0';
+	snprintf(want, sizeof(want), ",file,a.jpg%%0a%s", words);
+	n = strlen(want);
+	CHECK(strstr(reply, want) && strncmp(strstr(reply, want) + n, "z", 1u) != 0,
+	      "the newest line, an answer with a file and words, was not listed as the file and the first of them");
+	/* SOUGHT by either, and shown with no reference in it. */
+	s.messages = &A.nm;
+	s.contacts = &A.store_ops;
+	memset(&r, 0, sizeof(r));
+	memset(reply, 0, sizeof(reply));
+	CHECK(fzn_vocabulary_split((const uint8_t *)"list search lake", 16u, &r)
+	              && fzn_node_search_local(&s, FZN_ORIGIN_SAME_USER, &r, reply, sizeof(reply)) && replied("ok 1 0 lines,") && strstr(reply, ",holiday%20photo.jpg%20us%20at%20the%20lake") && !strstr(reply, "fzn:"),
+	      "a file was not found by the words it came with, or shown with its reference");
+	/* WRITTEN OUT as a file and what was said with it. */
+	snprintf(line, sizeof(line), "get message carol export %s", path);
+	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, line) && replied("ok"), "fixture: a conversation written out");
+	f = fopen(path, "rb");
+	n = f ? fread(got, 1u, sizeof(got) - 1u, f) : 0u;
+	if (f)
+		fclose(f);
+	got[n] = '\0';
+	unlink(path);
+	CHECK(strstr(got, "me: [file] holiday photo.jpg, 4096 bytes: us at\n    the lake\n"), got);
+	/* KEPT, AND CHANGED: the words are the change's and the file is the line's, here and once the
+	 * line is gone from its conversation; the bare reference takes them away. */
+	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, "set message carol keep out " ID1) && replied("ok"), "fixture: the line kept");
+	clock_ms += 1000u;
+	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, "add message carol out " ID5 " fzn:edit/" ID1 "%20by%20the%20sea") && replied("ok"),
+	      "fixture: a change");
+	fzn_node_messages_kept_changed(&A.nm, X, FZN_MESSAGE_OUT, (const uint8_t *)"fzn:edit/" ID1 " by the sea", 53u);
+	(void)fzn_node_messages_kept_each(&A.nm, 0, 1u, kept_take, NULL);
+	snprintf(want, sizeof(want), "%s\nby the sea", REF);
+	CHECK(!strcmp(kept_says, want), kept_says);
+	snprintf(line, sizeof(line), "fzn:edit/" ID1 " %s", REF);
+	A.nm.m.on_late_edit(A.nm.m.on_late_edit_ctx, X, FZN_MESSAGE_OUT, (const uint8_t *)"\x0e\x0e\x0e\x0e\x0e\x0e\x0e\x0e\x0e\x0e\x0e\x0e\x0e\x0e\x0e",
+	                    clock_ms + 1000u, (const uint8_t *)line, strlen(line));
+	(void)fzn_node_messages_kept_each(&A.nm, 0, 1u, kept_take, NULL);
+	CHECK(!strcmp(kept_says, REF), kept_says);
+#undef SENDS
+	A.nm.file_of = NULL;
+}
+
 /* THE STICKERS THIS USER SENT LATELY, sec 1317: their own sticker lines,
  * newest first, each sticker once whatever its words; a line in, a
  * line of plain text and a sticker received are none of them. */
@@ -5093,6 +5214,7 @@ int main(void)
 	test_the_stickers_sent_lately();
 	test_the_lines_still_to_settle_in_binary();
 	test_a_conversation_written_out();
+	test_a_file_with_words();
 	test_the_verbs_need_the_user();
 	test_keys_travel();
 	test_keys_through_a_hub();

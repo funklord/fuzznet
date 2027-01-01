@@ -2002,12 +2002,83 @@ static int line_of(const fzn_node_messages_t *nm, const uint8_t **at, size_t *le
 	       && fzn_next_word_before_text(at, left, &w, &w_len) && parse_hex(w, w_len, id, FZN_MESSAGE_ID_LEN);
 }
 
+/* A TEXT STAGED IN A FILE OF THIS HOST'S, `path`, read into `out`: 1, as many bytes as it has
+ * and `cap` takes -- so a caller gives one byte past the most it holds, and refuses a text too
+ * long whole rather than cutting it; 0 where it would not open; -1 for no path. AN ABSOLUTE ONE
+ * ONLY, sec 651: a relative one is read in the daemon's working directory, which no client sees. */
+static int text_from_file(const uint8_t *path, size_t path_len, char *out, size_t cap, size_t *len)
+{
+	char name[512];
+	FILE *f;
+
+	if (path_len == 0u || path_len >= sizeof(name) || memchr(path, '\0', path_len) || path[0] != '/')
+		return -1;
+	memcpy(name, path, path_len);
+	name[path_len] = '\0';
+	f = fopen(name, "rb");
+	if (!f)
+		return 0;
+	*len = fread(out, 1u, cap, f);
+	(void)fclose(f);
+	return 1;
+}
+
+static const char WORDS_TOO_LONG[] = "a file goes with at most 244 bytes of words";
+_Static_assert(FZN_ATTACHMENT_WORDS_MAX == 244u, "what is said of a file's words is how many it goes with");
+
+/* THE LINE THAT SENDS THE FILE `root` HELD HERE, sec 794, its reference written from the key and
+ * the length held, with the words that come with it, if any (sec 2290), into `out`, NUL ended:
+ * 1; 0 refused and -1 malformed, `*why` saying which. */
+static int file_line(fzn_node_messages_t *nm, const uint8_t root[FZN_ATTACHMENT_ROOT_LEN], const char *name, size_t name_len,
+                     const char *words, size_t words_len, char *out, size_t cap, size_t *len, const char **why)
+{
+	char ref[FZN_ATTACHMENT_REF_MAX + 1u];
+	size_t ref_len = 0;
+	fzn_attachment_t a;
+
+	memset(&a, 0, sizeof(a));
+	if (!root || !name_len || name_len > FZN_ATTACHMENT_NAME_MAX) {
+		*why = "an attachment's name is 1 to 64 bytes";
+		return -1;
+	}
+	if (words_len > FZN_ATTACHMENT_WORDS_MAX) {
+		*why = WORDS_TOO_LONG;
+		return -1;
+	}
+	memcpy(a.root, root, sizeof(a.root));
+	memcpy(a.name, name, name_len);
+	a.name_len = name_len;
+	if (!nm->file_of || !nm->file_of(nm->file_of_ctx, a.root, a.key, &a.size)) {
+		*why = "no such file is held here";
+		return 0;
+	}
+	if (!fzn_attachment_format(&a, ref, sizeof(ref), &ref_len)
+	    || !(*len = fzn_message_caption_write(ref, ref_len, words, words_len, out, cap))) {
+		*why = "a name an attachment does not carry: 1 to 64 bytes, no separator, "
+		       "control byte, leading dot or edge space";
+		return -1;
+	}
+	return 1;
+}
+
+/* THE SAME OF ONE TEXT, as the binary requests carry it: the name, and after a newline the
+ * words. No name holds a newline, so one with nothing after it is refused as a name. */
+static int file_line_of(fzn_node_messages_t *nm, const uint8_t *root, const char *text, size_t text_len, char *out,
+                        size_t cap, size_t *len, const char **why)
+{
+	const char *line_end = text && text_len ? memchr(text, '\n', text_len - 1u) : NULL;
+	const size_t name_len = line_end ? (size_t)(line_end - text) : text_len;
+
+	return file_line(nm, root, text, name_len, line_end ? line_end + 1 : NULL, line_end ? text_len - name_len - 1u : 0u,
+	                 out, cap, len, why);
+}
+
 static size_t add(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char *reply,
                   size_t cap)
 {
 	static const char USAGE[] =
-	        "add message WHO out|in ID [at MS] TEXT | file PATH | attach ROOT NAME [reply LINE], "
-	        "or add message WHO out ID later MS ...";
+	        "add message WHO out|in ID [at MS] TEXT | file PATH | attach ROOT NAME [reply LINE] "
+	        "[words WORDS | words-file PATH], or add message WHO out ID later MS ...";
 	static char text[FZN_MESSAGE_TEXT_MAX + 1u];
 	uint8_t contact[FZN_PUBKEY_LEN], id[FZN_MESSAGE_ID_LEN], direction = 0;
 	uint64_t stime = nm->m.now();
@@ -2038,55 +2109,61 @@ static size_t add(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char 
 	rest_left = left;
 	first = fzn_next_word_before_text(&rest, &rest_left, &w, &w_len);
 	if (first && is_word(w, w_len, "file")) {
-		char name[512];
-		FILE *f;
+		const int got = text_from_file(rest, rest_left, text, sizeof(text), &len);
 
-		/* AN ABSOLUTE PATH ONLY, sec 651: a relative one is read in the
-		 * daemon's working directory, which no client sees. */
-		if (rest_left == 0u || rest_left >= sizeof(name) || memchr(rest, '\0', rest_left)
-		    || rest[0] != '/')
+		if (got < 0)
 			return say(reply, cap, FZN_REPLY_MALFORMED, USAGE);
-		memcpy(name, rest, rest_left);
-		name[rest_left] = '\0';
-		f = fopen(name, "rb");
-		if (!f)
+		if (!got)
 			return say(reply, cap, FZN_REPLY_ERROR, "the file would not open");
-		/* ONE BYTE PAST THE MOST, so a text too long is refused whole
-		 * rather than cut. */
-		len = fread(text, 1u, sizeof(text), f);
-		(void)fclose(f);
 		if (len > FZN_MESSAGE_TEXT_MAX)
 			return refuse(reply, cap, FZN_MESSAGES_ERR_TEXT);
 	} else if (first && is_word(w, w_len, "attach")) {
 		/* A FILE HELD HERE, SENT AS AN ATTACHMENT, sec 794: its reference
 		 * written by fuzznet, from the key and length it holds. */
-		fzn_attachment_t a;
-		uint8_t answers[FZN_MESSAGE_ID_LEN];
-		int replying = 0;
+		uint8_t answers[FZN_MESSAGE_ID_LEN], file_root[FZN_ATTACHMENT_ROOT_LEN];
+		char file_name[FZN_ATTACHMENT_NAME_MAX], words[FZN_ATTACHMENT_WORDS_MAX + 1u];
+		size_t file_name_len = 0, words_len = 0;
+		const char *why = NULL;
+		int replying = 0, wrote;
 
-		memset(&a, 0, sizeof(a));
 		if (!fzn_next_word_before_text(&rest, &rest_left, &w, &w_len)
-		    || !parse_hex(w, w_len, a.root, sizeof(a.root))
+		    || !parse_hex(w, w_len, file_root, sizeof(file_root))
 		    || !fzn_next_word_before_text(&rest, &rest_left, &w, &w_len)
-		    || !unescape(w, w_len, a.name, FZN_ATTACHMENT_NAME_MAX, &a.name_len))
+		    || !unescape(w, w_len, file_name, sizeof(file_name), &file_name_len))
 			return say(reply, cap, FZN_REPLY_MALFORMED, USAGE);
 		/* IN REPLY TO A LINE, sec 1395, fuzzypickles' ask: `reply LINE`
 		 * after the name, the line written `fzn:reply/LINE ` before the
 		 * reference, as a sticker sent in reply is (sec 1355), so it is
 		 * granted and fetched as the plain line is. */
-		if (rest_left) {
-			if (!fzn_next_word_before_text(&rest, &rest_left, &w, &w_len) || !is_word(w, w_len, "reply")
-			    || !fzn_next_word_before_text(&rest, &rest_left, &w, &w_len)
-			    || !parse_hex(w, w_len, answers, sizeof(answers)) || rest_left)
+		first = rest_left ? fzn_next_word_before_text(&rest, &rest_left, &w, &w_len) : 0;
+		if (first && is_word(w, w_len, "reply")) {
+			if (!fzn_next_word_before_text(&rest, &rest_left, &w, &w_len)
+			    || !parse_hex(w, w_len, answers, sizeof(answers)))
 				return say(reply, cap, FZN_REPLY_MALFORMED, USAGE);
 			replying = 1;
+			first = rest_left ? fzn_next_word_before_text(&rest, &rest_left, &w, &w_len) : 0;
 		}
-		if (!nm->file_of || !nm->file_of(nm->file_of_ctx, a.root, a.key, &a.size))
-			return say(reply, cap, FZN_REPLY_ERROR, "no such file is held here");
-		if (!fzn_attachment_format(&a, text, sizeof(text), &len))
-			return say(reply, cap, FZN_REPLY_MALFORMED,
-			           "a name an attachment does not carry: 1 to 64 bytes, no separator, "
-			           "control byte, leading dot or edge space");
+		/* WITH WORDS, sec 2290: one escaped word, or in a file where they do not fit a
+		 * request escaped, as a text has the two. */
+		if (first) {
+			const int in_file = is_word(w, w_len, "words-file");
+			const int got = in_file ? text_from_file(rest, rest_left, words, sizeof(words), &words_len) : 1;
+
+			if (got < 0 || !rest_left || (!in_file && !is_word(w, w_len, "words")))
+				return say(reply, cap, FZN_REPLY_MALFORMED, USAGE);
+			if (!got)
+				return say(reply, cap, FZN_REPLY_ERROR, "the file would not open");
+			if (!in_file && memchr(rest, ' ', rest_left))
+				return say(reply, cap, FZN_REPLY_MALFORMED, "a text's spaces are written %20");
+			if (!in_file && !unescape(rest, rest_left, words, sizeof(words), &words_len))
+				return say(reply, cap, FZN_REPLY_MALFORMED, WORDS_TOO_LONG);
+		} else if (rest_left) {
+			return say(reply, cap, FZN_REPLY_MALFORMED, USAGE);
+		}
+		wrote = file_line(nm, file_root, file_name, file_name_len, words, words_len, text, sizeof(text), &len, &why);
+		memset(words, 0, sizeof(words));
+		if (wrote <= 0)
+			return say(reply, cap, wrote ? FZN_REPLY_MALFORMED : FZN_REPLY_ERROR, why);
 		if (replying) {
 			char answered[FZN_MESSAGE_TEXT_MAX + 1u];
 			size_t answered_len = fzn_message_reply_write(answers, text, len, answered,
@@ -2461,11 +2538,11 @@ void fzn_node_messages_kept_changed(fzn_node_messages_t *nm, const uint8_t conta
 static void kept_changed_late(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
                               const uint8_t id[FZN_MESSAGE_ID_LEN], uint64_t stime, const uint8_t *text, size_t len)
 {
-	static char now[FZN_MESSAGE_TEXT_MAX];
+	static char now[FZN_MESSAGE_TEXT_MAX], edited[FZN_MESSAGE_TEXT_MAX + 1u];
 	fzn_node_messages_t *nm = ctx;
 	uint8_t named[FZN_MESSAGE_ID_LEN], own[FZN_MESSAGE_ID_LEN], answered[FZN_MESSAGE_ID_LEN];
 	char name[FZN_CONTACT_NAME_MAX + 1u];
-	size_t at = 0, head = 0, name_len = 0;
+	size_t at = 0, head = 0, name_len = 0, edited_len;
 	fzn_message_slip_t kept;
 	struct kept_writer by = { nm, &kept };
 	int (*same)(void *, const uint8_t[FZN_MESSAGE_ID_LEN]) = NULL;
@@ -2483,13 +2560,18 @@ static void kept_changed_late(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], 
 	/* AN ANSWER CHANGED ANSWERS THE SAME LINE. */
 	if (!fzn_message_reply_parse(now, kept.text_len, answered, &head))
 		head = 0;
+	/* AND A FILE SENT STAYS, sec 2290: what came with it is the change's. */
+	edited_len = fzn_message_edited(now + head, kept.text_len - head, (const char *)text + at, len - at, edited,
+	                                sizeof(edited));
 	if (stime >= kept.at && stime - kept.at <= FZN_MESSAGE_EDIT_WINDOW_MS && (!same || same(&by, id))
-	    && head + len - at <= sizeof(now)
+	    && edited_len && head + edited_len <= sizeof(now)
 	    && !fzn_messages_edit_newer(&nm->m, contact, direction, own, named, stime, same, &by)) {
-		memcpy(now + head, text + at, len - at);
-		(void)fzn_messages_slip_say(&nm->m, FZN_MESSAGE_SLIP_KEPT, contact, direction, own, (const uint8_t *)now, head + len - at);
+		memcpy(now + head, edited, edited_len);
+		(void)fzn_messages_slip_say(&nm->m, FZN_MESSAGE_SLIP_KEPT, contact, direction, own, (const uint8_t *)now,
+		                            head + edited_len);
 	}
 	memset(now, 0, sizeof(now));
+	memset(edited, 0, sizeof(edited));
 }
 
 size_t fzn_node_messages_kept_count(fzn_node_messages_t *nm, const uint8_t *conversation)
@@ -2769,24 +2851,10 @@ int fzn_node_messages_later(fzn_node_messages_t *nm, const uint8_t key[FZN_PUBKE
 		return 0;
 	}
 	if (attach) {
-		fzn_attachment_t a;
+		const int wrote = file_line_of(nm, root, text, len, line, sizeof(line), &len, why);
 
-		memset(&a, 0, sizeof(a));
-		if (!root || !len || len > FZN_ATTACHMENT_NAME_MAX) {
-			*why = "an attachment's name is 1 to 64 bytes";
-			return -1;
-		}
-		memcpy(a.root, root, sizeof(a.root));
-		memcpy(a.name, text, len);
-		a.name_len = len;
-		if (!nm->file_of || !nm->file_of(nm->file_of_ctx, a.root, a.key, &a.size)) {
-			*why = "no such file is held here";
-			return 0;
-		}
-		if (!fzn_attachment_format(&a, line, sizeof(line), &len)) {
-			*why = "a name an attachment does not carry";
-			return -1;
-		}
+		if (wrote <= 0)
+			return wrote;
 		text = line;
 	}
 	if (!for_later(text, len)) {
@@ -3534,7 +3602,19 @@ static const char *words_here(fzn_node_messages_t *nm, const char *text, size_t 
 	return said;
 }
 
-/* WHAT A LIST SHOWS OF A LINE: its kind and a short text -- a file's name,
+/* `len` BYTES OF `text` CUT TO WHAT A LIST SHOWS, not in the middle of a character: any
+ * continuation bytes backed off. */
+static size_t newest_cut(const char *text, size_t len)
+{
+	size_t n = len < NEWEST_TEXT_MAX ? len : NEWEST_TEXT_MAX;
+
+	while (n < len && n > 0u && ((uint8_t)text[n] & 0xc0u) == 0x80u)
+		n--;
+	return n;
+}
+
+/* WHAT A LIST SHOWS OF A LINE: its kind and a short text -- a file's name, and
+ * on a line of their own the first of the words it came with (sec 2290),
  * a sticker's description, the line's first characters, or nothing for a
  * shell whose month's key is gone. */
 static const char *newest_kind(fzn_node_messages_t *nm, const fzn_message_t *p, const char **text, size_t *len)
@@ -3543,6 +3623,7 @@ static const char *newest_kind(fzn_node_messages_t *nm, const fzn_message_t *p, 
 #ifdef FZN_STICKERS_ON
 	static fzn_sticker_ref_t sticker;
 #endif
+	const char *own;
 	size_t n, whole;
 
 	*text = p->text;
@@ -3556,18 +3637,30 @@ static const char *newest_kind(fzn_node_messages_t *nm, const fzn_message_t *p, 
 	if (p->state == FZN_MESSAGE_TAKEN_OUT) {
 		whole = p->text_len;
 		*text = words_here(nm, p->text, &whole);
-		*len = whole < NEWEST_TEXT_MAX ? whole : NEWEST_TEXT_MAX;
-		while (*len < whole && *len > 0u && ((uint8_t)(*text)[*len] & 0xc0u) == 0x80u)
-			(*len)--;
+		*len = newest_cut(*text, whole);
 		return "taken-out";
 	}
-	if (fzn_attachment_parse(p->text, p->text_len, &file)) {
-		*text = file.name;
+	/* IN AN ANSWER TOO: it was listed as the reference it is sent as. */
+	own = fzn_message_own_text(p->text, p->text_len, &whole);
+	if (fzn_attachment_parse(own, whole, &file)) {
+		static char named[FZN_ATTACHMENT_NAME_MAX + 1u + NEWEST_TEXT_MAX];
+		size_t words_at;
+
+		own = words_here(nm, own, &whole);
+		words_at = fzn_message_caption_at(own, whole);
+		n = newest_cut(own + words_at, whole - words_at);
+		memcpy(named, file.name, file.name_len);
+		*text = named;
 		*len = file.name_len;
+		if (n) {
+			named[(*len)++] = '\n';
+			memcpy(named + *len, own + words_at, n);
+			*len += n;
+		}
 		return "file";
 	}
 #ifdef FZN_STICKERS_ON
-	if (fzn_sticker_ref_parse(p->text, p->text_len, &sticker)) {
+	if (fzn_sticker_ref_parse(own, whole, &sticker)) {
 		*text = sticker.description;
 		*len = sticker.description_len;
 		return "sticker";
@@ -3576,11 +3669,7 @@ static const char *newest_kind(fzn_node_messages_t *nm, const fzn_message_t *p, 
 	/* WHOM IT NAMES by this user's names for them, sec 2156, before it is cut. */
 	whole = p->text_len;
 	*text = words_here(nm, p->text, &whole);
-	n = whole < NEWEST_TEXT_MAX ? whole : NEWEST_TEXT_MAX;
-	/* NOT IN THE MIDDLE OF A CHARACTER: back off any continuation bytes. */
-	while (n < whole && n > 0u && ((uint8_t)(*text)[n] & 0xc0u) == 0x80u)
-		n--;
-	*len = n;
+	*len = newest_cut(*text, whole);
 	return "text";
 }
 
@@ -3764,7 +3853,7 @@ static size_t list_newest(fzn_node_messages_t *nm, size_t from, char *reply, siz
 		return say(reply, cap, FZN_REPLY_ERROR, why);
 	for (r = from; r < rows && !full; r++) {
 		char row[2u * FZN_PUBKEY_LEN + 3u * FZN_CONTACT_NAME_MAX + 3u * FZN_ATTACHMENT_NAME_MAX
-		         + 3u * NEWEST_TEXT_MAX + 96u];
+		         + 3u * NEWEST_TEXT_MAX + 99u];
 		size_t h = 0, wrote = 0;
 
 		if (!newest_line_at(nm, r, &l))
@@ -4740,6 +4829,12 @@ static void export_said(fzn_node_messages_t *nm, struct export_out *o, const str
 		export_words(o, file.name, file.name_len);
 		snprintf(size, sizeof(size), ", %llu bytes", (unsigned long long)file.size);
 		export_puts(o, size);
+		own = words_here(nm, own, &own_len);
+		at = fzn_message_caption_at(own, own_len);
+		if (at < own_len) {
+			export_puts(o, ": ");
+			export_words(o, own + at, own_len - at);
+		}
 		return;
 	}
 #ifdef FZN_STICKERS_ON
@@ -4853,25 +4948,10 @@ int fzn_node_messages_send(fzn_node_messages_t *nm, const uint8_t key[FZN_PUBKEY
 	/* A FILE HELD HERE, as `add message ... attach` sends it (sec 794): the
 	 * reference written here, from the key and length held. */
 	if (attach) {
-		fzn_attachment_t a;
+		const int wrote = file_line_of(nm, root, text, len, line, sizeof(line), &len, why);
 
-		memset(&a, 0, sizeof(a));
-		if (!root || len > FZN_ATTACHMENT_NAME_MAX) {
-			*why = "an attachment's name is 1 to 64 bytes";
-			return -1;
-		}
-		memcpy(a.root, root, sizeof(a.root));
-		memcpy(a.name, text, len);
-		a.name_len = len;
-		if (!nm->file_of || !nm->file_of(nm->file_of_ctx, a.root, a.key, &a.size)) {
-			*why = "no such file is held here";
-			return 0;
-		}
-		if (!fzn_attachment_format(&a, line, sizeof(line), &len)) {
-			*why = "a name an attachment does not carry: 1 to 64 bytes, no separator, "
-			       "control byte, leading dot or edge space";
-			return -1;
-		}
+		if (wrote <= 0)
+			return wrote;
 		text = line;
 	}
 	/* ASKED AGAIN UNDER ITS ID, sec 2027: the line sent already, as `add` says. */

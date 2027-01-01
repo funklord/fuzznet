@@ -25,6 +25,7 @@
 #include "poll_view.h"
 #include "line_styles.h"
 #include "several_lines.h"
+#include "staged_bar.h"
 #include "line_words.h"
 #include "open_way.h"
 #include "conversation_export.h"
@@ -729,10 +730,16 @@ static QByteArray raw_of(const fzn_rpc_inbox_entry_t *l, const about_lines &a)
 
 	if (l->state == FZN_RPC_LINE_UNSENT)
 		return QByteArray();
-	if (const about_lines::edit *e = edit_for(l, a))
-		return e->words;
 	if (!fzn_message_reply_parse(l->text, l->text_len, id, &at))
 		at = 0;
+	if (const about_lines::edit *e = edit_for(l, a)) {
+		/* A FILE SENT STAYS, sec 2290, with the words its edit gives it. */
+		char now[2u * FZN_RPC_PEER_TEXT_MAX + 2u];
+		const size_t n = fzn_message_edited(l->text + at, l->text_len - at, e->words.constData(), (size_t)e->words.size(),
+		                                    now, sizeof now);
+
+		return QByteArray(now, (int)n);
+	}
 	return QByteArray(l->text + at, (int)(l->text_len - at));
 }
 
@@ -853,17 +860,27 @@ static void gather(const QVector<const fzn_rpc_inbox_entry_t *> &oldest_first, a
 		if (poll_word_of(l, a))
 			continue;
 		a->words.insert(id_of(l), l->state == FZN_RPC_LINE_UNSENT ? QObject::tr("This line was taken back.")
-		                                                          : fzn_line_words(l->text, l->text_len, a->hidden));
+		                                                          : fzn_line_brief(l->text, l->text_len, a->hidden));
 	}
 	/* A LINE QUOTED BY A REPLY IS QUOTED AS IT NOW READS. */
 	for (const fzn_rpc_inbox_entry_t *l : oldest_first)
-		if (const about_lines::edit *e = edit_for(l, *a))
-			a->words.insert(id_of(l), fzn_line_words(e->words.constData(), (size_t)e->words.size(), a->hidden));
+		if (edit_for(l, *a)) {
+			const QByteArray now = raw_of(l, *a);
+
+			a->words.insert(id_of(l), fzn_line_brief(now.constData(), (size_t)now.size(), a->hidden));
+		}
+}
+
+/* WHAT A PERSON WROTE OF `raw`: with a file, the words it went with, and else all of it. */
+static QString said_with(const QByteArray &raw)
+{
+	return QString::fromUtf8(fzn_message_caption_at(raw.constData(), (size_t)raw.size()) ? fzn_file_words(raw) : raw);
 }
 
 /* A LINE'S WORDS, a reply's with the start of the line it answers, and the
- * reactions to it after, each with how many gave it. */
-static QString shown_words(const fzn_rpc_inbox_entry_t *l, const about_lines &a)
+ * reactions to it after, each with how many gave it. `*words_at` is where the
+ * words a file came with begin in them (sec 2290), else left as it is. */
+static QString shown_words(const fzn_rpc_inbox_entry_t *l, const about_lines &a, int *words_at)
 {
 	uint8_t id[FZN_MESSAGE_ID_LEN];
 	size_t at = 0;
@@ -879,13 +896,15 @@ static QString shown_words(const fzn_rpc_inbox_entry_t *l, const about_lines &a)
 		said = poll.words();
 	else if (fzn_message_reply_parse(l->text, l->text_len, id, &at)) {
 		const QString to = a.words.value(QByteArray((const char *)id, (int)sizeof id)).simplified();
-		const QString body = edited ? fzn_line_words(edited->words.constData(), (size_t)edited->words.size(), a.hidden)
-		                            : fzn_line_words(l->text + at, l->text_len - at, a.hidden);
+		const QByteArray own = raw_of(l, a);
+		const QString body = fzn_line_words(own.constData(), (size_t)own.size(), a.hidden);
 		said = to.isEmpty() ? QObject::tr("(in reply to a line not shown) %1").arg(body)
 		                    : QObject::tr("(in reply to \"%1\") %2")
 		                              .arg(to.size() > 40 ? to.left(39) + QChar(0x2026) : to, body);
 	} else if (edited) {
-		said = fzn_line_words(edited->words.constData(), (size_t)edited->words.size(), a.hidden);
+		const QByteArray own = raw_of(l, a);
+
+		said = fzn_line_words(own.constData(), (size_t)own.size(), a.hidden);
 	} else if (fzn_fade_said(l->text, l->text_len, l->outgoing, &said)) {
 		/* HOW LONG LINES STAY, sec 2160. */
 	} else if (fzn_person_said(l->text, l->text_len, l->outgoing, &said)) {
@@ -894,6 +913,13 @@ static QString shown_words(const fzn_rpc_inbox_entry_t *l, const about_lines &a)
 		/* A LINE PINNED for everybody, or none any more, sec 2277. */
 	} else {
 		said = fzn_line_words(l->text, l->text_len, a.hidden);
+	}
+	/* COUNTED FROM THE END, where they stand whatever is said before them. */
+	if (l->state != FZN_RPC_LINE_UNSENT) {
+		const QByteArray under = fzn_file_words(raw_of(l, a));
+
+		if (!under.isEmpty())
+			*words_at = (int)(said.size() - fzn_said_lines(under.constData(), (size_t)under.size()).size());
 	}
 	/* CHANGED BY ITS WRITER, sec 1783, and said so. */
 	if (edited)
@@ -1288,8 +1314,12 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 		bar->addWidget(m_reply_cancel);
 	}
 	m_reply_row->hide();
+	m_staged_bar = new fzn_staged_bar(this);
+	connect(m_staged_bar->button(), &QPushButton::clicked, [this]() { unstage(); });
 	connect(m_reply_cancel, &QPushButton::clicked, [this]() { reply_to(QByteArray()); });
 	col->addWidget(m_reply_row);
+	/* WHAT GOES WITH WHAT IS WRITTEN, next to it (sec 2290). */
+	col->addWidget(m_staged_bar);
 	/* THE MEMBERS AN `@` MAY NAME, next to where it is typed. */
 	col->addWidget(m_names);
 	/* A STICKER'S WORDS BEING WRITTEN, said with a way out (sec 1536). */
@@ -1513,13 +1543,13 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 		if (chosen == when)
 			ask_when(m_send_file);
 		else if (chosen == photo)
-			(void)take_photo();
+			(void)photo_for(true);
 		else if (chosen == poll)
 			write_poll();
 		else if (chosen == introduce)
 			write_introduction();
 		else
-			send_file(QString());
+			choose_files();
 	});
 	select_line(-1);
 	m_title->setText(tr("No conversation is open."));
@@ -1651,6 +1681,7 @@ bool fzn_conversation_view::open(const QString &contact)
 	}
 	m_names->done();
 	reply_to(QByteArray());
+	show_staged();
 	/* A GROUP BY ITS NAME, as the list of conversations says it, not by
 	 * its `@` address (fuzzypickles' Android walk, item 11). */
 	m_title->setText(contact.isEmpty() ? tr("No conversation is open.")
@@ -2084,7 +2115,9 @@ QListWidgetItem *fzn_conversation_view::line_item(const fzn_rpc_group_line_t &h,
 	}
 	const bool blocked = about.group && !l->outgoing && m_blocked->hides(l->sender_name, l->sender_name_len)
 	                     && !m_held->unhidden.contains(id_of(l));
-	const QString said = blocked ? fzn_blocked_people::said(true) : shown_words(l, about);
+	int words_at = -1;
+	const QString said = blocked ? fzn_blocked_people::said(true) : shown_words(l, about, &words_at);
+	const QByteArray raw = raw_of(l, about);
 	const bool kept = about.kept.contains(id_of(l));
 	/* KEPT, said after where it has got to, by a word a screen reader reads too. */
 	const qint64 due = l->outgoing ? about.late.value(id_of(l)) : 0;
@@ -2121,8 +2154,12 @@ QListWidgetItem *fzn_conversation_view::line_item(const fzn_rpc_group_line_t &h,
 	item->setData(ROLE_UNSENT, l->state == FZN_RPC_LINE_UNSENT);
 	item->setData(ROLE_REACTED, about.reactions.value(id_of(l)).contains(QByteArray("\001")));
 	item->setData(ROLE_REACTIONS, !about.reactions.value(id_of(l)).isEmpty());
-	item->setData(ROLE_FILE, file_of(l->text, l->text_len));
-	item->setData(ROLE_RAW, raw_of(l, about));
+	/* THE FILE OF AN ANSWER TOO: sent in one, it was the reference it is sent as to everything
+	 * that opens, saves, draws or sends on a file. */
+	size_t own_len = 0;
+	const char *own = fzn_message_own_text(l->text, l->text_len, &own_len);
+	item->setData(ROLE_FILE, file_of(own, own_len));
+	item->setData(ROLE_RAW, raw);
 	fzn_message_poll_t poll;
 	item->setData(ROLE_POLL, l->state != FZN_RPC_LINE_UNSENT && fzn_message_poll_parse(l->text, l->text_len, &poll) != 0);
 	item->setData(ROLE_PERSON, l->state != FZN_RPC_LINE_UNSENT && !fzn_person_introduced(l->text, l->text_len).isEmpty());
@@ -2135,9 +2172,11 @@ QListWidgetItem *fzn_conversation_view::line_item(const fzn_rpc_group_line_t &h,
 	item->setData(ROLE_BODY, l->outgoing || !about.group ? said : QStringLiteral("%1\n%2").arg(writer, said));
 	item->setData(ROLE_META, when_words(now, l->stime) + state);
 	item->setData(ROLE_ROW_SAYS, (int)(item->text().size() - state.size()));
-	if (item->data(ROLE_FILE).toByteArray().isEmpty() && item->data(ROLE_STICKER).toByteArray().isEmpty()) {
-		item->setData(ROLE_ROW_WORDS, (int)(item->text().size() - state.size() - said.size()));
-		item->setData(ROLE_BODY_WORDS, (int)(item->data(ROLE_BODY).toString().size() - said.size()));
+	if (words_at < 0 && item->data(ROLE_FILE).toByteArray().isEmpty() && item->data(ROLE_STICKER).toByteArray().isEmpty())
+		words_at = 0;
+	if (words_at >= 0) {
+		item->setData(ROLE_ROW_WORDS, (int)(item->text().size() - state.size() - said.size()) + words_at);
+		item->setData(ROLE_BODY_WORDS, (int)(item->data(ROLE_BODY).toString().size() - said.size()) + words_at);
 	}
 	return item;
 }
@@ -3076,8 +3115,28 @@ bool fzn_conversation_view::send()
 		refresh();
 		return true;
 	}
-	if (!send_words(m_text->text()))
+	/* A FILE THAT WAITS, its words changed (sec 2290): the same file with these. */
+	const bool file_later = !m_later_id.isEmpty() && !m_change_file.isEmpty();
+	if (file_later) {
+		char out[FZN_MESSAGE_TEXT_MAX + 1u];
+		QByteArray words;
+
+		if (!words_for_file(&words))
+			return false;
+		const size_t n = fzn_message_caption_write(m_change_file.constData(), (size_t)m_change_file.size(), words.constData(),
+		                                           (size_t)words.size(), out, sizeof out);
+		if (!send_as_reply(QByteArray(out, (int)n)))
+			return false;
+	} else if (m_staged_bar->isHidden() ? !send_words(m_text->text()) : !send_staged()) {
 		return false;
+	}
+	line_sent();
+	return true;
+}
+
+/* THE LINE WRITTEN HAS GONE: the box emptied, and all that went with it. */
+void fzn_conversation_view::line_sent()
+{
 	/* THE LINE ENDS THE TYPING at the other end (sec 1785): its box emptied
 	 * says nothing more. */
 	m_typing_on = m_typing_asked = false;
@@ -3091,6 +3150,163 @@ bool fzn_conversation_view::send()
 	suggest_now();
 	later_done();
 	refresh();
+}
+
+/* WHAT IS IN THE BOX AS THE WORDS OF A FILE, whom they name marked: false, said, where they
+ * are too long for one line with a file in it. Cut in two, the second would be a line of its
+ * own under nothing, so the person shortens them. */
+bool fzn_conversation_view::words_for_file(QByteArray *out)
+{
+	QByteArray text = m_text->text().trimmed().toUtf8();
+	const int most = (int)FZN_ATTACHMENT_WORDS_MAX;
+
+	*out = marked(text, most);
+	if (text.isEmpty() || !out->isEmpty())
+		return true;
+	QString shorter = QString::fromUtf8(text);
+	const int all = (int)shorter.size();
+	/* BY BYTES FIRST, which is nothing to count, and then by what the marks take. */
+	while (!shorter.isEmpty() && shorter.toUtf8().size() > most)
+		shorter.chop(qMax(1, (int)(shorter.toUtf8().size() - most) / 4));
+	while (!shorter.isEmpty() && marked(shorter.toUtf8(), most).isEmpty())
+		shorter.chop(1);
+	const int over = all - (int)shorter.size();
+
+	m_notice->say(m_change_file.isEmpty()
+	                      ? tr("That is too long to go with a file, by %n letter(s). Shorten it, or remove the file and send the "
+	                           "words by themselves.",
+	                           nullptr, over)
+	                      : tr("That is too long to go with a file, by %n letter(s).", nullptr, over));
+	return false;
+}
+
+/* THE FILES CHOSEN FOR THIS CONVERSATION, kept beside it as its draft is (sec 2290). */
+QStringList fzn_conversation_view::staged() { return m_staged.value(open_who()); }
+
+QString fzn_conversation_view::staged_said() const { return m_staged_bar->said(); }
+
+/* WHILE THE BOX HOLDS SOMETHING ELSE -- a line being changed, a sticker's words -- what is
+ * written does not go with them, and nothing says it does. */
+void fzn_conversation_view::show_staged()
+{
+	if (!m_staged_bar)
+		return;
+	m_staged_bar->say(m_contact.isEmpty() || !m_edit_of.isEmpty() || !m_later_id.isEmpty() || !m_words_pack.isEmpty()
+	                          ? QStringList()
+	                          : staged());
+}
+
+/* FILES TO GO WITH WHAT IS WRITTEN NEXT, `who` the conversation they were chosen in: another
+ * may be open by the time a dialog or a camera is done. */
+bool fzn_conversation_view::stage_for(const QByteArray &who, const QString &named, const QStringList &paths)
+{
+	QStringList now = m_staged.value(who);
+
+	for (const QString &p : paths)
+		if (!p.isEmpty() && !now.contains(p))
+			now << p;
+	if (who.isEmpty() || now.isEmpty())
+		return false;
+	m_staged.insert(who, now);
+	if (who != open_who()) {
+		m_notice->say(tr("What was chosen for %1 is kept there, and not sent yet.").arg(fzn_conversation_name(named)));
+		return true;
+	}
+	/* AN OFFER TO SEND THE LAST ONE AGAIN is not about these. */
+	m_notice->clear();
+	show_staged();
+	fzn_type_here(m_text);
+	return true;
+}
+
+bool fzn_conversation_view::stage_files(const QStringList &paths)
+{
+	return !m_contact.isEmpty() && stage_for(open_who(), m_contact, paths);
+}
+
+void fzn_conversation_view::unstage()
+{
+	/* WHAT THIS VIEW MADE, a picture pasted, goes with it. */
+	for (const QString &p : m_staged.take(open_who()))
+		let_go(p);
+	show_staged();
+	m_text->setFocus(Qt::OtherFocusReason); /* keyboard-not: put away, not to type */
+}
+
+QStringList fzn_conversation_view::picked_files()
+{
+	return m_pick_files ? m_pick_files() : QFileDialog::getOpenFileNames(this, tr("Send files"));
+}
+
+void fzn_conversation_view::choose_files()
+{
+	/* WHOM IS SETTLED BEFORE THE DIALOG, which may stand open for long. */
+	const QByteArray who = open_who();
+	const QString named = m_contact;
+	const QStringList paths = picked_files();
+
+	(void)stage_for(who, named, paths);
+}
+
+static QString caption_place(const QString &conversation, const QString &path)
+{
+	return conversation + QLatin1Char('\n') + path;
+}
+
+/* WHAT IS STAGED SENT, the words with the first of it: each file is a line, and words
+ * under every one would be said as often as there are files. */
+bool fzn_conversation_view::send_staged()
+{
+	const QStringList files = staged();
+	const QString to = m_contact;
+	QByteArray words;
+
+	if (!words_for_file(&words))
+		return false;
+	/* A DAMAGED PICTURE SAID WHILE THE WORDS ARE STILL IN THE BOX: an offer passed by took
+	 * them with it. */
+	if (files[0] != m_damaged_sent && fzn_picture_file_damaged(files[0])) {
+		const QByteArray who = open_who();
+		const QString first = files[0];
+
+		m_notice->offer(tr("%1 is damaged: part of the picture is missing.").arg(qtkit_picked_name(first)),
+		                tr("Send it anyway"), [this, who, first]() {
+			                if (who != open_who() || staged().value(0) != first)
+				                return;
+			                m_damaged_sent = first;
+			                (void)send();
+		                });
+		return false;
+	}
+	m_staged.remove(open_who());
+	show_staged();
+	mean(to, typing_key(), files);
+	if (!words.isEmpty())
+		m_captions.insert(caption_place(to, files[0]), qMakePair(words, m_text->text().trimmed()));
+	if (working() || !m_to_send.isEmpty() || !m_waiting.isEmpty())
+		for (const QString &f : files)
+			(void)send_after(to, f);
+	else
+		(void)begin_files(to, files);
+	return true;
+}
+
+/* NOT SENT, AND ITS WORDS NOT LOST WITH IT: both where they were before Send, where nothing
+ * has been begun there since. False for a file without words, or with a time of its own, which
+ * is offered again as it is. */
+bool fzn_conversation_view::put_back(const QString &conversation, const QString &path, const QString &why)
+{
+	const QString place = caption_place(conversation, path);
+
+	if (!m_captions.contains(place) || m_due.value(path) || conversation != m_contact
+	    || m_meant.value(path).second != typing_key() || !m_text->text().isEmpty() || !staged().isEmpty()
+	    || !m_edit_of.isEmpty() || !m_later_id.isEmpty() || !m_words_pack.isEmpty() || !QFileInfo::exists(path))
+		return false;
+	m_staged.insert(open_who(), { path });
+	m_text->setText(m_captions.take(place).second);
+	m_drafts->edited();
+	show_staged();
+	m_notice->say(tr("%1 It is here again with what you wrote: send it, or remove it.").arg(why));
 	return true;
 }
 
@@ -3103,7 +3319,16 @@ bool fzn_conversation_view::send_words(const QString &words, bool from_box)
 	/* A LINE OF ONE'S OWN CHANGED, sec 1783: the words as one edit of it. */
 	if (from_box && m_edit_of.size() == (int)FZN_MESSAGE_ID_LEN) {
 		char wrapped[FZN_MESSAGE_TEXT_MAX + 1u];
-		const QByteArray kept = marked(text.trimmed(), (int)(FZN_MESSAGE_TEXT_MAX - FZN_MESSAGE_EDIT_HEAD_LEN));
+		QByteArray kept;
+
+		/* A FILE'S WORDS, sec 2290, which alone go: who reads it keeps the file. None left,
+		 * and its bare reference says so. */
+		if (m_change_file.isEmpty())
+			kept = marked(text.trimmed(), (int)(FZN_MESSAGE_TEXT_MAX - FZN_MESSAGE_EDIT_HEAD_LEN));
+		else if (!words_for_file(&kept))
+			return false;
+		else if (kept.isEmpty())
+			kept = m_change_file;
 		const size_t n = kept.isEmpty() ? 0u
 		                                : fzn_message_edit_write((const uint8_t *)m_edit_of.constData(), kept.constData(),
 		                                                         (size_t)kept.size(), wrapped, sizeof wrapped);
@@ -3253,12 +3478,15 @@ void fzn_conversation_view::later_let_go(bool words)
 	}
 }
 
-void fzn_conversation_view::begin_change(const QString &words)
+/* `words` OF A LINE OF ONE'S OWN in the box, to change; `file` the reference they go with. */
+void fzn_conversation_view::begin_change(const QString &words, const QByteArray &file)
 {
 	if (!m_changing)
 		m_drafts->set_aside();
 	m_changing = true;
+	m_change_file = file;
 	m_text->setText(words);
+	show_staged();
 }
 
 void fzn_conversation_view::end_change(const QString &keep)
@@ -3266,6 +3494,7 @@ void fzn_conversation_view::end_change(const QString &keep)
 	if (!m_changing)
 		return;
 	m_changing = false;
+	m_change_file.clear();
 	m_text->setText(both_drafts(m_drafts->take_back(), keep));
 	if (!keep.isEmpty())
 		m_drafts->edited();
@@ -3285,7 +3514,7 @@ void fzn_conversation_view::change_later(const fzn_later_row &row)
 	if (fzn_message_reply_parse(row.text.constData(), (size_t)row.text.size(), answered, &at))
 		reply_to(QByteArray((const char *)answered, (int)sizeof answered));
 	m_later_id = row.id;
-	begin_change(QString::fromUtf8(row.words()));
+	begin_change(QString::fromUtf8(row.typed()), row.file());
 	send_at(row.due);
 }
 
@@ -3543,6 +3772,22 @@ bool fzn_conversation_view::send_line_to(const QString &conversation, const QByt
 	return true;
 }
 
+/* A ROW'S WORDS WHERE THEIR START ALONE IS SHOWN, sec 2290: a file sent with words by what
+ * it is and them. Any other as the row has it. */
+QString fzn_conversation_view::brief_of(const QListWidgetItem *item) const
+{
+	const QByteArray raw = item->data(ROLE_RAW).toByteArray();
+	const QString body = item->data(ROLE_BODY).toString();
+
+	if (fzn_file_words(raw).isEmpty())
+		return body;
+	const QString said = fzn_line_brief(raw.constData(), (size_t)raw.size(), m_hidden_file_words);
+	/* WHO WROTE IT in a group is a first line of its own. */
+	return m_contact.startsWith(QLatin1Char('@')) && item->data(ROLE_IN).toBool()
+	               ? body.section(QLatin1Char('\n'), 0, 0) + QLatin1Char('\n') + said
+	               : said;
+}
+
 void fzn_conversation_view::reply_to(const QByteArray &id)
 {
 	QString quoted, who;
@@ -3557,7 +3802,7 @@ void fzn_conversation_view::reply_to(const QByteArray &id)
 	for (int i = 0; !m_reply_to.isEmpty() && i < m_lines->count() && quoted.isEmpty(); i++)
 		if (m_lines->item(i)->data(ROLE_ID).toByteArray() == m_reply_to) {
 			const QListWidgetItem *answered = m_lines->item(i);
-			quoted = answered->data(ROLE_BODY).toString();
+			quoted = brief_of(answered);
 			/* WHO WROTE IT: a group's line carries its writer on its first
 			 * line; a contact's is theirs; this user's own, yourself. */
 			if (!answered->data(ROLE_IN).toBool())
@@ -3580,6 +3825,7 @@ void fzn_conversation_view::reply_to(const QByteArray &id)
 	if (!m_reply_to.isEmpty())
 		fzn_type_here(m_text);
 	suggest_now();
+	show_staged();
 }
 
 QByteArray fzn_conversation_view::replying() const { return m_reply_to; }
@@ -3593,8 +3839,11 @@ bool fzn_conversation_view::edit_line(const QByteArray &id)
 
 		if (item->data(ROLE_ID).toByteArray() != id || !may_edit(item))
 			continue;
-		const QString words = QString::fromUtf8(item->data(ROLE_RAW).toByteArray());
-		QString quoted = words.simplified();
+		const QByteArray raw = item->data(ROLE_RAW).toByteArray();
+		const size_t caption = fzn_message_caption_at(raw.constData(), (size_t)raw.size());
+		const QString words = said_with(raw);
+		const QByteArray file = caption ? raw.left((int)caption - (caption < (size_t)raw.size())) : QByteArray();
+		QString quoted = (caption ? fzn_line_brief(raw.constData(), (size_t)raw.size(), m_hidden_file_words) : words).simplified();
 
 		if (!m_words_pack.isEmpty())
 			end_sticker_words();
@@ -3605,7 +3854,7 @@ bool fzn_conversation_view::edit_line(const QByteArray &id)
 		m_edit_was = words;
 		if (quoted.size() > 40)
 			quoted = quoted.left(39) + QChar(0x2026);
-		begin_change(words);
+		begin_change(words, file);
 		m_text->setPlaceholderText(tr("Your line, changed"));
 		if (m_reply_row) {
 			m_reply_said->setText(tr("Changing your line: %1").arg(quoted));
@@ -3627,7 +3876,8 @@ bool fzn_conversation_view::may_edit(const QListWidgetItem *item) const
 	if (!item || item->data(ROLE_ID).toByteArray().size() != (int)FZN_MESSAGE_ID_LEN || item->data(ROLE_IN).toBool()
 	    || item->data(ROLE_UNSENT).toBool() || item->data(ROLE_TAKEN_OUT).toBool() || item->data(ROLE_POLL).toBool()
 	    || item->data(ROLE_PERSON).toBool()
-	    || !item->data(ROLE_FILE).toByteArray().isEmpty()
+	    /* A FILE'S WORDS MAY BE, sec 2290; a voice message's place has none to write. */
+	    || fzn_voice_named(QString::fromUtf8(item->data(ROLE_FILE).toByteArray().mid(72))) >= 0
 	    || !item->data(ROLE_STICKER).toByteArray().isEmpty() || item->data(ROLE_RAW).toByteArray().isEmpty())
 		return false;
 	const qulonglong sent = item->data(ROLE_AT).toULongLong();
@@ -4054,10 +4304,9 @@ QString fzn_conversation_view::line_words(int row) const
 		               ? QString::fromUtf8(raw.mid((int)(poll.question - raw.constData())))
 		               : QString();
 	}
-	/* A FILE AND A STICKER have a reference and no words of their own. */
-	return !item || !item->data(ROLE_FILE).toByteArray().isEmpty() || !item->data(ROLE_STICKER).toByteArray().isEmpty()
-	               ? QString()
-	               : QString::fromUtf8(item->data(ROLE_RAW).toByteArray());
+	/* A FILE has the words it came with, sec 2290, and a sticker a reference and none of its own. */
+	return !item || !item->data(ROLE_STICKER).toByteArray().isEmpty() ? QString()
+	                                                                  : said_with(item->data(ROLE_RAW).toByteArray());
 }
 
 QString fzn_conversation_view::line_link(int row) const
@@ -4144,8 +4393,11 @@ bool fzn_conversation_view::forward(int row, const QString &conversation, const 
 			m_notice->say(tr("Get the file first: it is sent on from here."));
 			return false;
 		}
-		if (fzn_rpc_message_attach(&m_rpc->c, to.constData(), (size_t)to.size(), group ? 1 : 0,
-		                           (const uint8_t *)ref.constData(), name.constData(), (size_t)name.size())
+		/* WITH THE WORDS IT CAME WITH, sec 2290, as a line of words is sent on whole. */
+		const QByteArray words = fzn_file_words(raw);
+		if (fzn_rpc_message_attach_words(&m_rpc->c, to.constData(), (size_t)to.size(), group ? 1 : 0,
+		                                 (const uint8_t *)ref.constData(), name.constData(), (size_t)name.size(),
+		                                 words.constData(), (size_t)words.size(), nullptr)
 		    != FZN_RPC_OK) {
 			m_notice->say(fzn_gui_by_name(failed_words(m_rpc), key, fzn_conversation_name(conversation)));
 			return false;
@@ -4979,7 +5231,7 @@ void fzn_conversation_view::pin_now()
 		at = 0;
 	/* NO WORDS of somebody blocked come, sec 2297, nor is it told apart from one not come yet. */
 	m_pin->show_pin(QByteArray((const char *)p.id, (int)sizeof p.id),
-	                p.text_len                  ? fzn_line_words(p.text + at, p.text_len - at, m_hidden_file_words)
+	                p.text_len                  ? fzn_line_brief(p.text + at, p.text_len - at, m_hidden_file_words)
 	                : m_blocked->rows().isEmpty() ? tr("a line whose words have not come yet")
 	                                              : tr("a line not shown here"));
 	memset(&p, 0, sizeof p);
@@ -5130,7 +5382,7 @@ bool fzn_conversation_view::show_people(int row, const QByteArray &id)
 {
 	const QByteArray who = open_who();
 	const uint32_t now = m_now ? m_now : (uint32_t)time(NULL);
-	const QString words = m_lines->item(row)->data(ROLE_BODY).toString().simplified();
+	const QString words = brief_of(m_lines->item(row)).simplified();
 	fzn_rpc_line_people_t p;
 
 	if (fzn_rpc_line_people(&m_rpc->c, who.constData(), (size_t)who.size(), (const uint8_t *)id.constData(), &p)
@@ -5416,6 +5668,8 @@ void fzn_conversation_view::mean(const QString &conversation, const QByteArray &
 	for (const QString &p : paths) {
 		m_meant.insert(p, qMakePair(conversation, key));
 		m_due.insert(p, later ? m_later_at++ : 0);
+		/* CHOSEN ANEW, without the words of a time before that it did not go. */
+		m_captions.remove(caption_place(conversation, p));
 	}
 	if (later && m_later_id.isEmpty())
 		later_let_go(false);
@@ -5431,7 +5685,7 @@ bool fzn_conversation_view::send_file_to(QString conversation, const QString &pa
 	if (path.isEmpty()) {
 		/* WHOM IS SETTLED BEFORE THE DIALOG, which may stand open for long. */
 		const QByteArray key = whose(conversation);
-		QStringList paths = m_pick_files ? m_pick_files() : QFileDialog::getOpenFileNames(this, tr("Send files"));
+		QStringList paths = picked_files();
 
 		paths.removeAll(QString());
 		mean(conversation, key, paths);
@@ -5479,7 +5733,7 @@ bool fzn_conversation_view::send_one_file(const QString &conversation, const QSt
 	 * provider names it. */
 	struct send {
 		QString conversation, from;
-		QByteArray to, key, name, reply_to;
+		QByteArray to, key, name, reply_to, words;
 		bool group = false, batch = false; /* one of several, sec 2036 */
 		qint64 due = 0; /* when it goes, 0 at once, sec 2186 */
 		std::unique_ptr<fzn_file_add_steps> taking;
@@ -5488,6 +5742,7 @@ bool fzn_conversation_view::send_one_file(const QString &conversation, const QSt
 	st->conversation = conversation;
 	st->from = from;
 	st->batch = m_from_batch;
+	st->words = m_captions.value(caption_place(conversation, from)).first;
 	st->group = conversation.startsWith(QLatin1Char('@'));
 	/* BY THEIR KEY, asked for once the file is taken in, which may be minutes. */
 	const QPair<QString, QByteArray> meant = m_meant.value(from);
@@ -5521,13 +5776,11 @@ bool fzn_conversation_view::send_one_file(const QString &conversation, const QSt
 		        const fzn_rpc_blob_add_resp_t &stored = st->taking->added();
 		        const bool replying = !st->reply_to.isEmpty();
 		        fzn_rpc_send_later(&m_rpc->c, (uint64_t)st->due);
-		        const int rc = replying ? fzn_rpc_message_attach_reply(&m_rpc->c, st->to.constData(), (size_t)st->to.size(),
-		                                                     st->group ? 1 : 0, stored.root, st->name.constData(),
-		                                                     (size_t)st->name.size(),
-		                                                     (const uint8_t *)st->reply_to.constData())
-		                      : fzn_rpc_message_attach(&m_rpc->c, st->to.constData(), (size_t)st->to.size(),
-		                                               st->group ? 1 : 0, stored.root, st->name.constData(),
-		                                               (size_t)st->name.size());
+		        const int rc = fzn_rpc_message_attach_words(&m_rpc->c, st->to.constData(), (size_t)st->to.size(),
+		                                                    st->group ? 1 : 0, stored.root, st->name.constData(),
+		                                                    (size_t)st->name.size(), st->words.constData(),
+		                                                    (size_t)st->words.size(),
+		                                                    replying ? (const uint8_t *)st->reply_to.constData() : nullptr);
 		        fzn_rpc_send_later(&m_rpc->c, 0);
 		        if (rc != FZN_RPC_OK) {
 			        sent_one(st->conversation, st->from, QString::fromUtf8(st->name),
@@ -5558,7 +5811,9 @@ bool fzn_conversation_view::send_one_file(const QString &conversation, const QSt
 		        /* WHAT THIS VIEW MADE, stopped, is not lost with the stop
 		         * (sec 2036): offered again, as a failed one is. */
 		        const QString stopped = tr("Stopped sending %1.").arg(QString::fromUtf8(st->name));
-		        if (m_kept.contains(st->from))
+		        if (put_back(st->conversation, st->from, stopped))
+			        return;
+		        if (m_kept.contains(st->from) || !st->words.isEmpty())
 			        offer_again(st->conversation, stopped, { st->from });
 		        else
 			        m_notice->say(stopped);
@@ -5784,15 +6039,8 @@ bool fzn_conversation_view::offer_dropped(const QMimeData *what)
 
 	if (m_contact.isEmpty() || (files.isEmpty() && !picture_in(what)))
 		return false;
-	if (working()) {
-		m_notice->say(tr("A file is being sent; wait for it, or stop it."));
-		return true;
-	}
 	if (files.isEmpty()) {
 		const QImage img = qvariant_cast<QImage>(what->imageData());
-		/* ONE PASTED AND NEVER SENT -- its offer passed by -- let go as
-		 * the next is pasted, as before; one tried is kept (sec 2036). */
-		let_go(m_paste_offered);
 		const QString path = keep_file(QStringLiteral("picture-%1.png")
 		                                       .arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"))));
 		if (img.isNull() || path.isEmpty() || !img.save(path, "PNG")) {
@@ -5800,19 +6048,9 @@ bool fzn_conversation_view::offer_dropped(const QMimeData *what)
 			m_notice->say(tr("The picture pasted could not be read."));
 			return true;
 		}
-		m_paste_offered = path;
 		files << path;
 	}
-	const QString to = m_contact;
-	mean(to, typing_key(), files);
-	const QString what_is = files.size() == 1 ? tr("%1, %2").arg(QFileInfo(files[0]).fileName(),
-	                                                             fzn_size_words((uint64_t)QFileInfo(files[0]).size()))
-	                                          : tr("%n files", nullptr, (int)files.size());
-	m_notice->offer(tr("Send %1 to %2?").arg(what_is, to), tr("Send"), [this, files, to]() {
-		m_paste_offered.clear();
-		begin_batch(to, files);
-	});
-	return true;
+	return stage_files(files);
 }
 
 /* ONE AFTER ANOTHER: the next once the one before has gone, and none after one
@@ -5877,12 +6115,13 @@ void fzn_conversation_view::sent_one(const QString &conversation, const QString 
 		let_go(from);
 		m_meant.remove(from);
 		m_due.remove(from);
+		m_captions.remove(caption_place(conversation, from));
 	}
 	if (!batch) {
 		if (why.isEmpty())
 			m_notice->say_briefly(said);
-		else
-			offer_again(conversation, tr("%1 could not be sent: %2").arg(name, why), { from });
+		else if (const QString text = tr("%1 could not be sent: %2").arg(name, why); !put_back(conversation, from, text))
+			offer_again(conversation, text, { from });
 		return;
 	}
 	if (why.isEmpty())
@@ -6400,16 +6639,24 @@ void fzn_conversation_view::on_take_photo(std::function<void(std::function<void(
 /* THE HOST'S CAMERA, and what it took sent as a file is (sec 1773: smaller,
  * upright, without where it was taken) to the conversation open when it
  * was asked -- the person may have gone on to another meanwhile. */
-bool fzn_conversation_view::take_photo()
+bool fzn_conversation_view::take_photo() { return photo_for(false); }
+
+/* ONE TAKEN FROM THE MENU is staged, for words to go with it (sec 2290). */
+bool fzn_conversation_view::photo_for(bool stage)
 {
 	if (!m_take_photo || m_contact.isEmpty())
 		return false;
 	const QString to = m_contact;
 	const QByteArray key = typing_key();
 	QPointer<fzn_conversation_view> self(this);
-	m_take_photo([self, to, key](const QString &path) {
+	const QByteArray who = open_who();
+	m_take_photo([self, to, key, who, stage](const QString &path) {
 		if (!self || path.isEmpty())
 			return;
+		if (stage) {
+			(void)self->stage_for(who, to, { path });
+			return;
+		}
 		self->mean(to, key, { path });
 		(void)self->send_after(to, path);
 	});
@@ -6737,15 +6984,25 @@ void fzn_conversation_view::say_picture(QListWidgetItem *item, const QString &wo
 {
 	if (words.isEmpty() || item->data(ROLE_PICTURE_SAID).isValid())
 		return;
+	/* OF THE PICTURE, so before the words it came with, which stand under it (sec 2290). */
 	const QString body = item->data(ROLE_BODY).toString();
-	const QString said = tr("%1. %2").arg(body, words);
+	const QVariant body_words = item->data(ROLE_BODY_WORDS), row_words = item->data(ROLE_ROW_WORDS);
+	const int under = body_words.isValid() ? (int)(body_words.toInt() - (qsizetype)strlen(FZN_FILE_WORDS_UNDER)) : (int)body.size();
+	const QString said = tr("%1. %2").arg(body.left(under), words) + body.mid(under);
+	const int more = (int)(said.size() - body.size());
 	QString text = item->text();
 	const qsizetype at = text.indexOf(body);
 
 	item->setData(ROLE_PICTURE_SAID, words);
 	item->setData(ROLE_BODY, said);
-	if (at >= 0)
-		item->setText(text.replace(at, body.size(), said));
+	if (body_words.isValid())
+		item->setData(ROLE_BODY_WORDS, body_words.toInt() + more);
+	if (at < 0)
+		return;
+	if (row_words.isValid())
+		item->setData(ROLE_ROW_WORDS, row_words.toInt() + more);
+	item->setData(ROLE_ROW_SAYS, item->data(ROLE_ROW_SAYS).toInt() + more);
+	item->setText(text.replace(at, body.size(), said));
 }
 
 void fzn_conversation_view::ask_sticker_words(const QByteArray &pack, quint64 id, int limit, const QString &what)
@@ -6766,6 +7023,7 @@ void fzn_conversation_view::ask_sticker_words(const QByteArray &pack, quint64 id
 	m_text->setPlaceholderText(tr("Its words, up to %1").arg(fzn_count_words(limit, "character", "characters")));
 	m_words_said->setText(what.isEmpty() ? tr("Words for the sticker") : tr("Words for %1").arg(what));
 	m_words_row->show();
+	show_staged();
 	fzn_type_here(m_text);
 }
 
@@ -6911,6 +7169,7 @@ void fzn_conversation_view::apply_touch()
 	m_meet_ask->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	m_later->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	m_later_when->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
+	m_staged_bar->button()->setMinimumHeight(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	m_named->setMinimumHeight(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	m_names->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	/* A FINGER ON SEND LEAVES THE LINE ITS FOCUS, sec 1751: taking it shut

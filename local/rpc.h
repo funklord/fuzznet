@@ -3049,6 +3049,14 @@ int fzn_rpc_message_attach(fzn_rpc_t *c, const char *to, size_t to_len, int is_g
 int fzn_rpc_message_attach_reply(fzn_rpc_t *c, const char *to, size_t to_len, int is_group,
                                   const uint8_t root[32], const char *name, size_t name_len,
                                   const uint8_t answers[16]);
+/* The same, WITH WORDS, sec 2290: what is said with the file, in the one line with it, at most
+ * FZN_ATTACHMENT_WORDS_MAX bytes -- refused past that, nothing asked. Whom a group's words name
+ * is marked in them first (`fzn_rpc_names_mark`), as in a line of words alone. `words_len` 0 for
+ * none; `answers` NULL, or the line it replies to. A host of before refuses the words, sending
+ * nothing. */
+int fzn_rpc_message_attach_words(fzn_rpc_t *c, const char *to, size_t to_len, int is_group, const uint8_t root[32],
+                                 const char *name, size_t name_len, const char *words, size_t words_len,
+                                 const uint8_t *answers);
 /* The PACK a node reads a referenced pack by: its whole file reference as
  * 144 hex, root then key then length big-endian. */
 void fzn_rpc_sticker_pack_word(const fzn_sticker_ref_t *ref, uint64_t length, char out[145]);

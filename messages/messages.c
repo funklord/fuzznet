@@ -9399,7 +9399,8 @@ int fzn_messages_line_now(const fzn_messages_t *m, const uint8_t contact[FZN_PUB
 	static uint8_t buf[STORED_MAX];
 	uint8_t named[FZN_MESSAGE_ID_LEN], shared[FZN_MESSAGE_ID_LEN], answered[FZN_MESSAGE_ID_LEN];
 	uint64_t place = 0, i, n, until, from;
-	size_t at = 0, head = 0;
+	static char now[FZN_MESSAGE_TEXT_MAX + 1u];
+	size_t at = 0, head = 0, n_now;
 	int has_shared = 0;
 	stored_t s;
 	entry_t e;
@@ -9432,11 +9433,14 @@ int fzn_messages_line_now(const fzn_messages_t *m, const uint8_t contact[FZN_PUB
 		if (!s.opened || !fzn_message_edit_parse((const char *)s.text, s.text_len, named, &at)
 		    || (memcmp(named, own, FZN_MESSAGE_ID_LEN) != 0
 		        && (!has_shared || memcmp(named, shared, FZN_MESSAGE_ID_LEN) != 0))
-		    || (same && !same(ctx, contact, own, e.id)) || head + s.text_len - at > FZN_MESSAGE_TEXT_MAX
-		    || not_theirs(m, &s))
+		    || (same && !same(ctx, contact, own, e.id)) || not_theirs(m, &s))
 			continue;
-		memcpy(text + head, s.text + at, s.text_len - at);
-		*len = head + s.text_len - at;
+		/* A FILE SENT STAYS, sec 2290, and what came with it is the edit's. */
+		n_now = fzn_message_edited(text + head, *len - head, (const char *)s.text + at, s.text_len - at, now, sizeof(now));
+		if (!n_now || head + n_now > FZN_MESSAGE_TEXT_MAX)
+			continue;
+		memcpy(text + head, now, n_now);
+		*len = head + n_now;
 	}
 	return 1;
 }

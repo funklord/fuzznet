@@ -474,6 +474,10 @@ static size_t node(void *ctx, const char *asked_line, char *reply, size_t cap)
 		typing_choice[0] = '\0';
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
+	/* BOB'S NEWEST A FILE WITH WORDS, sec 2290. */
+	if (!strcmp(line, "list message newest") && about_line >= 20)
+		return (size_t)snprintf(reply, cap, "ok 1 0 1 " BOB ",1700005800000,in,-,file,%s%%0aus%%20at%%1b%%20the%%0alake \n",
+		                        about_line == 20 ? "lake.jpg" : about_line == 21 ? "lake.webm" : "plan.pdf");
 	/* BOB'S NEWEST A REACTION, OR A REPLY (sec 1282). */
 	if (!strcmp(line, "list message newest") && about_line)
 		return (size_t)snprintf(reply, cap,
@@ -635,6 +639,16 @@ int main(int argc, char **argv)
 			about_line = 12 + i;
 			CHECK(v.refresh() && v.shown().value(1) == QStringLiteral("  bob -- %1 -- 23:50 (2 unread)").arg(SAID[i]),
 			      qPrintable("of a poll or somebody introduced, a conversation's newest, was said: " + v.shown().value(1)));
+		}
+	}
+	/* A FILE WITH WORDS, sec 2290: what it is, and them, on the one row. */
+	{
+		static const char *const SAID[] = { "a photo", "a video", "a file, plan.pdf" };
+
+		for (int i = 0; i < 3; i++) {
+			about_line = 20 + i;
+			CHECK(v.refresh() && v.shown().value(1) == QStringLiteral("  bob -- %1: us at^[ the lake -- 23:50 (2 unread)").arg(SAID[i]),
+			      qPrintable("a file's words are not in the list, or not as words: " + v.shown().value(1)));
 		}
 	}
 	/* A FILE NOT TO BE HAD, sec 2089 (fuzzypickles, taking 4cd065f7): its

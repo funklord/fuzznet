@@ -752,8 +752,9 @@ static const char *const usage_pieces[] = {
 	      "  link-status                                (what each address has cost to\n"
 	      "                reach: measured latency, how many probes were answered, what\n"
 	      "                the far end declared, and the budget spent against it)\n"
-	      "  file-send (--to NAME | --to-group NAME) --file PATH [--whole]\n"
-	      "                (send a file to one peer or a group: stored private,\n"
+	      "  file-send (--to NAME | --to-group NAME) --file PATH [--text WORDS] [--whole]\n"
+	      "                (send a file to one peer or a group, with words or without:\n"
+	      "                 stored private,\n"
 	      "                 named in an ordinary message, granted to whoever receives it;\n"
 	      "                 where it was taken left out, and a photograph past 2560\n"
 	      "                 pixels drawn smaller unless --whole)\n"
@@ -2770,7 +2771,9 @@ static void sent_said(const char *sent) {
 /* To a peer by --to, or to a group by --to-group (the word notes-share and
  * blob-share use), as the window sends one to either: the node grants the
  * file to whoever the line goes to. */
-static int do_file_send(const char *to, const char *group, const char *path, int whole) {
+static int names_marked(const char *group, const char *words, char *out, size_t cap, size_t *n);
+
+static int do_file_send(const char *to, const char *group, const char *path, const char *text, int whole) {
 	if (!to == !group || !path) {
 		say("file-send requires --to NAME or --to-group NAME, and --file PATH\n");
 		return 2;
@@ -2779,6 +2782,16 @@ static int do_file_send(const char *to, const char *group, const char *path, int
 	if (is_group) to = group;
 	if (!length_in(path, 1, FZN_RPC_BLOB_PATH_MAX)) {
 		say("path is empty or too long\n");
+		return 1;
+	}
+	/* WITH WORDS, sec 2290, whom they name marked as in any line: too long for a file said
+	 * before anything is stored. */
+	char words[FZN_RPC_PEER_TEXT_MAX + 1] = "";
+	size_t words_len = 0;
+	if (text && length_in(text, 1, FZN_RPC_PEER_TEXT_MAX) && names_marked(group, text, words, sizeof words, &words_len)) return 1;
+	if (text && *text && (!words_len || words_len > FZN_ATTACHMENT_WORDS_MAX)) {
+		say("a file goes with at most %u bytes of words, and those are %zu%s: nothing was sent\n", FZN_ATTACHMENT_WORDS_MAX,
+		    words_len ? words_len : strlen(text), words_len > strlen(text) ? " with whom they name" : "");
 		return 1;
 	}
 	/* THE FILE ITSELF, said as what is wrong with it before the node is
@@ -2842,9 +2855,9 @@ static int do_file_send(const char *to, const char *group, const char *path, int
 
 	/* Checked as a reference would be, though the node writes the one that
 	 * goes out: a name no reference can carry is the sender's to fix. */
-	char text[FZN_ATTACHMENT_REF_MAX + 1];
-	size_t text_len = 0;
-	if (!fzn_attachment_format(&ref, text, sizeof(text), &text_len)) {
+	char checked[FZN_ATTACHMENT_REF_MAX + 1];
+	size_t checked_len = 0;
+	if (!fzn_attachment_format(&ref, checked, sizeof(checked), &checked_len)) {
 		say("\"%s\" is not a name a reference can carry -- no separators, no "
 		                 "leading dot, no control characters\n",
 		        base);
@@ -2853,12 +2866,13 @@ static int do_file_send(const char *to, const char *group, const char *path, int
 
 	/* THE NODE WRITES THE REFERENCE AND GRANTS THE FILE to the conversation
 	 * as the line goes out (sec 794). */
-	const int rc = fzn_rpc_message_attach(&g_call, to, strlen(to), is_group, added.root, ref.name, ref.name_len);
+	const int rc = fzn_rpc_message_attach_words(&g_call, to, strlen(to), is_group, added.root, ref.name, ref.name_len, words,
+	                                            words_len, NULL);
 	if (rc != FZN_RPC_OK) return call_failed(rc);
 	cli_safe_t n;
 	if (g_call.later_ms) sent_said("");
-	printf("%s %s (%llu bytes) to %s%s%s%s%s\n", g_call.later_ms ? "it is" : "sent", cli_safe(ref.name, &n), (unsigned long long)ref.size,
-	       is_group ? "the group " : "", to, clean[0] ? ", without where it was taken" : "",
+	printf("%s %s (%llu bytes) to %s%s%s%s%s%s\n", g_call.later_ms ? "it is" : "sent", cli_safe(ref.name, &n), (unsigned long long)ref.size,
+	       is_group ? "the group " : "", to, words_len ? ", with your words" : "", clean[0] ? ", without where it was taken" : "",
 	       unhidden ? ", its name without what hid how it ends" : "", shortened ? ", its name shortened to fit" : "");
 	return 0;
 }
@@ -5715,6 +5729,8 @@ static int do_message_keep(const char *cmd, const cli_opts_t *o) {
 	return 0;
 }
 
+/* A LINE'S WORDS, and what is said of it besides: a file's name, size and reference. */
+#define CLI_SHOWN_MAX (FZN_RPC_PEER_TEXT_MAX + 384)
 static const char *line_shown(const char *text, char *out, size_t cap);
 
 /* THE LINES KEPT (fuzznet sec 2185), last kept first. */
@@ -5729,7 +5745,7 @@ static int do_message_kept(void) {
 	for (size_t i = 0; i < count; i++) {
 		const fzn_rpc_kept_line_t *k = &rows[i];
 		static fzn_rpc_inbox_entry_t e;
-		char safe[2 * (FZN_RPC_PEER_TEXT_MAX + 128) + 1], shown[FZN_RPC_PEER_TEXT_MAX + 128];
+		char safe[2 * (CLI_SHOWN_MAX) + 1], shown[CLI_SHOWN_MAX];
 		char where[2 * 64 + 1], name[4 * sizeof k->name], sender[4 * sizeof k->sender];
 		print_hex(k->id, sizeof k->id);
 		printf(" ");
@@ -5835,7 +5851,7 @@ static int do_message_pin_line(const cli_opts_t *o) {
 		printf("no line is pinned\n");
 		return 0;
 	}
-	char shown[FZN_RPC_PEER_TEXT_MAX + 128], safe[2 * sizeof shown];
+	char shown[CLI_SHOWN_MAX], safe[2 * sizeof shown];
 	print_hex(p.id, sizeof p.id);
 	line_shown(p.text, shown, sizeof shown);
 	printf(" %s: %s\n", p.outgoing ? "yours" : "theirs",
@@ -6203,7 +6219,7 @@ static const char *line_shown(const char *text, char *out, size_t cap) {
 	uint8_t id[FZN_MESSAGE_ID_LEN];
 	char hex[2 * FZN_MESSAGE_ID_LEN + 1];
 	size_t at = 0, mark = 0;
-	char said[FZN_ATTACHMENT_REF_MAX + 64], size[32];
+	char said[CLI_SHOWN_MAX - 64], size[32];
 	fzn_attachment_t a;
 	const char *rest = NULL;
 	const char *head = NULL;
@@ -6261,8 +6277,11 @@ static const char *line_shown(const char *text, char *out, size_t cap) {
 	memset(&a, 0, sizeof a);
 	if (fzn_attachment_parse(rest, strlen(rest), &a)) {
 		const char *space = strchr(rest, ' ');
-		snprintf(said, sizeof said, "file %s (%s): %.*s", a.name, size_words(a.size, size, sizeof size),
-		         (int)(space ? (size_t)(space - rest) : strlen(rest)), rest);
+		const size_t words_at = fzn_message_caption_at(rest, strlen(rest));
+		/* ITS WORDS LAST, sec 2290, past the one word the reference is: nobody's words can
+		 * pass for what stands before them. */
+		snprintf(said, sizeof said, "file %s (%s): %.*s%s%s", a.name, size_words(a.size, size, sizeof size),
+		         (int)(space ? (size_t)(space - rest) : strlen(rest)), rest, rest[words_at] ? " -- " : "", rest + words_at);
 		rest = said;
 	}
 	if (!head) {
@@ -6298,7 +6317,7 @@ static int do_group_lines(const cli_opts_t *o) {
 	for (size_t i = 0; i < count; i++) {
 		const fzn_rpc_inbox_entry_t *e = &lines[i].line;
 		names_said(&names, o->group, &lines[i].line);
-		char safe[2 * (FZN_RPC_PEER_TEXT_MAX + 128) + 1], shown[FZN_RPC_PEER_TEXT_MAX + 128];
+		char safe[2 * (CLI_SHOWN_MAX) + 1], shown[CLI_SHOWN_MAX];
 		line_shown(e->text, shown, sizeof shown);
 		print_hex(e->commitment, sizeof e->commitment);
 		printf(" %s%s: %s", e->outgoing ? "-> " : "<- ", e->outgoing ? "you" : e->sender_name,
@@ -6367,7 +6386,7 @@ static int do_inbox(const cli_opts_t *o) {
 		 * so a control character in it would reach this plain terminal
 		 * live (fuzzypickles sec 28's display side); render it caret-safe. The name
 		 * is an allowlist identifier and needs no escaping. */
-		char safe[2 * (FZN_RPC_PEER_TEXT_MAX + 128) + 1], shown[FZN_RPC_PEER_TEXT_MAX + 128];
+		char safe[2 * (CLI_SHOWN_MAX) + 1], shown[CLI_SHOWN_MAX];
 		line_shown(e->text, shown, sizeof shown);
 		fzn_rpc_tty_escape(shown, strlen(shown), safe, sizeof safe);
 		if (e->sender_name_len > 0) {
@@ -10413,7 +10432,7 @@ static int do_message_later(void) {
 	if (!count) printf("(nothing waits)\n");
 	for (size_t i = 0; i < count; i++) {
 		const fzn_rpc_later_line_t *k = &rows[i];
-		char safe[2 * (FZN_RPC_PEER_TEXT_MAX + 128) + 1], shown[FZN_RPC_PEER_TEXT_MAX + 128], name[4 * sizeof k->name + 65],
+		char safe[2 * (CLI_SHOWN_MAX) + 1], shown[CLI_SHOWN_MAX], name[4 * sizeof k->name + 65],
 		    when[64];
 		print_hex(k->id, sizeof k->id);
 		if (k->name_len) fzn_rpc_tty_escape(k->name, k->name_len, name, sizeof name);
@@ -10459,12 +10478,14 @@ static int do_message_later_do(const char *cmd, const cli_opts_t *o) {
 		uint8_t answers[FZN_MESSAGE_ID_LEN];
 		size_t words_len = strlen(o->text), own_len = 0, at_own = 0;
 		const char *own = fzn_message_own_text(one.text, one.text_len, &own_len);
-		/* AN ANSWER ANSWERS STILL, and a file or a sticker is not made words of. */
+		/* AN ANSWER ANSWERS STILL, a file keeps its place and has its words changed (sec
+		 * 2290), and a sticker is not made words of. */
+		const int file = one.readable && fzn_message_caption_at(own, own_len) != 0;
 		const int reply = fzn_message_reply_parse(one.text, one.text_len, answers, &at_own);
-		const int plain = one.readable && !(own_len >= 4u && memcmp(own, "fzn:", 4u) == 0);
+		const int plain = file || (one.readable && !(own_len >= 4u && memcmp(own, "fzn:", 4u) == 0));
 		free(rows);
 		if (!plain) {
-			say("that line is a file or a sticker, or its words have not come to this device: message-later-withdraw it and "
+			say("that line is a sticker, or its words have not come to this device: message-later-withdraw it and "
 			    "send another\n");
 			return 1;
 		}
@@ -10474,6 +10495,14 @@ static int do_message_later_do(const char *cmd, const cli_opts_t *o) {
 		}
 		memcpy(words, o->text, words_len);
 		if (one.group && one.name_len && names_marked(one.name, o->text, words, sizeof words, &words_len)) return 1;
+		if (file) {
+			if (words_len > FZN_ATTACHMENT_WORDS_MAX
+			    || !(words_len = fzn_message_edited(own, own_len, words, words_len, line, sizeof line))) {
+				say("a file goes with at most %u bytes of words\n", FZN_ATTACHMENT_WORDS_MAX);
+				return 1;
+			}
+			memcpy(words, line, words_len);
+		}
 		if (reply) {
 			const size_t n = fzn_message_reply_write(answers, words, words_len, line, sizeof line);
 			if (!n) {
@@ -11696,7 +11725,7 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "message-vote") == 0 || strcmp(cmd, "message-votes") == 0 || strcmp(cmd, "message-poll-end") == 0)
 		return do_message_vote(cmd, o);
 	if (strcmp(cmd, "delivery") == 0) return do_delivery();
-	if (strcmp(cmd, "file-send") == 0) return !later_wanted(o) ? 2 : do_file_send(o->to, o->to_group, o->file, o->whole);
+	if (strcmp(cmd, "file-send") == 0) return !later_wanted(o) ? 2 : do_file_send(o->to, o->to_group, o->file, o->text, o->whole);
 	if (strcmp(cmd, "file-save") == 0) return do_file_save(o->ref, o->out);
 	if (strcmp(cmd, "sticker-add") == 0) return do_sticker_add(o->file);
 	if (strcmp(cmd, "sticker-import") == 0) {

@@ -573,8 +573,8 @@ SABOTAGES = [
 	(
 		'later-a-reference-as-words',
 		'gui/later_lines.h',
-		'\t\treturn readable && !fzn_attachment_parse(own.constData(), (size_t)own.size(), &file)\n',
-		'\t\treturn readable; (void)(true\n',
+		'\t\treturn file().isEmpty() ? own : fzn_file_words(own);\n',
+		'\t\treturn own;\n',
 		"a waiting file's reference is put in the box as words; conversation_view_test -- sec 2186",
 	),
 	(
@@ -1672,8 +1672,8 @@ SABOTAGES = [
 	(
 		"conversation-hidden-file-raw",
 		"gui/line_words.h",
-		"\tif (fzn_hidden_file_said(text, len, hidden, &out))\n\t\treturn out;\n",
-		"",
+		"\t\treturn fzn_hidden_file_said(text, len, hidden, out);\n",
+		"\t\treturn false;\n",
 		"a file refused for a name that hides shows as its raw reference in the conversation; conversation_view_test -- sec 2089",
 	),
 	(
@@ -6667,8 +6667,8 @@ SABOTAGES = [
 	(
 		"conversation-forward-with-its-question",
 		"gui/conversation_view.cpp",
-		"\tif (!fzn_message_reply_parse(l->text, l->text_len, id, &at))\n\t\tat = 0;\n\treturn QByteArray(",
-		"\tif (fzn_message_reply_parse(l->text, l->text_len, id, &at))\n\t\tat = 0;\n\treturn QByteArray(",
+		"\tif (!fzn_message_reply_parse(l->text, l->text_len, id, &at))\n\t\tat = 0;\n\tif (const about_lines::edit *e",
+		"\tif (fzn_message_reply_parse(l->text, l->text_len, id, &at))\n\t\tat = 0;\n\tif (const about_lines::edit *e",
 		"a line sent on points at one its reader never had -- sec 1765",
 	),
 	(
@@ -7066,8 +7066,8 @@ SABOTAGES = [
 	(
 		"conversation-drop-sent-unasked",
 		"gui/conversation_view.cpp",
-		"\tm_notice->offer(tr(\"Send %1 to %2?\").arg(what_is, to), tr(\"Send\"), [this, files, to]() {\n\t\tm_paste_offered.clear();\n\t\tbegin_batch(to, files);\n\t});\n",
-		"\tm_paste_offered.clear();\n\tbegin_batch(to, files);\n",
+		"\treturn stage_files(files);\n",
+		"\tbegin_batch(m_contact, files);\n\treturn true;\n",
 		"a file let go over the window by mistake is sent -- sec 1774",
 	),
 	(
@@ -31015,8 +31015,8 @@ SABOTAGES = [
 	(
 		"conversation-view-file-shown-as-reference",
 		"gui/line_words.h",
-		"\tif (fzn_attachment_parse(text, len, &file)) {\n",
-		"\tif (0 && fzn_attachment_parse(text, len, &file)) {\n",
+		"\tif (!fzn_attachment_parse(text, len, &file))\n",
+		"\tif (1 || !fzn_attachment_parse(text, len, &file))\n",
 		"a file sent in a line is shown as the reference it rides in -- sec 1129",
 	),
 	(
@@ -31848,8 +31848,8 @@ SABOTAGES = [
 	(
 		"message-file-absolute",
 		"node/messages.c",
-		"\t\t    || rest[0] != '/')\n",
-		"\t\t    || 0)\n",
+		" || path[0] != '/')\n",
+		")\n",
 		"a message's file is read in the daemon's working directory, which no client sees -- sec 651",
 	),
 	(
@@ -37084,8 +37084,8 @@ SABOTAGES = [
 	(
 		'gui-style-a-files-name',
 		'gui/conversation_view.cpp',
-		'\tif (item->data(ROLE_FILE).toByteArray().isEmpty() && item->data(ROLE_STICKER).toByteArray().isEmpty()) {',
-		'\tif (1) {',
+		'\tif (words_at < 0 && item->data(ROLE_FILE).toByteArray().isEmpty() && item->data(ROLE_STICKER).toByteArray().isEmpty())',
+		'\tif (words_at < 0)',
 		"a file's name is read for emphasis; conversation_view_test -- sec 2273",
 	),
 	(
@@ -38060,6 +38060,125 @@ SABOTAGES = [
 		"\t\tif (k < n)\n\t\t\tcontinue;\n\t\tw.rows[n]",
 		"\t\tw.rows[n]",
 		"a stream 600 hosts keep is asked after 600 times for each contact gone: streams_test -- sec 2289",
+	),
+	(
+		"caption-read-as-a-name",
+		"messages/attachment.c",
+		"\tif (!line_end)\n\t\treturn len;\n",
+		"\treturn len;\n",
+		"a file with words is no file to whoever reads it, but its raw reference; attachment_test -- sec 2290",
+	),
+	(
+		"caption-of-nothing",
+		"messages/attachment.c",
+		"(size_t)(line_end - text) + 1u < len ? (size_t)(line_end - text) : 0u;",
+		"(size_t)(line_end - text);",
+		"a file's line that ends in a newline is taken for one with words; attachment_test -- sec 2290",
+	),
+	(
+		"caption-names-miscounted",
+		"messages/names.c",
+		"\tfrom = words = fzn_message_caption_at(text, len);\n",
+		"\tfrom = words = 0;\n",
+		"whom a file's words name is read from its reference, and is nobody; names_test -- sec 2290",
+	),
+	(
+		"caption-edit-takes-the-file",
+		"messages/reply.c",
+		"\tif (!words_at) {\n\t\tif (!edit",
+		"\tif (1) {\n\t\tif (!edit",
+		"the words of a file changed, and the file is gone; reply_test -- sec 2290",
+	),
+	(
+		"caption-edit-puts-another-file",
+		"messages/reply.c",
+		"words_at, edit + instead, edit_len - instead, out, cap);",
+		"words_at, edit, edit_len, out, cap);",
+		"an edit that names a file has its reference shown as words; reply_test -- sec 2290",
+	),
+	(
+		"caption-not-searched",
+		"node/search.c",
+		"\t\t*len = names.words_len - (name_end - file.name_len);\n",
+		"\t\t*len = file.name_len;\n",
+		"a photo is not found by what was written with it; messages_test -- sec 2290",
+	),
+	(
+		"caption-not-in-the-list",
+		"node/messages.c",
+		"\t\tn = newest_cut(own + words_at, whole - words_at);\n",
+		"\t\tn = 0;\n",
+		"the list of conversations gives a file's name and not what was said with it; messages_test -- sec 2290",
+	),
+	(
+		"caption-not-exported",
+		"node/messages.c",
+		"\t\tif (at < own_len) {\n\t\t\texport_puts(o, \": \");\n",
+		"\t\tif (0) {\n\t\t\texport_puts(o, \": \");\n",
+		"an export leaves out what was written with a file; messages_test -- sec 2290",
+	),
+	(
+		"caption-not-sent-in-binary",
+		"local/rpc.c",
+		"\t\t\ttext[text_len++] = '\\n';\n\t\t\tmemcpy(text + text_len, words, words_len);\n\t\t\ttext_len += words_len;\n",
+		"",
+		"a file goes without the words written with it; rpc_test -- sec 2290",
+	),
+	(
+		"caption-staged-text-left",
+		"local/rpc.c",
+		"\t\t\tused += (size_t)k;\n\t\t}\n\t}\n\tconst char *rest = NULL;\n\tsize_t rest_len = 0;\n\tconst int rc = fzn_rpc_node(c, \"add\", arg, used, &rest, &rest_len);\n\tif (path[0]) unlink(path);\n",
+		"\t\t\tused += (size_t)k;\n\t\t}\n\t}\n\tconst char *rest = NULL;\n\tsize_t rest_len = 0;\n\tconst int rc = fzn_rpc_node(c, \"add\", arg, used, &rest, &rest_len);\n",
+		"what was written with a file is left in a file of its own on the disk; rpc_test -- sec 2290",
+	),
+	(
+		"caption-not-shown",
+		"gui/line_words.h",
+		"\t\treturn at < len ? out + QStringLiteral(FZN_FILE_WORDS_UNDER) + fzn_said_lines(text + at, len - at) : out;\n",
+		"\t\treturn out;\n",
+		"a photo is shown without what was written with it; conversation_view_test -- sec 2290",
+	),
+	(
+		"caption-list-runs-on",
+		"gui/conversations_view.cpp",
+		"\t\tif (under)\n",
+		"\t\tif (0)\n",
+		"the list of conversations runs a file's name into what was said with it; conversations_view_test -- sec 2290",
+	),
+	(
+		"caption-left-behind-sent-on",
+		"gui/conversation_view.cpp",
+		"\t\t                                 words.constData(), (size_t)words.size(), nullptr)\n",
+		"\t\t                                 nullptr, 0, nullptr)\n",
+		"a photo is sent on without what was written with it; conversation_view_test -- sec 2290",
+	),
+	(
+		"caption-not-sent",
+		"gui/conversation_view.cpp",
+		"\tst->words = m_captions.value(caption_place(conversation, from)).first;\n",
+		"",
+		"what is written with a file staged goes nowhere; conversation_view_test -- sec 2290",
+	),
+	(
+		"caption-too-long-unsaid",
+		"gui/conversation_view.cpp",
+		"\tif (text.isEmpty() || !out->isEmpty())\n\t\treturn true;\n",
+		"\treturn true;\n",
+		"words too long to go with a file are dropped and the file goes alone; conversation_view_test -- sec 2290",
+	),
+	(
+		"caption-lost-with-a-refusal",
+		"gui/conversation_view.cpp",
+		"!put_back(conversation, from, text))",
+		"true)",
+		"a file refused takes the words written with it; conversation_view_test -- sec 2290",
+	),
+	(
+		"caption-staged-for-another",
+		"gui/conversation_view.cpp",
+		"{ return m_staged.value(open_who()); }",
+		"{ return m_staged.isEmpty() ? QStringList() : m_staged.begin().value(); }",
+		"a file chosen for one person is ready to go to whoever's conversation is opened next; conversation_view_test -- sec 2290",
 	),
 	(
 		"machine-named-a-minute-late",

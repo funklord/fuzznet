@@ -32,7 +32,7 @@
 /* What `n` names add after a line's words, the space before them counted. */
 #define FZN_MESSAGE_NAMES_TAIL_LEN(n) (1u + 10u + 2u * (2u + 19u * (n)))
 
-/* `len` bytes of the words from `at`, its `@` the first, that stand for the
+/* `len` bytes of the text from `at`, its `@` the first, that stand for the
  * member whose root key begins with `key`. */
 typedef struct fzn_message_name {
 	uint16_t at;
@@ -47,7 +47,8 @@ typedef struct fzn_message_names {
 } fzn_message_names_t;
 
 /* `text`, A LINE'S OWN (`fzn_message_own_text`), READ FOR ITS MARKS: 1 with
- * them, or 0 with none and `words_len` the whole of it. */
+ * them, each `at` from the beginning of `text`, where what is written counts from
+ * the words a file came with if it sent one (sec 2290), or 0 with none and `words_len` the whole of it. */
 int fzn_message_names_parse(const char *text, size_t len, fzn_message_names_t *out);
 
 /* THE WORDS AND THEIR MARKS as one text into `out`, NUL ended: its length,

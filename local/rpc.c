@@ -852,6 +852,18 @@ static int node_stage_file(const fzn_rpc_t *c, const char *name, char path[NODE_
 	return -1;
 }
 
+/* A TEXT STAGED FOR THE NODE to read, `path` made its own: FZN_RPC_OK, or the refusal. The
+ * caller removes it once the node has answered. */
+static int node_stage_text(fzn_rpc_t *c, const char *text, size_t text_len, char path[NODE_STAGE_MAX]) {
+	const int fd = node_stage_file(c, "line", path);
+	if (fd < 0) return node_unasked(c, FZN_RPC_ERR_STORAGE_IO, "could not stage the text for the node");
+	const int staged = write(fd, text, text_len) == (ssize_t)text_len;
+	close(fd);
+	if (staged) return FZN_RPC_OK;
+	unlink(path);
+	return node_unasked(c, FZN_RPC_ERR_STORAGE_IO, "could not stage the text for the node");
+}
+
 /* A contact named to a verb: its name, or its 64-hex key, which every verb
  * taking a name also takes and which is how one of two sharing a name is
  * reached (fuzznet sec 893). */
@@ -1616,14 +1628,8 @@ static int node_message_add(fzn_rpc_t *c, const char *who_prefix, const char *wh
 	if (inline_fits) used += wrote;
 	char path[NODE_STAGE_MAX] = "";
 	if (!inline_fits) {
-		const int fd = node_stage_file(c, "line", path);
-		if (fd < 0) return node_unasked(c, FZN_RPC_ERR_STORAGE_IO, "could not stage the text for the node");
-		const int staged = write(fd, text, text_len) == (ssize_t)text_len;
-		close(fd);
-		if (!staged) {
-			unlink(path);
-			return node_unasked(c, FZN_RPC_ERR_STORAGE_IO, "could not stage the text for the node");
-		}
+		const int staged = node_stage_text(c, text, text_len, path);
+		if (staged != FZN_RPC_OK) return staged;
 		used = (size_t)at + (size_t)snprintf(arg + at, sizeof arg - (size_t)at, "file %s", path);
 	}
 	const char *rest = NULL;
@@ -1636,7 +1642,7 @@ static int node_message_add(fzn_rpc_t *c, const char *who_prefix, const char *wh
 /* `add message WHO out ID attach ROOT NAME`: the name one escaped word. */
 static int node_message_attach(fzn_rpc_t *c, const char *who_prefix, const char *who,
                                size_t who_len, const uint8_t root[32], const char *name,
-                               size_t name_len, const uint8_t *answers) {
+                               size_t name_len, const char *words, size_t words_len, const uint8_t *answers) {
 	if (!who_len || !node_who_fits(who_len) || !name_len || name_len > FZN_ATTACHMENT_NAME_MAX)
 		return encode_failed(c);
 	char hex[33], root_hex[65];
@@ -1661,10 +1667,31 @@ static int node_message_attach(fzn_rpc_t *c, const char *who_prefix, const char 
 		memcpy(arg + at + wrote + 7u, line_hex, 32u);
 		wrote += 7u + 32u;
 	}
+	/* WITH WORDS, sec 2290: ` words WORDS`, or staged where they do not fit escaped, as a
+	 * text's two ways are. */
+	size_t used = (size_t)at + wrote;
+	char path[NODE_STAGE_MAX] = "";
+	if (words_len) {
+		const size_t room = FZN_REQUEST_MAX - 5u;
+		if (used + 7u < room && fzn_escape((const uint8_t *)words, words_len, arg + used + 7u, room - used - 7u, &wrote) == words_len) {
+			memcpy(arg + used, " words ", 7u);
+			used += 7u + wrote;
+		} else {
+			const int staged = node_stage_text(c, words, words_len, path);
+			if (staged != FZN_RPC_OK) return staged;
+			const int k = snprintf(arg + used, sizeof arg - used, " words-file %s", path);
+			if (k < 0 || used + (size_t)k > room) {
+				unlink(path);
+				return encode_failed(c);
+			}
+			used += (size_t)k;
+		}
+	}
 	const char *rest = NULL;
 	size_t rest_len = 0;
-	return node_explain_who(c, fzn_rpc_node(c, "add", arg, (size_t)at + wrote, &rest, &rest_len),
-	                        who_prefix, who, who_len);
+	const int rc = fzn_rpc_node(c, "add", arg, used, &rest, &rest_len);
+	if (path[0]) unlink(path);
+	return node_explain_who(c, rc, who_prefix, who, who_len);
 }
 
 /* A field of a `list message` item, up to the next comma; 0 at the end. */
@@ -8948,17 +8975,38 @@ int fzn_rpc_message_send(fzn_rpc_t *c, const char *peer, size_t peer_len, const 
 
 int fzn_rpc_message_attach(fzn_rpc_t *c, const char *to, size_t to_len, int is_group,
                             const uint8_t root[32], const char *name, size_t name_len) {
+	return fzn_rpc_message_attach_words(c, to, to_len, is_group, root, name, name_len, NULL, 0, NULL);
+}
+
+int fzn_rpc_message_attach_words(fzn_rpc_t *c, const char *to, size_t to_len, int is_group, const uint8_t root[32],
+                                 const char *name, size_t name_len, const char *words, size_t words_len,
+                                 const uint8_t *answers) {
+	char text[FZN_ATTACHMENT_NAME_MAX + 1u + FZN_ATTACHMENT_WORDS_MAX];
+	size_t text_len = name_len;
 	int by_verb = 1;
-	const int rc = send_in_binary(c, to, to_len, 1, root, name, name_len, NULL, &by_verb);
-	return by_verb ? node_message_attach(c, is_group ? "@" : "", to, to_len, root, name, name_len, NULL) : rc;
+	if (!name || !name_len || name_len > FZN_ATTACHMENT_NAME_MAX || (words_len && !words)) return encode_failed(c);
+	if (words_len > FZN_ATTACHMENT_WORDS_MAX)
+		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "the words are longer than a file goes with");
+	/* IN BINARY where who is a key: the name, and after a newline the words. One that answers a
+	 * line goes by the verb alone, as the binary send carries no line answered. */
+	if (!answers) {
+		memcpy(text, name, name_len);
+		if (words_len) {
+			text[text_len++] = '\n';
+			memcpy(text + text_len, words, words_len);
+			text_len += words_len;
+		}
+		const int rc = send_in_binary(c, to, to_len, 1, root, text, text_len, NULL, &by_verb);
+		if (!by_verb) return rc;
+	}
+	return node_message_attach(c, is_group ? "@" : "", to, to_len, root, name, name_len, words, words_len, answers);
 }
 
 int fzn_rpc_message_attach_reply(fzn_rpc_t *c, const char *to, size_t to_len, int is_group,
                                   const uint8_t root[32], const char *name, size_t name_len,
                                   const uint8_t answers[16]) {
-	/* BY THE VERB ALONE: the binary send carries no line answered. */
 	if (!answers) return encode_failed(c);
-	return node_message_attach(c, is_group ? "@" : "", to, to_len, root, name, name_len, answers);
+	return fzn_rpc_message_attach_words(c, to, to_len, is_group, root, name, name_len, NULL, 0, answers);
 }
 
 int fzn_rpc_group_send(fzn_rpc_t *c, const char *group, size_t group_len, const char *text,

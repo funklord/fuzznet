@@ -218,11 +218,20 @@ static QString line_words(const fzn_rpc_newest_entry_t *e, const fzn_hidden_file
 		return fzn_blocked_people::said(false);
 	QString what;
 	switch ((fzn_rpc_newest_kind_t)e->kind) {
-	case FZN_RPC_NEWEST_FILE:
-		what = fzn_voice_named(QString::fromUtf8(e->text, (int)e->text_len)) >= 0
-		               ? fzn_voice_words(fzn_voice_named(QString::fromUtf8(e->text, (int)e->text_len)))
-		               : QObject::tr("a file: %1").arg(said(e->text, e->text_len));
+	case FZN_RPC_NEWEST_FILE: {
+		/* THE WORDS IT CAME WITH on a line of their own after its name, sec 2290, which no
+		 * name holds. */
+		const char *under = (const char *)memchr(e->text, '\n', e->text_len);
+		const size_t name_len = under ? (size_t)(under - e->text) : e->text_len;
+		const int voice = fzn_voice_named(QString::fromUtf8(e->text, (int)name_len));
+
+		if (under)
+			what = QObject::tr("%1: %2", "a file, and the words it came with")
+			               .arg(fzn_file_kind_words(e->text, name_len), said(under + 1, e->text_len - name_len - 1u));
+		else
+			what = voice >= 0 ? fzn_voice_words(voice) : QObject::tr("a file: %1").arg(said(e->text, e->text_len));
 		break;
+	}
 	case FZN_RPC_NEWEST_STICKER:
 		what = e->text_len ? QObject::tr("a sticker: %1").arg(said(e->text, e->text_len))
 		                   : QObject::tr("a sticker");

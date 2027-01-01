@@ -90,6 +90,50 @@ static void test_written_and_read(void)
 	      "a mark no reader would take was written");
 }
 
+/* IN THE WORDS A FILE CAME WITH, sec 2290: each mark counted from where they begin, so that
+ * none is ever in the file's name. */
+static void test_with_a_file(void)
+{
+	static const char REF[] = "fzn:file/0101010101010101010101010101010101010101010101010101010101010101/"
+	                          "0202020202020202020202020202020202020202020202020202020202020202/12 @anna.jpg";
+	static const char WORDS[] = "@anna by the lake";
+	fzn_message_name_t mark = { 0, 5, { 0 } };
+	fzn_message_names_t names;
+	char marked[200], text[600], said[700];
+	size_t n, at;
+
+	memcpy(mark.key, anna, sizeof(mark.key));
+	n = fzn_message_names_write(WORDS, strlen(WORDS), &mark, 1u, marked, sizeof(marked));
+	at = strlen(REF) + 1u;
+	n = fzn_message_caption_write(REF, strlen(REF), marked, n, text, sizeof(text));
+	CHECK(n && fzn_message_names_parse(text, n, &names) && names.n == 1u && names.mark[0].at == at
+	              && names.words_len == at + strlen(WORDS) && fzn_message_names_user(text, n, anna),
+	      "a name in a file's words was not read there");
+	n = fzn_message_names_say(text, n, NULL, NULL, said, sizeof(said));
+	CHECK(n == at + strlen(WORDS) && !memcmp(said, REF, strlen(REF)) && !strcmp(said + at, WORDS),
+	      "a file and its words were not said as they are without the marks");
+	/* WITH NO WORDS, or marks and nothing before them, none is read. */
+	n = (size_t)snprintf(text, sizeof(text), "%s%s", REF, marked + strlen(WORDS));
+	CHECK(!fzn_message_names_parse(text, n, &names) && names.words_len == n, "a name was read in the name of a file");
+	n = (size_t)snprintf(text, sizeof(text), "%s\n%s", REF, marked + strlen(WORDS));
+	CHECK(!fzn_message_names_parse(text, n, &names), "a name was read where a file has no words");
+	/* FROM THE WORDS, not from the line: the same place counted from the other is no mark. */
+	{
+		const unsigned right[1][2] = { { 3, 5 } }, wrong[1][2] = { { (unsigned)at + 3u, 5 } },
+		               in_name[1][2] = { { (unsigned)(strlen(REF) - 9u), 5 } }, far[1][2] = { { 65535u, 5 } };
+
+		(void)snprintf(said, sizeof(said), "%s\nhi @anna", REF);
+		n = raw(text, sizeof(text), said, 1u, 1u, right, 1u);
+		CHECK(fzn_message_names_parse(text, n, &names) && names.mark[0].at == at + 3u, "a mark in a file's words was refused");
+		n = raw(text, sizeof(text), said, 1u, 1u, wrong, 1u);
+		CHECK(!fzn_message_names_parse(text, n, &names), "a mark counted from the line's beginning was taken");
+		n = raw(text, sizeof(text), said, 1u, 1u, in_name, 1u);
+		CHECK(!fzn_message_names_parse(text, n, &names), "a mark in a file's name was taken");
+		n = raw(text, sizeof(text), said, 1u, 1u, far, 1u);
+		CHECK(!fzn_message_names_parse(text, n, &names), "a mark past a file's words was taken");
+	}
+}
+
 /* WHAT A STRANGER MAY SEND: each is the words it came as, and no mark. */
 static void test_not_borne_out(void)
 {
@@ -303,6 +347,7 @@ int main(void)
 	memset(eve, 0xe5, sizeof(eve));
 	memset(other_anna, 0xa2, sizeof(other_anna));
 	test_written_and_read();
+	test_with_a_file();
 	test_not_borne_out();
 	test_said_by_the_reader();
 	test_as_typed();

@@ -93,6 +93,65 @@ const char *fzn_message_own_text(const char *text, size_t len, size_t *own_len)
 	return text;
 }
 
+/* A FILE'S SCHEME, `fzn:` or `fzp:`, and its two fields of hex, each ended by its slash: what a
+ * text is known to name a file by. */
+#define FILE_SCHEME_LEN 9u
+#define FILE_FIELD_LEN 64u
+#define FILE_HEAD_LEN (FILE_SCHEME_LEN + 2u * (FILE_FIELD_LEN + 1u))
+
+size_t fzn_message_caption_at(const char *text, size_t len)
+{
+	const char *line_end;
+	size_t i;
+
+	if (!text || len < FILE_HEAD_LEN
+	    || (memcmp(text, "fzn:file/", FILE_SCHEME_LEN) != 0 && memcmp(text, "fzp:file/", FILE_SCHEME_LEN) != 0))
+		return 0;
+	for (i = 0; i < FILE_HEAD_LEN - FILE_SCHEME_LEN; i++) {
+		const char c = text[FILE_SCHEME_LEN + i];
+
+		if (i % (FILE_FIELD_LEN + 1u) == FILE_FIELD_LEN ? c != '/'
+		                                                : !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')
+		                                                    || (c >= 'A' && c <= 'F')))
+			return 0;
+	}
+	line_end = memchr(text + FILE_HEAD_LEN, '\n', len - FILE_HEAD_LEN);
+	return line_end ? (size_t)(line_end - text) + 1u : len;
+}
+
+size_t fzn_message_caption_write(const char *ref, size_t ref_len, const char *words, size_t words_len, char *out,
+                                 size_t cap)
+{
+	const size_t len = ref_len + (words_len ? 1u + words_len : 0u);
+
+	if (!ref || !ref_len || (words_len && !words) || !out || len >= cap)
+		return 0;
+	memmove(out, ref, ref_len);
+	if (words_len) {
+		out[ref_len] = '\n';
+		memcpy(out + ref_len + 1u, words, words_len);
+	}
+	out[len] = '\0';
+	return len;
+}
+
+size_t fzn_message_edited(const char *own, size_t own_len, const char *edit, size_t edit_len, char *out, size_t cap)
+{
+	size_t words_at = fzn_message_caption_at(own, own_len);
+	const size_t instead = fzn_message_caption_at(edit, edit_len);
+
+	if (!words_at) {
+		if (!edit || !out || edit_len >= cap)
+			return 0;
+		memcpy(out, edit, edit_len);
+		out[edit_len] = '\0';
+		return edit_len;
+	}
+	if (words_at < own_len || own[own_len - 1u] == '\n')
+		words_at--;
+	return fzn_message_caption_write(own, words_at, edit + instead, edit_len - instead, out, cap);
+}
+
 /* A REACTION'S BYTES: 1 to FZN_MESSAGE_REACTION_MAX, no space, no control, no DEL. */
 static int reaction_ok(const char *r, size_t n)
 {

@@ -448,6 +448,36 @@ static void test_a_person(void)
 	CHECK(!fzn_message_person_parse(out, n, got, &name, &name_len), "a key with more behind it was read");
 }
 
+/* WHAT AN EDIT LEAVES OF A LINE THAT SENT A FILE, sec 2290: the file, and the edit's words. */
+#define FILE_OF(d) "fzn:file/" d d d d "/" d d d d "/12 a.jpg"
+#define SIXTEEN "0123456789abcdef"
+static int edited(const char *own, const char *edit, const char *want)
+{
+	char out[FZN_MESSAGE_TEXT_MAX + 1u];
+	const size_t n = fzn_message_edited(own, strlen(own), edit, strlen(edit), out, sizeof(out));
+
+	return n == strlen(want) && !strcmp(out, want);
+}
+
+static void test_an_edit_of_a_file(void)
+{
+	static const char REF[] = FILE_OF(SIXTEEN), OTHER[] = FILE_OF("ffffffffffffffff");
+	char out[300];
+
+	CHECK(edited("first", "second", "second"), "a line of words was not the edit's");
+	CHECK(edited(FILE_OF(SIXTEEN) "\nfirst", "second", FILE_OF(SIXTEEN) "\nsecond") && edited(REF, "second", FILE_OF(SIXTEEN) "\nsecond"),
+	      "an edit took the file with it, or its words did not come to one sent with none");
+	CHECK(edited(FILE_OF(SIXTEEN) "\nfirst", REF, REF), "the bare reference did not take the words away");
+	CHECK(edited(FILE_OF(SIXTEEN) "\nfirst", OTHER, REF)
+	              && edited(FILE_OF(SIXTEEN) "\nfirst", FILE_OF("ffffffffffffffff") "\nsecond", FILE_OF(SIXTEEN) "\nsecond"),
+	      "an edit put another file in the place of the one sent");
+	CHECK(edited(FILE_OF(SIXTEEN) "\n", "second", FILE_OF(SIXTEEN) "\nsecond"), "a newline with nothing after it was kept");
+	CHECK(!fzn_message_edited(REF, strlen(REF), "second", 6u, out, strlen(REF) + 7u)
+	              && fzn_message_edited(REF, strlen(REF), "second", 6u, out, strlen(REF) + 8u)
+	              && !fzn_message_edited("first", 5u, "second", 6u, out, 6u),
+	      "the room asked for was not the line's and its NUL");
+}
+
 int main(void)
 {
 	test_own_text();
@@ -459,6 +489,7 @@ int main(void)
 	test_a_reaction();
 	test_an_unsend();
 	test_an_edit();
+	test_an_edit_of_a_file();
 	test_a_fade();
 	test_a_pin();
 	test_a_person();

@@ -52,14 +52,31 @@ struct fzn_later_row {
 
 		return QByteArray(own, (int)n);
 	}
-	/* WORDS A PERSON WROTE, and not a file's or a sticker's reference. */
+	/* WHAT A PERSON TYPED of them, and the file it goes with, sec 2290, if any. */
+	QByteArray typed() const
+	{
+		const QByteArray own = words();
+
+		return file().isEmpty() ? own : fzn_file_words(own);
+	}
+	QByteArray file() const
+	{
+		const QByteArray own = words();
+		const size_t n = fzn_message_caption_at(own.constData(), (size_t)own.size());
+
+		return own.left((int)(n && n < (size_t)own.size() ? n - 1u : n));
+	}
+	/* WORDS TO CHANGE: a person's own, a file's too, but not a voice message's or a
+	 * sticker's. */
 	bool plain() const
 	{
 		static fzn_attachment_t file;
 		static fzn_sticker_ref_t sticker;
 		const QByteArray own = words();
 
-		return readable && !fzn_attachment_parse(own.constData(), (size_t)own.size(), &file)
+		if (readable && fzn_attachment_parse(own.constData(), (size_t)own.size(), &file))
+			return fzn_voice_named(QString::fromUtf8(file.name, (int)file.name_len)) < 0;
+		return readable
 		       && !fzn_sticker_ref_parse(own.constData(), (size_t)own.size(), &sticker)
 		       && !own.startsWith("fzn:");
 	}

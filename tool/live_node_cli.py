@@ -159,7 +159,22 @@ def names_phases(prog, at, sock, scratch, other):
 	with open(photo, "rb") as f, open(out, "rb") as g:
 		if f.read() != g.read():
 			raise failed("n4: the file saved by the reference shown is another")
-	print("livecheck: n4: a reaction, a reply and a file read as such, saved by the reference shown")
+	# WITH WORDS, sec 2290: one line, and its reference still one to save by; they are changed
+	# and the file stays; and an export has them.
+	sent = cli(prog, ["file-send", "--to", "dora", "--file", photo, "--text", "us, at last"] + at).stdout
+	files = [ln for ln in cli(prog, ["inbox", "--peer", "dora", "--ids"] + at).stdout.splitlines() if "us, at last" in ln]
+	refs = [w for ln in files for w in ln.split() if w.startswith("fzn:file/")]
+	if "with your words" not in sent or len(files) != 1 or len(refs) != 1 or not files[0].endswith(" -- us, at last"):
+		raise failed("n4: a file sent with words said %r and was shown as %r" % (sent, files))
+	cli(prog, ["file-save", "--ref", refs[0], "--out", os.path.join(scratch, "again.jpg")] + at)
+	cli(prog, ["message-edit", "--to", "dora", "--id", files[0].split()[0], "--text", "us, again"] + at)
+	export = os.path.join(scratch, "dora.txt")
+	cli(prog, ["message-export", "--to", "dora", "--out", export] + at)
+	with open(export) as f:
+		text = f.read()
+	if "[file] plain.jpg, " not in text or " bytes: us, at last" not in text or "us, again" not in text:
+		raise failed("n4: a file with words was exported as %r" % text)
+	print("livecheck: n4: a reaction, a reply and a file read as such, saved by the reference shown, with words and without")
 
 	# n5: A GROUP'S NAME, and a hit's conversation.
 	cli(prog, ["group-create", "--group", "crew"] + at)
@@ -301,6 +316,7 @@ def mistakes_phases(prog, at, sock, scratch):
 		(["inbox", "--peer", "nosuch"], 1, "no such contact"),
 		(["file-send", "--to", "bo", "--file", os.path.join(scratch, "none")], 1, "No such file"),
 		(["file-send", "--to", "bo", "--file", scratch], 1, "a directory"),
+		(["file-send", "--to", "bo", "--file", os.path.join(scratch, "none"), "--text", "a" * 245], 1, "at most 244 bytes"),
 		(["file-save", "--ref", "x", "--out", scratch], 1, "there already"),
 		(["alarm-raise", "--subject", "s", "--kind", "bad", "--text", "t"], 2, "--kind is critical"),
 		(["config-schema", "--key", "net.zz"], 1, "no setting's key begins with net.zz"),

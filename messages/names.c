@@ -27,7 +27,7 @@ static int mark_ok(const char *words, size_t len, size_t from, size_t at, size_t
 int fzn_message_names_parse(const char *text, size_t len, fzn_message_names_t *out)
 {
 	uint8_t record[RECORD_MAX];
-	size_t at, n = 0, from = 0, i;
+	size_t at, n = 0, from, words, i;
 	situ_msg_t m;
 	situ_view_t v, one;
 
@@ -42,6 +42,12 @@ int fzn_message_names_parse(const char *text, size_t len, fzn_message_names_t *o
 		;
 	if (at < 3u || len - at <= SCHEME_LEN || len - at - SCHEME_LEN > 2u * RECORD_MAX
 	    || memcmp(text + at, FZN_MESSAGE_NAMES_SCHEME, SCHEME_LEN) != 0)
+		return 0;
+	/* WHERE THE WORDS BEGIN, sec 2290: after a file's reference, if the line sent one. Each
+	 * mark counts from there, so none is ever in a file's name, and one sent with none has
+	 * no marks to read. */
+	from = words = fzn_message_caption_at(text, len);
+	if (words >= at - 1u)
 		return 0;
 	/* ONE SPELLING, lower case, as every reference's. */
 	if ((len - at - SCHEME_LEN) % 2u)
@@ -64,7 +70,9 @@ int fzn_message_names_parse(const char *text, size_t len, fzn_message_names_t *o
 
 		if (fzn_names_record_fzn_message_names_mark_at(v, (uint32_t)i, &one) != SITU_OK)
 			break;
-		o->at = fzn_names_record_fzn_message_name_at_get(one);
+		if (words + fzn_names_record_fzn_message_name_at_get(one) >= at)
+			break;
+		o->at = (uint16_t)(words + fzn_names_record_fzn_message_name_at_get(one));
 		o->len = fzn_names_record_fzn_message_name_len_get(one);
 		memcpy(o->key, fzn_names_record_fzn_message_name_member_ptr(one), sizeof(o->key));
 		if (!mark_ok(text, at - 1u, from, o->at, o->len))

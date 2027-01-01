@@ -273,6 +273,20 @@ static size_t pictures_node(const char *line, char *reply, size_t cap)
 		                        ",pia," ID1 ",in,-,1700005600000,1700005600000,1,fzn:file/" PIC_A "/" PIC_A
 		                        "/%lld%%20beach.png\n",
 		                        (long long)picture_bmp.size(), (long long)picture_png.size());
+	/* FILES WITH WORDS, sec 2290, oldest last: bea's picture, here, its words with an escape in
+	 * them; this user's own; one sent in answer to bea's; and the words of the second changed,
+	 * by an edit that names another file besides, which counts for nothing. */
+	if (!strcmp(line, "list message bea 0"))
+		return (size_t)snprintf(reply, cap,
+		                        "ok 0 4 0 " BOB ",bea," ID4 ",out,delivered,1700005900000,1700005900000,1,fzn:edit/" ID2
+		                        "%%20fzn:file/" PIC_D "/" PIC_D "/5%%20other.jpg%%0athe%%20day%%20after " BOB ",bea," ID3
+		                        ",out,delivered,1700005800000,1700005800000,1,fzn:reply/" ID1 "%%20fzn:file/" PIC_C "/" PIC_C
+		                        "/2500000%%20map.pdf%%0ahere " BOB ",bea," ID2
+		                        ",out,delivered,1700005700000,1700005700000,1,fzn:file/" PIC_C "/" PIC_C
+		                        "/2500000%%20plan.pdf%%0athe%%20day%%20before " BOB ",bea," ID1
+		                        ",in,-,1700005600000,1700005600000,1,fzn:file/" PIC_A "/" PIC_A
+		                        "/%lld%%20lake.png%%0aus%%20at%%1b%%20the%%20lake%%0asee%%20https://example.org/a\n",
+		                        (long long)picture_png.size());
 	/* WHAT THIS USER SENT MIA FROM ANOTHER DEVICE, sec 2208: neither here. */
 	if (!strcmp(line, "list message mia 0"))
 		return (size_t)snprintf(reply, cap,
@@ -3135,7 +3149,15 @@ int main(int argc, char **argv)
 			                               "Goes tomorrow at 08:00.\nsee you at six", "Goes on Monday at 08:00.\na file: plan.txt, 19 bytes" }),
 			      "a line that waits or was not sent does not say why");
 			w.later()->select(4);
-			CHECK(!w.later()->change_words(), "a file's reference was put in the box as words");
+			CHECK(w.later()->change_words() && w.text().isEmpty() && w.later_bar() == "Changing the line that goes on Monday at 08:00.",
+			      "a file that waits cannot be given words, or its reference was put in the box as some");
+			sent_later.clear();
+			w.set_text("the plan");
+			CHECK(w.send() && sent_later.size() == 1 && sent_later[0].contains("fzn:file/") && sent_later[0].contains(" plan.txt")
+			              && sent_later[0].endsWith("%0athe plan") && w.text().isEmpty(),
+			      "the words of a file that waits were not sent with the file");
+			(void)w.refresh();
+			w.later()->open();
 			w.later()->select(0);
 			CHECK(!w.later()->change_words(), "a line not sent was changed as if it waited");
 			fzn_test_shot(&w, "conversation_view_later_list");
@@ -4321,9 +4343,10 @@ int main(int argc, char **argv)
 		sends_to_look_at = 1;
 		sent_names.clear();
 		CHECK(!f.offer_dropped(&two), "a file dropped with no conversation open was taken");
-		CHECK(f.open("bob") && f.offer_dropped(&two) && f.status() == "Send 2 files to bob?" && sent_names.isEmpty(),
-		      "files dropped were not offered, or went without being asked");
-		CHECK(f.take_offer() && pictures_until([&f]() { return sent_names.count(' ') == 2 && !f.working(); })
+		CHECK(f.open("bob") && f.offer_dropped(&two) && f.staged().size() == 2 && sent_names.isEmpty()
+		              && f.staged_said() == "2 file(s) are ready to send. What you write goes with the first.",
+		      "files dropped were not staged, or went without being asked");
+		CHECK(f.send() && f.staged().isEmpty() && f.staged_said().isEmpty() && pictures_until([&f]() { return sent_names.count(' ') == 2 && !f.working(); })
 		              && sent_names == "one.txt two.txt " && strstr(last_add, " two.txt"),
 		      "the files dropped were not sent one after another");
 		/* ONE OF SEVERAL REFUSED (sec 2036): said once the last has gone,
@@ -4361,7 +4384,8 @@ int main(int argc, char **argv)
 			line = e->accessibleName() == "A line to send" ? e : line;
 		QKeyEvent paste(QEvent::KeyPress, Qt::Key_V, Qt::ControlModifier);
 		QApplication::sendEvent(line, &paste);
-		CHECK(f.status().startsWith("Send picture-") && f.status().endsWith(" to bob?") && f.take_offer()
+		CHECK(f.staged_said().startsWith("picture-") && f.staged_said().endsWith(" is ready to send. What you write goes with it.")
+		              && f.send()
 		              && pictures_until([&f]() { return !sent_names.isEmpty() && !f.working(); })
 		              && QImage::fromData(sent_bytes).size() == copied.size(),
 		      "a picture pasted was not sent");
@@ -4373,7 +4397,7 @@ int main(int argc, char **argv)
 			sent_names.clear();
 			QKeyEvent pasted(QEvent::KeyPress, Qt::Key_V, Qt::ControlModifier);
 			QApplication::sendEvent(line, &pasted);
-			const bool offered = f.take_offer()
+			const bool offered = f.send()
 			                     && pictures_until([&f]() { return !sent_names.isEmpty() && !f.working(); })
 			                     && f.status().startsWith("picture-") && f.status().contains(" could not be sent: ")
 			                     && f.offered() == "Send again" && f.offered_second() == "Let it go";
@@ -4431,6 +4455,163 @@ int main(int argc, char **argv)
 		played.clear();
 		CHECK(!f.play_line(1) && f.line_actions(1).filter("Play").isEmpty() && played.isEmpty(),
 		      "a video not here was played");
+	}
+
+	/* WORDS WITH A FILE, sec 2290: one line, shown with the file and sent with it. */
+	{
+		fzn_conversation_view f(node, nullptr);
+		QTemporaryDir dir;
+		QStringList copied;
+		const QString us = dir.filePath("us.txt"), two = dir.filePath("two.txt");
+
+		for (const QString &name : { us, two }) {
+			QFile out(name);
+			(void)(out.open(QIODevice::WriteOnly) && out.write("a file of some length") > 0);
+		}
+		f.set_now(1700005950u);
+		f.resize(360, 640);
+		f.show();
+		picture_arrived = 0;
+		sends_to_look_at = 1;
+		CHECK(f.open("bea") && f.lines().size() == 3, "fixture: bea's files");
+		CHECK(f.lines().value(0).startsWith("23:46 bea: a file: lake.png, ")
+		              && f.lines().value(0).endsWith("\n    us at^[ the lake\n    see https://example.org/a"),
+		      "the words a file came with are not under it, or an escape in them was let through");
+		CHECK(f.lines().value(1).contains("You: a file: plan.pdf, 2.4 MB\n    the day after") && !f.lines().value(1).contains("other.jpg")
+		              && f.lines().value(1).contains("edited"),
+		      "the words of a file changed are not its words now, or took the file with them");
+		CHECK(f.lines().value(2).contains("a photo: us at^[ the lake") && f.lines().value(2).contains("a file: map.pdf, 2.4 MB\n    here"),
+		      "a file with words sent in answer does not say what it answers, or is its reference");
+		f.select_line(2);
+		pictures_fetched.clear();
+		CHECK(f.fetch() && pictures_fetched == "c", "a file sent in answer cannot be had");
+		CHECK(pictures_until([&f]() { return f.pictured(0); }), "a picture that came with words was not drawn");
+		/* ITS WORDS ARE WORDS: copied without the reference, a link in them opened. */
+		CHECK(f.line_words(0) == "us at\x1b the lake\nsee https://example.org/a" && f.line_actions(0).contains("Copy")
+		              && f.line_link(0) == "https://example.org/a",
+		      "the words of a picture cannot be copied, or their link opened");
+		{
+			QListWidget *list = f.findChild<QListWidget *>();
+			const int at = list->item(0)->data(Qt::UserRole + 49).toInt(), row_at = list->item(0)->data(Qt::UserRole + 48).toInt();
+
+			CHECK(list->item(0)->data(Qt::UserRole + 3).toString().mid(at).startsWith("us at")
+			              && list->item(0)->text().mid(row_at).startsWith("us at"),
+			      "where a file's words begin is not known to what draws their emphasis");
+		}
+		fzn_test_shot(&f, "caption_shown");
+		if (const QString shots = qEnvironmentVariable("FZN_SHOT_DIR"); !shots.isEmpty()) {
+			f.findChild<QListWidget *>()->scrollToTop();
+			QCoreApplication::processEvents();
+			(void)f.grab().save(shots + "/caption_picture-360.png");
+		}
+		f.reply_to(QByteArray::fromHex(ID1));
+		CHECK(f.reply_bar().startsWith("Replying to bea: a photo: us at^[ the lake"), "the bar over an answer gives a picture's name and not its words");
+		f.reply_to(QByteArray());
+
+		/* SENT ON WITH THEM. */
+		last_add[0] = '\0';
+		CHECK(f.forward(0, "bob") && strstr(last_add, "attach " PIC_A " lake.png words us%20at%1b%20the%20lake%0asee%20"),
+		      "a picture was sent on without its words");
+
+		/* STAGED, and sent with what is written as one line, in answer where one is. */
+		CHECK(!f.stage_files({}) && f.stage_files({ us }) && f.staged_said() == "us.txt, 21 bytes, is ready to send. What you write goes with it."
+		              && !f.working(),
+		      "a file chosen was not staged, or went by itself");
+		f.set_text("  us, at last ");
+		fzn_test_shot(&f, "caption_staged");
+		last_add[0] = '\0';
+		CHECK(settled(f, f.send()) && strstr(last_add, "attach " FILE_ROOT " us.txt words us%2c%20at%20last") && f.text().isEmpty()
+		              && f.staged_said().isEmpty(),
+		      "a file and the words written with it did not go as one line");
+		f.reply_to(QByteArray::fromHex(ID1));
+		(void)f.stage_files({ us });
+		f.set_text("this one");
+		CHECK(settled(f, f.send()) && strstr(last_add, " reply " ID1) && strstr(last_add, " words this%20one") && f.replying().isEmpty(),
+		      "a file with words sent in answer does not answer");
+		/* SEVERAL: the words once, with the first. */
+		sent_names.clear();
+		(void)f.stage_files({ us, two });
+		f.set_text("both of them");
+		CHECK(f.send() && pictures_until([&f]() { return sent_names.count(' ') == 2 && !f.working(); }) && sent_names == "us.txt two.txt "
+		              && strstr(last_add, " two.txt") && !strstr(last_add, "words"),
+		      "words were sent under each of several files");
+
+		/* TOO LONG FOR A LINE WITH A FILE: said by how much, and nothing sent or lost. */
+		(void)f.stage_files({ us });
+		f.set_text(QString(250, 'x'));
+		last_add[0] = '\0';
+		CHECK(!f.send() && !last_add[0] && f.status().startsWith("That is too long to go with a file, by 6 letter(s).") && f.text().size() == 250
+		              && f.staged().size() == 1,
+		      "words too long for a file's line were sent, or cut, or lost");
+		/* NOT SENT: both back where they were. */
+		f.set_text("once more");
+		refuse_send = 1;
+		CHECK(settled(f, f.send()) && f.text() == "once more" && f.staged() == QStringList({ us })
+		              && f.status().startsWith("us.txt could not be sent: "),
+		      "a file refused took the words written with it");
+		refuse_send = 0;
+		/* AND WHERE THE PERSON HAS GONE ON, offered again with them; chosen anew, without. */
+		refuse_send = 1;
+		CHECK(f.send(), "fixture: sent again");
+		f.set_text("something else");
+		CHECK(pictures_until([&f]() { return !f.working(); }) && f.text() == "something else" && f.offered() == "Send again",
+		      "a file refused was put into what was being written since");
+		refuse_send = 0;
+		last_add[0] = '\0';
+		CHECK(settled(f, f.take_offer()) && strstr(last_add, "us.txt words once%20more"), "sent again, a file went without its words");
+		f.set_text("once more");
+		(void)f.stage_files({ us });
+		refuse_send = 1;
+		CHECK(f.send(), "fixture: sent and refused");
+		f.set_text("something else");
+		CHECK(pictures_until([&f]() { return !f.working(); }), "fixture: refused");
+		refuse_send = 0;
+		last_add[0] = '\0';
+		CHECK(settled(f, f.send_file(us)) && strstr(last_add, " us.txt") && !strstr(last_add, "words"),
+		      "a file chosen anew went with the words of a time before");
+		(void)f.stage_files({ us });
+		/* KEPT FOR WHOM IT WAS CHOSEN FOR, and put away by Remove. */
+		CHECK(f.open("bob") && f.staged().isEmpty() && f.staged_said().isEmpty() && f.open("bea") && f.staged().size() == 1,
+		      "a file chosen for one conversation followed to another, or was lost");
+		f.unstage();
+		f.set_text("");
+		CHECK(f.staged().isEmpty() && f.staged_said().isEmpty() && QFile::exists(us), "Remove kept the file, or deleted the person's own");
+
+		/* A LINE'S WORDS CHANGED, and the file left: nothing says it goes with what is staged. */
+		(void)f.stage_files({ us });
+		CHECK(f.edit_line(QByteArray::fromHex(ID2)) && f.text() == "the day after" && f.staged_said().isEmpty()
+		              && f.reply_bar() == "Changing your line: a file, plan.pdf: the day after",
+		      "a file's words were not put in the box to change, by themselves");
+		f.set_text("tomorrow");
+		last_add[0] = '\0';
+		CHECK(f.send() && strstr(last_add, "fzn:edit/" ID2 "%20tomorrow") && !f.staged_said().isEmpty(), "a file's words were not changed");
+		CHECK(f.edit_line(QByteArray::fromHex(ID2)), "fixture: changed again");
+		f.set_text(QString(245, 'x'));
+		CHECK(!f.send() && f.status() == "That is too long to go with a file, by 1 letter(s).", "a change too long was sent, or not said");
+		f.set_text("");
+		CHECK(f.send() && strstr(last_add, "fzn:edit/" ID2 "%20fzn:file/") && !strstr(last_add, "%0a"), "a file's words cannot be taken away");
+		f.unstage();
+
+		/* BY THE BUTTON AND THE CAMERA, staged too. */
+		f.on_pick_files([us]() { return QStringList({ us }); });
+		f.on_take_photo([two](std::function<void(const QString &)> taken) { taken(two); });
+		static QString choose;
+		fzn_menu_set_exec([](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
+			for (QAction *a : menu->actions())
+				if (a->text() == choose)
+					return a;
+			return nullptr;
+		});
+		for (QPushButton *b : f.findChildren<QPushButton *>())
+			if (b->text() == "Attach") {
+				choose = "Choose a file";
+				b->click();
+				choose = "Take a photo";
+				b->click();
+			}
+		fzn_menu_set_exec(nullptr);
+		CHECK(f.staged() == QStringList({ us, two }) && !f.working(), "a file chosen by the button, or a photo taken, was not staged for words");
+		sends_to_look_at = 0;
 	}
 
 	/* SEVERAL LINES AND LONG ONES, sec 1775. */

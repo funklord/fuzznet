@@ -69,8 +69,15 @@ static int line_words(const fzn_message_t *p, const char **text, size_t *len)
 	/* A FILE ANSWERING A LINE by its name too (sec 2144): it was searched as
 	 * the reference it is sent as. */
 	if (fzn_attachment_parse(p->text + at, p->text_len - at, &file)) {
-		*text = file.name;
-		*len = file.name_len;
+		const char *own = p->text + at;
+		const size_t own_len = p->text_len - at, words_at = fzn_message_caption_at(own, own_len);
+		const size_t name_end = words_at < own_len ? words_at - 1u : own_len;
+
+		/* AND BY THE WORDS IT CAME WITH, sec 2290: the two stand together in the line, the
+		 * name last in the reference, and the keys of whom they name after them. */
+		(void)fzn_message_names_parse(own, own_len, &names);
+		*text = own + name_end - file.name_len;
+		*len = names.words_len - (name_end - file.name_len);
 		return 1;
 	}
 	if (fzn_sticker_ref_parse(p->text + at, p->text_len - at, &sticker)) {

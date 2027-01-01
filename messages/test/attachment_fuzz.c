@@ -25,12 +25,16 @@
  *      parse writes, once its scheme is read as `fzn:` and its hex as lower
  *      case. Formatting refuses a name the rules forbid, so this also holds
  *      every parsed name to them.
+ *   3. WORDS, sec 2290: half the files go with some, of any bytes. They read
+ *      back as they were written and take nothing from the file, and both
+ *      properties above hold with them there.
  *
  * FLOORS: a run in which no bent text parsed, or none was refused, has not
  * tested what it claims.
  */
 
 #include "../attachment.h"
+#include "../reply.h"
 #include "../../wire/drawable.h"
 
 #include <stdio.h>
@@ -156,6 +160,8 @@ static int same(const fzn_attachment_t *a, const fzn_attachment_t *b)
 	       && b->name[b->name_len] == '\0';
 }
 
+#define TEXT_MAX (FZN_ATTACHMENT_REF_MAX + 1u + FZN_ATTACHMENT_WORDS_MAX + 16u)
+
 /* Parse `len` bytes copied to end where an unreadable page begins. */
 static char *guarded_end;
 
@@ -165,12 +171,18 @@ static int parse_exact(const char *text, size_t len, fzn_attachment_t *out)
 	return fzn_attachment_parse(guarded_end - len, len, out);
 }
 
+static size_t caption_exact(const char *text, size_t len)
+{
+	memcpy(guarded_end - len, text, len);
+	return fzn_message_caption_at(guarded_end - len, len);
+}
+
 static void guard(void)
 {
 	long page = sysconf(_SC_PAGESIZE);
 	char *map;
 
-	if (page <= 0 || (size_t)page < FZN_ATTACHMENT_REF_MAX + 16u)
+	if (page <= 0 || (size_t)page < TEXT_MAX)
 		abort();
 	map = mmap(NULL, 2u * (size_t)page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS,
 	           -1, 0);
@@ -182,7 +194,7 @@ static void guard(void)
 /* As line_fuzz's bend, over a text: never returns it unchanged. */
 static size_t bend(char *b, size_t len, size_t cap)
 {
-	static char was[FZN_ATTACHMENT_REF_MAX + 16u];
+	static char was[TEXT_MAX];
 	size_t k, i, j;
 	char t;
 
@@ -246,10 +258,10 @@ static void canonical(char *text, size_t len)
 
 int main(int argc, char **argv)
 {
-	static char text[FZN_ATTACHMENT_REF_MAX + 16u], bent[FZN_ATTACHMENT_REF_MAX + 16u];
-	static char again[FZN_ATTACHMENT_REF_MAX + 16u];
+	static char text[TEXT_MAX], bent[TEXT_MAX];
+	static char again[TEXT_MAX], ref[FZN_ATTACHMENT_REF_MAX + 1u];
 	unsigned long cases = FUZZ_DEFAULT_CASES, c;
-	unsigned long bent_parsed = 0, bent_refused = 0;
+	unsigned long bent_parsed = 0, bent_refused = 0, worded = 0, bent_worded = 0;
 
 	if (argc > 1)
 		cases = strtoul(argv[1], NULL, 10);
@@ -259,13 +271,27 @@ int main(int argc, char **argv)
 
 	for (c = 0; c < cases; c++) {
 		fzn_attachment_t a, back;
-		size_t len = 0, again_len = 0, n, i;
+		char words[FZN_ATTACHMENT_WORDS_MAX];
+		size_t len = 0, again_len = 0, n, i, words_len = 0, at;
 
 		make(&a);
-		if (!fzn_attachment_format(&a, text, sizeof(text), &len)) {
+		if (!fzn_attachment_format(&a, ref, sizeof(ref), &len)) {
 			fail("an attachment the rules allow did not format", c);
 			continue;
 		}
+		/* WITH WORDS as often as not, sec 2290: any bytes at all. */
+		if (next() & 1u)
+			words_len = 1u + (size_t)(next() % sizeof(words));
+		for (i = 0; i < words_len; i++)
+			words[i] = (char)next();
+		at = len;
+		len = fzn_message_caption_write(ref, len, words, words_len, text, sizeof(text));
+		if (len != at + (words_len ? 1u + words_len : 0u))
+			fail("the words a file goes with were not written after it", c);
+		at = words_len ? at + 1u : len;
+		worded += words_len != 0u;
+		if (caption_exact(text, len) != at || memcmp(text + at, words, words_len) != 0)
+			fail("a file's words do not read back as they were written", c);
 		if (!parse_exact(text, len, &back) || !same(&a, &back))
 			fail("a formatted reference does not parse back as its attachment", c);
 
@@ -286,8 +312,11 @@ int main(int argc, char **argv)
 			continue;
 		}
 		bent_parsed++;
+		at = caption_exact(bent, n);
+		bent_worded += at < n;
 		canonical(bent, n);
-		if (!fzn_attachment_format(&back, again, sizeof(again), &again_len))
+		if (!at || !fzn_attachment_format(&back, ref, sizeof(ref), &again_len)
+		    || !(again_len = fzn_message_caption_write(ref, again_len, bent + at, n - at, again, sizeof(again))))
 			fail("a bent reference parsed to a name the rules forbid", c);
 		else if (again_len != n || memcmp(again, bent, n) != 0)
 			fail("a bent reference parsed that is not the one spelling of its parse", c);
@@ -295,6 +324,8 @@ int main(int argc, char **argv)
 
 	if (bent_parsed == 0u)
 		fail("no bent reference parsed: one spelling was never asked of one", cases);
+	if (worded == 0u || bent_worded == 0u)
+		fail("no file with words was read, whole or bent", cases);
 	if (bent_refused == 0u)
 		fail("no bent reference was refused", cases);
 	printf("attachment_fuzz: %lu cases, %lu bent parsed, %lu bent refused, %d failure(s)\n",

@@ -3,6 +3,7 @@
  * fuzzypickles' `fzp:file/`, and every name or size the format will not
  * carry refused rather than cleaned. */
 #include "../attachment.h"
+#include "../reply.h"
 #include "../../wire/drawable.h"
 
 #include <stdio.h>
@@ -56,6 +57,58 @@ static void test_written_and_read_back(void)
 	              && b.size == 18446744073709551615ull,
 	      "the largest size a u64 holds");
 	CHECK(!fzn_attachment_format(&a, out, 40u, &len), "a room too small is refused, not cut");
+}
+
+/* WITH WORDS, sec 2290: a newline after the reference, and whatever its sender wrote. */
+static void test_with_words(void)
+{
+	static const char REF[] = "fzn:file/" ROOT "/" KEY "/1048576 holiday photo.jpg";
+	char out[700], words[520];
+	fzn_attachment_t plain, a;
+	size_t n;
+
+	CHECK(parses(REF, &plain), "fixture: a reference");
+	n = fzn_message_caption_write(REF, strlen(REF), "us at the lake", 14u, out, sizeof(out));
+	CHECK(n == strlen(REF) + 15u && out[strlen(REF)] == '\n' && !strcmp(out + strlen(REF) + 1u, "us at the lake"),
+	      "the words were not written after the reference, on a line of their own");
+	CHECK(fzn_attachment_parse(out, n, &a) && memcmp(&a, &plain, sizeof(a)) == 0, "a file sent with words was not read as the file");
+	CHECK(fzn_message_caption_at(out, n) == strlen(REF) + 1u && fzn_message_caption_at(REF, strlen(REF)) == strlen(REF),
+	      "where a file's words begin was not told, or a file sent with none has some");
+	out[2] = 'p';
+	CHECK(fzn_attachment_parse(out, n, &a) && fzn_message_caption_at(out, n) == strlen(REF) + 1u,
+	      "words after fuzzypickles' scheme were not read");
+	/* WORDS ARE ANYBODY'S: past the longest reference, of several lines, and any bytes. */
+	memset(words, 'w', sizeof(words));
+	memcpy(words, "one\ntwo\x1b[31m\xe2\x80\xae\0", 17u);
+	n = fzn_message_caption_write(REF, strlen(REF), words, FZN_ATTACHMENT_WORDS_MAX, out, sizeof(out));
+	CHECK(n > FZN_ATTACHMENT_REF_MAX && fzn_attachment_parse(out, n, &a) && !strcmp(a.name, "holiday photo.jpg")
+	              && n - fzn_message_caption_at(out, n) == FZN_ATTACHMENT_WORDS_MAX,
+	      "the most words a file goes with were not read after it, or reached into its name");
+	/* THE MOST THERE ARE fits an answer, whatever the file is called. */
+	CHECK(43u + FZN_ATTACHMENT_REF_MAX + 1u + FZN_ATTACHMENT_WORDS_MAX == 512u, "the most words are not what a line has left");
+	CHECK(fzn_message_caption_write(REF, strlen(REF), "", 0u, out, sizeof(out)) == strlen(REF) && !strcmp(out, REF),
+	      "a file with no words was not its reference alone");
+	CHECK(!fzn_message_caption_write(REF, strlen(REF), "ab", 2u, out, strlen(REF) + 3u)
+	              && fzn_message_caption_write(REF, strlen(REF), "ab", 2u, out, strlen(REF) + 4u),
+	      "the room asked for was not the line's and its NUL");
+	/* ONE THAT HIDES ITS NAME, or cannot be read, is so with words too, and they are told. */
+	{
+		static const char HIDES[] = "fzn:file/" ROOT "/" KEY "/10 report\xe2\x80\xae" "fdp.xbap\nlook",
+		                  WRONG[] = "fzn:file/" ROOT "/" KEY "/012 bill.pdf\nlook";
+		fzn_attachment_hidden_t h;
+
+		CHECK(!parses(HIDES, &a) && fzn_attachment_hidden(HIDES, strlen(HIDES), &h)
+		              && !strcmp(h.name_shown, "report<U+202E>fdp.xbap")
+		              && !strcmp(HIDES + fzn_message_caption_at(HIDES, strlen(HIDES)), "look"),
+		      "a name that hides was not refused for it beside words, or took them in");
+		CHECK(!parses(WRONG, &a) && fzn_attachment_unreadable(WRONG, strlen(WRONG))
+		              && !strcmp(WRONG + fzn_message_caption_at(WRONG, strlen(WRONG)), "look"),
+		      "a reference that cannot be read was not said as one beside words");
+	}
+	/* NO FILE, no words of one. */
+	CHECK(!fzn_message_caption_at("hello\nthere", 11u) && !fzn_message_caption_at(REF, 138u)
+	              && !fzn_message_caption_at("fzn:file/" ROOT "x" KEY "/1 a\nb", strlen(REF)) && !fzn_message_caption_at(NULL, 0),
+	      "words of a file were found in what names none");
 }
 
 static void test_what_is_refused(void)
@@ -167,7 +220,11 @@ static void test_what_is_refused(void)
 		"fzn:file/" ROOT "/" KEY "/1 .hidden",
 		"fzn:file/" ROOT "/" KEY "/1 a/b",
 		"fzn:file/" ROOT "/" KEY "/1 a\\b",
-		"fzn:file/" ROOT "/" KEY "/1 a\nb",
+		"fzn:file/" ROOT "/" KEY "/1 a\n",
+		"fzn:file/" ROOT "/" KEY "/1 \nb",
+		"fzn:file/" ROOT "/" KEY "/1\nb",
+		"fzn:file/" ROOT "/" KEY "/1 a \nb",
+		"fzn:file/" ROOT "/" KEY "\n/1 a",
 		"fzn:file/" ROOT "/" KEY "/1  lead",
 		"fzn:file/" ROOT "/" KEY "/1 trail ",
 		"fzn:file/" ROOT "/" KEY "/1 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -190,7 +247,8 @@ static void test_what_is_refused(void)
 		all &= refused;
 	}
 	CHECK(all, "a wrong scheme, a missing name, a size with a leading zero or past a u64, a "
-	           "name that climbs, hides, separates, breaks a line or is past 64 bytes, and "
+	           "name that climbs, hides, separates, is past 64 bytes, or is followed by a "
+	           "newline and nothing, and "
 	           "hex that is short, missing its separator or not hex are refused");
 	memset(&a, 0, sizeof(a));
 	memcpy(a.name, "../x", 4u);
@@ -302,6 +360,7 @@ int main(void)
 	test_a_name_without_what_hides();
 	test_a_kind_by_name();
 	test_written_and_read_back();
+	test_with_words();
 	test_what_is_refused();
 	test_the_suite_can_tell_pass_from_fail();
 	printf("attachment_test: %d checks, %d failure(s)\n", checks, failures);

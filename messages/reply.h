@@ -70,6 +70,24 @@ int fzn_message_reply_parse(const char *text, size_t len, uint8_t id[FZN_MESSAGE
  * text is never a reference, and is handed back whole. */
 const char *fzn_message_own_text(const char *text, size_t len, size_t *own_len);
 
+/* THE WORDS THAT COME WITH A FILE, sec 2290: a line's own text that begins as a file's
+ * reference does (`messages/attachment.h`) and goes on after a newline. Where they begin in
+ * `text`; `len` for a file sent with none; 0 for a text that names no file. Whether the
+ * reference itself can be read is `fzn_attachment_parse`'s to say. */
+size_t fzn_message_caption_at(const char *text, size_t len);
+
+/* THE REFERENCE `ref` WITH `words`: `REF\nWORDS` into `out`, NUL ended, or the reference as
+ * it is where there are none. Its length, or 0 for a room too small. */
+size_t fzn_message_caption_write(const char *ref, size_t ref_len, const char *words, size_t words_len, char *out,
+                                 size_t cap);
+
+/* A LINE'S OWN TEXT AS AN EDIT LEAVES IT, NUL ended: the edit's, except that A LINE THAT SENT
+ * A FILE KEEPS IT, and only its words are the edit's. An edit that names a file itself gives
+ * what words come with that one, and the file it names counts for nothing: so the bare
+ * reference takes the words away, and no edit puts another file in the place of the one sent.
+ * Its length, or 0 for a room too small. `out` is neither of the two. */
+size_t fzn_message_edited(const char *own, size_t own_len, const char *edit, size_t edit_len, char *out, size_t cap);
+
 /* A REACTION TO `id`: `fzn:react/ID REACTION` into `out`, NUL ended, or with
  * no reaction (`reaction_len` 0) the sender's taken back -- its length, or 0
  * for a reaction this format does not carry or a room too small. */

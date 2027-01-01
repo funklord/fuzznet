@@ -4200,6 +4200,52 @@ static void test_a_file_is_sent_in_reply(void)
 	      "a file sent in reply to no line was asked");
 }
 
+/* A FILE WITH WORDS, sec 2290: in binary the name, a newline and the words, where who is a
+ * key; by the verb ` words WORDS` escaped, after the line answered, or ` words-file PATH`
+ * where they do not fit so, the file gone once the node has answered; and words longer than
+ * a file goes with refused before anything is asked. */
+static void test_a_file_is_sent_with_words(void)
+{
+	static struct bscript8 b;
+	static struct script s;
+	uint8_t root[32], key[32], answers[16];
+	char hex[65], words[FZN_ATTACHMENT_WORDS_MAX + 2u];
+	const char *at;
+	size_t i;
+
+	memset(root, 0x77, sizeof(root));
+	memset(key, 0x5b, sizeof(key));
+	memset(answers, 0x0a, sizeof(answers));
+	fzn_hex_encode(key, 32, hex);
+	memset(&b, 0, sizeof(b));
+	status8(&b, 0, FZN_STATUS_OK, NULL);
+	bon8(&c, &b);
+	CHECK(fzn_rpc_message_attach_words(&c, hex, 64u, 0, root, "a.txt", 5u, "us,\nhere", 8u, NULL) == FZN_RPC_OK && b.n == 1u
+	              && b.asked_len[0] > 14u && !memcmp(b.asked[0] + b.asked_len[0] - 14u, "a.txt\nus,\nhere", 14u),
+	      "a file's words were not sent after its name in the schema's bytes");
+
+	memset(&s, 0, sizeof(s));
+	s.replies[0] = s.replies[1] = s.replies[2] = "ok";
+	s.n = 3;
+	on(&c, &s);
+	CHECK(fzn_rpc_message_attach_words(&c, "bob", 3u, 0, root, "a b", 3u, "us, here", 8u, NULL) == FZN_RPC_OK
+	              && strstr(s.asked[0], " a%20b words us%2c%20here"),
+	      "a file's words were not sent by the verb");
+	CHECK(fzn_rpc_message_attach_words(&c, "bob", 3u, 0, root, "a", 1u, "us", 2u, answers) == FZN_RPC_OK
+	              && strstr(s.asked[1], " a reply 0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a words us"),
+	      "a file with words did not answer its line by the verb");
+	memset(words, ' ', sizeof(words)); /* three bytes each, escaped */
+	CHECK(fzn_rpc_message_attach_words(&c, "bob", 3u, 0, root, "a", 1u, words, FZN_ATTACHMENT_WORDS_MAX, NULL) == FZN_RPC_OK,
+	      "the longest words a file goes with were refused");
+	at = strstr(s.asked[2], " words-file ");
+	CHECK(at || strstr(s.asked[2], " words %20"), "the longest words were sent neither escaped nor by a file");
+	if (at)
+		CHECK(access(at + 12, F_OK) != 0, "the file that held the words was left behind");
+	i = s.at;
+	CHECK(fzn_rpc_message_attach_words(&c, "bob", 3u, 0, root, "a", 1u, words, sizeof(words) - 1u, NULL) != FZN_RPC_OK && s.at == i,
+	      "words longer than a file goes with were sent");
+}
+
 /* A LINE SENT IN BINARY, sec 1161: to a key, asked as FZN_CMD_MESSAGES
  * send with the key, a fresh id and the text whole; a key nobody holds is
  * no peer; a contact named by NAME sent by the verb. */
@@ -10526,6 +10572,7 @@ int main(void)
 	test_contacts_in_binary();
 	test_a_line_is_sent_in_binary();
 	test_a_file_is_sent_in_reply();
+	test_a_file_is_sent_with_words();
 	test_lines_in_binary();
 	test_book_whole_in_binary();
 	test_conversations_in_binary();

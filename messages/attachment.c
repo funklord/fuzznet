@@ -4,6 +4,7 @@
 #include "../wire/drawable.h"
 
 #include "line.h"
+#include "reply.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -12,6 +13,9 @@
  * on the one send whose name was full length. */
 _Static_assert(FZN_ATTACHMENT_REF_MAX <= FZN_MESSAGE_TEXT_MAX,
                "an attachment's reference must fit in a line");
+_Static_assert(FZN_MESSAGE_REPLY_HEAD_LEN + FZN_ATTACHMENT_REF_MAX + 1u + FZN_ATTACHMENT_WORDS_MAX
+                       == FZN_MESSAGE_TEXT_MAX,
+               "a file's words must fit beside the longest reference in a reply");
 
 static const char SCHEME[] = "fzn:file/";
 static const char FZP_SCHEME[] = "fzp:file/";
@@ -98,6 +102,17 @@ int fzn_attachment_format(const fzn_attachment_t *a, char *out, size_t cap, size
 	return 1;
 }
 
+/* THE REFERENCE WITHOUT THE WORDS THAT COME WITH IT, sec 2290: its length, or 0 where a
+ * newline has no words after it. */
+static size_t reference_len(const char *text, size_t len)
+{
+	const char *line_end = text && len ? memchr(text, '\n', len) : NULL;
+
+	if (!line_end)
+		return len;
+	return (size_t)(line_end - text) + 1u < len ? (size_t)(line_end - text) : 0u;
+}
+
 /* THE REFERENCE READ, its name held to `name_carried`, or only to
  * `name_shaped` where `hiding` -- which then says whether it hides. */
 static int parse(const char *text, size_t len, fzn_attachment_t *out, int *hiding)
@@ -106,6 +121,7 @@ static int parse(const char *text, size_t len, fzn_attachment_t *out, int *hidin
 	uint64_t size = 0;
 	size_t n_digits = 0, name_len;
 
+	len = reference_len(text, len);
 	if (!text || !out || len <= SCHEME_LEN || len > FZN_ATTACHMENT_REF_MAX
 	    || (memcmp(text, SCHEME, SCHEME_LEN) != 0 && memcmp(text, FZP_SCHEME, SCHEME_LEN) != 0))
 		return 0;

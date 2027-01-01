@@ -209,8 +209,9 @@ struct line_row {
 // KEY a contact's root key or a group's id; ID the caller's name for the
 // line, as every later mark of it says it. TEXT the line, raw; or with
 // ATTACH 1 a file held here sent as an attachment, ROOT its root and TEXT
-// its name -- the reference written by the node, from the key and length it
-// holds (sec 794). ROOT is zero for a text. The answer is a STATUS.
+// its name, and after a newline the words it goes with (sec 2290) -- the
+// reference written by the node, from the key and length it holds (sec
+// 794). ROOT is zero for a text. The answer is a STATUS.
 // THE CONVERSATION KEY, a contact's or a group's, read up to line ID.
 // A STATUS answers it: ok, with the words `unchanged` when it was read
 // there already (sec 1084), which tells nobody.

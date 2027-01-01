@@ -117,6 +117,15 @@ public:
 	bool open_meet(const QByteArray &id);
 	bool vote(const QByteArray &id, uint32_t choices);
 	bool send_file(const QString &path);
+	/* FILES CHOSEN AND NOT SENT YET, sec 2290: what Send sends next, what is written then
+	 * going with the first of them as one line. Kept for the conversation they were chosen
+	 * in, as its draft is, until sent or removed. What is dropped or pasted, chosen with
+	 * "Choose a file" or taken with "Take a photo" comes here; the calls a host makes
+	 * (send_file, send_files_to, take_photo) send at once, as they did. */
+	bool stage_files(const QStringList &paths);
+	QStringList staged();
+	QString staged_said() const;
+	void unstage();
 	/* THE CALLS A HOST'S WINDOW MAKES, sec 1529 (fuzzypickles' Files page
 	 * and share-in): a line or a file sent to any conversation, NAME or
 	 * @GROUP, open here or not -- in reply only to the open one's reply;
@@ -304,8 +313,8 @@ public:
 	bool take_second_offer();
 
 	/* FILES OR A PICTURE DROPPED on the conversation, or pasted into its line,
-	 * sec 1774: offered to be sent, by name and to whom, and sent one after
-	 * another when the person says so. False for what holds neither, which is
+	 * sec 1774: staged by name, and sent one after another when the person
+	 * says so (sec 2290). False for what holds neither, which is
 	 * the line's own -- words dropped or pasted go into it as ever. */
 	bool offer_dropped(const class QMimeData *what);
 	/* A VIDEO OR A TUNE ON A LINE, sec 1774, played by the host -- its player,
@@ -598,7 +607,6 @@ private:
 	 * is sent or let go (sec 2036). */
 	QHash<QString, class QTemporaryDir *> m_kept;
 	QString keep_file(const QString &name);
-	QString m_paste_offered; /* pasted, its Send not yet pressed */
 	void let_go(const QString &path);
 	QStringList m_to_send;
 	QString m_to_send_to;
@@ -616,6 +624,22 @@ private:
 	fzn_hidden_file_words_t m_hidden_file_words;
 	bool m_waiting_look = false;
 	bool send_after(const QString &conversation, const QString &path);
+	/* WHAT IS STAGED, by whose conversation it is for; and the words each file being sent
+	 * goes with, as sent and as written, by conversation and path, until it has gone. */
+	QHash<QByteArray, QStringList> m_staged;
+	QHash<QString, QPair<QByteArray, QString>> m_captions;
+	class fzn_staged_bar *m_staged_bar = nullptr;
+	QByteArray m_change_file; /* the file whose words are being changed */
+	void show_staged();
+	bool stage_for(const QByteArray &who, const QString &named, const QStringList &paths);
+	bool send_staged();
+	bool put_back(const QString &conversation, const QString &path, const QString &why);
+	bool words_for_file(QByteArray *out);
+	void line_sent();
+	QStringList picked_files();
+	void choose_files();
+	bool photo_for(bool stage);
+	QString brief_of(const class QListWidgetItem *item) const;
 	bool send_one_file(const QString &conversation, const QString &path);
 	bool begin_files(const QString &conversation, const QStringList &paths);
 	/* WHOM EACH FILE STILL TO GO IS FOR, by its path: the name it was chosen for, and
@@ -797,7 +821,7 @@ private:
 	/* A LINE ALREADY WRITTEN IN THE BOX, to change it: what was being typed is put aside,
 	 * and comes back at its end; or, with `keep`, before the words being changed to, both
 	 * this person's still. */
-	void begin_change(const QString &words);
+	void begin_change(const QString &words, const QByteArray &file);
 	void end_change(const QString &keep = QString());
 	bool m_changing = false, m_later_went = false;
 	/* THE LINE BEING CHANGED went, or was deleted, as `read_later` found. */

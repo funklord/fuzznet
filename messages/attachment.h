@@ -4,6 +4,12 @@
  * the attachment reference"), where it was fuzzypickles' own token.
  *
  *     fzn:file/<root hex>/<key hex>/<size> <name>
+ *     <words>
+ *
+ * WORDS MAY COME WITH IT, sec 2290: a newline and then whatever its sender
+ * wrote of it, as much a line's own words as any line's are. They are read by
+ * `fzn_message_caption_at` (reply.h), not here: nothing of a file is in them.
+ * A newline with no words after it is refused, so a file has one spelling.
  *
  * It rides the ordinary text field, as a sticker's reference does (sec
  * 679): so it inherits delivery, settlement, a group's sealing and the
@@ -46,13 +52,19 @@ typedef struct fzn_attachment {
 	size_t name_len;
 } fzn_attachment_t;
 
+/* THE MOST WORDS A FILE GOES WITH, their marks of whom they name counted: what is left of a
+ * line by the longest reference there is, the newline, and a reply's head -- so words that are
+ * taken go with any file, in an answer too, and nobody is told a length that hangs on a name. */
+#define FZN_ATTACHMENT_WORDS_MAX (512u - 43u - FZN_ATTACHMENT_REF_MAX - 1u)
+
 /* `fzn:file/...` into `out`, NUL ended: 1 with `*len`, or 0 for a name
  * this format does not carry or a room too small. */
 int fzn_attachment_format(const fzn_attachment_t *a, char *out, size_t cap, size_t *len);
 
-/* `fzn:file/...` or fuzzypickles' `fzp:file/...` back: 1, or 0 for
- * anything not a whole, well-formed reference -- the text is then the
- * ordinary message it is. Every attachment a client shows passes here. */
+/* `fzn:file/...` or fuzzypickles' `fzp:file/...` back, whether or not words
+ * come with it: 1, or 0 for anything not a whole, well-formed reference --
+ * the text is then the ordinary message it is. Every attachment a client
+ * shows passes here. */
 int fzn_attachment_parse(const char *text, size_t len, fzn_attachment_t *out);
 
 /* A REFERENCE REFUSED FOR ITS NAME HIDING, sec 2089: whole and well formed

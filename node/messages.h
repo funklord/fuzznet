@@ -558,12 +558,14 @@ fzn_messages_err_t fzn_node_messages_settle(fzn_node_messages_t *nm,
  * contact's name or its key in hex, ID 32 hex digits, the text the rest of
  * the line with %XX undone (so a newline is %0a) or `file PATH`:
  *
- *   add message WHO out|in ID [at MS] TEXT | file PATH | attach ROOT NAME
+ *   add message WHO out|in ID [at MS] TEXT | file PATH | attach ROOT NAME [reply LINE]
+ *                                     [words WORDS | words-file PATH]
  *       TEXT one escaped word, a space as %20; PATH absolute (sec 651);
  *       ROOT a file this node holds, sent as an attachment: the line's
  *       text is its reference, `messages/attachment.h`, written here with
  *       its key and length, and NAME, one escaped word, what it is called
- *       (sec 794)
+ *       (sec 794); WORDS, escaped or in a file, what is said with it, at
+ *       most FZN_ATTACHMENT_WORDS_MAX bytes (sec 2290)
  *   set message WHO out|in ID delivered|settled|handed-over|not-delivered
  *   set message WHO read ID
  *   get message WHO unread
@@ -873,7 +875,7 @@ size_t fzn_node_messages_stickers_sent(fzn_node_messages_t *nm, size_t look, str
 /* THIS USER'S LINE WRITTEN to KEY -- a contact's root key or a group's id
  * -- as `add message KEY out ID TEXT` writes it, sec 1161, at this host's
  * time: TEXT raw, or with ATTACH the name of the file held here whose root
- * is ROOT, sent as an attachment. 1 written; 0 refused and -1 malformed,
+ * is ROOT, sent as an attachment, and after a newline the words it goes with (sec 2290). 1 written; 0 refused and -1 malformed,
  * each with the words why in *WHY. */
 int fzn_node_messages_send(fzn_node_messages_t *nm, const uint8_t key[FZN_PUBKEY_LEN],
                            const uint8_t id[FZN_MESSAGE_ID_LEN], int attach, const uint8_t *root,
