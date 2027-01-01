@@ -20714,7 +20714,7 @@ SABOTAGES = [
 	(
 		"group-scope-reads-membership",
 		"node/notes.c",
-		"\tif (fzn_node_group_ids_of(n->store.ops, sender, &in) == FZN_CONTACT_OK && in.n)\n",
+		"\tif (fzn_node_group_ids_shared(n->store.ops, n->self ? n->self() : NULL, sender, &in) == FZN_CONTACT_OK && in.n)\n",
 		"\tif (0 && in.n)\n",
 		"a subtree shared with a group reaches none of its members -- secs 471, 626",
 	),
@@ -31533,8 +31533,8 @@ SABOTAGES = [
 	(
 		"groups-grant-reads-membership",
 		"node/groups.c",
-		"\t\t    && fzn_group_is_member(g, root))\n",
-		"\t\t    )\n",
+		"fzn_group_is_member(g, root) && (!self",
+		"(!self",
 		"a grant to any group reaches every contact, member or not -- sec 626",
 	),
 	(
@@ -34494,8 +34494,8 @@ SABOTAGES = [
 	(
 		"daemon-asked-answered-listed",
 		"node/daemon.c",
-		"\tif (asked->answered)\n\t\treturn 1;\n\tif (w->fn)\n",
-		"\tif (w->fn)\n",
+		"\tif (asked->answered || !fzn_node_admin_contact_stands(running_admin, asked->card.host.owner))\n",
+		"\tif (!fzn_node_admin_contact_stands(running_admin, asked->card.host.owner))\n",
 		"live_pairing b only: a user who answered is still listed as asked, waited on for ever -- sec 1986",
 	),
 	(
@@ -37556,6 +37556,55 @@ SABOTAGES = [
 		"\t\tmemcpy(m.nonce, was.nonce, sizeof(m.nonce));\n\t\tm.expires_at",
 		"\t\tm.expires_at",
 		"whoever refused is asked again by the same person: live_meet e -- sec 2284",
+	),
+	(
+		"left-group-still-read",
+		"node/groups.c",
+		" && (!self || fzn_group_is_member(g, self)))\n\t\t\tmemcpy(out->ids",
+		")\n\t\t\tmemcpy(out->ids",
+		"a group's members go on being given what somebody taken out shares: files_test, live_left_behind b -- sec 2286",
+	),
+	(
+		"left-files-of-no-self",
+		"node/files.c",
+		"fzn_node_group_ids_shared(files->store, files->self ? files->self() : NULL,",
+		"fzn_node_group_ids_shared(files->store, NULL,",
+		"files go on to a group left: files_test -- sec 2286",
+	),
+	(
+		"left-notes-of-no-self",
+		"node/notes.c",
+		"n->self ? n->self() : NULL, sender, &in)",
+		"NULL, sender, &in)",
+		"notes go on to a group one was taken out of: live_left_behind b -- sec 2286",
+	),
+	(
+		"left-streams-of-no-self",
+		"node/daemon.c",
+		"fzn_node_group_ids_shared(node_apply.store, estate_owner(), owner",
+		"fzn_node_group_ids_shared(node_apply.store, NULL, owner",
+		"a position goes on to a group one was taken out of: live_left_behind b -- sec 2286",
+	),
+	(
+		"left-grant-kept",
+		"node/daemon.c",
+		"\tlocation_grant_gone(id, \"a group left\");\n",
+		"",
+		"a position granted to a group left counts again once back in it: live_left_behind d -- sec 2286",
+	),
+	(
+		"left-code-kept",
+		"node/daemon.c",
+		"\t(void)fzn_group_code_end(node_apply.store, id);\n\tif (notes_on",
+		"\tif (notes_on",
+		"a code from before its maker left works once more: live_left_behind e -- sec 2286",
+	),
+	(
+		"left-refused-shown-to-a-member",
+		"node/daemon.c",
+		"\tif (member_here(j->code.group, t->g, &t->own)) {\n",
+		"\tif (j->state != FZN_GROUP_JOIN_REFUSED && member_here(j->code.group, t->g, &t->own)) {\n",
+		"one put back by hand reads that they were taken out: live_left_behind f -- sec 2286",
 	),
 	(
 		"machine-named-a-minute-late",

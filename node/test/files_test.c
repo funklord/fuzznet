@@ -288,6 +288,23 @@ static size_t verb(fzn_node_files_t *files, fzn_verb_t parsed, fzn_origin_t orig
 	return fzn_node_files_local(files, origin, &r, reply, cap);
 }
 
+/* THIS USER, a member of the group below or not. */
+static const uint8_t *self_carol(void)
+{
+	static uint8_t key[FZN_PUBKEY_LEN];
+
+	memset(key, 0xc4, sizeof(key));
+	return key;
+}
+
+static const uint8_t *self_nobody(void)
+{
+	static uint8_t key[FZN_PUBKEY_LEN];
+
+	memset(key, 0xee, sizeof(key));
+	return key;
+}
+
 /* A STORE IN MEMORY, for the contacts, the groups and the share rows. */
 struct mem_entry {
 	int used;
@@ -3450,6 +3467,12 @@ int main(void)
 		              && fzn_node_files_shares_of(&F, t.root, NULL, 0, &n) == FZN_NODE_FILES_OK
 		              && n == 2u,
 		      "shared with the group, carol in it could not fetch it");
+		/* THIS USER IN IT, and not (sec 2286). */
+		F.self = self_carol;
+		CHECK(fzn_node_files_shared_with(&F, t.root, carol), "this user in the group, its member could not fetch what it was given");
+		F.self = self_nobody;
+		CHECK(!fzn_node_files_shared_with(&F, t.root, carol), "this user out of the group, its members still had what it was given");
+		F.self = NULL;
 		{
 			uint64_t made = 0, then = 0;
 

@@ -247,6 +247,9 @@ typedef struct fzn_node_notes {
 	unsigned items_taken;
 	/* The wall clock, in milliseconds. */
 	uint64_t (*now_ms)(void);
+	/* THIS USER, as a group knows one, sec 2286: a share with a group is for its members
+	 * while this user is one. NULL, whatever group is held. */
+	const uint8_t *(*self)(void);
 	/* Set when a write takes -- a note, a share, an import -- or emptying
 	 * the trash leaves purges waiting, for a caller that converses on a
 	 * timer to do so now instead; the caller clears it. sec 449. */

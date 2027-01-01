@@ -115247,3 +115247,26 @@ spoken to under, whatever wait was begun for it before.
 **Measured** over loopback, the host started 1.8 to 2.8 s after the ask: keys 61 to 62 s after its start, and 3.2 to 4.2 now.
 
 **Tests:** `live_fresh` f. Sabotage: `fresh-back-while-asked-left-to-its-wait`.
+
+## 2286. What was shared with a group is its members' while one is a member, 2027-01-01 {#left-behind}
+
+Status:  settled 2027-01-01
+Decides: left-behind
+
+**Somebody taken out of a group, or who left it, went on telling its members where they are.** A group's log is held on
+after that, and what a user shares with a group was given to whoever that log has for a member, without asking whether the
+user is one still. So the members who are contacts, which most are, had each new position, each note written in a folder
+once shared with the group, and each file. Nobody was told; and the leaver could not take the grant back, as the group was
+known there no more.
+
+- **Both have to be members**, for notes, files and streams alike (`fzn_node_group_ids_shared`). Somebody taken out keeps
+  what they shared as it stands, and it is given again if they are put back: they did not choose to go.
+- **Whoever leaves takes it back**: where they are, as their notes' and files' shares went already, and the code they made
+  for letting people in (sec 2270). Such a code was told to be dead and lived again once its maker was in charge again.
+- **Whoever is removed is asked nothing more**: a contact request went on for its week after the person was removed, and
+  their yes was answered by nobody.
+- Somebody refused by a code, as they had been taken out, and then put back by hand, reads that no longer.
+
+*Left:* a file sent in a conversation of the group stays its members' to fetch, as the line that names it is.
+
+**Tests:** `live_left_behind`, `files_test`, `contact_request_test`. Sabotage: `left-*`.

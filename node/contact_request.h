@@ -164,6 +164,9 @@ fzn_contact_request_err_t fzn_contact_asked_get(const fzn_persist_ops_t *store,
                                                 const uint8_t root[FZN_PUBKEY_LEN],
                                                 fzn_contact_asked_t *out);
 
+/* LET GO OF, answered or not: who was asked is a contact no more. OK where none was held. */
+fzn_contact_request_err_t fzn_contact_asked_drop(const fzn_persist_ops_t *store, const uint8_t root[FZN_PUBKEY_LEN]);
+
 /* Every request this user sent to `fn`, walked; `fn` answers 0 to stop. */
 fzn_contact_request_err_t fzn_contact_asked_each(const fzn_persist_ops_t *store,
                                                  int (*fn)(void *ctx,

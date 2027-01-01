@@ -142,6 +142,12 @@ fzn_contact_err_t fzn_node_group_ids_of(const fzn_persist_ops_t *store,
                                         const uint8_t root[FZN_PUBKEY_LEN],
                                         fzn_group_held_t *out)
 {
+	return fzn_node_group_ids_shared(store, NULL, root, out);
+}
+
+fzn_contact_err_t fzn_node_group_ids_shared(const fzn_persist_ops_t *store, const uint8_t *self,
+                                            const uint8_t root[FZN_PUBKEY_LEN], fzn_group_held_t *out)
+{
 	static fzn_group_held_t held;
 	/* 7 MiB: allocated at the first call, not static (sec 1826). */
 	static fzn_group_t *g_room;
@@ -167,7 +173,7 @@ fzn_contact_err_t fzn_node_group_ids_of(const fzn_persist_ops_t *store,
 	}
 	for (i = 0; i < held.n; i++)
 		if (fzn_group_log_get(store, held.ids[i], g) == FZN_GROUP_LOG_OK
-		    && fzn_group_is_member(g, root))
+		    && fzn_group_is_member(g, root) && (!self || fzn_group_is_member(g, self)))
 			memcpy(out->ids[kept++], held.ids[i], FZN_GROUP_ID_LEN);
 	out->n = kept;
 	return FZN_CONTACT_OK;

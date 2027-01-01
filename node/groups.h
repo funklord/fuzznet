@@ -100,6 +100,13 @@ fzn_contact_err_t fzn_node_group_ids_of(const fzn_persist_ops_t *store,
                                         const uint8_t root[FZN_PUBKEY_LEN],
                                         fzn_group_held_t *out);
 
+/* THE SAME, OF THOSE `self` IS IN TOO: what this user shared with a group is for its members
+ * while this user is one. A group's log is held on after they left it or were taken out, and
+ * by it alone its members went on being given where they are and what they wrote since.
+ * sec 2286. `self` NULL is of every one held. */
+fzn_contact_err_t fzn_node_group_ids_shared(const fzn_persist_ops_t *store, const uint8_t *self,
+                                            const uint8_t root[FZN_PUBKEY_LEN], fzn_group_held_t *out);
+
 /* WHOSE HOST `host` IS, as a group knows: a host some group held here lists
  * for a member, in a group `self` -- this user's root -- is a member of
  * too. Its member's root into `owner`; 0 when no such group holds it.

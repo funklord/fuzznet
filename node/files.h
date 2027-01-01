@@ -168,6 +168,9 @@ typedef struct fzn_node_files {
 	 * as shares are made and taken back here: every writer of the rows is
 	 * this module. `fzn_node_files_release` lets it go. */
 	struct fzn_node_files_shares *shares;
+	/* THIS USER, as a group knows one, sec 2286: a file shared with a group is for its
+	 * members while this user is one. NULL, whatever group is held. */
+	const uint8_t *(*self)(void);
 	/* THE FILES HELD, by root, sec 955: read from `dir` and kept while
 	 * the directory is unchanged since, by its time. */
 	struct fzn_node_files_roots *roots;

@@ -24151,6 +24151,7 @@ static int send_one_asked(void *ctx, const fzn_contact_asked_t *asked)
 	size_t k, len = 0, box_len = 0;
 
 	if (asked->answered || asked->request.expires_at < sa->now
+	    || !fzn_node_admin_contact_stands(running_admin, c->host.owner)
 	    || fzn_contact_request_encode(&asked->request, bytes, sizeof(bytes), &len)
 	               != FZN_CONTACT_REQUEST_OK
 	    || fzn_box_seal(contact_id->agree, contact_id->hash, contact_aead_ops, contact_rng_ops,
@@ -24545,7 +24546,7 @@ static int asked_waiting_one(void *ctx, const fzn_contact_asked_t *asked)
 {
 	struct asked_walk *w = ctx;
 
-	if (asked->answered)
+	if (asked->answered || !fzn_node_admin_contact_stands(running_admin, asked->card.host.owner))
 		return 1;
 	if (w->fn)
 		w->fn(w->ctx, w->n, asked->card.host.owner, asked->request.expires_at);
@@ -27295,6 +27296,8 @@ static void shares_pass(int alone)
 }
 
 /* A GROUP LEFT, or a grantee gone: ended for every device, and the rows here go. */
+static void location_grant_gone(const uint8_t key[FZN_PUBKEY_LEN], const char *why);
+
 static int shares_forget(void *ctx, const uint8_t *id)
 {
 	static fzn_notes_share_t *rows;
@@ -27302,6 +27305,10 @@ static int shares_forget(void *ctx, const uint8_t *id)
 	size_t n = 0, i;
 
 	group_picture_due(id);
+	/* WHERE THIS USER IS, and the code that lets people in, sec 2286: either would count again,
+	 * with nobody saying so, were they added back. */
+	location_grant_gone(id, "a group left");
+	(void)fzn_group_code_end(node_apply.store, id);
 	if (notes_on && fzn_notes_share_all(&node_notes.store, &rows, &room, &n) == FZN_NOTES_OK)
 		for (i = 0; i < n; i++)
 			if (memcmp(rows[i].contact, id, FZN_PUBKEY_LEN) == 0)
@@ -40133,15 +40140,24 @@ static void contact_checked_gone(const uint8_t who[FZN_PUBKEY_LEN])
  * hash, and the position is the one that matters. */
 static void contact_gone(void *ctx, const uint8_t key[FZN_PUBKEY_LEN])
 {
-	uint8_t cell[STREAM_GRANT_KEY_LEN];
-	unsigned level = 0;
-	char hex[17];
-
-	int taken = 0;
-
 	(void)ctx;
 	contact_checked_gone(key);
 	picture_gone(key);
+	/* WHAT THEY WERE ASKED, sec 2286: it went on to them for a week, and whoever said yes was
+	 * answered by nobody. */
+	if (fzn_contact_asked_drop(node_apply.store, key) != FZN_CONTACT_REQUEST_OK)
+		say(FZN_ENTRY_WARNING, "contact/request", "the request to %.2x%.2x%.2x%.2x, who is no contact any more, would not go: not sent, and tried again",
+		    key[0], key[1], key[2], key[3]);
+	location_grant_gone(key, "no longer a contact");
+}
+
+static void location_grant_gone(const uint8_t key[FZN_PUBKEY_LEN], const char *why)
+{
+	uint8_t cell[STREAM_GRANT_KEY_LEN];
+	unsigned level = 0;
+	char hex[17];
+	int taken = 0;
+
 	if (!stream_granted("location", 8u, key, &level))
 		return;
 	/* THIS HOST'S OWN SLOT, a member's grant that could not set the
@@ -40157,7 +40173,7 @@ static void contact_gone(void *ctx, const uint8_t key[FZN_PUBKEY_LEN])
 	}
 	hex_of(key, 8u, hex);
 	if (taken)
-		say(FZN_ENTRY_INFO, "location", "%s is no longer a contact: its position grant taken back", hex);
+		say(FZN_ENTRY_INFO, "location", "%s is %s: its position grant taken back", hex, why);
 }
 
 /* AND SWEPT EVERY FZND_GONE_EVERY_S, sec 1244: every subject the roster
@@ -40538,7 +40554,7 @@ static int stream_level_of(const char *name, size_t name_len, const uint8_t *own
 		best = (int)level;
 	/* EVERY GROUP IT IS IN, sec 773: past 256 held, the listing failed and
 	 * a stream granted to a group read as granted to nobody. */
-	if (fzn_node_group_ids_of(node_apply.store, owner, &in) == FZN_CONTACT_OK)
+	if (estate_owner() && fzn_node_group_ids_shared(node_apply.store, estate_owner(), owner, &in) == FZN_CONTACT_OK)
 		for (i = 0; i < in.n; i++)
 			if (stream_granted(name, name_len, in.ids[i], &level)
 			    && (best < 0 || (int)level < best))
@@ -50760,8 +50776,11 @@ static const char *code_admit(const fzn_group_ask_t *a)
 	why = fzn_group_code_refuses(code_open(a->group, g, open) ? open : NULL, a, wall_clock());
 	if (why)
 		return why;
-	if (!fzn_group_is_admin(g, own.owner))
+	if (!fzn_group_is_admin(g, own.owner)) {
+		/* TOLD THAT IT IS DEAD, and dead it is, were its maker put in charge again. */
+		(void)fzn_group_code_end(node_apply.store, a->group);
 		return "whoever made this code is in charge of the group no more: ask for a new one";
+	}
 	/* ONE IN ALREADY: an ask sent again, or another device of theirs, which their own bring in. */
 	if (fzn_group_is_member(g, who))
 		return NULL;
@@ -50893,7 +50912,9 @@ static int join_tick_one(void *ctx, const fzn_group_join_t *j)
 	const fzn_contact_card_t *const c = &j->code.card;
 	size_t n, k, len = 0, sent = 0;
 
-	if (j->state != FZN_GROUP_JOIN_REFUSED && member_here(j->code.group, t->g, &t->own)) {
+	/* REFUSED OR NOT: one taken out, refused by a code and then added back by hand read on that
+	 * they were taken out. */
+	if (member_here(j->code.group, t->g, &t->own)) {
 		t->at = *j;
 		t->over = 1;
 		return 0;
@@ -81693,6 +81714,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					admin.files_forget = files_forget;
 					admin.files_ctx = &files;
 					files.store = store_ops;
+					files.self = estate_owner;
 					files.also_shared = files_also_shared;
 					files.share_told = file_share_told;
 					files.now_ms = estate_ms;
@@ -81769,6 +81791,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 #ifdef FZN_SPOOL_FILE_ON
 					if (shelf_on) {
 						node_notes.seal = shelf_seal;
+						node_notes.self = estate_owner;
 						node_notes.open = shelf_open;
 						node_notes.text_ctx = &shelf;
 						node_notes.collect = shelf_collect;

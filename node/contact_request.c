@@ -487,6 +487,17 @@ fzn_contact_request_err_t fzn_contact_asked_each(const fzn_persist_ops_t *store,
 	               : FZN_CONTACT_REQUEST_ERR_BACKEND;
 }
 
+fzn_contact_request_err_t fzn_contact_asked_drop(const fzn_persist_ops_t *store, const uint8_t root[FZN_PUBKEY_LEN])
+{
+	static fzn_contact_asked_t a;
+
+	if (!store || !store->remove || !root)
+		return FZN_CONTACT_REQUEST_ERR_MALFORMED;
+	if (fzn_contact_asked_get(store, root, &a) != FZN_CONTACT_REQUEST_OK)
+		return FZN_CONTACT_REQUEST_OK;
+	return store->remove(store->ctx, FZN_PERSIST_CONTACT_ASKED, root) ? FZN_CONTACT_REQUEST_OK : FZN_CONTACT_REQUEST_ERR_BACKEND;
+}
+
 struct asked_into {
 	fzn_contact_asked_t *out;
 	size_t cap, n;

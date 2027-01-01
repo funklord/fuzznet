@@ -9011,7 +9011,7 @@ static void shared_scope_work(fzn_node_notes_t *n, const uint8_t *sender, const 
 		}
 	/* AND EVERY GROUP'S IT IS IN, sec 471: a group share is one row under
 	 * the group's id, so membership is read now, at the request. */
-	if (fzn_node_group_ids_of(n->store.ops, sender, &in) == FZN_CONTACT_OK && in.n)
+	if (fzn_node_group_ids_shared(n->store.ops, n->self ? n->self() : NULL, sender, &in) == FZN_CONTACT_OK && in.n)
 		for (g = 0; g < in.n; g++) {
 			uint64_t joined = 0;
 			int read = 0;

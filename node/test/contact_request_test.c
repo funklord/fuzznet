@@ -525,6 +525,12 @@ static void test_the_requests_asked(void)
 	memset(root, 0x6f, sizeof(root));
 	CHECK(fzn_contact_asked_answered(&STORE, root) == FZN_CONTACT_REQUEST_ERR_ABSENT,
 	      "a request never sent was answered");
+	/* LET GO OF with the contact, sec 2286. */
+	CHECK(fzn_contact_asked_drop(&STORE, back[0].card.host.owner) == FZN_CONTACT_REQUEST_OK
+	              && fzn_contact_asked_get(&STORE, back[0].card.host.owner, &a) == FZN_CONTACT_REQUEST_ERR_ABSENT
+	              && fzn_contact_asked_drop(&STORE, back[0].card.host.owner) == FZN_CONTACT_REQUEST_OK
+	              && fzn_contact_asked_list(&STORE, back, 24u, &n) == FZN_CONTACT_REQUEST_OK && n == 19u,
+	      "one asked who is no contact any more was not let go of, or another with them");
 }
 
 /* A REFUSAL REMEMBERED, sec 858: the asker's node sends its request again
