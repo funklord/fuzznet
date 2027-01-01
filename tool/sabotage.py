@@ -36277,6 +36277,13 @@ SABOTAGES = [
 		"a host that keeps a thousand others' logs answers nobody for seconds of each minute; log_buckets_test -- sec 2264",
 	),
 	(
+		"status-refusal-hidden",
+		"local/rpc.c",
+		"\tif (a.bad || !a.status_seen) return unreadable(c); /* who it is cut short */\n\t/* A REFUSAL, which has no row, in the node's own words. */\n\tif (a.code != FZN_STATUS_OK)\n\t\treturn fail(c, a.code == FZN_STATUS_DENIED ? FZN_RPC_ERR_NOT_AUTHORIZED : FZN_RPC_ERR_STORAGE_IO,\n\t\t            a.why[0] ? a.why : \"the node refused it\");\n\tif (!a.rows) return unreadable(c); /* the host cut short */\n",
+		"\tif (a.bad || !a.status_seen || !a.rows) return unreadable(c);\n",
+		"`fuzznet status` of a node with no estate says its answer did not parse, and not why; rpc_test",
+	),
+	(
 		"machine-named-a-minute-late",
 		"node/daemon.c",
 		"\t\tnext = now + MACHINE_ALONE_MS;\n",

@@ -4451,7 +4451,8 @@ static void test_show_in_binary(void)
  * sixteen hex. */
 static void test_self_in_binary(void)
 {
-	static struct bscript named, unnamed;
+	static struct bscript named, unnamed, bare, still;
+	static fzn_rpc_location_status_resp_t where;
 	static fzn_rpc_status_resp_t out;
 	uint8_t host[32], user[32], row[200], m[220];
 	uint32_t row_len = 0, n = 0;
@@ -4476,6 +4477,15 @@ static void test_self_in_binary(void)
 	bon(&c, &unnamed);
 	CHECK(fzn_rpc_status(&c, &out) == FZN_RPC_OK && out.is_root && !strcmp(out.host_name, "abababababababab"),
 	      "an unnamed root was not named by its key's first sixteen hex");
+	/* REFUSED, with no row: the node's words, and not an answer that does not parse. */
+	status_onto(&bare, 0, FZN_STATUS_UNSUPPORTED, "this node keeps no estate");
+	bon(&c, &bare);
+	CHECK(fzn_rpc_status(&c, &out) != FZN_RPC_OK && !strcmp(c.error, "this node keeps no estate"),
+	      "a node's refusal to say who it is was hidden");
+	status_onto(&still, 0, FZN_STATUS_UNSUPPORTED, "this node samples nothing");
+	bon(&c, &still);
+	CHECK(fzn_rpc_location_status(&c, &where) != FZN_RPC_OK && !strcmp(c.error, "this node samples nothing"),
+	      "a node's refusal to say where it is was hidden");
 }
 
 /* WHO THIS HOST SERVES AS, sec 2004: its key and its user's asked by the

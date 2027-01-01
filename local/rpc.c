@@ -357,10 +357,12 @@ int fzn_rpc_status(fzn_rpc_t *c, fzn_rpc_status_resp_t *out) {
 	const int rc = fzn_rpc_binary(c, req, sizeof req, self_each, &a, &text);
 	if (text) return node_status(c, out);
 	if (rc != FZN_RPC_OK) return rc;
-	if (a.bad || !a.status_seen || !a.rows) return unreadable(c); /* the host cut short */
+	if (a.bad || !a.status_seen) return unreadable(c); /* who it is cut short */
+	/* A REFUSAL, which has no row, in the node's own words. */
 	if (a.code != FZN_STATUS_OK)
 		return fail(c, a.code == FZN_STATUS_DENIED ? FZN_RPC_ERR_NOT_AUTHORIZED : FZN_RPC_ERR_STORAGE_IO,
 		            a.why[0] ? a.why : "the node refused it");
+	if (!a.rows) return unreadable(c); /* the host cut short */
 	return FZN_RPC_OK;
 }
 
@@ -16083,10 +16085,12 @@ int fzn_rpc_location_status(fzn_rpc_t *c, fzn_rpc_location_status_resp_t *out) {
 	const int rc = fzn_rpc_binary(c, ask, sizeof ask, location_status_each, &a, &text);
 	if (text) return node_location_status(c, out);
 	if (rc != FZN_RPC_OK) return rc;
-	if (a.bad || !a.status_seen || !a.rows) return unreadable(c); /* the sampling cut short */
+	if (a.bad || !a.status_seen) return unreadable(c); /* how it samples cut short */
+	/* A REFUSAL, which has no row, in the node's own words. */
 	if (a.code != FZN_STATUS_OK)
 		return fail(c, a.code == FZN_STATUS_DENIED ? FZN_RPC_ERR_NOT_AUTHORIZED : FZN_RPC_ERR_STORAGE_IO,
 		            a.why[0] ? a.why : "the node refused it");
+	if (!a.rows) return unreadable(c); /* the sampling cut short */
 	return FZN_RPC_OK;
 }
 

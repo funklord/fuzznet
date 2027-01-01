@@ -51047,7 +51047,7 @@ static int local_siblings(int fd, fzn_origin_t origin, const uint8_t *msg, size_
 		return local_staged(fd, origin, v);
 	if (fzn_members_local_message_op_get(v) == FZN_MEMBERS_LOCAL_OP_SELF)
 		return running_admin ? local_self(fd, origin)
-		                     : (local_binary_status(fd, FZN_STATUS_UNSUPPORTED, "this node keeps no estate"), 0);
+		                     : (local_binary_status(fd, FZN_STATUS_UNSUPPORTED, "this node keeps no estate: it was started without --fuzznet-service and --fuzznet-product"), 0);
 	if (fzn_members_local_message_op_get(v) != FZN_MEMBERS_LOCAL_OP_SIBLINGS)
 		return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a members request"), 0;
 	if (!siblings_gather(&hosts, &n))
