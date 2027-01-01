@@ -10129,7 +10129,7 @@ endif
 	@# MET AGAIN WHERE LAST HEARD, after a start and a restore elsewhere, sec 2218.
 	@TMPDIR=/dev/shm timeout 620 python3 tool/live_last_way.py $(FUZZNETD)
 	@TMPDIR=/dev/shm timeout 900 python3 tool/live_picture.py $(BUILD_DIR)/faults/fuzznetd
-	@$(if $(GROUPS_ON),TMPDIR=/dev/shm timeout 840 python3 tool/live_group_picture.py $(FUZZNETD),echo \
+	@$(if $(GROUPS_ON),TMPDIR=/dev/shm timeout 840 python3 tool/live_group_picture.py $(BUILD_DIR)/faults/fuzznetd,echo \
 	  "livecheck: a group's picture SKIPPED -- this build has no groups")
 	@# A MEMBER WHO IS NO CONTACT ASKED TO BE ONE, sec 2266.
 	@$(if $(GROUPS_ON),TMPDIR=/dev/shm timeout 900 python3 tool/live_member_contact.py $(FUZZNETD) $(BUILD_DIR)/fuzznet,echo \

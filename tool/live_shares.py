@@ -184,9 +184,12 @@ def main(argv):
 					expect(socks["r"], "r", "remove contact sam", "ok")
 				finally:
 					r.stop()
+				# AT THE REMOVAL, or at the next start: a removal begins a round, which was
+				# over two milliseconds after it or not begun when the daemon was stopped.
+				got = GIVEN_UP_RE.search(r.log())
 				r = daemon(run, "r6", dirs["r"], socks["r"])
 				try:
-					got = r.wait_for(GIVEN_UP_RE, "the hand-off given up on", within=WAIT)
+					got = got or r.wait_for(GIVEN_UP_RE, "the hand-off given up on", within=WAIT)
 					if got.group(1) != "1" or state() != "not-delivered":
 						raise failed("d: S removed, %s line(s) given up on and the line is %s"
 						             % (got.group(1), state()))
