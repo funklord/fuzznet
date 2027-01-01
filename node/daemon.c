@@ -66297,7 +66297,7 @@ static int local_machine(int fd, fzn_origin_t origin, const uint8_t *msg, size_t
 struct rules_all {
 	fzn_rule_t *rows;
 	size_t n, cap;
-	const char *skip;
+	const char *skip, *without;
 	int short_of;
 };
 
@@ -66309,7 +66309,8 @@ static void rule_all(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t rank)
 	(void)rank;
 	if (s->scope != FZN_SCOPE_ESTATE || s->key_len != sizeof(FZN_RULE_KEY_PREFIX) - 1u + FZN_RULE_ID_LEN
 	    || memcmp(s->key, FZN_RULE_KEY_PREFIX, sizeof(FZN_RULE_KEY_PREFIX) - 1u) != 0 || fzn_rule_read(s->value, s->value_len, &rule)
-	    || (a->skip && memcmp(s->key + sizeof(FZN_RULE_KEY_PREFIX) - 1u, a->skip, FZN_RULE_ID_LEN) == 0))
+	    || (a->skip && memcmp(s->key + sizeof(FZN_RULE_KEY_PREFIX) - 1u, a->skip, FZN_RULE_ID_LEN) == 0)
+	    || (a->without && strcmp(rule.who, a->without) == 0))
 		return;
 	if (a->n == a->cap) {
 		const size_t cap = a->cap ? 2u * a->cap : 16u;
@@ -66325,9 +66326,11 @@ static void rule_all(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t rank)
 	a->rows[a->n++] = rule;
 }
 
-static int rules_would_keep_less(const char *skip, const fzn_rule_t *extra, int allow, const char *gone)
+/* THE SAME, with the member `gone` (an ID) out of its group, or `without` (a principal) out of
+ * every one and with no rule left. */
+static int rules_would_keep_less(const char *skip, const fzn_rule_t *extra, int allow, const char *gone, const char *without)
 {
-	struct rules_all a = { NULL, 0, 0, skip, 0 };
+	struct rules_all a = { NULL, 0, 0, skip, without, 0 };
 	int kept;
 
 	if (allow < 0)
@@ -66342,7 +66345,7 @@ static int rules_would_keep_less(const char *skip, const fzn_rule_t *extra, int 
 		free(a.rows);
 		return 0;
 	}
-	/* THE GROUPS AS THEY WOULD BE, the member `gone` (an ID) out of them. */
+	/* THE GROUPS AS THEY WOULD BE, whoever goes out of them. */
 	rules_here.read_ms = 0;
 	rules_read();
 	{
@@ -66350,12 +66353,11 @@ static int rules_would_keep_less(const char *skip, const fzn_rule_t *extra, int 
 		size_t i, k = 0;
 
 		for (i = 0; who && i < members_here.n; i++)
-			if (!gone || strcmp(members_here.rows[i].id, gone) != 0)
+			if ((!gone || strcmp(members_here.rows[i].id, gone) != 0) && (!without || strcmp(members_here.rows[i].who, without) != 0))
 				who[k++] = members_here.rows[i].who;
-		if (gone)
-			for (i = 0; i < members_here.n; i++)
-				if (!strcmp(members_here.rows[i].id, gone))
-					members_here.rows[i].who[0] = '\0';
+		for (i = 0; i < members_here.n; i++)
+			if ((gone && !strcmp(members_here.rows[i].id, gone)) || (without && !strcmp(members_here.rows[i].who, without)))
+				members_here.rows[i].who[0] = '\0';
 		kept = (!members_here.n || who) && fzn_rule_kept_in(a.rows, a.n, sizeof(*a.rows), allow, wall_clock(), in_group, NULL, who, k);
 		free((void *)who);
 		rules_here.read_ms = 0;
@@ -66366,7 +66368,7 @@ static int rules_would_keep_less(const char *skip, const fzn_rule_t *extra, int 
 
 static int rules_would_keep(const char *skip, const fzn_rule_t *extra, int allow)
 {
-	return rules_would_keep_less(skip, extra, allow, NULL);
+	return rules_would_keep_less(skip, extra, allow, NULL, NULL);
 }
 
 /* `set rule default allow|deny|none`, sec 1888: where the estate starts from. To deny,
@@ -66561,7 +66563,7 @@ static size_t rule_member_local(const fzn_request_t *request, const uint8_t *at,
 		if (i != left || i != FZN_RULE_ID_LEN)
 			return (size_t)snprintf(reply, cap, "malformed remove rule member ID\n");
 		key[sizeof(key) - 1u] = '\0';
-		if (!rules_would_keep_less(NULL, NULL, rules_default(), key + sizeof(FZN_RULE_MEMBER_KEY_PREFIX) - 1u))
+		if (!rules_would_keep_less(NULL, NULL, rules_default(), key + sizeof(FZN_RULE_MEMBER_KEY_PREFIX) - 1u, NULL))
 			return (size_t)snprintf(reply, cap, "denied without that member nobody would manage everything\n");
 	} else if (request->parsed == FZN_VERB_ADD) {
 		if ((why = fzn_rule_member_read(at, left, group, who)) != NULL)
@@ -70554,8 +70556,9 @@ static void visit_rights_one(void *ctx, const fzn_setting_t *s, fzn_setting_rank
 	of->keys[of->n++][s->key_len] = '\0';
 }
 
-/* THE ESTATE'S RULES for `principal`, every one, on whichever machine: NULL, or why one
- * stays. Where one does the login does too. */
+/* THE ESTATE'S RULES for `principal`, every one, on whichever machine, and its place in each
+ * group (sec 2289), which the rules for that group gave it: NULL, or why one stays. Where
+ * one does the login does too. */
 struct rules_of {
 	const char *principal;
 	char (*keys)[FZN_SETTING_KEY_MAX + 1u];
@@ -70563,15 +70566,28 @@ struct rules_of {
 	int failed;
 };
 
+/* WHETHER `s` IS A RULE for `principal`, or its place in a group. */
+static int rule_names(const fzn_setting_t *s, const char *principal)
+{
+	char group[FZN_RULE_GROUP_MAX + 1u], who[FZN_AUTH_PRINCIPAL_MAX + 1u];
+	fzn_rule_t rule;
+
+	if (s->scope != FZN_SCOPE_ESTATE)
+		return 0;
+	if (s->key_len == sizeof(FZN_RULE_KEY_PREFIX) - 1u + FZN_RULE_ID_LEN
+	    && memcmp(s->key, FZN_RULE_KEY_PREFIX, sizeof(FZN_RULE_KEY_PREFIX) - 1u) == 0)
+		return !fzn_rule_read(s->value, s->value_len, &rule) && strcmp(rule.who, principal) == 0;
+	return s->key_len == sizeof(FZN_RULE_MEMBER_KEY_PREFIX) - 1u + FZN_RULE_ID_LEN
+	       && memcmp(s->key, FZN_RULE_MEMBER_KEY_PREFIX, sizeof(FZN_RULE_MEMBER_KEY_PREFIX) - 1u) == 0
+	       && !fzn_rule_member_read(s->value, s->value_len, group, who) && strcmp(who, principal) == 0;
+}
+
 static void rules_of_one(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t rank)
 {
 	struct rules_of *of = ctx;
-	fzn_rule_t rule;
 
 	(void)rank;
-	if (s->scope != FZN_SCOPE_ESTATE || s->key_len != sizeof(FZN_RULE_KEY_PREFIX) - 1u + FZN_RULE_ID_LEN
-	    || memcmp(s->key, FZN_RULE_KEY_PREFIX, sizeof(FZN_RULE_KEY_PREFIX) - 1u) != 0 || fzn_rule_read(s->value, s->value_len, &rule)
-	    || strcmp(rule.who, of->principal) != 0)
+	if (!rule_names(s, of->principal))
 		return;
 	if (of->n == of->cap) {
 		const size_t cap = of->cap ? of->cap * 2u : 8u;
@@ -70604,6 +70620,11 @@ static const char *rules_dropped(const char *principal)
 			why = fzn_node_settings_err_str(err);
 		else
 			say(FZN_ENTRY_NOTE, "node/visit", "%s: the estate's rule %s ended with their login", principal, of.keys[i]);
+	}
+	if (of.n) {
+		rules_here.read_ms = 0;
+		journal_pushed = 1;
+		news_round_due = 1;
 	}
 	free(of.keys);
 	return why;
@@ -70644,6 +70665,13 @@ static const char *auth_leaving(void *ctx, const char *audience, const char *pri
 	}
 	if (strlen(audience) != len || memcmp(audience, door, len) != 0)
 		return NULL;
+	/* THE ONE WHO KEEPS IT, by a rule or by a group's, stays as the rule and the place do
+	 * (secs 1888 and 1892): asked before anything is taken. An estate nobody keeps as it is
+	 * loses nothing by this. */
+	if (!rules_would_keep_less(NULL, NULL, rules_default(), NULL, principal) && rules_would_keep(NULL, NULL, rules_default())) {
+		say(FZN_ENTRY_NOTE, "node/visit", "%s keeps their login: without them nobody would manage everything", principal);
+		return "without them nobody would manage everything";
+	}
 	why = visit_right_dropped(FZN_VISIT_ADMIN_KEY, 1, principal);
 	if (!why && (fzn_node_settings_each(&node_settings, visit_rights_one, &of) != FZN_NODE_SETTINGS_OK || of.failed))
 		why = "this host's settings could not be read";

@@ -16587,7 +16587,7 @@ SABOTAGES = [
 	(
 		"rule-member-out-unguarded",
 		"node/daemon.c",
-		"\t\tif (!rules_would_keep_less(NULL, NULL, rules_default(), key + sizeof(FZN_RULE_MEMBER_KEY_PREFIX) - 1u))\n",
+		"\t\tif (!rules_would_keep_less(NULL, NULL, rules_default(), key + sizeof(FZN_RULE_MEMBER_KEY_PREFIX) - 1u, NULL))\n",
 		"\t\tif (0)\n",
 		"the member that alone keeps a person managing is taken out; live_rules only -- sec 1892",
 	),
@@ -37780,6 +37780,20 @@ SABOTAGES = [
 		"\tyes = by_name && fzn_attachments_in(",
 		"\tyes = fzn_attachments_in(",
 		"a file sent to somebody since removed is theirs to fetch: live_no_contact d -- sec 2289",
+	),
+	(
+		"gone-login-groups",
+		"node/daemon.c",
+		"\t       && !fzn_rule_member_read(s->value, s->value_len, group, who) && strcmp(who, principal) == 0;\n",
+		"\t       && 0;\n",
+		"a login made anew is in each group the last of its name was in: live_no_contact a -- sec 2289",
+	),
+	(
+		"gone-login-keeper",
+		"node/daemon.c",
+		"\tif (!rules_would_keep_less(NULL, NULL, rules_default(), NULL, principal) &&",
+		"\tif (0 && !rules_would_keep_less(NULL, NULL, rules_default(), NULL, principal) &&",
+		"the login that alone manages everything goes, its group with it: live_no_contact a -- sec 2289",
 	),
 	(
 		"machine-named-a-minute-late",
