@@ -115440,30 +115440,6 @@ know of it until they are. A program that lists a group's lines itself sees the 
 **Tests:** `schema_test`, `rpc_test`, `contacts_view_test`, `group_view_test`, `conversation_view_test`, `live_member_contact` g
 and h. Sabotage: `blocked-*`.
 
-## 2296. An ask to join by a code is read in both forms it was shipped in, 2027-01-01 {#group-ask-forms}
-
-Status:  settled 2027-01-01
-Decides: group-ask-forms
-
-The ask to join a group by its code (sec 2270) gained the time its person asked (sec 2275) with its version left at 1, on the word
-that the form before had never left this tree. It had: fuzzypickles 0.10-018 was made from 32cb9bc9. Between it and a later build a
-code let nobody in, either way, and the one who asked read `asking` for a week (measured by fuzzypickles on loopback).
-
-- **Both forms are read**, told apart by which of them the whole length fits; the signature is over the bytes as they came. The
-  first form says no time: its end is taken as a week after it was asked.
-- **Every third ask goes in the first form**, so that a device of then lets a newer one in; its end is set a week after the
-  asking, and so a device of now reads from either the same.
-- **One that does not read is said**: a warning once an hour where it arrives, that somebody asks in a form this program cannot
-  read, a later version among them; and a note at the one who asks, a minute without an answer, with what may be the matter.
-- **A code open in a store from before is over** when a later build opens it, as its row has no count of who was taken out.
-
-*Rejected:* a second version number for today's form now: 34ec27d8, shipped too, reads only 1. From here on a layout that has
-been on origin/master has been shipped, whoever is known to have taken it, and a change of it is a new version.
-
-*Left:* somebody on the first build who had left the group since a week ago, and uses a code again, is told to use it again.
-
-**Tests:** `group_code_test`. Sabotage: `group-code-ask-first-form-unread`, `group-code-ask-later-form-unsaid`.
-
 ## 2294. What was done once stays done, whatever the clock says, 2027-01-01 {#done-once}
 
 Status:  settled 2027-01-01
@@ -115504,3 +115480,70 @@ reading. None of it is heard now: `FZN_RPC_LINE_NOT_THEIRS` in `local/rpc_types.
 somebody says otherwise, as anybody in the conversation can.
 
 **Tests:** `rpc_test`, `messages_test`, `conversation_view_test`. Sabotage: `taken-out-*`.
+
+## 2296. An ask to join by a code is read in both forms it was shipped in, 2027-01-01 {#group-ask-forms}
+
+Status:  settled 2027-01-01
+Decides: group-ask-forms
+
+The ask to join a group by its code (sec 2270) gained the time its person asked (sec 2275) with its version left at 1, on the word
+that the form before had never left this tree. It had: fuzzypickles 0.10-018 was made from 32cb9bc9. Between it and a later build a
+code let nobody in, either way, and the one who asked read `asking` for a week (measured by fuzzypickles on loopback).
+
+- **Both forms are read**, told apart by which of them the whole length fits; the signature is over the bytes as they came. The
+  first form says no time: its end is taken as a week after it was asked.
+- **Every third ask goes in the first form**, so that a device of then lets a newer one in; its end is set a week after the
+  asking, and so a device of now reads from either the same.
+- **One that does not read is said**: a warning once an hour where it arrives, that somebody asks in a form this program cannot
+  read, a later version among them; and a note at the one who asks, a minute without an answer, with what may be the matter.
+- **A code open in a store from before is over** when a later build opens it, as its row has no count of who was taken out.
+
+*Rejected:* a second version number for today's form now: 34ec27d8, shipped too, reads only 1. From here on a layout that has
+been on origin/master has been shipped, whoever is known to have taken it, and a change of it is a new version.
+
+*Left:* somebody on the first build who had left the group since a week ago, and uses a code again, is told to use it again.
+
+**Tests:** `group_code_test`. Sabotage: `group-code-ask-first-form-unread`, `group-code-ask-later-form-unsaid`.
+
+## 2297. What a second reading of secs 2284 to 2296 found, 2027-01-01 {#stack-read-again}
+
+Status:  settled 2027-01-01
+Decides: a-word-said-ahead
+
+Two readings of the unpushed stack, one of the node and one of the windows, found these; each is fixed.
+
+**A device that lies about the time could end every other daemon of its person's**, and again at each start. Hours that hold always
+and a *no* to them stamped far ahead were asked about window after window until the stack ran out (`hours_hold_at`); it looks one
+window ahead now. A hold of a machine stamped at the end of time, its holder taken out, was let go without end
+(`fzn_node_hostup_let_go_out`), each turn writing a record: a member put in past `FZN_NODE_RECORD_AT_MAX` is none, and the walk
+ends where the same one is met again.
+
+- **Of two words of one person's devices, one said more than a day ahead of the estate's time is not the one that stands**: a mute,
+  a pin, hours, or whom they blocked. Before, a single such `off` made it impossible to block somebody, for good. Where every word is ahead, the clock here is the one behind, and they stand as between themselves.
+
+**Somebody blocked who had been a contact was hidden only on the device that blocked them.** The others keep a removed contact's
+name, so a group's listing named them there, and their words were shown. A listing gives their key now, on every device; their
+words are neither in the line at the top of a conversation, which they can pin themselves, nor found by this person's search, here
+or by another member's host.
+
+- **A group's line that comes first from another device of this person's** has no writer until the line itself is filed, and no
+  client was told when it had: it stood without a name until something else came. It is told now, and while somebody is blocked
+  such a line is counted unread once its writer is known.
+- What somebody asks while blocked is refused as it comes, and not shown when they are let ask again. Their cell's name is held to
+  the key in it, and when they were blocked is a time of this year, where it was of January 1970.
+- A request refused on another device is asked about before it is kept: in a full table it pushed out one that waits. A plain
+  refusal later than one of somebody who says they are a contact no longer forgets that.
+- **The windows**: only a contact who has agreed is offered to be introduced or sent to, and one removed can be asked afresh from an
+  introduction. Hours being typed stand while another switch of the page is pressed, the page scrolls on a small screen and has a
+  finger's targets, setting the hours says that they hold on every device, and a chat's own hours are seen to begin and end within
+  a minute. The pages in the place of the list of conversations close each other.
+
+*Rejected:* records and settings stamped far ahead refused where they arrive: hosts that hold them and hosts that do not would ask
+each other for them for ever, and a device whose clock was wrong for an evening would lose what it said.
+
+*Left:* a device that lies may still say a word a day ahead, which stands until then. A line of somebody blocked that this device
+never had is found by a search if a member's host finds it.
+
+**Tests:** `records_test`, `contact_request_test`, `messages_test`, `conversations_view_test`, `conversation_view_test`,
+`live_quiet` i, `live_member_contact` h. Sabotage: `said-ahead-stands`, `blocked-still-named`, `blocked-pins`, `blocked-found*`,
+`hold-at-the-end-of-time`, `passed-over-takes-the-fresh`.

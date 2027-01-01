@@ -4842,6 +4842,65 @@ static void test_a_group_line_two_devices_sent(void)
 	CHECK(LATER(&A, line) && replied("ok"), "a line is not taken back by the id of its second copy");
 }
 
+/* SOMEBODY BLOCKED WHO IS STILL NAMED HERE, sec 2297: a device of this user's that did not do the
+ * blocking holds what it called them. Their lines are listed by their key, and neither a pin nor a
+ * search of this user's says their words, found here or by a member's host. */
+static uint8_t blocked_line[FZN_MESSAGE_ID_LEN];
+static int of_blocked(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], const uint8_t id[FZN_MESSAGE_ID_LEN])
+{
+	(void)ctx;
+	(void)contact;
+	return memcmp(id, blocked_line, sizeof(blocked_line)) == 0;
+}
+
+#define SEARCH(line)                                                                                         \
+	(memset(reply, 0, sizeof(reply)), fzn_vocabulary_split((const uint8_t *)(line), strlen(line), &r)        \
+	         ? fzn_node_search_local(&s, FZN_ORIGIN_SAME_USER, &r, reply, sizeof(reply))                     \
+	         : 0u)
+static void test_the_words_of_one_blocked(void)
+{
+	static const char pin[] = "fzn:pin/b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1";
+	static fzn_node_search_t s;
+	static uint8_t answer[FZN_SEARCH_ANSWER_MAX];
+	static fzn_node_pinned_t p;
+	const fzn_group_lines_t lines = { &A.store_ops, &HASH };
+	uint8_t id[FZN_MESSAGE_ID_LEN], crew[FZN_PUBKEY_LEN];
+	char by_key[18] = ":";
+	fzn_request_t r;
+	size_t len, i;
+
+	setup();
+	device_up(&A, 0x11);
+	memset(&s, 0, sizeof(s));
+	s.messages = &A.nm;
+	s.contacts = &A.store_ops;
+	s.ask_hosts = fake_ask_hosts;
+	memset(crew, 0x9d, sizeof(crew));
+	memset(blocked_line, 0xb1, sizeof(blocked_line));
+	memset(id, 0xb2, sizeof(id));
+	for (i = 0; i < 8u; i++)
+		(void)snprintf(by_key + 1u + 2u * i, 3u, "%02x", X[i]);
+	CHECK(fzn_contact_add(&A.store_ops, X, "carol", 5u, 1u) == FZN_CONTACT_OK
+	              && fzn_node_group_rename(&A.store_ops, crew, "crew", 4u) == FZN_CONTACT_OK
+	              && fzn_group_lines_sender_keep(&lines, crew, blocked_line, X) == FZN_GROUP_LINES_OK
+	              && fzn_messages_write(&A.nm.m, crew, FZN_MESSAGE_IN, blocked_line, clock_ms, "buy my watches", 14u) == FZN_MESSAGES_OK
+	              && fzn_group_lines_sender_keep(&lines, crew, id, X) == FZN_GROUP_LINES_OK
+	              && fzn_messages_write(&A.nm.m, crew, FZN_MESSAGE_IN, id, clock_ms + 1u, pin, sizeof(pin) - 1u) == FZN_MESSAGES_OK,
+	      "fixture: carol's line to the crew, pinned by her");
+	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, "list message @crew 0") && strstr(reply, ":carol,") && !strstr(reply, by_key)
+	              && fzn_node_messages_pinned(&A.nm, crew, &p) && p.len == 14u,
+	      "fixture: she is listed by name, and her words pinned");
+	CHECK(SEARCH("list search watches") && replied("ok 1 0 lines,") && SEARCH("fetch search watches"), "fixture: her line is found");
+	len = fzn_node_search_remote(&s, NULL, hosts_ask, hosts_ask_len, answer, sizeof(answer));
+	A.nm.m.unheard = of_blocked;
+	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, "list message @crew 0") && strstr(reply, by_key), "one blocked is listed by the name she had");
+	CHECK(fzn_node_messages_pinned(&A.nm, crew, &p) && p.len == 0u && !strstr((const char *)p.text, "watches"), "one blocked pinned her words at the top");
+	CHECK(SEARCH("list search watches") && replied("ok 0 0") && SEARCH("fetch search watches"), "what one blocked wrote is found");
+	fzn_node_search_answered(&s, hosts_generation, answer, len);
+	CHECK(len && SEARCH("get search") && replied("ok 0 0 2 1 0"), "what one blocked wrote is found by another host");
+}
+#undef SEARCH
+
 /* A LINE KEPT, sec 2185, by the verbs: by the id a conversation lists it by, its words as its
  * writer last changed them and nobody else's, past a clear; not one that goes after a time;
  * listed, and searched, by this user alone. */
@@ -5057,6 +5116,7 @@ int main(void)
 	test_lines_that_name_this_user();
 	test_a_line_that_named_this_user_let_go();
 	test_the_search_here();
+	test_the_words_of_one_blocked();
 	test_a_delivery_cut_at_every_save();
 	test_a_host_that_keeps_none_refuses();
 	test_another_devices_line_is_its_own_to_send();

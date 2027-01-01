@@ -5258,6 +5258,15 @@ int main(int argc, char **argv)
 		pinning.text.clear();
 		CHECK(n.refresh() && n.pinned() == "Pinned: a line whose words have not come yet", qPrintable("with no words yet it was " + n.pinned()));
 		CHECK(n.take_offer() && !last_add[0], "a line pinned since was unpinned unasked");
+		/* NOR IS IT SAID TO BE COMING where somebody is blocked, sec 2297, whose words do not come. */
+		{
+			picture_node people;
+
+			people.blocked.insert(QByteArray(32, 'z'), "Zed");
+			n.answer_binary(picture_node::answer, &people);
+			CHECK(n.refresh() && n.pinned() == "Pinned: a line not shown here", qPrintable("a line without words, somebody being blocked, was " + n.pinned()));
+			n.answer_binary(nullptr, nullptr);
+		}
 		pinning.id.clear();
 		CHECK(n.refresh() && bar->isHidden() && n.pinned().isEmpty(), "a line unpinned stood at the top");
 		pinning.id = QByteArray::fromHex(ID1);
@@ -5887,6 +5896,11 @@ int main(int argc, char **argv)
 		last_add[0] = '\0';
 		CHECK(pick->introduce() && !pick->opened() && strstr(last_add, "fzn:person/" MIA "%20mia"),
 		      qPrintable(QString("somebody was introduced as ") + last_add));
+		/* NOT ONE WHO HAS NOT ANSWERED, sec 2297, whose devices would drop who asks through this user. */
+		meeting = 2;
+		n.write_introduction();
+		CHECK(pick->opened() && pick->rows() == QStringList({ "dan", "mia" }), qPrintable("one who has not answered is introduced: " + pick->rows().join('|')));
+		meeting = 4;
 		n.write_introduction();
 		CHECK(pick->opened() && n.open("@crew") && !pick->opened(), "the page to introduce somebody stood over another conversation");
 		n.write_introduction();

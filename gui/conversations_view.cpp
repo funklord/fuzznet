@@ -11,6 +11,8 @@
 #include "plain_label.h"
 #include "menu_exec.h"
 #include <qtkit/qtkit_field.h>
+#include <qtkit/qtkit_finger.h>
+#include <qtkit/qtkit_flow_layout.h>
 #include <qtkit/qtkit_sheet.h>
 #include "phone_layout.h"
 #include <qtkit/qtkit_contrast.h>
@@ -18,6 +20,7 @@
 #include "blocked_people.h"
 #include "later_lines.h"
 #include "quiet_page.h"
+#include "notice_line.h"
 #include <qtkit/qtkit_refill.h>
 
 #include "rpc_ask.h"
@@ -380,7 +383,8 @@ fzn_conversations_view::fzn_conversations_view(fzn_notebook_view_ask_t ask, void
 	}
 	m_group_row->hide();
 
-	auto *row = new QHBoxLayout;
+	/* WRAPPED where it is narrow, sec 2297: three buttons in large letters are wider than a phone. */
+	auto *row = new qtkit_flow_layout(nullptr, 0, -1, -1);
 	m_quiet_button = new QPushButton(tr("Do not disturb"), this);
 	m_quiet_button->setToolTip(tr("Keep everybody quiet for a while, or in hours of each day"));
 	m_quiet_button->hide();
@@ -388,11 +392,16 @@ fzn_conversations_view::fzn_conversations_view(fzn_notebook_view_ask_t ask, void
 	row->addWidget(m_new_group);
 	row->addWidget(m_quiet_button);
 	row->addWidget(m_refresh);
-	row->addStretch(1);
 	/* PART OF A NAME, sec 2145: over a list too long to look through. */
 	m_mute_ends = new QTimer(this);
 	m_mute_ends->setSingleShot(true);
 	connect(m_mute_ends, &QTimer::timeout, this, [this] { (void)refresh(); });
+	/* A CHAT'S OWN HOURS begin and end on a minute and nobody says when, sec 2297: asked each minute
+	 * it is looked at, and the list read again only where they did. */
+	m_hours_turn = new QTimer(this);
+	m_hours_turn->setInterval(60000);
+	connect(m_hours_turn, &QTimer::timeout, this, [this] { (void)hours_turned(); });
+	m_hours_turn->start();
 	m_named = new QLineEdit(this);
 	m_named->setPlaceholderText(tr("Find a name"));
 	m_named->setAccessibleName(tr("Find a conversation by name"));
@@ -417,6 +426,9 @@ fzn_conversations_view::fzn_conversations_view(fzn_notebook_view_ask_t ask, void
 	/* DO NOT DISTURB, sec 2288: said over the list while it holds, and set in its place. */
 	m_quiet = new fzn_quiet_page(m_rpc, this, this);
 	m_quiet->on_open([this](bool on) {
+		/* ONE PAGE IN THE LIST'S PLACE. */
+		if (on)
+			m_later->close_it();
 		m_tree->setVisible(!on);
 		if (!on)
 			m_tree->setFocus();
@@ -430,6 +442,8 @@ fzn_conversations_view::fzn_conversations_view(fzn_notebook_view_ask_t ask, void
 	 * removed since is in no conversation that can be opened. */
 	m_later = new fzn_later_lines(m_rpc, this, this);
 	m_later->on_open([this](bool on) {
+		if (on)
+			m_quiet->close_it();
 		m_tree->setVisible(!on);
 		if (!on)
 			m_tree->setFocus();
@@ -908,6 +922,7 @@ void fzn_conversations_view::set_layout(int flat)
 	const bool want = m_layout_pin < 0 ? fzn_phone_layout(width()) : m_layout_pin == 1;
 	if (want != m_flat) {
 		m_flat = want;
+		apply_touch();
 		let_go_unless_kept();
 		lay_out();
 	}
@@ -1202,9 +1217,39 @@ void fzn_conversations_view::resizeEvent(QResizeEvent *event)
 	const bool flat = m_layout_pin < 0 ? fzn_phone_layout(event->size().width()) : m_layout_pin == 1;
 	if (flat != m_flat) {
 		m_flat = flat;
+		apply_touch();
 		let_go_unless_kept();
 		lay_out();
 	}
+}
+
+bool fzn_conversations_view::hours_turned()
+{
+	QByteArray rows(64 * 24, '\0');
+	QSet<QByteArray> now;
+	size_t found = 0;
+
+	if (!isVisible() || !m_quiet->known())
+		return false;
+	int got = fzn_rpc_muted_list(&m_rpc->c, reinterpret_cast<uint8_t(*)[24]>(rows.data()), (size_t)rows.size() / 24u, &found);
+	if (got == FZN_RPC_OK && found > (size_t)rows.size() / 24u) {
+		rows.resize((int)found * 24);
+		got = fzn_rpc_muted_list(&m_rpc->c, reinterpret_cast<uint8_t(*)[24]>(rows.data()), found, &found);
+	}
+	if (got != FZN_RPC_OK)
+		return false;
+	for (size_t i = 0; i < found && i < (size_t)rows.size() / 24u; i++)
+		now << rows.mid((int)i * 24, 24);
+	return now != m_kept_quiet && refresh();
+}
+
+/* A FINGER'S TARGETS on a phone, as the conversation's pages have them. */
+void fzn_conversations_view::apply_touch()
+{
+	const int px = m_flat && qtkit_finger() ? FZN_NOTICE_LINE_TOUCH_PX : 0;
+
+	m_quiet->set_least_height(px);
+	m_later->set_least_height(px);
 }
 
 bool fzn_conversations_view::flat() const { return m_flat; }
@@ -1442,6 +1487,7 @@ bool fzn_conversations_view::refresh()
 		if (m_quiet->read()) {
 			keys_of(KEPT_QUIET, &hushed);
 			keys_of(FZN_RPC_MARK_THROUGH, &through);
+			m_kept_quiet = hushed;
 		}
 		m_quiet_button->setVisible(m_controls && m_quiet->known());
 	}

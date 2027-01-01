@@ -354,12 +354,22 @@ fzn_contact_request_err_t fzn_contact_request_drop(const fzn_persist_ops_t *stor
 /* IN PLACE OF ITS EXPIRY, where one that says `knows` was refused, sec 2192: for good. */
 #define REFUSED_KNOWS UINT64_MAX
 
+/* 1 WHERE THIS USER REFUSED, for good, whatever of ROOT's says that the two are contacts. */
+int fzn_contact_request_refused_known(const fzn_persist_ops_t *store, const uint8_t root[FZN_PUBKEY_LEN])
+{
+	uint8_t bytes[REFUSED_LEN];
+	size_t len = 0;
+
+	return store && store->load && root
+	       && store->load(store->ctx, FZN_PERSIST_CONTACT_REFUSED, root, bytes, sizeof(bytes), &len) && len == sizeof(bytes)
+	       && fzn_get_be64(bytes + FZN_CONTACT_REQUEST_NONCE_LEN) == REFUSED_KNOWS;
+}
+
 fzn_contact_request_err_t fzn_contact_request_refuse(const fzn_persist_ops_t *store,
                                                      const uint8_t root[FZN_PUBKEY_LEN])
 {
 	fzn_contact_request_held_t held;
-	uint8_t bytes[REFUSED_LEN], before[REFUSED_LEN];
-	size_t before_len = 0;
+	uint8_t bytes[REFUSED_LEN];
 	int for_good;
 
 	if (!store || !store->save || !store->remove || !root)
@@ -368,10 +378,7 @@ fzn_contact_request_err_t fzn_contact_request_refuse(const fzn_persist_ops_t *st
 		return FZN_CONTACT_REQUEST_ERR_ABSENT;
 	memcpy(bytes, held.request.nonce, FZN_CONTACT_REQUEST_NONCE_LEN);
 	for_good = held.request.knows
-	           || (store->load
-	               && store->load(store->ctx, FZN_PERSIST_CONTACT_REFUSED, root, before, sizeof(before), &before_len)
-	               && before_len == sizeof(before)
-	               && fzn_get_be64(before + FZN_CONTACT_REQUEST_NONCE_LEN) == REFUSED_KNOWS);
+	           || fzn_contact_request_refused_known(store, root);
 	fzn_put_be64(bytes + FZN_CONTACT_REQUEST_NONCE_LEN, for_good ? REFUSED_KNOWS : held.request.expires_at);
 	/* THE REFUSAL KEPT FIRST: a cut between the two leaves the request
 	 * held and refused, shown until refused again, never lost unrefused. */
@@ -380,6 +387,26 @@ fzn_contact_request_err_t fzn_contact_request_refuse(const fzn_persist_ops_t *st
 	return store->remove(store->ctx, FZN_PERSIST_CONTACT_REQUEST, root)
 	               ? FZN_CONTACT_REQUEST_OK
 	               : FZN_CONTACT_REQUEST_ERR_BACKEND;
+}
+
+fzn_contact_request_err_t fzn_contact_request_pass(const fzn_persist_ops_t *store, const fzn_contact_request_t *r)
+{
+	fzn_contact_request_held_t held;
+	uint8_t bytes[REFUSED_LEN];
+
+	if (!store || !store->save || !store->remove || !r)
+		return FZN_CONTACT_REQUEST_ERR_MALFORMED;
+	memcpy(bytes, r->nonce, FZN_CONTACT_REQUEST_NONCE_LEN);
+	fzn_put_be64(bytes + FZN_CONTACT_REQUEST_NONCE_LEN,
+	             r->knows || fzn_contact_request_refused_known(store, r->card.host.owner) ? REFUSED_KNOWS : r->expires_at);
+	if (!store->save(store->ctx, FZN_PERSIST_CONTACT_REFUSED, r->card.host.owner, bytes, sizeof(bytes)))
+		return FZN_CONTACT_REQUEST_ERR_BACKEND;
+	/* ONE THEY ASKED AFRESH since, held here, is another. */
+	if (fzn_contact_request_get(store, r->card.host.owner, &held) != FZN_CONTACT_REQUEST_OK
+	    || memcmp(held.request.nonce, r->nonce, FZN_CONTACT_REQUEST_NONCE_LEN) != 0)
+		return FZN_CONTACT_REQUEST_OK;
+	return store->remove(store->ctx, FZN_PERSIST_CONTACT_REQUEST, r->card.host.owner) ? FZN_CONTACT_REQUEST_OK
+	                                                                                  : FZN_CONTACT_REQUEST_ERR_BACKEND;
 }
 
 int fzn_contact_request_refused(const fzn_persist_ops_t *store, const fzn_contact_request_t *r,

@@ -141,6 +141,12 @@ fzn_contact_request_err_t fzn_contact_request_drop(const fzn_persist_ops_t *stor
 fzn_contact_request_err_t fzn_contact_request_refuse(const fzn_persist_ops_t *store,
                                                      const uint8_t root[FZN_PUBKEY_LEN]);
 
+/* `r` REFUSED WITHOUT BEING HELD, sec 2297: this user said no before it came here, having
+ * blocked who asks or refused them on another device. */
+fzn_contact_request_err_t fzn_contact_request_pass(const fzn_persist_ops_t *store, const fzn_contact_request_t *r);
+/* 1 where whatever of ROOT's says that the two are contacts is refused here for good. */
+int fzn_contact_request_refused_known(const fzn_persist_ops_t *store, const uint8_t root[FZN_PUBKEY_LEN]);
+
 /* 1 when `r` is a request this user refused and it has not expired at
  * `now`; 0 otherwise. A refusal past its request's expiry is let go here,
  * since nothing can send that request again. */

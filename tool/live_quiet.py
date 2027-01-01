@@ -17,6 +17,9 @@ A1 and A2 are one person's, B a contact, and A and B are in a group.
     h  in the hours, heard again on A1 alone, which says when they begin next; and quiet by hand
        into hours that begin before it ends, it lasts till they do
 
+    i  A2 as a device that lies, every word of it years ahead (sec 2297): it says hours of every
+       minute there is, and no to them. A1 answers still, and what A1 says since stands on both
+
 Every wait ends: 330 s for the whole. Daemons are ended by the script and die with it.
 """
 
@@ -211,6 +214,30 @@ def main(argv):
 			cli("quiet-off")
 			cli("quiet-hours-off")
 			settles("h: lifted", set())
+
+			# i: NO TO HOURS WITHOUT END, said in A2's years to come, was asked about till A1's
+			# stack ran out, at each start of it anew.
+			up.pop("a2").stop()
+			os.environ["FZN_MACHINE_ID"] = "quiet-a2"
+			os.environ["FZN_TUNE_SETTINGS_AHEAD_S"] = str(1 << 40)
+			up["a2"] = daemon(run, "a2-ahead", dirs["a2"], socks["a2"], extra=["--udp-port=" + port["a2"]])
+			del os.environ["FZN_TUNE_SETTINGS_AHEAD_S"]
+			until("A2 never answered again", lambda: ask(socks["a2"], "get identity").startswith("ok"), 30.0)
+			nobody = "0" * 48
+			# OF BEA, whose hours and mute nobody has said a word of: with A1's own no to them said
+			# since, A2's would not stand at all.
+			does("a2", "set setting host message/hours/%s 00:00-00:00 mtwtfss" % bea)
+			until("i: A2's hours never came to A1", lambda: "127" in said("a1", bea), 90.0)
+			does("a2", "set setting host message/muteall/%s off" % bea)
+			does("a2", "set setting host message/muteall/%s off" % nobody)
+			for name in (bea, nobody):
+				until("i: A2's no never came to A1", lambda: ask(socks["a1"], "get setting host=%s message/muteall/%s" % (key("a2", 1), name)).strip().endswith(" off"), 90.0)
+			said("a1", bea)
+			quiet("a1")
+			cli("quiet", "--for", "30m")
+			until("i: A1 kept quiet since, and it says %s" % said("a1"), lambda: said("a1")[0] == "hand", 20.0)
+			until("i: and A2 says %s" % said("a2"), lambda: said("a2")[0] == "hand")
+			print("livecheck: i: a device whose every word is years ahead ends nobody and decides nothing")
 			print("livecheck: do not disturb, on every device of a person's: passed")
 		except (failed, TimeoutError) as e:
 			print("FAILED: %s" % e)

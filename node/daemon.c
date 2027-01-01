@@ -3622,6 +3622,21 @@ static uint64_t estate_clock(void)
 	return estate_ms() / 1000u;
 }
 
+/* WHAT A SETTING IS STAMPED BY: the estate's time, and in a build with faults as far ahead of it
+ * as a device that lies would say. */
+static uint64_t settings_clock(void)
+{
+	return estate_clock() + FZN_TUNE("SETTINGS_AHEAD_S", 0u, (uint64_t)1 << 62);
+}
+
+/* SAID MORE THAN A DAY AHEAD of the estate's time, sec 2297, as a clock that was wrong has it, or a
+ * device that lies: of two words of this person's devices it is the one that does not stand. Where
+ * all are, this clock is the one behind, and they stand as between themselves. */
+static int said_far(uint64_t at, uint64_t now)
+{
+	return at > now + 86400u;
+}
+
 /* A LIFETIME PLUS A SKEW, which is what freshness.h asks for and the term it
  * says a consumer gets wrong in the direction that looks safe. Ten minutes:
  * a command lifetime of five and five minutes of tolerated clock skew. A
@@ -24062,7 +24077,7 @@ struct blocked_one {
 	char name[48];
 	uint8_t key[FZN_PUBKEY_LEN], host[FZN_PUBKEY_LEN];
 	uint64_t at;
-	int on;
+	int on, far; /* and said at a time to come */
 	char called[FZN_CONTACT_NAME_MAX + 1u];
 	size_t called_len;
 };
@@ -24078,16 +24093,16 @@ static int blocked_order(const void *a, const void *b)
 	const struct blocked_one *x = a, *y = b;
 	const int k = memcmp(x->name, y->name, sizeof(x->name));
 
-	return k ? k : x->at != y->at ? (x->at > y->at ? -1 : 1) : memcmp(y->host, x->host, FZN_PUBKEY_LEN);
+	return k ? k : x->far != y->far ? x->far - y->far : x->at != y->at ? (x->at > y->at ? -1 : 1) : memcmp(y->host, x->host, FZN_PUBKEY_LEN);
 }
 
 static void blocked_walked(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t rank)
 {
+	char hex[2u * FZN_PUBKEY_LEN + 1u];
 	struct blocked_one *r;
 	const uint8_t *name;
 	size_t name_len;
 
-	(void)ctx;
 	(void)rank;
 	if (s->scope != FZN_SCOPE_HOST || s->key_len != BLOCKED_KEY_LEN || memcmp(s->key, BLOCKED_PREFIX, sizeof(BLOCKED_PREFIX) - 1u) != 0)
 		return;
@@ -24104,14 +24119,20 @@ static void blocked_walked(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t
 		r->called_len = 0;
 	r->called[r->called_len] = '\0';
 	memcpy(r->name, s->key + sizeof(BLOCKED_PREFIX) - 1u, sizeof(r->name));
+	/* A CELL NAMED FOR ONE AND HOLDING ANOTHER'S KEY, sec 2297, would block the one and list the other. */
+	hex_of(r->key, FZN_PUBKEY_LEN, hex);
+	if (r->on == 1 && memcmp(hex, r->name, sizeof(r->name)) != 0)
+		return;
 	memcpy(r->host, s->about, FZN_PUBKEY_LEN);
 	r->at = s->version;
+	r->far = said_far(s->version, *(const uint64_t *)ctx);
 	blocked.n++;
 }
 
 /* READ ANEW, `now` whatever was read within the second, else no oftener. */
 static void blocked_read(int now)
 {
+	uint64_t at = estate_clock();
 	size_t i, kept = 0;
 
 	if (!now && blocked.read_ms && mono_ms() - blocked.read_ms < BLOCKED_READ_MS)
@@ -24121,7 +24142,7 @@ static void blocked_read(int now)
 	blocked.read_ms = mono_ms();
 	if (!node_settings.store)
 		return;
-	if (fzn_node_settings_each(&node_settings, blocked_walked, NULL) != FZN_NODE_SETTINGS_OK || !blocked.ok)
+	if (fzn_node_settings_each(&node_settings, blocked_walked, &at) != FZN_NODE_SETTINGS_OK || !blocked.ok)
 		say(FZN_ENTRY_WARNING, "contact/blocked", "not all of whom this user blocked could be read: somebody may be shown who is");
 	if (blocked.n)
 		qsort(blocked.rows, blocked.n, sizeof(*blocked.rows), blocked_order);
@@ -24179,7 +24200,7 @@ static fzn_node_settings_err_t blocked_write(const uint8_t key[FZN_PUBKEY_LEN], 
 		}
 	}
 	err = fzn_node_settings_write_after(&node_settings, FZN_SCOPE_HOST, contact_id->pubkey, (const uint8_t *)cell, BLOCKED_KEY_LEN, 1,
-	                                    (const uint8_t *)value, n, last ? last->at : 0u);
+	                                    (const uint8_t *)value, n, last && !last->far ? last->at : 0u);
 	blocked_read(1);
 	news_round_due = 1;
 	return err;
@@ -24243,11 +24264,19 @@ static int person_block(const uint8_t key[FZN_PUBKEY_LEN], int on, const char **
 static int line_unheard(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], const uint8_t id[FZN_MESSAGE_ID_LEN])
 {
 	const fzn_group_lines_t lines = { node_messages.m.store, node_messages.m.hash };
+	char name[FZN_CONTACT_NAME_MAX + 1u];
 	uint8_t by[FZN_PUBKEY_LEN];
+	size_t name_len = 0;
 
 	(void)ctx;
 	blocked_read(0);
-	return blocked.standing && fzn_group_lines_sender(&lines, contact, id, by) == FZN_GROUP_LINES_OK && blocked_is(by);
+	if (!blocked.standing)
+		return 0;
+	if (fzn_group_lines_sender(&lines, contact, id, by) == FZN_GROUP_LINES_OK)
+		return blocked_is(by);
+	/* WHO WROTE IT NOT HEARD YET, sec 2297: come as another of this user's devices filed it, ahead
+	 * of the line itself, which says whose it is within the second. Told of then, or not at all. */
+	return fzn_node_group_name(node_messages.m.store, contact, name, &name_len) == FZN_CONTACT_OK;
 }
 #endif
 
@@ -24313,6 +24342,9 @@ static int request_came(const fzn_contact_request_t *r, const uint8_t self[FZN_P
 	/* SOMEBODY BLOCKED, sec 2293, whoever brought it. */
 	if (blocked_is(r->card.host.owner)) {
 		say(FZN_ENTRY_DEBUG, "contact/request", "%.16s, whom this user has blocked, asks: not shown", hex);
+		/* NOR ONCE THEY ARE LET ASK AGAIN, sec 2297: this asking is over. */
+		if (!fzn_contact_request_refused(node_apply.store, r, now))
+			(void)fzn_contact_request_pass(node_apply.store, r);
 		return 1;
 	}
 	/* A REQUEST THIS USER REFUSED, sent again by the asker's rounds: not
@@ -24320,6 +24352,12 @@ static int request_came(const fzn_contact_request_t *r, const uint8_t self[FZN_P
 	if (fzn_contact_request_refused(node_apply.store, r, now)) {
 		say(FZN_ENTRY_DEBUG, "contact/request", "a refused request from %.16s, sent again",
 		    hex);
+		return 1;
+	}
+	/* BEFORE IT IS KEPT, sec 2297: in a full table it would push out one that waits. */
+	if (refused_elsewhere(r)) {
+		say(FZN_ENTRY_INFO, "contact/request", "a contact request from %.16s, which this user refused on another device: not shown", hex);
+		(void)fzn_contact_request_pass(node_apply.store, r);
 		return 1;
 	}
 	/* ONE THAT SAYS WE ARE CONTACTS ALREADY, sec 2192: so where this device came back from a backup
@@ -24361,11 +24399,6 @@ static int request_came(const fzn_contact_request_t *r, const uint8_t self[FZN_P
 	}
 	if (again) {
 		say(FZN_ENTRY_DEBUG, "contact/request", "a contact request from %.16s, held already, again", hex);
-		return 1;
-	}
-	if (refused_elsewhere(r)) {
-		say(FZN_ENTRY_INFO, "contact/request", "a contact request from %.16s, which this user refused on another device: not shown", hex);
-		(void)fzn_contact_request_refuse(node_apply.store, r->card.host.owner);
 		return 1;
 	}
 	say(FZN_ENTRY_INFO, "contact/request", "a contact request from %.16s, waiting%s", hex,
@@ -24936,7 +24969,9 @@ static int request_refuse(const uint8_t root[FZN_PUBKEY_LEN])
 	/* AND SAID TO THIS USER'S OTHER DEVICES, each of which was asked, sec 2292. */
 	memcpy(key, REFUSED_PREFIX, sizeof(REFUSED_PREFIX) - 1u);
 	hex_of(root, FZN_PUBKEY_LEN, key + sizeof(REFUSED_PREFIX) - 1u);
-	n = snprintf(value, sizeof(value), "until %llu%s", (unsigned long long)held.request.expires_at, held.request.knows ? " known" : "");
+	n = snprintf(value, sizeof(value), "until %llu%s", (unsigned long long)held.request.expires_at,
+	             /* AND STILL THAT, where it was said before this one. */
+	             fzn_contact_request_refused_known(node_apply.store, root) ? " known" : "");
 	err = fzn_node_settings_write(&node_settings, FZN_SCOPE_HOST, contact_id->pubkey, (const uint8_t *)key, REFUSED_KEY_LEN, 1,
 	                              (const uint8_t *)value, (size_t)n);
 	say(err == FZN_NODE_SETTINGS_OK ? FZN_ENTRY_INFO : FZN_ENTRY_WARNING, "contact/request",
@@ -29148,6 +29183,7 @@ struct mark_one {
 	uint8_t kind, name[48], host[FZN_PUBKEY_LEN];
 	uint64_t at, left;	/* its setting's version; what is left of a mute, 0 for good */
 	int on, off;		/* it stands; it says no outright, and has not only ended */
+	int far;		/* said at a time to come, sec 2297: what was said since stands before it */
 	fzn_node_hours_t hours;	/* of MARK_HOURS */
 };
 static struct {
@@ -29208,6 +29244,7 @@ static void mark_add(const fzn_setting_t *s, uint64_t now)
 	memcpy(m->name, s->key + s->key_len - sizeof(m->name), sizeof(m->name));
 	memcpy(m->host, s->about, FZN_PUBKEY_LEN);
 	m->at = s->version;
+	m->far = said_far(s->version, now);
 	said_marks.n++;
 }
 
@@ -29220,6 +29257,7 @@ static int mark_order(const void *a, const void *b)
 
 	return x->kind != y->kind ? (int)x->kind - (int)y->kind
 	       : k                ? k
+	       : x->far != y->far ? x->far - y->far
 	       : x->at != y->at   ? (x->at > y->at ? -1 : 1)
 	                          : memcmp(y->host, x->host, FZN_PUBKEY_LEN);
 }
@@ -29257,6 +29295,12 @@ static const struct mark_one *mark_of(int kind, const uint8_t name[48])
 	return NULL;
 }
 
+/* WHETHER `a` WAS SAID AFTER `b`, as `mark_order` has it. */
+static int mark_after(const struct mark_one *a, const struct mark_one *b)
+{
+	return a->far != b->far ? b->far : a->at > b->at;
+}
+
 /* WHETHER ONE IS MUTED on this host: by its own word, or by the user's for every host
  * where this one was told nothing of its own since. `*left` as a mute's, the longer of
  * two; `*here` 1 where it is by this host's own alone. */
@@ -29266,7 +29310,7 @@ static int mark_muted(const uint8_t name[48], uint64_t *left, int *here)
 	const int its = own && own->on;
 	/* THE LATER OF THE TWO, so that one kept quiet here for an hour, where the
 	 * user's others are for good, is heard after it. */
-	const int alls = all && all->on && !(own && own->at > all->at);
+	const int alls = all && all->on && !(own && mark_after(own, all));
 
 	*here = its && !alls;
 	*left = its && alls ? (own->left && all->left ? (own->left > all->left ? own->left : all->left) : 0u)
@@ -29293,7 +29337,7 @@ static int hours_hold_at(const uint8_t name[48], uint64_t now, uint64_t *left, u
 	const struct mark_one *h = mark_of(MARK_HOURS, name), *all = mark_of(MARK_MUTE_ALL, name), *own = mark_of(MARK_MUTE_HERE, name);
 	const time_t at = (time_t)now;
 	uint32_t ends = 0, since = 0, begins = 0;
-	uint64_t after = 0;
+	time_t over;
 	struct tm t;
 
 	*left = *next = 0;
@@ -29311,11 +29355,17 @@ static int hours_hold_at(const uint8_t name[48], uint64_t now, uint64_t *left, u
 	ends = (uint32_t)fzn_node_wall_away(&t, now, (int64_t)ends);
 	/* WHICHEVER IS LATER, this no or the hours as they were last set: `mark_write` puts one after
 	 * the other. */
-	if ((all && all->off && all->at > now - since && all->at > h->at)
-	    || (own && own->off && own->at > now - since && own->at > h->at)) {
-		/* WHEN THEY BEGIN AGAIN, or a window that goes by it would not look till it is touched. */
-		if (!hours_hold_at(name, now + ends, &after, next) && *next)
-			*next += ends;
+	if ((all && all->off && !all->far && all->at > now - since && mark_after(all, h))
+	    || (own && own->off && !own->far && own->at > now - since && mark_after(own, h))) {
+		/* WHEN THEY BEGIN AGAIN, or a window that goes by it would not look till it is touched: one
+		 * look past their end and no more, sec 2297, a device that lies being able to say no for
+		 * ever. Hours with no end among them hold again from there. */
+		over = (time_t)(now + ends);
+		*next = ends;
+		if (localtime_r(&over, &t)
+		    && !fzn_node_hours_stand(&h->hours, (unsigned)(t.tm_wday + 6) % 7u, (uint32_t)(t.tm_hour * 3600 + t.tm_min * 60 + (t.tm_sec > 59 ? 59 : t.tm_sec)),
+		                             &ends, &since, &begins))
+			*next += fzn_node_wall_away(&t, (uint64_t)over, (int64_t)begins);
 		return 0;
 	}
 	*left = ends;
@@ -29574,12 +29624,12 @@ static fzn_node_settings_err_t mark_write(int kind, const uint8_t name[48], cons
 	const struct mark_one *last = mark_of(kind, name), *other;
 	const size_t n = strlen(MARK_PREFIX[kind]);
 	uint8_t key[MARK_KEY_MAX];
-	uint64_t after = last ? last->at : 0u;
+	uint64_t after = last && !last->far ? last->at : 0u;
 	int k;
 
 	/* A MUTE OF EVERY HOST, ONE HOST'S OWN AND THE HOURS are weighed against each other. */
 	for (k = MARK_HOURS; kind >= MARK_HOURS && k < MARK_KINDS; k++)
-		if ((other = mark_of(k, name)) && other->at > after)
+		if ((other = mark_of(k, name)) && !other->far && other->at > after)
 			after = other->at;
 	memcpy(key, MARK_PREFIX[kind], n);
 	memcpy(key + n, name, 48u);
@@ -38868,7 +38918,8 @@ static size_t group_file(const fzn_group_t *g, const fzn_contact_device_t *own)
 				 * first line to a reason nothing logged. */
 				fzn_group_line_err_t admitted = fzn_group_line_admit(g, &line);
 				fzn_messages_err_t imported = FZN_MESSAGES_OK;
-				int own_line = memcmp(line.sender, own->owner, FZN_PUBKEY_LEN) == 0, tried = 0;
+				int own_line = memcmp(line.sender, own->owner, FZN_PUBKEY_LEN) == 0, tried = 0, unknown;
+				uint8_t writer[FZN_PUBKEY_LEN];
 				uint64_t read_to = 0;
 				uint32_t fade_to = 0;
 				const fzn_group_host_t *lister;
@@ -38901,6 +38952,9 @@ static size_t group_file(const fzn_group_t *g, const fzn_contact_device_t *own)
 				}
 				if (admitted == FZN_GROUP_LINE_OK && !own_line)
 					group_line_about_here(g, &line);
+				unknown = admitted == FZN_GROUP_LINE_OK && !own_line
+				          && fzn_group_lines_filed_id(contact_hash_ops, line.host, line.id, filed_id)
+				          && fzn_group_lines_sender(&group_lines, g->id, filed_id, writer) == FZN_GROUP_LINES_ERR_ABSENT;
 				/* A MEMBER'S READ MARK, sec 1273: their reading, kept; never a
 				 * line. One of this user's own devices' is passed over: this
 				 * user's reading is its read position, not a member's. */
@@ -39003,6 +39057,12 @@ static size_t group_file(const fzn_group_t *g, const fzn_contact_device_t *own)
 					               == FZN_MESSAGES_OK)
 						node_messages.fresh = 1;
 				}
+				/* HELD, AND WHOSE IT IS LEARNT ONLY NOW, sec 2297: shown with nobody's name
+				 * until the next line came, nothing having told a client. */
+				if (tried && imported == FZN_MESSAGES_OK && !written && unknown) {
+					node_messages.fresh = 1;
+					marked = 1;
+				}
 				/* TAKEN AND NOTHING WRITTEN: a line by that id is held already.
 				 * Said at debug, as it is the ordinary end of a line learned twice. */
 				if (tried && imported == FZN_MESSAGES_OK && !written)
@@ -39028,7 +39088,7 @@ static size_t group_file(const fzn_group_t *g, const fzn_contact_device_t *own)
 		hex_of(g->id, FZN_GROUP_ID_LEN, hex);
 		publish("message", hex);
 		if (!filed)
-			say(FZN_ENTRY_DEBUG, "node/groups", "a member's reading in group %.16s told to clients", hex);
+			say(FZN_ENTRY_DEBUG, "node/groups", "a member's reading, or who wrote a line held already, in group %.16s told to clients", hex);
 	}
 	if (filed)
 		news_bore();
@@ -51155,7 +51215,7 @@ static int local_requests(int fd, const uint8_t *msg, size_t len)
 			uint32_t row_len = 0, k = 0;
 
 			if (p->on == 1
-			    && (fzn_contacts_local_blocked_row_build(row, sizeof(row), p->key, p->at / 1000u, (const uint8_t *)p->called,
+			    && (fzn_contacts_local_blocked_row_build(row, sizeof(row), p->key, p->at, (const uint8_t *)p->called,
 			                                             (uint32_t)p->called_len, &row_len) != SITU_OK
 			        || fzn_contacts_local_message_build_blocked_row(out, sizeof(out), (uint8_t)FZN_CMD_CONTACTS, row, row_len, &k) != SITU_OK
 			        || !local_put(&fd, out, k)))
@@ -82419,7 +82479,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				/* A VERSION IS ITS SETTER'S CLOCK, and within a rank the
 				 * higher wins: estate time, sec 719 stage 4, so a fast
 				 * device's earlier write no longer beats a later one. */
-				node_settings.now = estate_clock;
+				node_settings.now = settings_clock;
 				node_settings.schema = &node_schema;
 				/* WHO HOLDS A SETTING, sec 811: siblings and their digests. */
 				node_settings.sibling_at = sibling_listed_at;

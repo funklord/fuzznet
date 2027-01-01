@@ -36,6 +36,7 @@
 #include <QColor>
 #include <QFontMetrics>
 #include <QString>
+#include <QSet>
 #include <QStringList>
 #include <QVector>
 #include <QWidget>
@@ -155,6 +156,8 @@ public:
 	 * Offered only where a host takes it. */
 	void on_check(std::function<void(const QString &key, const QString &name)> told) { m_check_told = told; }
 	void set_layout(int flat);
+	/* THE QUIET ASKED OF AGAIN, as each minute: true where the list was read anew for it. */
+	bool hours_turned();
 	/* WHETHER THE OPEN ONE STAYS CHOSEN (sec 1512): 1 as on a desktop, 0 as
 	 * on a phone, where opening leaves the list; -1, the default, by the
 	 * flat layout -- a host whose phone keeps headings says 0. */
@@ -334,6 +337,8 @@ private:
 
 	QTreeWidget *m_tree;
 	QLineEdit *m_named; /* part of a name, the rows shown by it (sec 2145) */
+	QTimer *m_hours_turn; /* a chat's own quiet hours looked at each minute, sec 2297 */
+	QSet<QByteArray> m_kept_quiet;
 	QTimer *m_mute_ends; /* asked again as the first mute ends (sec 2153) */
 	class qtkit_refill *m_refill = nullptr; /* a row pressed is not refilled under it */
 	QPushButton *m_refresh;
@@ -347,6 +352,7 @@ private:
 	qint64 m_last_open_at = 0;
 	int m_layout_pin = -1, m_keep_chosen = -1;
 	void let_go_unless_kept();
+	void apply_touch();
 	std::function<void(const QString &, bool)> m_chosen_told;
 	fzn_press_again m_clear_again; /* Clear chat asked again, sec 2159 */
 	std::function<void(const QString &)> m_notice_told, m_members_told;

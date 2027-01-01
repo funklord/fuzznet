@@ -4095,8 +4095,9 @@ QStringList fzn_conversation_view::forward_to(QHash<QString, QByteArray> *keys)
 	memset(&peers, 0, sizeof peers);
 	memset(&groups, 0, sizeof groups);
 	if (fzn_rpc_peer_list(&m_rpc->c, &peers) == FZN_RPC_OK)
-		for (size_t i = 0; i < peers.count; i++)
-			add(&out, QString::fromUtf8(peers.entries[i].name, (int)peers.entries[i].name_len), peers.entries[i].root_pubkey);
+		for (size_t i = 0; i < peers.count; i++) /* NOT ONE REMOVED, sec 2297, to whom nothing goes */
+			if (peers.entries[i].state == FZN_RPC_CONTACT_ACTIVE)
+				add(&out, QString::fromUtf8(peers.entries[i].name, (int)peers.entries[i].name_len), peers.entries[i].root_pubkey);
 	free(peers.entries);
 	if (fzn_rpc_group_list(&m_rpc->c, &groups) == FZN_RPC_OK)
 		for (size_t i = 0; i < groups.count; i++)
@@ -4976,9 +4977,11 @@ void fzn_conversation_view::pin_now()
 	size_t at = 0;
 	if (!fzn_message_reply_parse(p.text, p.text_len, id, &at))
 		at = 0;
+	/* NO WORDS of somebody blocked come, sec 2297, nor is it told apart from one not come yet. */
 	m_pin->show_pin(QByteArray((const char *)p.id, (int)sizeof p.id),
-	                p.text_len ? fzn_line_words(p.text + at, p.text_len - at, m_hidden_file_words)
-	                           : tr("a line whose words have not come yet"));
+	                p.text_len                  ? fzn_line_words(p.text + at, p.text_len - at, m_hidden_file_words)
+	                : m_blocked->rows().isEmpty() ? tr("a line whose words have not come yet")
+	                                              : tr("a line not shown here"));
 	memset(&p, 0, sizeof p);
 }
 
@@ -5045,9 +5048,18 @@ void fzn_conversation_view::write_introduction()
 
 	if (m_contact.isEmpty() || m_contact.startsWith(QLatin1Char('@')))
 		return;
+	/* ONLY WHOM THEIR DEVICES WOULD HEAR IT FROM, sec 2297: one asked who has not answered has this
+	 * user for no contact, and would drop whoever asks through them. */
+	QSet<QByteArray> waiting;
+	fzn_rpc_contact_asked_list_resp_t asked;
+	memset(&asked, 0, sizeof asked);
+	if (fzn_rpc_contact_asked_list(&m_rpc->c, &asked) == FZN_RPC_OK)
+		for (size_t i = 0; i < asked.count; i++)
+			waiting << QByteArray((const char *)asked.entries[i].root_pubkey, 32);
+	fzn_rpc_contact_asked_list_release(&asked);
 	/* A NAME TWO OF THEM SHARE has no key here, and would be one of the two. */
 	for (const QString &name : forward_to(&keys))
-		if (!name.startsWith(QLatin1Char('@')) && keys.value(name).size() == 32 && keys.value(name) != here)
+		if (!name.startsWith(QLatin1Char('@')) && keys.value(name).size() == 32 && keys.value(name) != here && !waiting.contains(keys.value(name)))
 			others << qMakePair(name, keys.value(name));
 	close_pages();
 	m_meet_pick->open(fzn_conversation_name(m_contact), others);
@@ -5070,7 +5082,7 @@ fzn_conversation_view::met fzn_conversation_view::met_already(const QByteArray &
 	memset(&peers, 0, sizeof peers);
 	if (fzn_rpc_peer_list(&m_rpc->c, &peers) == FZN_RPC_OK)
 		for (size_t i = 0; i < peers.count; i++)
-			if (peers.entries[i].state != FZN_RPC_CONTACT_RETIRED && !memcmp(peers.entries[i].root_pubkey, who.constData(), 32))
+			if (peers.entries[i].state == FZN_RPC_CONTACT_ACTIVE && !memcmp(peers.entries[i].root_pubkey, who.constData(), 32))
 				out = MET_CONTACT;
 	fzn_rpc_peer_list_release(&peers);
 	if (out == MET_CONTACT && fzn_rpc_contact_asked_list(&m_rpc->c, &asked) == FZN_RPC_OK)

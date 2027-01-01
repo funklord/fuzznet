@@ -227,6 +227,8 @@ size_t fzn_node_records_defaults(struct fzn_retain_rule *out, size_t room);
 /* LISTS, sec 854. */
 #define FZN_NODE_LIST_PREFIX "list/"
 #define FZN_NODE_LIST_PREFIX_LEN 5u
+/* THE LATEST A MEMBER IS PUT IN AT, in ms: later is no time, and it is passed over. */
+#define FZN_NODE_RECORD_AT_MAX ((uint64_t)1 << 62)
 
 typedef struct fzn_node_list_member {
 	char member[FZN_SETTING_KEY_MAX + 1u]; /* NUL-ended */

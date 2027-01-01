@@ -310,6 +310,7 @@ static void out_one(void *ctx, const fzn_node_list_member_t *m)
 size_t fzn_node_hostup_let_go_out(const fzn_node_hostup_t *n, void (*gone)(void *ctx, const fzn_node_hostup_hold_t *h), void *ctx)
 {
 	struct out_held o;
+	fzn_node_hostup_hold_t last;
 	size_t let = 0;
 
 	if (!n || !n->records || !n->out)
@@ -321,9 +322,13 @@ size_t fzn_node_hostup_let_go_out(const fzn_node_hostup_t *n, void (*gone)(void 
 		if (!fzn_node_records_list_each(n->records, (const uint8_t *)FZN_NODE_HOSTUP_LIST, sizeof(FZN_NODE_HOSTUP_LIST) - 1u,
 		                                out_one, &o)
 		    || !o.found
+		    /* NOR TWICE THE SAME, sec 2297: let go and standing still, it would be tried for ever. */
+		    || (let && !memcmp(o.h.target, last.target, sizeof(last.target)) && !memcmp(o.h.holder, last.holder, sizeof(last.holder))
+		        && o.h.tag_len == last.tag_len && !memcmp(o.h.tag, last.tag, last.tag_len))
 		    || fzn_node_hostup_remove(n, o.h.target, o.h.holder, (const uint8_t *)o.h.tag, o.h.tag_len) != FZN_NODE_HOSTUP_OK)
 			return let;
 		let++;
+		last = o.h;
 		if (gone)
 			gone(ctx, &o.h);
 	}

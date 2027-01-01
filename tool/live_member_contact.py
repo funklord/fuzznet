@@ -275,9 +275,9 @@ def main(argv):
 			for k in ("carol", "tablet"):
 				until("g: %s has not both lines" % k, lambda: "from%20dan" in said(k, "list message @kin")
 				      and "from%20bob" in said(k, "list message @kin"), 90.0)
-				now = said(k, "get message @kin unread")
-				if now.split()[1:2] != [str(counted[k] + 1)]:
-					raise failed("g: of two lines, one of them dan's, and %d before, %s counts %r" % (counted[k], k, now))
+				# WHOSE EACH IS comes a moment after a copy of it from her other device.
+				until("g: of two lines, one of them dan's, and %d before, %s counts %r" % (counted[k], k, said(k, "get message @kin unread")),
+				      lambda: said(k, "get message @kin unread").split()[1:2] == [str(counted[k] + 1)], 20.0)
 			ends = time.monotonic() + 25.0
 			while time.monotonic() < ends:
 				if requests("tablet") or requests("carol"):
@@ -290,6 +290,11 @@ def main(argv):
 				raise failed("h: bob is blocked, and a contact still: %r" % out)
 			until("h: the tablet has bob for a contact", lambda: keys["bob"] not in contacts("tablet").values(), 60.0)
 			until("h: the tablet does not know bob blocked", lambda: blocked("tablet") == {keys["dan"]: "Dan", keys["bob"]: "bob"}, 60.0)
+			# BY HIS KEY ON BOTH, sec 2297: the tablet keeps the name of a contact taken off elsewhere,
+			# and a view hides the words of whoever is listed by a key that is blocked.
+			for k in ("carol", "tablet"):
+				until("h: %s lists bob's line by the name he had: %s" % (k, said(k, "list message @kin")),
+				      lambda: ":%s," % keys["bob"][:16] in said(k, "list message @kin") and ":bob," not in said(k, "list message @kin"), 30.0)
 			out = cli("tablet", "peer-unblock", "--name", "Dan")
 			if "blocked no more" not in out:
 				raise failed("h: dan could not be let ask again: %r" % out)

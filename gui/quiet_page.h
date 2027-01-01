@@ -29,6 +29,7 @@
 #include <QLabel>
 #include <QLocale>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QStringList>
 #include <QTimeEdit>
 #include <QVBoxLayout>
@@ -61,7 +62,7 @@ class fzn_quiet_page : public QWidget {
 		m_off->setAccessibleName(tr("Turn off do not disturb"));
 		for (QPushButton *b : { m_hour, m_morning, m_until, m_off })
 			now->addWidget(b);
-		m_here = new QCheckBox(tr("On this device only"), this);
+		m_here = new QCheckBox(tr("Now, on this device only:"), this);
 		m_let = new QCheckBox(tr("Heard though everybody is quiet"), this);
 		m_hours = new QCheckBox(tr("Quiet by itself, each day chosen:"), this);
 		m_from = time_of(tr("Quiet from"));
@@ -76,16 +77,27 @@ class fzn_quiet_page : public QWidget {
 		}
 		m_set = new QPushButton(tr("Set the hours"), this);
 		m_through = label(this);
+		/* OVER A SMALL SCREEN'S HEIGHT it scrolls, sec 2297, Close staying where it is. */
+		auto *scroll = new QScrollArea(this);
+		auto *page = new QWidget(scroll);
+		auto *rows = new QVBoxLayout(page);
+		scroll->setWidgetResizable(true);
+		scroll->setFrameShape(QFrame::NoFrame);
+		scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+		scroll->setFocusPolicy(Qt::NoFocus);
+		fzn_no_margins(rows);
+		rows->addWidget(m_here);
+		rows->addLayout(now);
+		rows->addWidget(m_let);
+		rows->addWidget(m_hours);
+		rows->addLayout(times);
+		rows->addLayout(days);
+		rows->addWidget(m_set, 0, Qt::AlignLeft);
+		rows->addWidget(m_through);
+		rows->addStretch(1);
+		scroll->setWidget(page);
 		col->addLayout(top);
-		col->addLayout(now);
-		col->addWidget(m_here);
-		col->addWidget(m_let);
-		col->addWidget(m_hours);
-		col->addLayout(times);
-		col->addLayout(days);
-		col->addWidget(m_set, 0, Qt::AlignLeft);
-		col->addWidget(m_through);
-		col->addStretch(1);
+		col->addWidget(scroll, 1);
 
 		m_strip = new QWidget(strip_in);
 		m_strip_said = label(m_strip);
@@ -145,7 +157,7 @@ class fzn_quiet_page : public QWidget {
 		m_strip_said->setText(quiet() ? words() : QString());
 		m_strip->setVisible(quiet() && isHidden());
 		if (!isHidden() && m_key.isEmpty())
-			draw(q, false);
+			draw(q, false, false);
 		return true;
 	}
 	bool known() const { return m_known; }
@@ -175,7 +187,7 @@ class fzn_quiet_page : public QWidget {
 		m_here->setChecked(!one && q.here);
 		show();
 		m_strip->hide();
-		draw(q, true);
+		draw(q);
 		if (m_open)
 			m_open(true);
 		if (one)
@@ -222,7 +234,7 @@ class fzn_quiet_page : public QWidget {
 		                        (unsigned)(from.hour() * 60 + from.minute()), (unsigned)(to.hour() * 60 + to.minute()), days)
 		    != FZN_RPC_OK)
 			return refused();
-		return changed();
+		return changed(true, true);
 	}
 	bool let_through(bool on)
 	{
@@ -232,7 +244,7 @@ class fzn_quiet_page : public QWidget {
 			m_let->setChecked(!on);
 			return refused();
 		}
-		return changed();
+		return changed(false);
 	}
 	/* THE HOURS as a person puts them in. */
 	void choose_hours(bool on, const QTime &from, const QTime &to, unsigned days)
@@ -305,7 +317,7 @@ class fzn_quiet_page : public QWidget {
 		return (m_all.here ? tr("Do not disturb until %1, on this device only.") : tr("Do not disturb until %1."))
 		        .arg(time_words(m_all.left_s));
 	}
-	void draw(const fzn_rpc_quiet_t &q, bool controls)
+	void draw(const fzn_rpc_quiet_t &q, bool let = true, bool hours = true)
 	{
 		const bool one = !m_key.isEmpty();
 
@@ -316,9 +328,10 @@ class fzn_quiet_page : public QWidget {
 		m_said->setText(one ? tr("When %1 is quiet").arg(m_name) : words());
 		draw_through();
 		/* NOT WHAT A PERSON IS CHANGING, as the node is read again under them. */
-		if (!controls)
+		if (let)
+			m_let->setChecked(q.through);
+		if (!hours)
 			return;
-		m_let->setChecked(q.through);
 		if (q.days)
 			choose_hours(true, QTime((int)q.from / 60, (int)q.from % 60), QTime((int)q.to / 60, (int)q.to % 60), q.days);
 		else
@@ -350,7 +363,8 @@ class fzn_quiet_page : public QWidget {
 		say(tr("Not changed: %1").arg(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc))));
 		return false;
 	}
-	bool changed()
+	/* `hours` DRAWN AS THEY ARE SET: not over what is being chosen, where it is not they that changed. */
+	bool changed(bool hours = true, bool set = false)
 	{
 		const QByteArray key = m_key;
 		const bool read_now = read();
@@ -360,11 +374,13 @@ class fzn_quiet_page : public QWidget {
 		if (!isHidden() && !key.isEmpty()) {
 			fzn_rpc_quiet_t q;
 			if (fzn_rpc_quiet(&m_rpc->c, (const uint8_t *)key.constData(), &q) == FZN_RPC_OK)
-				draw(q, true);
+				draw(q, true, hours);
 			say(!q.days        ? q.through ? tr("%1 is heard though everybody is quiet.").arg(m_name)
 			                               : tr("%1 is quiet when everybody is.").arg(m_name)
 			    : q.why == FZN_RPC_QUIET_HEARD ? tr("%1 is quiet in those hours on all your devices.").arg(m_name)
 			                                   : tr("%1 is quiet now, until %2.").arg(m_name, time_words(q.left_s)));
+		} else if (read_now && set && !isHidden()) {
+			say(m_all.days ? tr("Everybody is quiet in those hours, on all your devices.") : tr("No hours of each day, on any of your devices."));
 		} else if (read_now) {
 			qtkit_announce(isHidden() ? m_strip->parentWidget() : this, words());
 		}

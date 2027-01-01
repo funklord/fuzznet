@@ -1106,6 +1106,10 @@ static int take(fzn_node_list_member_t **rows, size_t *n_rows, size_t *cap_rows,
 		if ((*rows)[k].member_len == s->key_len - prefix_len
 		    && memcmp((*rows)[k].member, s->key + prefix_len, (*rows)[k].member_len) == 0)
 			break;
+	/* A MEMBER PUT IN AT THE END OF TIME is none, sec 2297: no honest clock says it, and nothing
+	 * could be written past it to take it out. */
+	if (s->set && s->version > FZN_NODE_RECORD_AT_MAX)
+		return 0;
 	if (k < *n_rows
 	    && (s->version < (*rows)[k].at
 	        || (s->version == (*rows)[k].at

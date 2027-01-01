@@ -2340,6 +2340,11 @@ int fzn_node_messages_pinned(fzn_node_messages_t *nm, const uint8_t conversation
 		(void)fzn_node_messages_named_here(nm, conversation, out->id);
 	if (!says_now(nm, conversation, out->direction, group, own, id, out->text, &out->len))
 		out->len = 0;
+	/* NOT THE WORDS of somebody blocked, sec 2297, who may pin their own. */
+	if (group && out->direction == FZN_MESSAGE_IN && nm->m.unheard && nm->m.unheard(nm->m.unheard_ctx, conversation, own)) {
+		memset(out->text, 0, sizeof(out->text));
+		out->len = 0;
+	}
 	return 1;
 }
 
@@ -3690,7 +3695,10 @@ static size_t line_sender(fzn_node_messages_t *nm, const fzn_message_t *p, char 
 	if (p->direction != FZN_MESSAGE_IN
 	    || fzn_group_lines_sender(&lines, p->contact, p->id, who) != FZN_GROUP_LINES_OK)
 		return 0;
-	if (fzn_contact_get(nm->m.store, who, &c) == FZN_CONTACT_OK) {
+	/* SOMEBODY BLOCKED BY THEIR KEY, sec 2297, though a device of this user's keeps what it called
+	 * them: a listing names them on all alike, which is what a view hides their words by. */
+	if (!(nm->m.unheard && nm->m.unheard(nm->m.unheard_ctx, p->contact, p->id))
+	    && fzn_contact_get(nm->m.store, who, &c) == FZN_CONTACT_OK) {
 		memcpy(out, c.name, c.name_len);
 		return c.name_len;
 	}
@@ -5007,22 +5015,15 @@ static size_t list(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char
 			/* A GROUP'S LINE, sec 629: `@NAME`, and an IN line's sender
 			 * after a colon -- a contact's name, or its root's first
 			 * bytes -- which no name can hold. */
-			const fzn_group_lines_t lines = { nm->m.store, nm->m.hash };
-			uint8_t sender[FZN_PUBKEY_LEN];
+			char sender[FZN_CONTACT_NAME_MAX + 1u];
+			size_t sender_len;
 
 			is_group = 1;
 			head[h++] = '@';
 			h += fzn_contact_name_escape(group, group_len, head + h, sizeof(head) - h);
-			if (p->direction == FZN_MESSAGE_IN
-			    && fzn_group_lines_sender(&lines, p->contact, p->id, sender)
-			               == FZN_GROUP_LINES_OK) {
+			if ((sender_len = line_sender(nm, p, sender)) != 0u) {
 				head[h++] = ':';
-				if (fzn_contact_get(nm->m.store, sender, &c) == FZN_CONTACT_OK) {
-					h += fzn_contact_name_escape(c.name, c.name_len, head + h, sizeof(head) - h);
-				} else {
-					hex_of(sender, 8u, head + h);
-					h += 16u;
-				}
+				h += fzn_contact_name_escape(sender, sender_len, head + h, sizeof(head) - h);
 			}
 		} else {
 			head[h++] = '-';

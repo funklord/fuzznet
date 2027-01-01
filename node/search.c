@@ -236,6 +236,10 @@ static int line_hit(struct lines_walk *w, const fzn_message_t *p)
 		w->last_group = fzn_node_group_name(nm->m.store, p->contact, group_name, &group_len) == FZN_CONTACT_OK;
 	}
 	is_group = w->last_group;
+	/* NOT WHAT SOMEBODY BLOCKED WROTE, sec 2297, in this user's own search. Who else asks is not
+	 * told by it that they are. */
+	if (!w->asker && is_group && p->direction == FZN_MESSAGE_IN && nm->m.unheard && nm->m.unheard(nm->m.unheard_ctx, p->contact, p->id))
+		return 1;
 	if (w->asker) {
 		reach_of(nm, w->asker, p->contact, is_group, &w->r);
 		if (!w->r.open || p->stime < w->r.floor_ms)
@@ -821,10 +825,9 @@ void fzn_node_search_answered(fzn_node_search_t *s, unsigned generation, const u
 {
 	static fzn_search_hit_t got[FZN_SEARCH_K_MAX];
 	struct held *h = held_of(generation);
-	size_t n = 0;
+	size_t n = 0, i, kept = 0;
 	int more = 0;
 
-	(void)s;
 	if (!h)
 		return;
 	if (!answer || !fzn_search_answer_read(answer, len, got, FZN_SEARCH_K_MAX, &n, &more)) {
@@ -834,6 +837,15 @@ void fzn_node_search_answered(fzn_node_search_t *s, unsigned generation, const u
 	h->answered++;
 	h->more_held |= more & 1;
 	h->partial |= (more & 2) != 0;
+	/* NOR WHERE ANOTHER HOST FOUND IT, a member's, which knows nothing of a block. */
+	for (i = 0; i < n; i++)
+		if (!(s && s->messages && s->messages->m.unheard && !strcmp(got[i].store, "lines") && got[i].key_len == FZN_PUBKEY_LEN + FZN_MESSAGE_ID_LEN
+		      && s->messages->m.unheard(s->messages->m.unheard_ctx, got[i].key, got[i].key + FZN_PUBKEY_LEN))) {
+			if (kept != i)
+				got[kept] = got[i];
+			kept++;
+		}
+	n = kept;
 	if (n > sizeof(h->hits) / sizeof(h->hits[0]) - h->n)
 		n = sizeof(h->hits) / sizeof(h->hits[0]) - h->n;
 	memcpy(h->hits + h->n, got, n * sizeof(got[0]));

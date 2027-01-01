@@ -840,6 +840,9 @@ int main(int argc, char **argv)
 		CHECK(v.act(0, 0, "When it is quiet...") && v.quiet_page()->said() == "When bob is quiet" && v.quiet_page()->let_through(true)
 		              && !v.muted("bob") && v.muted("@family") && v.quiet_page()->said() == "bob is heard though everybody is quiet.",
 		      qPrintable("bob was not let through: " + v.quiet_page()->said()));
+		/* HOURS BEING CHOSEN stand, sec 2297, as whether it is let through is said. */
+		v.quiet_page()->choose_hours(true, QTime(21, 0), QTime(5, 0), 0x3u);
+		CHECK(v.quiet_page()->let_through(true) && v.quiet_page()->hours_on(), "the hours being chosen were thrown away");
 		v.quiet_page()->close_it();
 		CHECK(v.open_quiet() && v.quiet_page()->through() == "Heard all the same: bob.",
 		      qPrintable("who is let through was not said: " + v.quiet_page()->through()));
@@ -849,7 +852,17 @@ int main(int argc, char **argv)
 		CHECK(v.quiet_page()->set_hours() && quiet_hours == "22:30-06:00 mtwtf--",
 		      qPrintable("the hours were not set as chosen: " + quiet_hours));
 		v.quiet_page()->choose_hours(false, QTime(22, 30), QTime(6, 0), 0x1fu);
-		CHECK(v.quiet_page()->set_hours() && quiet_hours == "gone", "the hours were not taken away");
+		CHECK(v.quiet_page()->set_hours() && quiet_hours == "gone" && v.quiet_page()->said() == "No hours of each day, on any of your devices.",
+		      qPrintable("the hours were not taken away, or not said so: " + v.quiet_page()->said()));
+		/* A SMALL SCREEN ON ITS SIDE, sec 2297: what does not fit is scrolled to. */
+		CHECK(v.quiet_page()->minimumSizeHint().height() < 200,
+		      qPrintable(QString("the page asks for %1 px of height").arg(v.quiet_page()->minimumSizeHint().height())));
+		/* A CHAT'S OWN HOURS that began meanwhile, looked for each minute. */
+		CHECK(!v.hours_turned(), "the list was read anew with nothing begun");
+		bob_through = !bob_through;
+		CHECK(v.hours_turned() && !v.hours_turned(), "one kept quiet since was not seen, or is seen again");
+		bob_through = !bob_through;
+		(void)v.hours_turned();
 		CHECK(v.quiet_page()->turn(false, 0u) && !v.quiet() && !v.muted("@family"), "do not disturb was not turned off");
 		v.quiet_page()->close_it();
 		/* ENDED BY ITSELF, with nothing else said. */

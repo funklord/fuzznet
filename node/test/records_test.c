@@ -1698,6 +1698,13 @@ static void test_the_hostup_holds(void)
 		out_told = 0;
 		CHECK(fzn_node_hostup_let_go_out(&n, on_out, NULL) == 1u && out_told == 1u && fzn_node_hostup_let_go_out(&n, on_out, NULL) == 0u,
 		      "what a host out of the estate held was not let go, once");
+		/* AND SAID AT THE END OF TIME, sec 2297, where no word can be later: it is none, and letting
+		 * it go ends. */
+		CHECK(filed_from(&nr, 0x66, UINT64_MAX, maint_key, value) && fzn_node_hostup_let_go_out(&n, on_out, NULL) == 0u,
+		      "a hold said at the end of time was let go again and again");
+		n.out = NULL;
+		CHECK(fzn_node_hostup_of(&n, target, clock_ms, &st) && st.holding == 0u, "a hold said at the end of time stands");
+		n.out = sixes_out;
 		n.out = NULL;
 		CHECK(hostup_said(&n, FZN_ORIGIN_SAME_USER, "list hostup") && strcmp(reply, "ok 0 0 0\n") == 0,
 		      "what a host out of the estate held stood again with nobody out");

@@ -533,6 +533,34 @@ static void test_the_requests_asked(void)
 	      "one asked who is no contact any more was not let go of, or another with them");
 }
 
+/* REFUSED WITHOUT BEING HELD, sec 2297: nothing is pushed out for it, what is held of them under
+ * another nonce stays, and a word that they know this user stands for good through a plain one. */
+static void test_one_refused_unheld(void)
+{
+	static fzn_contact_request_t r, other;
+	static fzn_contact_request_held_t held;
+
+	memset(rows, 0, sizeof(rows));
+	request_from(&r, 0x72, 9000u);
+	other = r;
+	other.nonce[0] ^= 0xffu;
+	CHECK(fzn_contact_request_keep(&STORE, &other, 100u, NULL) == FZN_CONTACT_REQUEST_OK
+	              && fzn_contact_request_pass(&STORE, &r) == FZN_CONTACT_REQUEST_OK && fzn_contact_request_refused(&STORE, &r, 200u)
+	              && !fzn_contact_request_refused(&STORE, &other, 200u),
+	      "a request passed over was not refused, or another was");
+	CHECK(fzn_contact_request_get(&STORE, r.card.host.owner, &held) == FZN_CONTACT_REQUEST_OK
+	              && !memcmp(held.request.nonce, other.nonce, sizeof(other.nonce)),
+	      "the one they asked afresh went with it");
+	CHECK(fzn_contact_request_pass(&STORE, &other) == FZN_CONTACT_REQUEST_OK
+	              && fzn_contact_request_get(&STORE, r.card.host.owner, &held) == FZN_CONTACT_REQUEST_ERR_ABSENT,
+	      "the one held was passed over and is held");
+	r.knows = 1;
+	CHECK(!fzn_contact_request_refused_known(&STORE, r.card.host.owner) && fzn_contact_request_pass(&STORE, &r) == FZN_CONTACT_REQUEST_OK
+	              && fzn_contact_request_pass(&STORE, &other) == FZN_CONTACT_REQUEST_OK
+	              && fzn_contact_request_refused_known(&STORE, r.card.host.owner),
+	      "that they are contacts already, refused, was forgotten with a plain refusal");
+}
+
 /* A REFUSAL REMEMBERED, sec 858: the asker's node sends its request again
  * each round, and a refused one was shown again a minute later. The same
  * request is refused now; a new one from the same root, another nonce, is
@@ -554,6 +582,7 @@ static void test_a_refusal_is_remembered(void)
 	      "a refused request was still held");
 	CHECK(fzn_contact_request_refused(&STORE, &r, 200u),
 	      "the same request sent again was not known as refused");
+	CHECK(!fzn_contact_request_refused_known(&STORE, r.card.host.owner), "a person's ask refused is no word on them who say we are contacts");
 	again = r;
 	again.nonce[0] ^= 0xffu;
 	CHECK(!fzn_contact_request_refused(&STORE, &again, 200u),
@@ -585,6 +614,7 @@ int main(void)
 	test_the_queue_of_strangers();
 	test_the_requests_asked();
 	test_a_refusal_is_remembered();
+	test_one_refused_unheld();
 	test_one_that_says_it_knows();
 	test_thousands();
 	if (failures) {

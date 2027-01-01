@@ -2728,7 +2728,7 @@ static void test_blocking_in_binary(void)
 	CHECK(fzn_rpc_block(&c, key, 1) == FZN_RPC_OK && b.asked_len[0] == 35u && b.asked[0][0] == 0x0b && b.asked[0][1] == 0xb8
 	              && !memcmp(b.asked[0] + 2, key, 32) && b.asked[0][34] == 1,
 	      "somebody was not blocked in the schema's bytes");
-	CHECK(fzn_rpc_block(&c, key, 0) == FZN_RPC_ERR_DENIED && b.asked[1][34] == 0 && !strcmp(c.error, "another device must take them off"),
+	CHECK(fzn_rpc_block(&c, key, 0) == FZN_RPC_ERR_NOT_AUTHORIZED && b.asked[1][34] == 0 && !strcmp(c.error, "another device must take them off"),
 	      "a device that may not block a contact does not say so");
 	CHECK(fzn_rpc_block(&c, key, 1) != FZN_RPC_OK, "a refused block was taken for one done");
 	CHECK(fzn_rpc_blocked_list(&c, &rows, &n) == FZN_RPC_OK && n == 1u && rows && rows[0].at == 86400u && !strcmp(rows[0].name, "Dan")
@@ -3958,6 +3958,22 @@ static void line_onto(struct bscript *s, size_t i, uint8_t first, uint8_t group,
 	                                      (uint32_t)strlen(text), (uint16_t)(group && outgoing && state == 5u ? 3u : 0u),
 	                                      &row_len) != SITU_OK
 	    || fzn_messages_local_message_build_line_row(m, sizeof(m), (uint8_t)FZN_CMD_MESSAGES, row, row_len, &n)
+	               != SITU_OK)
+		return;
+	framed(s, i, m, n);
+}
+
+/* WHERE A PAGE ENDED framed onto answer `i`, sec 2006. */
+static void place_onto(struct bscript *s, size_t i, uint8_t begun, uint64_t at, uint8_t device, uint64_t seq,
+                       uint8_t more)
+{
+	uint8_t dev[32], pb[64], row[64], m[80];
+	uint32_t pb_len = 0, row_len = 0, n = 0;
+
+	memset(dev, device, sizeof(dev));
+	if (fzn_messages_local_place_build(pb, sizeof(pb), begun, at, dev, seq, &pb_len) != SITU_OK
+	    || fzn_messages_local_place_row_build(row, sizeof(row), pb, pb_len, more, &row_len) != SITU_OK
+	    || fzn_messages_local_message_build_place_row(m, sizeof(m), (uint8_t)FZN_CMD_MESSAGES, row, row_len, &n)
 	               != SITU_OK)
 		return;
 	framed(s, i, m, n);
@@ -9410,22 +9426,6 @@ static void test_deliveries_in_binary(void)
 	              && older.asked_len[1] == 41 && older.asked[1][0] == 0x0a && older.asked[1][1] == 0x84
 	              && older.asked[1][2] == 0 && older.asked[1][39] == 0xff && older.asked[1][40] == 0xff,
 	      "a node from before the lines still to settle was not asked everyone's lines, a full page at a time");
-}
-
-/* WHERE A PAGE ENDED framed onto answer `i`, sec 2006. */
-static void place_onto(struct bscript *s, size_t i, uint8_t begun, uint64_t at, uint8_t device, uint64_t seq,
-                       uint8_t more)
-{
-	uint8_t dev[32], pb[64], row[64], m[80];
-	uint32_t pb_len = 0, row_len = 0, n = 0;
-
-	memset(dev, device, sizeof(dev));
-	if (fzn_messages_local_place_build(pb, sizeof(pb), begun, at, dev, seq, &pb_len) != SITU_OK
-	    || fzn_messages_local_place_row_build(row, sizeof(row), pb, pb_len, more, &row_len) != SITU_OK
-	    || fzn_messages_local_message_build_place_row(m, sizeof(m), (uint8_t)FZN_CMD_MESSAGES, row, row_len, &n)
-	               != SITU_OK)
-		return;
-	framed(s, i, m, n);
 }
 
 /* A CONVERSATION'S PAGE AFTER A PLACE, sec 2006: asked by the contact's
