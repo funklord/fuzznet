@@ -30,6 +30,13 @@
 #define I_ITEM (I_LEN + 2u)
 /* fzn_buckets_ref, sec 570: the same head, then the size and the ref. */
 #define REF_VERSION 2u
+/* fzn_buckets_let_go_ids, sec 2261: 240 ids of 16 bytes, so that a row with its head is
+ * within the 4096 bytes a file takes at the least. */
+#define GONE_VERSION 4u
+#define GONE_ID 16u
+#define GONE_IDS 240u
+#define GONE_DEPTH 31u
+#define GONE_LEN (6u + GONE_IDS * GONE_ID)
 /* fzn_buckets_let_go, sec 572: the head alone. */
 #define LET_GO_VERSION 3u
 #define L_LEN (I_INDEXED + 1u)
@@ -330,6 +337,178 @@ static int item_save(const fzn_buckets_t *b, fzn_buckets_kind_t kind,
 	       && b->store->save(b->store->ctx, FZN_PERSIST_BUCKET_ITEM, row, bytes, len);
 }
 
+/* ---- the ids let go of, sec 2261 -------------------------------------------
+ *
+ * An item let go leaves its id listed for good (sec 572), so that its bucket's digest stands
+ * and nobody's copy is fetched again. Each was a row of its own, 39 bytes in a file of 4096:
+ * a host that held 2000 records kept 83,000 such, 340 MB, and more each minute. They share
+ * rows now, by how the id begins: one row for all, until it is full and gives its ids to
+ * sixteen, a half byte further on, and so on. An id is asked about in one read, or two or
+ * three where there are many. */
+
+/* THE ROW of the ids whose first `depth` half bytes are `id`'s. */
+static int gone_row(const fzn_buckets_t *b, fzn_buckets_kind_t kind, const uint8_t *id, unsigned depth,
+                    uint8_t row[FZN_PUBKEY_LEN])
+{
+	uint8_t key[32];
+
+	memset(key, 0, sizeof(key));
+	memcpy(key, id, depth / 2u);
+	if (depth & 1u)
+		key[depth / 2u] = id[depth / 2u] & 0xf0u;
+	return row_of(b, "fuzznet.bucket.let-go", kind, key, 1, depth, 0, 0u, row);
+}
+
+static unsigned half_byte(const uint8_t *id, unsigned at)
+{
+	return at & 1u ? id[at / 2u] & 0x0fu : id[at / 2u] >> 4;
+}
+
+/* One such row, its ids into `ids`: 1 and how many, 2 where it gave them further on, 0 for
+ * none or one that is not this, -1 where the store failed. */
+static int gone_load(const fzn_buckets_t *b, fzn_buckets_kind_t kind, const uint8_t *id, unsigned depth,
+                     uint8_t ids[GONE_IDS * GONE_ID], size_t *n)
+{
+	uint8_t row[FZN_PUBKEY_LEN], bytes[GONE_LEN];
+	situ_msg_t m;
+	situ_view_t v;
+	uint32_t need = 0;
+	size_t len = 0;
+
+	*n = 0;
+	if (!gone_row(b, kind, id, depth, row))
+		return -1;
+	if (!b->store->load(b->store->ctx, FZN_PERSIST_BUCKET_IDS, row, bytes, sizeof(bytes), &len))
+		return len == FZN_PERSIST_LOAD_FAILED ? -1 : 0;
+	if (len > sizeof(bytes))
+		return 0;
+	situ_msg_init(&m, bytes, (uint32_t)len);
+	if (fzn_buckets_row_fzn_buckets_let_go_ids_required(bytes, (uint32_t)len, &need) != SITU_OK || need != len
+	    || fzn_buckets_row_fzn_buckets_let_go_ids_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_buckets_row_fzn_buckets_let_go_ids_validate(v) != SITU_OK
+	    || fzn_buckets_row_fzn_buckets_let_go_ids_kind_get(v) != (fzn_buckets_row_fzn_buckets_kind_t)kind
+	    || fzn_buckets_row_fzn_buckets_let_go_ids_depth_get(v) != depth
+	    || fzn_buckets_row_fzn_buckets_let_go_ids_len_get(v) % GONE_ID != 0u)
+		return 0;
+	if (fzn_buckets_row_fzn_buckets_let_go_ids_split_get(v))
+		return 2;
+	*n = fzn_buckets_row_fzn_buckets_let_go_ids_len_get(v) / GONE_ID;
+	memcpy(ids, fzn_buckets_row_fzn_buckets_let_go_ids_ids_ptr(v), *n * GONE_ID);
+	return 1;
+}
+
+/* Written; one of no ids is removed. */
+static int gone_save(const fzn_buckets_t *b, fzn_buckets_kind_t kind, const uint8_t *id, unsigned depth, int split,
+                     const uint8_t *ids, size_t n)
+{
+	uint8_t row[FZN_PUBKEY_LEN], bytes[GONE_LEN];
+	uint32_t wrote = 0;
+
+	if (!gone_row(b, kind, id, depth, row))
+		return 0;
+	if (!n && !split)
+		return b->store->remove(b->store->ctx, FZN_PERSIST_BUCKET_IDS, row);
+	return fzn_buckets_row_fzn_buckets_let_go_ids_build(bytes, GONE_LEN, GONE_VERSION, (fzn_buckets_row_fzn_buckets_kind_t)kind,
+	                                                    (uint8_t)depth, split ? 1u : 0u, ids, (uint32_t)(n * GONE_ID), &wrote)
+	               == SITU_OK
+	       && b->store->save(b->store->ctx, FZN_PERSIST_BUCKET_IDS, row, bytes, wrote);
+}
+
+static int gone_order(const void *x, const void *y)
+{
+	return memcmp(x, y, GONE_ID);
+}
+
+/* `n` IDS, in order and each once, put where they belong from `depth` on. `fresh`: what stands
+ * there is of a split that was cut, and counts for nothing. THE SIXTEEN BEFORE THE ONE, so a
+ * split cut part way leaves the full row as it was. */
+static int gone_put(const fzn_buckets_t *b, fzn_buckets_kind_t kind, const uint8_t *ids, size_t n, unsigned depth, int fresh)
+{
+	uint8_t held[GONE_IDS * GONE_ID], *all = NULL;
+	size_t n_held = 0, i, k, out = 0;
+	int is = 0, ok = 1;
+
+	if (!n)
+		return 1;
+	if (!fresh)
+		is = gone_load(b, kind, ids, depth, held, &n_held);
+	if (is < 0)
+		return 0;
+	if (is != 2) {
+		all = malloc((n + n_held) * GONE_ID);
+		if (!all)
+			return 0;
+		memcpy(all, held, n_held * GONE_ID);
+		memcpy(all + n_held * GONE_ID, ids, n * GONE_ID);
+		qsort(all, n + n_held, GONE_ID, gone_order);
+		for (i = 0; i < n + n_held; i++)
+			if (!out || memcmp(all + (out - 1u) * GONE_ID, all + i * GONE_ID, GONE_ID) != 0) {
+				memmove(all + out * GONE_ID, all + i * GONE_ID, GONE_ID);
+				out++;
+			}
+		if (out <= GONE_IDS) {
+			ok = (out == n_held) || gone_save(b, kind, ids, depth, 0, all, out);
+			free(all);
+			return ok;
+		}
+		ids = all;
+		n = out;
+		fresh = 1;
+	}
+	if (depth == GONE_DEPTH)
+		ok = 0;
+	for (i = 0; ok && i < 16u && fresh; i++) {
+		uint8_t at[GONE_ID];
+
+		/* WHAT A CUT SPLIT LEFT where none of these goes. */
+		for (k = 0; k < n && half_byte(ids + k * GONE_ID, depth) != i; k++)
+			;
+		if (k < n)
+			continue;
+		memcpy(at, ids, sizeof(at));
+		at[depth / 2u] = (uint8_t)(depth & 1u ? (at[depth / 2u] & 0xf0u) | i : i << 4);
+		ok = gone_save(b, kind, at, depth + 1u, 0, NULL, 0u);
+	}
+	for (i = 0; ok && i < n; i = k) {
+		const unsigned of = half_byte(ids + i * GONE_ID, depth);
+
+		for (k = i + 1u; k < n && half_byte(ids + k * GONE_ID, depth) == of; k++)
+			;
+		ok = gone_put(b, kind, ids + i * GONE_ID, k - i, depth + 1u, fresh);
+	}
+	if (ok && fresh)
+		ok = gone_save(b, kind, ids, depth, 1, NULL, 0u);
+	free(all);
+	return ok;
+}
+
+/* WHETHER `id` is let go of; where it is, `take_out` has it there no more: 1, 0, or -1 where
+ * the store failed. */
+static int gone_has(const fzn_buckets_t *b, fzn_buckets_kind_t kind, const uint8_t id[FZN_BUCKETS_ID_LEN], int take_out)
+{
+	uint8_t ids[GONE_IDS * GONE_ID];
+	unsigned depth;
+	size_t n = 0, i;
+
+	for (depth = 0; depth <= GONE_DEPTH; depth++) {
+		const int is = gone_load(b, kind, id, depth, ids, &n);
+
+		if (is <= 0)
+			return is;
+		if (is == 2)
+			continue;
+		for (i = 0; i < n && memcmp(ids + i * GONE_ID, id, GONE_ID) != 0; i++)
+			;
+		if (i == n)
+			return 0;
+		if (!take_out)
+			return 1;
+		memmove(ids + i * GONE_ID, ids + (i + 1u) * GONE_ID, (n - i - 1u) * GONE_ID);
+		return gone_save(b, kind, id, depth, 0, ids, n - 1u) ? 1 : -1;
+	}
+	return 0;
+}
+
 /* ITEMS LET GO AND TAKEN AGAIN in this process, whichever store: a memo of what is let go that
  * was filled before is worth nothing after. */
 static uint64_t items_revived;
@@ -394,6 +573,7 @@ static fzn_buckets_err_t take(const fzn_buckets_t *b, fzn_buckets_kind_t kind,
 	size_t in_chunk, held_len = 0;
 	int held, indexed = 0;
 	row_read_t was;
+	int what;
 
 	if (fzn_buckets_gone(b, kind, subject, month))
 		return FZN_BUCKETS_GONE;
@@ -406,12 +586,25 @@ static fzn_buckets_err_t take(const fzn_buckets_t *b, fzn_buckets_kind_t kind,
 	 * restored where it stands, its id counted already (sec 572). Only a
 	 * kind's own keeping comes here for such an id: a let-go id is held, so
 	 * nothing fetches or is pushed it. */
-	switch (row_load(b, kind, id, held_row, &held_len, &was)) {
+	what = row_load(b, kind, id, held_row, &held_len, &was);
+	if (!what) {
+		const int gone = held_len == FZN_PERSIST_LOAD_FAILED ? -1 : gone_has(b, kind, id, 0);
+
+		if (gone < 0)
+			return FZN_BUCKETS_BACKEND;
+		if (gone) {
+			what = 3;
+			was.indexed = 1u;
+		}
+	}
+	switch (what) {
 	case 3:
 		if (was.indexed != 1u)
 			break;
 		set_indexed(row_bytes, row_len, 1u);
-		if (!item_save(b, kind, id, row_bytes, row_len))
+		/* THE ITEM, AND THEN ITS ID LET GO NO MORE: a crash between leaves both, and the
+		 * item is what is read first. */
+		if (!item_save(b, kind, id, row_bytes, row_len) || (!held_len && gone_has(b, kind, id, 1) < 0))
 			return FZN_BUCKETS_BACKEND;
 		items_revived++;
 		if (added)
@@ -572,7 +765,12 @@ int fzn_buckets_has(const fzn_buckets_t *b, fzn_buckets_kind_t kind,
 	size_t len = 0;
 	row_read_t r;
 
-	return ready(b, kind) && id && row_load(b, kind, id, bytes, &len, &r) && r.indexed == 1u;
+	if (!ready(b, kind) || !id)
+		return 0;
+	if (row_load(b, kind, id, bytes, &len, &r))
+		return r.indexed == 1u;
+	/* ONE THAT COULD NOT BE ASKED ABOUT is not fetched for that. */
+	return len == FZN_PERSIST_LOAD_FAILED || gone_has(b, kind, id, 0) != 0;
 }
 
 fzn_buckets_err_t fzn_buckets_item(const fzn_buckets_t *b, fzn_buckets_kind_t kind,
@@ -627,29 +825,62 @@ fzn_buckets_err_t fzn_buckets_ref(const fzn_buckets_t *b, fzn_buckets_kind_t kin
 	return FZN_BUCKETS_OK;
 }
 
+fzn_buckets_err_t fzn_buckets_let_go_many(const fzn_buckets_t *b, fzn_buckets_kind_t kind,
+                                          const uint8_t (*ids)[FZN_BUCKETS_ID_LEN], size_t n, size_t *went)
+{
+	static uint8_t bytes[ROW_MAX];
+	uint8_t row[FZN_PUBKEY_LEN], (*some)[GONE_ID];
+	size_t i, k = 0, len = 0;
+	row_read_t r;
+	int ok;
+
+	if (went)
+		*went = 0;
+	if (!ready(b, kind) || (n && !ids) || !b->store->remove)
+		return FZN_BUCKETS_MALFORMED;
+	if (!n)
+		return FZN_BUCKETS_OK;
+	if (n > SIZE_MAX / sizeof(*some) || !(some = malloc(n * sizeof(*some))))
+		return FZN_BUCKETS_BACKEND;
+	/* THE HEAD OF ONE LET GO BEFORE sec 2261 goes the same way. */
+	for (i = 0, ok = 1; ok && i < n; i++) {
+		if (row_load(b, kind, ids[i], bytes, &len, &r) && r.indexed == 1u)
+			memcpy(some[k++], ids[i], GONE_ID);
+		ok = len != FZN_PERSIST_LOAD_FAILED;
+	}
+	qsort(some, k, sizeof(*some), gone_order);
+	/* NAMED AS LET GO, AND THEN THE ROWS GONE: cut between, an item is there still, is what
+	 * is read first, and is let go of the next time. */
+	ok = ok && gone_put(b, kind, some[0], k, 0u, 0);
+	free(some);
+	for (i = 0; ok && i < n; i++)
+		if (row_load(b, kind, ids[i], bytes, &len, &r) && r.indexed == 1u)
+			ok = row_of(b, "fuzznet.bucket.item", kind, ids[i], 0, 0u, 0, 0u, row)
+			     && b->store->remove(b->store->ctx, FZN_PERSIST_BUCKET_ITEM, row);
+	if (ok && went)
+		*went = k;
+	return ok ? FZN_BUCKETS_OK : FZN_BUCKETS_BACKEND;
+}
+
 fzn_buckets_err_t fzn_buckets_let_go(const fzn_buckets_t *b, fzn_buckets_kind_t kind,
                                      const uint8_t id[FZN_BUCKETS_ID_LEN])
 {
-	static uint8_t bytes[ROW_MAX];
-	uint8_t gone[L_LEN];
-	size_t n = 0;
-	row_read_t r;
-	uint32_t wrote = 0;
-	int what;
+	size_t went = 0;
+	fzn_buckets_err_t err;
 
-	if (!ready(b, kind) || !id)
+	if (!id)
 		return FZN_BUCKETS_MALFORMED;
-	what = row_load(b, kind, id, bytes, &n, &r);
-	if (!what || r.indexed != 1u)
-		return FZN_BUCKETS_ABSENT;
-	if (what == 3)
+	err = fzn_buckets_let_go_many(b, kind, (const uint8_t (*)[FZN_BUCKETS_ID_LEN])id, 1u, &went);
+	if (err != FZN_BUCKETS_OK || went)
+		return err;
+	switch (gone_has(b, kind, id, 0)) {
+	case 1:
 		return FZN_BUCKETS_OK;
-	/* THE HEAD KEPT, the bytes or the ref gone: its id stays counted. */
-	if (fzn_buckets_row_fzn_buckets_let_go_build(gone, L_LEN, LET_GO_VERSION, (fzn_buckets_row_fzn_buckets_kind_t)kind,
-	                                             r.subject, r.month, 1u, &wrote)
-	    != SITU_OK)
+	case 0:
+		return FZN_BUCKETS_ABSENT;
+	default:
 		return FZN_BUCKETS_BACKEND;
-	return item_save(b, kind, id, gone, L_LEN) ? FZN_BUCKETS_OK : FZN_BUCKETS_BACKEND;
+	}
 }
 
 int fzn_buckets_digest_of(const fzn_buckets_t *b, fzn_buckets_kind_t kind, const uint8_t subject[FZN_PUBKEY_LEN],
@@ -864,6 +1095,7 @@ void fzn_buckets_let_go_free(fzn_buckets_let_go_memo_t *memo)
 	if (!memo)
 		return;
 	free(memo->rows);
+	free(memo->heads);
 	memset(memo, 0, sizeof(*memo));
 }
 
@@ -911,6 +1143,51 @@ static void spent_set(fzn_buckets_let_go_memo_t *memo, const uint8_t chunk[FZN_B
 		memo->n++;
 	}
 	row->items = items;
+}
+
+/* A HEAD FOUND, sec 2261, to be moved: 0 with no room, and it is found again. */
+static int head_found(fzn_buckets_let_go_memo_t *memo, const uint8_t id[FZN_BUCKETS_ID_LEN])
+{
+	if (memo->n_heads == memo->cap_heads) {
+		const size_t want = memo->cap_heads ? memo->cap_heads * 2u : 64u;
+		uint8_t (*more)[FZN_BUCKETS_ID_LEN] = want <= SIZE_MAX / 2u / sizeof(*more)
+		                                              ? realloc(memo->heads, want * sizeof(*more)) : NULL;
+
+		if (!more)
+			return 0;
+		memo->heads = more;
+		memo->cap_heads = want;
+	}
+	memcpy(memo->heads[memo->n_heads++], id, FZN_BUCKETS_ID_LEN);
+	memo->heads_in_order = 0;
+	return 1;
+}
+
+fzn_buckets_err_t fzn_buckets_heads_move(const fzn_buckets_t *b, fzn_buckets_kind_t kind, fzn_buckets_let_go_memo_t *memo,
+                                         size_t most, size_t *moved)
+{
+	size_t n;
+	fzn_buckets_err_t err;
+
+	if (moved)
+		*moved = 0;
+	if (!memo)
+		return FZN_BUCKETS_MALFORMED;
+	n = memo->n_heads < most ? memo->n_heads : most;
+	/* IN ORDER, so that a few go to the same rows. */
+	if (n && !memo->heads_in_order)
+		qsort(memo->heads, memo->n_heads, sizeof(*memo->heads), gone_order);
+	memo->heads_in_order = 1;
+	err = fzn_buckets_let_go_many(b, kind, (const uint8_t (*)[FZN_BUCKETS_ID_LEN])(memo->heads + (memo->n_heads - n)), n, moved);
+	/* FAILED, THEY ARE FORGOTTEN, and found after the next start: a store that is full is not
+	 * asked the same every tick. */
+	memo->n_heads = err == FZN_BUCKETS_OK ? memo->n_heads - n : 0u;
+	if (!memo->n_heads) {
+		free(memo->heads);
+		memo->heads = NULL;
+		memo->cap_heads = 0;
+	}
+	return err;
 }
 
 void fzn_buckets_walk_begin(fzn_buckets_walk_t *w, fzn_buckets_kind_t kind, const uint8_t subject[FZN_PUBKEY_LEN],
@@ -963,7 +1240,8 @@ int fzn_buckets_walk_next(const fzn_buckets_t *b, fzn_buckets_let_go_memo_t *mem
 		if (w->items >> w->k++ & 1u)
 			continue;
 		what = row_load(b, w->kind, id, bytes, &n, &r);
-		if (what == 3 && w->named) {
+		/* LET GO: no row, or the head of one from before sec 2261, which is moved soon. */
+		if (w->named && (what == 3 ? !b->store->remove || head_found(memo, id) : !what && !n)) {
 			w->items |= (uint64_t)1u << (w->k - 1u);
 			spent_set(memo, w->chunk, w->items);
 		}
@@ -1010,7 +1288,8 @@ fzn_buckets_err_t fzn_buckets_drop(const fzn_buckets_t *b, fzn_buckets_kind_t ki
 		for (k = 0; k * FZN_BUCKETS_ID_LEN < (size_t)len; k++)
 			if (!row_of(b, "fuzznet.bucket.item", kind, chunk + k * FZN_BUCKETS_ID_LEN, 0, 0u,
 			            0, 0u, row)
-			    || !b->store->remove(b->store->ctx, FZN_PERSIST_BUCKET_ITEM, row))
+			    || !b->store->remove(b->store->ctx, FZN_PERSIST_BUCKET_ITEM, row)
+			    || gone_has(b, kind, chunk + k * FZN_BUCKETS_ID_LEN, 1) < 0)
 				return FZN_BUCKETS_BACKEND;
 		if (!row_of(b, "fuzznet.bucket.ids", kind, subject, 1, month, 1, (uint32_t)c, row)
 		    || !b->store->remove(b->store->ctx, FZN_PERSIST_BUCKET_IDS, row))

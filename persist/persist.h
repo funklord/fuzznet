@@ -635,7 +635,13 @@ const char *fzn_persist_err_str(fzn_persist_err_t err);
  * Returning zero means absent OR failed, and the two are distinguished by
  * the backend setting `*len` only on success -- which is why `load` takes a
  * length pointer rather than returning one.
+ *
+ * EXCEPT TO SAY THAT IT FAILED, sec 2261: a backend that can tell sets `*len` to
+ * FZN_PERSIST_LOAD_FAILED as it returns zero. Whoever is about to write a row anew because
+ * there is none looks at it: with no file to be had for a moment, what stood there would be
+ * written over with nothing of it. One that cannot tell leaves `*len` alone, as before.
  */
+#define FZN_PERSIST_LOAD_FAILED SIZE_MAX
 typedef struct fzn_persist_ops {
 	int (*load)(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject, uint8_t *out,
 	            size_t cap, size_t *len);

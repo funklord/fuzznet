@@ -114499,3 +114499,37 @@ timed round and the introduction (sec 2254).
 
 **Tests:** `live_gone_view`, `records_test` (the trim in parts), `persist_file_test`. Sabotage: `gone-host-looked-for-by-the-quarter`,
 `rounds-before-time-unsaid`, `held-by-a-datagram-of-nobody`, `rows-*`, `trimmed-of-what-unsaid`.
+
+## 2261. Ids of records let go share rows, 2027-01-01 {#let-go-rows}
+
+Status:  settled 2027-01-01
+Decides: let-go-rows
+
+**What a host lets go of it remembers by id for good (sec 572), or the next peer would hand it back. Each id was a file: 39
+bytes in a block of 4096.** The ml350's node held 2000 records and 83,566 such files, 340 MB, and a thousand hosts would have
+written each of them some 5 GB a day.
+
+- **The ids share rows by how they begin**, 240 of their first 16 bytes in a row, which then fills its block. A full one gives
+  its ids to sixteen rows, a half byte further on. An id is asked about in one to four reads.
+- **Named as let go first, and the record's own row removed after.** Cut off between, the record is still there, is what is
+  read first, and goes the next time. A row that splits writes the sixteen first and says so last.
+- **A trim goes through the ids in order**, sixteen at a time between two looks at the clock: those are of the same few rows,
+  each of which is a write waited for.
+- **The files of before are moved**, as a walk finds them, a slice in each pass of the loop.
+- **A store says when it could not read**, `FZN_PERSIST_LOAD_FAILED`, apart from holding no such row. A host out of file
+  handles for a moment would else have written a row of 240 ids anew with one in it. A backend that cannot tell is as before.
+
+| 20,000 records written, 19,990 let go | before | now |
+|---|---|---|
+| files | 20,314 | 597 |
+| on the disk | 80 MB | 2.4 MB |
+| the trim, on a memory disk | 1.2 s | 0.9 s |
+
+*Rejected:* closing a month once all of it is let go: each list keeps the record that decides it, so hardly a month is ever
+empty. A bit for each place in a bucket: what asks knows an id, and not where it is listed.
+
+*Left:* a build from before reads such a store as if the ids were not let go of, and fetches the records again. The log
+segments and file pieces let go of before keep a file each: they are few.
+
+**Tests:** `buckets_test` (rows shared, cut after each write in turn; a store that fails to read; heads moved), `records_test`,
+`persist_file_test`, `live_trimmed_away`. Sabotage: `let-go-*`, `trim-in-no-order`, `load-failed-unsaid`, `heads-never-moved`.

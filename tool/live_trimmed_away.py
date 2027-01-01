@@ -10,12 +10,16 @@ peer, every round, and never came to the end (diskcfgd, 2026-12-31).
     after that, is through R's records in its first round with it, in few asks,
     and holds what R does.
 
+    What R let go of costs it no file each, sec 2261; and where it did, in a store
+    from before that, R has them together soon after its start.
+
     live_trimmed_away.py PATH_TO_FUZZNETD
 
 BOUNDED FROM INSIDE as live_estate.py is: one deadline, each daemon in its own
 process group, and every daemon checked gone. Exit 0 on a pass, 1 on a failure.
 """
 
+import hashlib
 import os
 import re
 import sys
@@ -30,8 +34,43 @@ import live_trim  # noqa: E402
 
 live_trim.DEADLINE = time.monotonic() + 280.0
 LOTS = 1200
+# The slots a bucket's ids and its items are filed under, `persist/persist.h`.
+IDS, ITEM = "43-", "44-"
 # What a first round asks of everything else, and some.
 ASKS = 400
+
+
+def as_before(store):
+	"""STORE with a head for each record let go of, as a host kept them before sec 2261; how many."""
+	def read(name):
+		with open(os.path.join(store, name), "rb") as f:
+			return f.read()
+
+	kind, subject, month = None, None, None
+	for name in os.listdir(store):
+		if name.startswith(ITEM):
+			row = read(name)
+			kind, subject, month = row[1:2], row[2:34], row[34:38]
+			break
+	made = 0
+	for name in [n for n in os.listdir(store) if n.startswith(IDS)]:
+		row = read(name)
+		if len(row) % 32:
+			if row[0] == 4 and row[1:2] == kind:
+				os.unlink(os.path.join(store, name))
+			continue
+		for at in range(0, len(row), 32):
+			of = hashlib.blake2b(b"fuzznet.bucket.item" + kind + row[at:at + 32], digest_size=32).hexdigest()
+			path = os.path.join(store, ITEM + of)
+			if not os.path.exists(path):
+				with open(path, "wb") as f:
+					f.write(b"\x03" + kind + subject + month + b"\x01")
+				made += 1
+	return made
+
+
+def items(store):
+	return sum(n.startswith(ITEM) for n in os.listdir(store))
 
 
 def main(argv):
@@ -107,6 +146,18 @@ def main(argv):
 			gone = logged("r", "record(s) trimmed by the rules", 30.0)
 			if not re.search(r"\b%d record\(s\) trimmed" % (LOTS), gone):
 				raise failed("fixture: r let go %r, not of %d records" % (gone[-120:], LOTS))
+			# NO FILE EACH, and none again once those of a store from before are moved.
+			if items(dirs["r"]) > LOTS // 10:
+				raise failed("r: %d files of items, of %d records let go" % (items(dirs["r"]), LOTS))
+			started["r"].stop()
+			made = as_before(dirs["r"])
+			if made < LOTS or items(dirs["r"]) < LOTS:
+				raise failed("fixture: %d records let go were given a file each, not %d" % (made, LOTS))
+			up("r", "r3", ["--log-rule=prune records text=gauge/ age 1s"])
+			polled("r", "status", lambda g: g.startswith("ok "), "not answering")
+			moved = logged("r", "let go of earlier, a file each, share rows now", 45.0)
+			if not moved or items(dirs["r"]) > LOTS // 10:
+				raise failed("r: of %d files of records let go %d are there still, its log %r" % (made, items(dirs["r"]), moved[-120:]))
 			expect(socks["r"], "r", "set setting host net/address 127.0.0.1 " + port["r"], "ok")
 			os.mkdir(dirs["a"])
 			up("a")

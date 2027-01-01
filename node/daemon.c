@@ -12210,6 +12210,31 @@ static int trim_slice_on(void *ctx)
 	return mono_ms() - *(const uint64_t *)ctx < FZN_TUNE("TRIM_SLICE_MS", FZND_TRIM_SLICE_MS, 60000u);
 }
 
+/* THE FILES OF RECORDS LET GO BEFORE sec 2261, one each, moved to the rows such share now as
+ * walks find them: a slice in each pass of the loop, like what is let go of. */
+#define FZND_HEADS_AT_ONCE 16u
+static void heads_tick(void)
+{
+	static size_t moved;
+	fzn_buckets_let_go_memo_t *const memo = node_records.cache ? &node_records.cache->let_go : NULL;
+	const uint64_t began = mono_ms();
+	size_t some = 0;
+
+	if (!memo || !memo->n_heads || !node_records.b)
+		return;
+	while (memo->n_heads && trim_slice_on((void *)(uintptr_t)&began)) {
+		if (fzn_buckets_heads_move(node_records.b, FZN_BUCKETS_RECORDS, memo, FZND_HEADS_AT_ONCE, &some) != FZN_BUCKETS_OK)
+			say(FZN_ENTRY_WARNING, "records", "the files of records let go of earlier could not be put together, and "
+			    "stay as they are until the next start");
+		moved += some;
+	}
+	if (memo->n_heads)
+		return;
+	if (moved)
+		say(FZN_ENTRY_INFO, "records", "%zu record(s) let go of earlier, a file each, share rows now", moved);
+	moved = 0;
+}
+
 /* WHAT WAS WEIGHED LET GO, a slice in each pass of the loop, sec 2258. */
 static void records_trim_tick(void)
 {
@@ -12218,8 +12243,10 @@ static void records_trim_tick(void)
 	char what[FZN_NODE_RECORDS_WHAT_MAX];
 	size_t gone = 0;
 
-	if (!records_going.n)
+	if (!records_going.n) {
+		heads_tick();
 		return;
+	}
 	memcpy(what, records_going.what, sizeof(what));
 	err = fzn_node_records_trim_on(&node_records, &records_going, trim_slice_on, (void *)(uintptr_t)&began, &gone);
 	records_went += gone;

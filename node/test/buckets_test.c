@@ -1909,6 +1909,196 @@ static void test_a_walk_over_what_is_let_go(void)
 	CHECK(memo.rows == NULL && memo.n == 0u, "what a memo held is not let go of");
 }
 
+/* ---- the ids let go of, in rows they share, sec 2261 ----------------------------- */
+
+/* Item `i` of the 300: a ref, so that its id is ours to choose, and 290 of them begin with the
+ * same three half bytes -- a row of 240 gives them on three times over. */
+static void shared_id(uint8_t id[FZN_BUCKETS_ID_LEN], unsigned i)
+{
+	memset(id, 0x5a, FZN_BUCKETS_ID_LEN);
+	id[1] = (uint8_t)(i < 290u ? 0x70u | i >> 5 : 0x10u + i);
+	id[2] = (uint8_t)(i << 3);
+}
+
+static int shared_add(const uint8_t *s, unsigned i, int *added)
+{
+	uint8_t id[FZN_BUCKETS_ID_LEN];
+
+	shared_id(id, i);
+	return fzn_buckets_add_ref(&A, FZN_BUCKETS_LOGS, s, 800u, id, 9u, (const uint8_t *)&i, sizeof(i), added) == FZN_BUCKETS_OK;
+}
+
+/* How many of the ids from `from` to `to` are had, and how many of them are items still. */
+static size_t shared_has(unsigned from, unsigned to, size_t *items)
+{
+	uint8_t id[FZN_BUCKETS_ID_LEN], ref[FZN_BUCKETS_REF_MAX];
+	size_t has = 0, len = 0;
+	uint64_t size = 0;
+
+	for (*items = 0; from < to; from++) {
+		shared_id(id, from);
+		has += (size_t)fzn_buckets_has(&A, FZN_BUCKETS_LOGS, id);
+		*items += fzn_buckets_ref(&A, FZN_BUCKETS_LOGS, id, ref, &len, &size) == FZN_BUCKETS_OK;
+	}
+	return has;
+}
+
+static void test_ids_let_go_of_share_rows(void)
+{
+	static uint8_t ids[300][FZN_BUCKETS_ID_LEN];
+	uint8_t s[FZN_PUBKEY_LEN], other[FZN_BUCKETS_ID_LEN];
+	fzn_bucket_t before, after;
+	size_t items = 0, went = 0, rows;
+	unsigned i, cut, saves;
+	int added = 0;
+
+	subject_of(s, 42);
+	for (i = 0; i < 300u; i++)
+		shared_id(ids[i], i);
+	shared_id(other, 400u);
+	/* CUT AFTER EACH WRITE IN TURN, the first time uncut: what was not written is an item
+	 * still, and the next time all of it goes. */
+	for (cut = 0, saves = 0; cut <= saves; cut++) {
+		fresh();
+		for (i = 0; i < 300u; i++)
+			CHECK(shared_add(s, i, NULL), "fixture: an item");
+		CHECK(fzn_buckets_bucket(&A, FZN_BUCKETS_LOGS, s, 800u, &before) == FZN_BUCKETS_OK && before.count == 300u, "fixture: the bucket");
+		rows = rows_in(&mem_a, FZN_PERSIST_BUCKET_IDS);
+		/* SOME FIRST, so that a row that stands is filled and gives on. */
+		CHECK(fzn_buckets_let_go_many(&A, FZN_BUCKETS_LOGS, (const uint8_t (*)[FZN_BUCKETS_ID_LEN])ids, 100u, &went) == FZN_BUCKETS_OK
+		              && went == 100u && rows_in(&mem_a, FZN_PERSIST_BUCKET_IDS) == rows + 1u,
+		      "a hundred let go of are not in one row");
+		mem_a.saves = 0;
+		mem_a.fail_at = cut ? (int)cut : 1000000;
+		went = 9u;
+		if (!cut) {
+			CHECK(fzn_buckets_let_go_many(&A, FZN_BUCKETS_LOGS, (const uint8_t (*)[FZN_BUCKETS_ID_LEN])(ids + 90), 210u, &went)
+			                      == FZN_BUCKETS_OK && went == 200u,
+			      "the rest did not go, or what had gone was counted again");
+			saves = (unsigned)mem_a.saves;
+			CHECK(saves > 10u && saves < 40u, "two hundred cost a write each, or nothing was given on");
+		} else {
+			CHECK(fzn_buckets_let_go_many(&A, FZN_BUCKETS_LOGS, (const uint8_t (*)[FZN_BUCKETS_ID_LEN])(ids + 90), 210u, &went)
+			                      == FZN_BUCKETS_BACKEND && went == 0u,
+			      "a write that failed was not said");
+			CHECK(shared_has(0u, 300u, &items) == 300u && items == 200u, "a write that failed lost an item, or that one was let go of");
+			mem_a.fail_at = 0;
+			CHECK(fzn_buckets_let_go_many(&A, FZN_BUCKETS_LOGS, (const uint8_t (*)[FZN_BUCKETS_ID_LEN])ids, 300u, &went) == FZN_BUCKETS_OK
+			              && went == 200u,
+			      "the next time they did not go");
+		}
+		mem_a.fail_at = 0;
+		CHECK(shared_has(0u, 300u, &items) == 300u && items == 0u && rows_in(&mem_a, FZN_PERSIST_BUCKET_ITEM) == 0u,
+		      "one let go of is not had, is served, or has a row of its own");
+		CHECK(!fzn_buckets_has(&A, FZN_BUCKETS_LOGS, other) && !fzn_buckets_has(&A, FZN_BUCKETS_RECORDS, ids[0]),
+		      "one never held, or of another kind, is had");
+		CHECK(fzn_buckets_bucket(&A, FZN_BUCKETS_LOGS, s, 800u, &after) == FZN_BUCKETS_OK && after.count == 300u
+		              && memcmp(before.digest, after.digest, sizeof(before.digest)) == 0,
+		      "letting go moved the bucket's count or digest");
+	}
+	/* ONE THAT COMES BACK is let go of no more, and can go again. */
+	CHECK(shared_add(s, 17u, &added) && added == 1 && shared_has(17u, 18u, &items) == 1u && items == 1u
+	              && fzn_buckets_bucket(&A, FZN_BUCKETS_LOGS, s, 800u, &after) == FZN_BUCKETS_OK && after.count == 300u,
+	      "one taken again is not held, or is counted twice");
+	(void)fzn_buckets_drop(&A, FZN_BUCKETS_LOGS, s, 800u);
+	CHECK(shared_has(0u, 300u, &items) == 0u, "a month let go whole left its ids as let go of");
+}
+
+static int load_failing;
+
+static int load_fails(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject, uint8_t *out, size_t cap, size_t *len)
+{
+	if (load_failing && slot == FZN_PERSIST_BUCKET_IDS && !row_of((struct mem *)ctx, slot, subject, 0))
+		return 0;
+	if (load_failing && slot == (load_failing == 1 ? FZN_PERSIST_BUCKET_IDS : FZN_PERSIST_BUCKET_ITEM)) {
+		*len = FZN_PERSIST_LOAD_FAILED;
+		return 0;
+	}
+	return mem_load(ctx, slot, subject, out, cap, len);
+}
+
+/* A STORE THAT CANNOT READ FOR A MOMENT is not one that holds nothing: a row written anew then
+ * would be written without what stood in it. */
+static void test_a_store_that_fails_to_read(void)
+{
+	static const fzn_persist_ops_t failing = { load_fails, mem_save, mem_list, mem_remove, &mem_a, NULL, NULL };
+	static const fzn_buckets_t b = { &failing, &HASH };
+	uint8_t s[FZN_PUBKEY_LEN], id[2][FZN_BUCKETS_ID_LEN];
+	fzn_bucket_t k;
+	size_t items = 0;
+	unsigned one = 1u;
+
+	fresh();
+	subject_of(s, 43);
+	shared_id(id[0], 0u);
+	shared_id(id[1], 1u);
+	CHECK(shared_add(s, 0u, NULL) && shared_add(s, 1u, NULL) && fzn_buckets_let_go(&A, FZN_BUCKETS_LOGS, id[0]) == FZN_BUCKETS_OK,
+	      "fixture: one let go of two");
+	load_failing = 1;
+	CHECK(fzn_buckets_let_go(&b, FZN_BUCKETS_LOGS, id[1]) == FZN_BUCKETS_BACKEND, "one was let go of over what could not be read");
+	CHECK(fzn_buckets_has(&b, FZN_BUCKETS_LOGS, id[0]), "one that cannot be asked about is to be fetched");
+	load_failing = 2;
+	CHECK(fzn_buckets_let_go(&b, FZN_BUCKETS_LOGS, id[1]) == FZN_BUCKETS_BACKEND
+	              && fzn_buckets_add_ref(&b, FZN_BUCKETS_LOGS, s, 800u, id[1], 9u, (const uint8_t *)&one, sizeof(one), NULL) == FZN_BUCKETS_BACKEND
+	              && fzn_buckets_has(&b, FZN_BUCKETS_LOGS, id[1]),
+	      "an item that cannot be read was taken for none");
+	load_failing = 0;
+	CHECK(shared_has(0u, 2u, &items) == 2u && items == 1u && fzn_buckets_bucket(&A, FZN_BUCKETS_LOGS, s, 800u, &k) == FZN_BUCKETS_OK
+	              && k.count == 2u,
+	      "a store that failed to read has lost something by it");
+}
+
+/* A HEAD FROM BEFORE, sec 572: read as let go, found by a walk, and moved. */
+static void test_heads_of_their_own_are_moved(void)
+{
+	static const char DOMAIN[] = "fuzznet.bucket.item";
+	static const fzn_persist_ops_t counted = { load_counted, mem_save, mem_list, mem_remove, &mem_a, NULL, NULL };
+	static const fzn_buckets_t b = { &counted, &HASH };
+	fzn_buckets_let_go_memo_t memo = { 0 };
+	uint8_t s[FZN_PUBKEY_LEN], item[64], id[FZN_BUCKETS_ID_LEN], in[sizeof(DOMAIN) - 1u + 33u], row[FZN_PUBKEY_LEN], head[39];
+	uint64_t last = 0;
+	size_t i, len, moved = 0;
+
+	fresh();
+	subject_of(s, 44);
+	for (i = 0; i < 70u; i++) {
+		CHECK(add_n(&A, s, 800u, (unsigned)i, 30u), "fixture: item");
+		if (i == 5u)
+			continue;
+		len = item_of(item, (unsigned)i, 30u);
+		memset(head, 0, sizeof(head));
+		head[0] = 3u;
+		head[1] = FZN_BUCKETS_MESSAGES;
+		memcpy(head + 2, s, FZN_PUBKEY_LEN);
+		head[36] = 800u >> 8;
+		head[37] = 800u & 0xffu;
+		head[38] = 1u;
+		memcpy(in, DOMAIN, sizeof(DOMAIN) - 1u);
+		in[sizeof(DOMAIN) - 1u] = FZN_BUCKETS_MESSAGES;
+		CHECK(fzn_buckets_id(&HASH, item, len, id) && (memcpy(in + sizeof(DOMAIN), id, sizeof(id)), 1)
+		              && HASH.hash(HASH.ctx, row, sizeof(row), in, sizeof(in))
+		              && mem_save(&mem_a, FZN_PERSIST_BUCKET_ITEM, row, head, sizeof(head)),
+		      "fixture: a head");
+	}
+	CHECK(rows_in(&mem_a, FZN_PERSIST_BUCKET_ITEM) == 70u && fzn_buckets_has(&A, FZN_BUCKETS_MESSAGES, id)
+	              && walked(&A, &memo, s, 0u, &last) == 1u && last == 6u && memo.n_heads == 63u,
+	      "the heads of a full chunk are not found by a walk");
+	CHECK(walked(&A, &memo, s, 0u, &last) == 1u && memo.n_heads == 63u, "they were found twice");
+	CHECK(fzn_buckets_heads_move(&A, FZN_BUCKETS_MESSAGES, &memo, 40u, &moved) == FZN_BUCKETS_OK && moved == 40u && memo.n_heads == 23u
+	              && rows_in(&mem_a, FZN_PERSIST_BUCKET_ITEM) == 30u
+	              && fzn_buckets_heads_move(&A, FZN_BUCKETS_MESSAGES, &memo, 40u, &moved) == FZN_BUCKETS_OK && moved == 23u
+	              && !memo.n_heads && !memo.heads && rows_in(&mem_a, FZN_PERSIST_BUCKET_ITEM) == 7u,
+	      "the heads found were not moved, as many as asked");
+	for (i = 0; i < 70u; i++) {
+		len = item_of(item, (unsigned)i, 30u);
+		CHECK(fzn_buckets_id(&HASH, item, len, id) && fzn_buckets_has(&A, FZN_BUCKETS_MESSAGES, id), "one whose head was moved is not had");
+	}
+	fzn_buckets_let_go_free(&memo);
+	CHECK(walked(&b, &memo, s, 0u, &last) == 1u && walked(&b, &memo, s, 0u, &last) == 1u && item_loads == 1u + 6u && !memo.n_heads,
+	      "what has no row of its own is read at each walk");
+	fzn_buckets_let_go_free(&memo);
+}
+
 /* ---- items taken out, sec 2158 ------------------------------------------------ */
 
 /* Stays but for the items of an odd number: `item_of` writes it first. */
@@ -3180,6 +3370,9 @@ int main(void)
 	test_what_is_settled_ends_when_the_clock_goes_back();
 	test_an_item_let_go();
 	test_a_walk_over_what_is_let_go();
+	test_ids_let_go_of_share_rows();
+	test_a_store_that_fails_to_read();
+	test_heads_of_their_own_are_moved();
 	test_items_are_swept_out();
 	test_past_any_fixed_room();
 	test_a_push_past_16384_ids();

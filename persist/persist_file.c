@@ -185,8 +185,10 @@ static int file_load(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject,
 			PERSIST_LOG(store, "persist/file", FLOG_INFO,
 			            "nothing stored for slot %u yet (%s)", (unsigned)slot,
 			            path);
-		else
+		else {
 			say_failed(store, "open for reading", path, err);
+			*len = FZN_PERSIST_LOAD_FAILED;
+		}
 		return 0;
 	}
 	store->rows_read++;

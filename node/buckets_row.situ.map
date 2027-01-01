@@ -47,6 +47,14 @@ struct fzn_buckets_let_go size=39 repr=ValueConverted atomic=NonAtomic
   fzn_buckets_let_go.month               offset=AbsoluteStatic(0x22) size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
   fzn_buckets_let_go.indexed             offset=AbsoluteStatic(0x26) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
 
+struct fzn_buckets_let_go_ids size=6..3846 mutate=Shifting repr=ValueConverted atomic=NonAtomic
+  fzn_buckets_let_go_ids.version         offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_buckets_let_go_ids.kind            offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  fzn_buckets_let_go_ids.depth           offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  fzn_buckets_let_go_ids.split           offset=AbsoluteStatic(0x03) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  fzn_buckets_let_go_ids.len             offset=AbsoluteStatic(0x04) size=Fixed(2) align=Aligned(4) repr=ValueConverted atomic=AtomicWord
+  fzn_buckets_let_go_ids.ids             offset=AbsoluteStatic(0x06) size=Bounded(0, 3840) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+
 struct fzn_buckets_ref size=50..305 mutate=Shifting repr=ValueConverted atomic=NonAtomic
   fzn_buckets_ref.version                offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
   fzn_buckets_ref.kind                   offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord

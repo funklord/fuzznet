@@ -634,22 +634,25 @@ static void test_the_trim_in_parts(void)
 	me.sign = &SIGN;
 	signing_as = 0x44;
 	clock_ms = 1793500000000ull;
-	for (i = 0; i < 6u; i++, clock_ms += 1000u)
+	for (i = 0; i < 131u; i++, clock_ms += 1000u)
 		(void)said(&nr, FZN_ORIGIN_SAME_USER, "add listed held pump on");
 	CHECK(said(&nr, FZN_ORIGIN_SAME_USER, "get listed held pump") && replied("ok"), "fixture: the list");
 	rules[0] = rule("prune records text=list/ count 1");
-	CHECK(fzn_node_records_trim_weigh(&nr, rules, 1u, clock_ms, &t) == FZN_NODE_RECORDS_OK && t.n == 5u && t.at == 0u,
-	      "five of six were not marked to go");
-	CHECK(strcmp(t.what, "list/held 5") == 0, "what goes is not said to be five of the list's");
+	CHECK(fzn_node_records_trim_weigh(&nr, rules, 1u, clock_ms, &t) == FZN_NODE_RECORDS_OK && t.n == 130u && t.at == 0u,
+	      "130 of 131 were not marked to go");
+	for (i = 1; i < t.n && memcmp(t.rows[i - 1u].id, t.rows[i].id, FZN_BUCKETS_ID_LEN) < 0; i++)
+		;
+	CHECK(i == t.n, "what goes is in no order of its ids: each is a row written apart");
+	CHECK(strcmp(t.what, "list/held 130") == 0, "what goes is not said to be 130 of the list's");
 	memset(&rules[0], 0, sizeof(rules[0]));
 	nr.on_gone = note_gone;
 	gone_told = 0;
-	some = 2u;
-	CHECK(fzn_node_records_trim_on(&nr, &t, some_more, &some, &gone) == FZN_NODE_RECORDS_OK && gone == 2u && t.n == 5u && t.at == 2u,
-	      "two of five did not go, and the rest wait");
+	some = 1u;
+	CHECK(fzn_node_records_trim_on(&nr, &t, some_more, &some, &gone) == FZN_NODE_RECORDS_OK && gone == 16u && t.n == 130u && t.at == 16u,
+	      "16 of 130 did not go, and the rest wait");
 	(void)said(&nr, FZN_ORIGIN_SAME_USER, "add listed held pump off");
-	CHECK(fzn_node_records_trim_on(&nr, &t, NULL, NULL, &gone) == FZN_NODE_RECORDS_OK && gone == 3u && !t.n && !t.rows && !t.rules
-	              && gone_told == 5u && gone_by.limit == FZN_RETAIN_COUNT,
+	CHECK(fzn_node_records_trim_on(&nr, &t, NULL, NULL, &gone) == FZN_NODE_RECORDS_OK && gone == 114u && !t.n && !t.rows && !t.rules
+	              && gone_told == 130u && gone_by.limit == FZN_RETAIN_COUNT,
 	      "the rest did not go, each told with its rule");
 	list_rows_loaded = 0;
 	CHECK(said(&nr, FZN_ORIGIN_SAME_USER, "get listed held pump") && replied("ok in off") && list_rows_loaded == 0u,

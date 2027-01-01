@@ -57,6 +57,14 @@ struct fzn_buckets_let_go size=39
   @0x0022   4         u32        month  big
   @0x0026   1         u8         indexed  max=1
 
+struct fzn_buckets_let_go_ids size=6..3846
+  @0x0000   1         u8         version  must_eq=4
+  @0x0001   1         fzn_buckets_kind kind
+  @0x0002   1         u8         depth  max=31
+  @0x0003   1         u8         split  max=1
+  @0x0004   2         u16        len  big max=3840
+  @0x0006   0..3840   u8         ids  sized-by=len
+
 struct fzn_buckets_ref size=50..305
   @0x0000   1         u8         version  must_eq=2
   @0x0001   1         fzn_buckets_kind kind

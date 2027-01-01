@@ -972,6 +972,15 @@ int main(void)
 			               == FZN_PERSIST_ERR_BACKEND,
 			       "a store that cannot be searched answered absent, so a node "
 			       "that cannot read its disk would generate a new identity");
+			{
+				/* AND A ROW THERE IS SAID NOT TO HAVE BEEN READ, sec 2261: one
+				 * about to write it anew would lose what it held. */
+				uint8_t row[FZN_PUBKEY_LEN] = { 0 };
+				size_t n = 7u;
+				const int got = shut_store.ops.load(shut_store.ops.ctx, FZN_PERSIST_BUCKET_IDS, row, row, sizeof(row), &n);
+
+				expect(!got && n == FZN_PERSIST_LOAD_FAILED, "a row that could not be opened reads as none");
+			}
 			(void)chmod(shut, 0700);
 		}
 		(void)rmdir(shut);

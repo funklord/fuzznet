@@ -158,9 +158,15 @@ fzn_node_records_err_t fzn_node_records_trim(const fzn_node_records_t *nr,
                                              const struct fzn_retain_rule *rules, size_t n,
                                              uint64_t now_ms, size_t *gone);
 
+/* ONE THAT GOES, in order of the ids, so that those let go of together share rows. */
+struct fzn_node_records_going {
+	uint8_t id[FZN_BUCKETS_ID_LEN];
+	size_t len, by; /* its bytes, and among the rules */
+};
+
 /* THE SAME A PART AT A TIME, sec 2258: weighed once, then let go of while `on` says to go on,
- * asked before each, NULL for all of it. Each is a row written, and a host that had 1300 to
- * let go answered nobody for two seconds. What is written meanwhile is weighed the next
+ * asked before each few, NULL for all of it. Each few are a row or some written, and a host
+ * that had 1300 to let go answered nobody for two seconds. What is written meanwhile is weighed the next
  * time; what stood second to another when weighed still does. Zeroed to begin with, and
  * empty again once all of it went or `fzn_node_records_trim_free` is called: `n` says. */
 #define FZN_NODE_RECORDS_WHAT_MAX 200u

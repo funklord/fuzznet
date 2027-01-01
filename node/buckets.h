@@ -124,6 +124,11 @@ typedef struct fzn_buckets_spent {
 typedef struct fzn_buckets_let_go_memo {
 	fzn_buckets_spent_t *rows;
 	size_t n, cap;    /* a power of two, or 0 */
+	/* THE HEADS FOUND of items let go before sec 2261, a file each: `fzn_buckets_heads_move`
+	 * has them in the rows all share, some at a time. */
+	uint8_t (*heads)[FZN_BUCKETS_ID_LEN];
+	size_t n_heads, cap_heads;
+	int heads_in_order;
 	uint64_t revived; /* the count of items that came back when it was filled */
 } fzn_buckets_let_go_memo_t;
 
@@ -150,6 +155,10 @@ int fzn_buckets_walk_next(const fzn_buckets_t *b, fzn_buckets_let_go_memo_t *mem
                           uint8_t id[FZN_BUCKETS_ID_LEN], uint8_t *out, size_t cap, size_t *len);
 
 void fzn_buckets_let_go_free(fzn_buckets_let_go_memo_t *memo);
+
+/* `most` of the heads `memo` found, moved, and how many: each is a file fewer. */
+fzn_buckets_err_t fzn_buckets_heads_move(const fzn_buckets_t *b, fzn_buckets_kind_t kind, fzn_buckets_let_go_memo_t *memo,
+                                         size_t most, size_t *moved);
 
 /* TAKE AN ITEM into (kind, subject, month). `*added` (may be NULL) is 1
  * when it was not held, 0 when it was. GONE for a bucket let go, nothing
@@ -200,6 +209,12 @@ fzn_buckets_err_t fzn_buckets_item(const fzn_buckets_t *b, fzn_buckets_kind_t ki
  * ABSENT for an item not held; let go twice is OK. */
 fzn_buckets_err_t fzn_buckets_let_go(const fzn_buckets_t *b, fzn_buckets_kind_t kind,
                                      const uint8_t id[FZN_BUCKETS_ID_LEN]);
+
+/* THE SAME OF MANY AT ONCE, sec 2261: those let go of share rows by how their ids begin, so a
+ * thousand cost some dozens of rows written and not a thousand. One not held is passed;
+ * `went` how many were. The store must be able to remove, as for one. */
+fzn_buckets_err_t fzn_buckets_let_go_many(const fzn_buckets_t *b, fzn_buckets_kind_t kind,
+                                          const uint8_t (*ids)[FZN_BUCKETS_ID_LEN], size_t n, size_t *went);
 
 /* THE BUCKET (kind, subject, month), its count 0 when nothing is held. */
 fzn_buckets_err_t fzn_buckets_bucket(const fzn_buckets_t *b, fzn_buckets_kind_t kind,

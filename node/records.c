@@ -425,10 +425,12 @@ int fzn_node_records_rule_reaches(const fzn_node_records_t *nr, const fzn_retain
 	return is;
 }
 
-struct fzn_node_records_going {
-	uint8_t id[FZN_BUCKETS_ID_LEN];
-	size_t len, by; /* its bytes, and among the rules */
-};
+static int going_order(const void *x, const void *y)
+{
+	const struct fzn_node_records_going *const a = x, *const b = y;
+
+	return memcmp(a->id, b->id, sizeof(a->id));
+}
 
 void fzn_node_records_trim_free(fzn_node_records_trimming_t *t)
 {
@@ -438,6 +440,9 @@ void fzn_node_records_trim_free(fzn_node_records_trimming_t *t)
 	free(t->rules);
 	memset(t, 0, sizeof(*t));
 }
+
+/* As many as are let go of at once, sec 2261, between two questions whether to go on. */
+#define GO_AT_ONCE 16u
 
 fzn_node_records_err_t fzn_node_records_trim_on(const fzn_node_records_t *nr, fzn_node_records_trimming_t *t,
                                                 int (*on)(void *ctx), void *ctx, size_t *gone)
@@ -450,16 +455,21 @@ fzn_node_records_err_t fzn_node_records_trim_on(const fzn_node_records_t *nr, fz
 	if (!nr || !nr->b || !t)
 		return FZN_NODE_RECORDS_MALFORMED;
 	while (t->at < t->n && (!on || on(ctx))) {
-		const struct fzn_node_records_going *const g = &t->rows[t->at];
+		uint8_t ids[GO_AT_ONCE][FZN_BUCKETS_ID_LEN];
+		size_t n = 0, i;
 
-		if (fzn_buckets_let_go(nr->b, FZN_BUCKETS_RECORDS, g->id) != FZN_BUCKETS_OK) {
+		while (n < GO_AT_ONCE && t->at + n < t->n) {
+			memcpy(ids[n], t->rows[t->at + n].id, FZN_BUCKETS_ID_LEN);
+			n++;
+		}
+		if (fzn_buckets_let_go_many(nr->b, FZN_BUCKETS_RECORDS, (const uint8_t (*)[FZN_BUCKETS_ID_LEN])ids, n, NULL)
+		    != FZN_BUCKETS_OK) {
 			err = FZN_NODE_RECORDS_BACKEND;
 			break;
 		}
-		t->at++;
-		went++;
-		if (nr->on_gone)
-			nr->on_gone(nr->on_gone_ctx, &t->rules[g->by], g->len);
+		for (i = 0; i < n; i++, t->at++, went++)
+			if (nr->on_gone)
+				nr->on_gone(nr->on_gone_ctx, &t->rules[t->rows[t->at].by], t->rows[t->at].len);
 	}
 	/* NO LIST IS READ AGAIN FOR IT: what decides each member is kept (sec 854), so what a list
 	 * resolved to still holds. Read again they were, all of them after each trim. A page of
@@ -656,6 +666,10 @@ fzn_node_records_err_t fzn_node_records_trim_weigh(const fzn_node_records_t *nr,
 		whats_add(&whats, &all[i]);
 	}
 	whats_text(&whats, t->what);
+	/* IN ORDER OF THEIR IDS, sec 2261: those let go of together are then of the same rows, of
+	 * which each is a write waited for. */
+	if (t->n)
+		qsort(t->rows, t->n, sizeof(*t->rows), going_order);
 	free(all);
 	for (r = 0; r < n; r++)
 		free(ms[r].m);

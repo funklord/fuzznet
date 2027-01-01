@@ -79,13 +79,26 @@ struct fzn_buckets_byref {
 // FZN_PERSIST_BUCKET_ITEM again, sec 572: an item this node let go -- a log
 // segment its rules removed, or one repacked under the same name. Its id
 // stays in its bucket, so the digest still agrees with a peer that holds
-// it and nothing fetches it back; it is served as not held.
+// it and nothing fetches it back; it is served as not held. Written until
+// sec 2261, and read still: each is moved to `fzn_buckets_let_go_ids`.
 struct fzn_buckets_let_go {
 	u8               version [must_eq = 3];
 	fzn_buckets_kind kind;
 	u8               subject[32];
 	u32              month;
 	u8               indexed [max = 1];
+}
+
+// FZN_PERSIST_BUCKET_IDS again, sec 2261: the ids let go of whose first `depth` half bytes are
+// the row's, in place of a head each. Of an id its first 16 bytes. A row that is full gives
+// them to the sixteen a half byte further on, and says that it did.
+struct fzn_buckets_let_go_ids {
+	u8               version [must_eq = 4];
+	fzn_buckets_kind kind;
+	u8               depth [max = 31];
+	u8               split [max = 1];
+	u16              len [max = 3840];
+	u8               ids[len];
 }
 
 // FZN_PERSIST_BUCKET_IDS again, sec 2158: a bucket whose ids are being
