@@ -366,6 +366,12 @@ int fzn_node_idle_due(fzn_node_idle_t *s, const fzn_node_hostup_state_t *st, uin
 	return 1;
 }
 
+void fzn_node_idle_unsaid(fzn_node_idle_t *s, uint64_t now, uint64_t idle_ms, uint64_t again_ms)
+{
+	if (s && again_ms < idle_ms && now + again_ms > idle_ms)
+		s->asked = now + again_ms - idle_ms;
+}
+
 /* ---- the verbs ------------------------------------------------------- */
 
 static size_t answer(char *reply, size_t cap, fzn_reply_t kind, const char *detail, size_t len)

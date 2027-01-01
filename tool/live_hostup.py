@@ -12,6 +12,7 @@
        turned off with nothing holding it, it switches off at once
     m  a script's block on login1 (sec 1830, a bus of this script's own):
        turned off, R says who keeps it up and stays; the block gone, it goes
+    n  that bus silent: turned off, R asks it again and goes once it answers
     i  A again with its replay window's first room 4 and growing refused:
        R's rounds fill it, an alarm; growing let be, it grows and the alarm
        goes
@@ -88,6 +89,7 @@ class system_bus:
 
 	def __init__(self, path):
 		self.blocks = []
+		self.silent = False
 		self.listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
 		self.listener.bind(path)
 		self.listener.listen(4)
@@ -100,6 +102,10 @@ class system_bus:
 			except OSError:
 				return
 			c.settimeout(5.0)
+			if self.silent:
+				time.sleep(2.5)
+				c.close()
+				continue
 			try:
 				with c, c.makefile("rb") as f:
 					f.readline()
@@ -150,6 +156,7 @@ def main(argv):
 		started = {}
 		bus = system_bus(os.path.join(sock_dir, "bus"))
 		os.environ["DBUS_SYSTEM_BUS_ADDRESS"] = "unix:path=" + os.path.join(sock_dir, "bus")
+		os.environ["FZN_TUNE_LOGIN1_AGAIN_MS"] = "4000"
 
 		def up(who, name=None, extra=()):
 			# A MACHINE EACH: the id derived from this OS's (sec 1816) made the
@@ -387,7 +394,19 @@ def main(argv):
 			bus.blocks = []
 			print("livecheck: m: turned off while a script blocks it on login1, R said who and stayed")
 
+			# n: a bus that does not answer says nothing either way, and is asked again soon:
+			# the turn-off waits for it rather than being lost (sec 2269).
+			bus.silent = True
 			expect(socks["a"], "a", "set hostup backup off", "ok")
+			until = time.monotonic() + 40.0
+			while started["r"].log().count("is not known") < 2:
+				if time.monotonic() > until:
+					raise failed("n: R asked a silent bus %d time(s)" % started["r"].log().count("is not known"))
+				time.sleep(0.5)
+			if os.path.exists(off):
+				raise failed("n: R switched itself off, and nobody said it might")
+			bus.silent = False
+			print("livecheck: n: a silent bus is asked again, the turn-off kept")
 			asked = time.monotonic()
 			while not os.path.exists(off):
 				if time.monotonic() - asked > 40.0:

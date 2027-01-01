@@ -114730,3 +114730,19 @@ whether the lie came before or after the line was written.
 is below: it cannot tell that from a rule's work.
 
 **Tests:** `groups_test`, `live_group_claimed`. Sabotage: `own-line-taken-far-on`.
+
+## 2269. A system bus that did not answer once is asked again in a minute, 2027-01-01 {#login1-asked-again}
+
+Status:  settled 2027-01-01
+Decides: login1-asked-again
+
+**An idle machine stayed on an hour for two missed seconds** (diskcfgd's report, a backup machine whose disk was busy). Before a
+machine switches itself off it asks login1 who holds it up (sec 1830), and a bus that does not answer in two seconds is
+rightly not taken for one holding nothing. But it was treated as a hold is: asked again a whole idle time later. A turn-off
+somebody had asked for fared worse, and was forgotten.
+
+- **Not known is asked again in a minute**, until it is known; a hold found waits an idle time, as before.
+- **A turn-off waits for the answer**, ten askings at most, and is then given up and said to be: later it would switch the
+  machine off at a moment nobody chose.
+
+**Tests:** `records_test`, `live_hostup` n. Sabotage: `login1-silent-*`.

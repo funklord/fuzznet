@@ -1762,6 +1762,14 @@ static void test_waking_and_idling(void)
 	CHECK(fzn_node_idle_due(&s, &none, t + 2u * idle + 1000u, idle), "not switched off when idle");
 	CHECK(!fzn_node_idle_due(&s, &none, t + 2u * idle + 2000u, idle), "asked to switch off twice at once");
 	CHECK(fzn_node_idle_due(&s, &none, t + 3u * idle + 2000u, idle), "not asked again an idle time later");
+	/* WHETHER IT MAY WAS NOT LEARNED, sec 2269: soon again, and where the idle time is shorter, then. */
+	fzn_node_idle_unsaid(&s, t + 3u * idle + 2000u, idle, 60000u);
+	CHECK(!fzn_node_idle_due(&s, &none, t + 3u * idle + 61999u, idle) && fzn_node_idle_due(&s, &none, t + 3u * idle + 62000u, idle),
+	      "a bus that did not answer once keeps the machine on a whole idle time");
+	CHECK(!fzn_node_idle_due(&s, &none, t + 3u * idle + 130000u, idle), "and after that it is due every minute");
+	s.asked = t;
+	fzn_node_idle_unsaid(&s, t, 50000u, 60000u);
+	CHECK(s.asked == t, "an idle time shorter than the wait is made longer");
 	/* AWAKE AFTER A SLEEP longer than its idle time, sec 2214: as after a start. */
 	fzn_node_idle_woke(&s, t + 9u * idle);
 	CHECK(!fzn_node_idle_due(&s, &none, t + 9u * idle, idle), "switched off as it woke, before hearing anybody");

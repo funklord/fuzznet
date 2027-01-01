@@ -15051,6 +15051,12 @@ static void hostup_stopped_save(uint64_t now, uint64_t next)
 /* HOW LONG LOGIN1 IS WAITED FOR, once, as the host is about to be switched
  * off: a local daemon that answers in a millisecond. */
 #define LOGIN1_WAIT_MS 2000
+/* A BUS THAT DID NOT ANSWER is asked again this long after, sec 2269: a machine whose disk was
+ * busy missed the two seconds once, and stayed on for its whole idle time. */
+#define LOGIN1_AGAIN_MS FZN_TUNE("LOGIN1_AGAIN_MS", 60000u, 3600000u)
+/* A TURN-OFF asked of this host waits for it so many times and no more, so that it is never
+ * obeyed at a moment nobody chose. */
+#define LOGIN1_OFF_TRIES 10u
 
 /* A CLAIM OF THE MACHINE'S, NAMED (sec 1943, 1947): `/run/fuzznet/NAME.claim` for a daemon run as
  * root, `$XDG_RUNTIME_DIR/fuzznet/NAME.claim` or its store's for one that is not -- so one between
@@ -15184,6 +15190,8 @@ static void hostup_idle(uint64_t now)
 	const uint64_t back_at = node_idle.woke ? node_idle.woke : node_idle.started;
 	static uint64_t woke_seen, off_known;
 	static int off_slept;
+	static uint64_t unsaid_ms, off_before;
+	static unsigned off_tries;
 	char by[256];
 
 	if (switch_off_pid > 0 && waitpid(switch_off_pid, &status, WNOHANG) == switch_off_pid) {
@@ -15327,7 +15335,9 @@ static void hostup_idle(uint64_t now)
 	 * hold of its own, so it never switches the machine off later at a
 	 * moment nobody chose. Held, the holds and the idle time decide. */
 	off_now = 0;
-	if (off_asked && node_idle.caught_up && !on_since) {
+	if (off_asked && node_idle.caught_up && !on_since
+	    && (!unsaid_ms || now < unsaid_ms || now - unsaid_ms >= LOGIN1_AGAIN_MS)) {
+		off_before = off_done_at;
 		off_done_at = off_at;
 		if (st.holding)
 			say(FZN_ENTRY_NOTE, "node/hostup", "turned off while %zu hold(s) stand: kept up for them",
@@ -15376,14 +15386,28 @@ static void hostup_idle(uint64_t now)
 	 * is power, that of not waiting somebody's work. */
 	held = fzn_login1_blocks(LOGIN1_WAIT_MS, by, sizeof(by));
 	if (held > 0) {
+		unsaid_ms = 0;
+		off_tries = 0;
 		say(FZN_ENTRY_NOTE, "node/hostup", "not switched off: %d block(s) on login1 keep it up: %s", held, by);
 		return;
 	}
 	if (held < 0) {
 		say(FZN_ENTRY_WARNING, "node/hostup",
-		    "not switched off: whether login1 is told to keep it up is not known: %s", by);
+		    "not switched off: whether login1 is told to keep it up is not known: %s; asked again in %u s", by,
+		    (unsigned)(LOGIN1_AGAIN_MS / 1000u));
+		unsaid_ms = now;
+		fzn_node_idle_unsaid(&node_idle, now, idle_s * 1000u, LOGIN1_AGAIN_MS);
+		if (off_now && ++off_tries < LOGIN1_OFF_TRIES) {
+			off_done_at = off_before;
+		} else if (off_now) {
+			off_tries = 0;
+			say(FZN_ENTRY_WARNING, "node/hostup", "turned off, and not switched off: the system bus answered none of %u askings",
+			    LOGIN1_OFF_TRIES);
+		}
 		return;
 	}
+	unsaid_ms = 0;
+	off_tries = 0;
 	if (off_now)
 		say(FZN_ENTRY_NOTE, "node/hostup", "turned off, and nothing holds this host: switching it off");
 	else

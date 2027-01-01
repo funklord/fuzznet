@@ -192,6 +192,10 @@ void fzn_node_idle_woke(fzn_node_idle_t *s, uint64_t now);
 int fzn_node_idle_due(fzn_node_idle_t *s, const fzn_node_hostup_state_t *st, uint64_t now,
                       uint64_t idle_ms);
 
+/* WHETHER IT MAY SWITCH OFF WAS NOT TO BE LEARNED at `now`: due again `again_ms` later rather
+ * than an idle time later, as one that was told no is (sec 2269). */
+void fzn_node_idle_unsaid(fzn_node_idle_t *s, uint64_t now, uint64_t idle_ms, uint64_t again_ms);
+
 /* The verbs, as a local handler, `ctx` a `fzn_node_hostup_t`; 0 for a request
  * that is not one. TARGET is `self`, a host's name, or sixteen hex digits or
  * more of its key; times in seconds, AT in seconds since 1970.

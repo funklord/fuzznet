@@ -36641,6 +36641,20 @@ SABOTAGES = [
 		"a member says a line of this host's is further on than it is, and every line this host wrote below is gone; groups_test, live_group_claimed -- sec 2268",
 	),
 	(
+		"login1-silent-for-an-hour",
+		"node/hostup.c",
+		"\t\ts->asked = now + again_ms - idle_ms;\n",
+		"\t\t;\n",
+		"a bus that misses its two seconds once keeps an idle machine on for its whole idle time; records_test -- sec 2269",
+	),
+	(
+		"login1-silent-loses-the-turn-off",
+		"node/daemon.c",
+		"\t\t\toff_done_at = off_before;\n",
+		"\t\t\t;\n",
+		"a machine turned off while its bus is slow stays on for good; live_hostup n -- sec 2269",
+	),
+	(
 		"machine-named-a-minute-late",
 		"node/daemon.c",
 		"\t\tnext = now + MACHINE_ALONE_MS;\n",
