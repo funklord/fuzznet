@@ -36445,6 +36445,13 @@ SABOTAGES = [
 		"what somebody blocked writes in a group is counted unread; live_member_contact g -- sec 2293",
 	),
 	(
+		"session-held-past-a-start",
+		"node/daemon.c",
+		"\tif (pt)\n\t\tsession_again(sender);\n",
+		"",
+		"what is said to a host just started again is heard by nobody for 12 s; live_typing g -- sec 2299",
+	),
+	(
 		"writer-in-digits",
 		"cli/node_cli.c",
 		"\tif (!is) return name;\n",

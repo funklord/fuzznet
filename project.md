@@ -115617,3 +115617,28 @@ where two say the same. The digits stand for one who said nothing, and in the an
 writers apart.
 
 **Tests:** `live_member_name` a. Sabotage: `writer-in-digits`.
+
+## 2299. What is said to a program started again is heard, 2027-01-01 {#said-to-one-started-again}
+
+Status:  settled 2027-01-01
+Decides: said-to-one-started-again
+
+**A contact typed for twelve seconds and nobody saw it** (fuzzypickles, their inbox 20270101T2114Z: once in twelve runs, said
+every two seconds for twenty and never heard). A typing word, a call's ring and a call's frames go in a session, and a program
+started again holds none: what comes in the old one it cannot open, nor name anybody to tell. The other end doubted it after 15 s
+of hearing nothing (sec 1904), and where nobody answered its one ask, 15 s more. Measured, the other end killed and started:
+heard after 12.2 and 14.3 s, and 2.1.
+
+- **A host that asks for keys to talk under may have started again**: it asks at its start, as it keeps none (sec 2245), and
+  about hourly besides. So whoever holds a session with it asks for a new one there and then. That is one small ask an hour for
+  each session held, and nothing of a call is lost by it: the old session is heard until the new one is used.
+- **An ask nobody answered is made again 2 s later**, not 15: one just started may not be ready to answer.
+
+Measured after: 0.0, 2.1 and 0.1 s.
+
+*Rejected:* a word from the host started again that it knows no such session: nobody has signed it, and it would be a new layout,
+where the ask for keys says as much and is sealed.
+
+*Left:* a word said between the start and the ask, a second or so, is lost, as any on a lossy way is.
+
+**Tests:** `live_typing` g. Sabotage: `session-held-past-a-start`.

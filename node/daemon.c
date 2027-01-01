@@ -49118,6 +49118,10 @@ static void said_remote(void *ctx, const fzn_opened_t *said)
  * wait. */
 #define FZND_SESSION_ASKS 8u
 #define FZND_SESSION_ASK_WAIT_MS 3000u
+/* A SESSION SPOKEN IN AND NOT HEARD FROM for so long is asked anew, sec 1904, and no oftener; but
+ * so long after an ask nobody answered. */
+#define FZND_SESSION_UNHEARD_MS 15000u
+#define FZND_SESSION_DOUBT_AGAIN_MS 2000u
 static struct session_asking {
 	fzn_caller_t caller;
 	int fd;
@@ -49504,6 +49508,8 @@ static void fresh_tick(void)
 	}
 }
 
+static void session_again(const uint8_t host[FZN_PUBKEY_LEN]);
+
 /* AN ASKER ANSWERED, or told that its frame did not open. */
 static void fresh_told(void *ctx, const uint8_t sender[FZN_PUBKEY_LEN], int unopened)
 {
@@ -49514,6 +49520,8 @@ static void fresh_told(void *ctx, const uint8_t sender[FZN_PUBKEY_LEN], int unop
 	/* IT IS THERE, whatever it did not answer while it was off. */
 	if (row)
 		fresh_back(row);
+	if (pt)
+		session_again(sender);
 	if (unopened)
 		say(FZN_ENTRY_DEBUG, "node/fresh", "a frame of %02x%02x%02x%02x is under keys this host has not, and it is told so", sender[0],
 		    sender[1], sender[2], sender[3]);
@@ -49671,8 +49679,14 @@ static void session_granted(void *ctx, const uint8_t *reply, size_t len)
 
 	/* ASKED DIRECTLY AND UNANSWERED, sec 1045: through a relay next. */
 	if (!reply && !a->relayed) {
+		fzn_node_session_t *held = fzn_node_sessions_of(&granted_sessions, a->host);
+		const uint64_t now_ms = mono_ms();
 		size_t t;
 
+		/* DOUBTED AGAIN SOON, sec 2299, and not in as long as one answered: a host just started
+		 * may not know yet who asks. */
+		if (held && held->asked_ms && now_ms > FZND_SESSION_UNHEARD_MS)
+			held->asked_ms = now_ms - FZND_SESSION_UNHEARD_MS + FZND_SESSION_DOUBT_AGAIN_MS;
 		session_relay_mark(a->host, wall_clock() + FZND_SESSION_RELAY_S);
 		for (t = 0; t < ncontact_targets; t++)
 			if (memcmp(contact_targets[t].pt.pairing.node, a->host, FZN_PUBKEY_LEN) == 0)
@@ -50355,12 +50369,11 @@ static void session_probe_direct(void)
 
 static int follower_say(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *bytes, size_t len);
 
-/* A SESSION SPOKEN IN AND NOT HEARD FROM for so long is asked anew, sec 1904, and no oftener:
+/* A SESSION SPOKEN IN AND NOT HEARD FROM for FZND_SESSION_UNHEARD_MS is asked anew, sec 1904, and no oftener:
  * a host started again holds none of its sessions, and what is said in one it has no key to
  * is heard by nobody, with nothing to say so. What this host says to one started again is lost
  * for up to that long. One that was only silent loses nothing: its words in the session it had
  * are heard here until it has moved, which the empty word said at the grant does (sec 2005). */
-#define FZND_SESSION_UNHEARD_MS 15000u
 
 static void session_doubted(const uint8_t host[FZN_PUBKEY_LEN])
 {
@@ -50377,6 +50390,21 @@ static void session_doubted(const uint8_t host[FZN_PUBKEY_LEN])
 	s->asked_ms = now;
 	say(FZN_ENTRY_DEBUG, "node/session", "nothing heard of %02x%02x%02x%02x in its session for %llu s: asked anew, as it may have "
 	    "started again", host[0], host[1], host[2], host[3], (unsigned long long)((now - s->heard_ms) / 1000u));
+	(void)session_ask(host);
+}
+
+/* A HOST THAT ASKS FOR KEYS MAY HAVE STARTED AGAIN, sec 2299: it asks at its start, and about hourly
+ * besides. One started again holds no session, and what was said to it in the one held here -- a
+ * call's ring, that somebody types -- was heard by nobody until this end doubted it. */
+static void session_again(const uint8_t host[FZN_PUBKEY_LEN])
+{
+	fzn_node_session_t *s = fzn_node_sessions_of(&granted_sessions, host);
+
+	if (!s)
+		return;
+	s->asked_ms = mono_ms();
+	say(FZN_ENTRY_DEBUG, "node/session", "%02x%02x%02x%02x asks for keys, as one started again does: a session asked of it anew",
+	    host[0], host[1], host[2], host[3]);
 	(void)session_ask(host);
 }
 

@@ -20,6 +20,8 @@ types to B.
        the default back on, not
     f  B turns its own message/typing off, and still sees A typing: the setting
        is what B sends, not what B is shown (the holder, 2026-12-12)
+    g  B is started again while A types, three times: B lists A within 8 s, with no
+       session of its own left and A holding the old one (sec 2299)
 
 Against a daemon that says nothing of a request answered, A is never told of
 B's yes; against one that drops the typing word, a never lists A; against one that
@@ -217,6 +219,25 @@ def main(argv):
 			if ask(socks["b"], "add typing %s" % a) != "ok off":
 				raise failed("f: B with message/typing off sent its own typing")
 			print("livecheck: f: B sends nothing of its own and still sees A typing")
+
+			# g: B STARTED AGAIN holds no session, sec 2299, and hears A all the same. THE
+			# SESSION SPOKEN IN JUST BEFORE, so that A has no cause of its own to doubt it.
+			took = []
+			for _ in range(3):
+				say()
+				started["b"].stop()
+				started["b"] = daemon(run, "b", dirs["b"], socks["b"], extra=["--udp-port=" + port["b"]])
+				until("g: B never answered", lambda: ask(socks["b"], "status").startswith("ok "), 30.0)
+				began, said_at = time.monotonic(), 0.0
+				while typing(socks["b"]) != [a]:
+					if time.monotonic() - began > 8.0:
+						raise failed("g: B, started again, did not see A typing in 8 s, said each second")
+					if time.monotonic() - said_at >= 1.0:
+						said_at = time.monotonic()
+						say()
+					time.sleep(0.05)
+				took.append(time.monotonic() - began)
+			print("livecheck: g: B started again sees A typing after %s s" % ", ".join("%.1f" % t for t in took))
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e, file=sys.stderr)
 			return 1
