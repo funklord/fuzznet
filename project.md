@@ -115605,3 +115605,15 @@ never had is found by a search if a member's host finds it.
 **Tests:** `records_test`, `contact_request_test`, `messages_test`, `conversations_view_test`, `conversation_view_test`,
 `live_quiet` i, `live_member_contact` h. Sabotage: `said-ahead-stands`, `blocked-still-named`, `blocked-pins`, `blocked-found*`,
 `hold-at-the-end-of-time`, `passed-over-takes-the-fresh`.
+
+## 2298. The command says a group's member by what they call themselves, 2027-01-01 {#member-names-in-words}
+
+Status:  settled 2027-01-01
+Decides: member-names-in-words
+
+**`message-votes`, `inbox`, `group-lines` and `message-kept` named a member who is no contact by sixteen digits** where the
+windows say `~Anna` (sec 2267, noticed by fuzzypickles, their inbox 20270101T2114Z). They say `~Anna` now, and `~Anna (0570)`
+where two say the same. The digits stand for one who said nothing, and in the answers of `local/rpc.h`, by which a program tells
+writers apart.
+
+**Tests:** `live_member_name` a. Sabotage: `writer-in-digits`.

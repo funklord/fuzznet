@@ -5344,6 +5344,43 @@ static void names_ask(struct names_kept *k, const char *group) {
 	(void)fzn_rpc_group_people(&g_call, group, strlen(group), &k->people, &k->n);
 }
 
+/* A GROUP'S WRITER OR VOTER AS A PERSON READS THEM, sec 2298: one who is no contact is listed by
+ * the first 16 digits of their key, and is said here by what they call themselves, as the
+ * windows say it -- `~Name`, and the digits after it where two say the same. */
+static const char *writer_said(const char *name) {
+	static fzn_rpc_name_row_t *rows;
+	static size_t count;
+	static int asked;
+	static char out[FZN_RPC_PEER_NAME_MAX + 24];
+	static const uint8_t own[32];
+	const fzn_rpc_name_row_t *is = NULL;
+	cli_safe_t n;
+	if (strlen(name) != 16 || strspn(name, "0123456789abcdef") != 16) return name;
+	if (!asked) {
+		size_t room = 0;
+		asked = 1;
+		/* NOT TO BE HAD, the digits stand. */
+		while (fzn_rpc_name_list(&g_call, rows, room, &count) == FZN_RPC_OK && count > room) {
+			fzn_rpc_name_row_t *grown = realloc(rows, count * sizeof *rows);
+			if (!grown) break;
+			rows = grown;
+			room = count;
+		}
+		if (count > room) count = room;
+	}
+	for (size_t i = 0; i < count; i++) {
+		char digits[65];
+		fzn_hex_encode(rows[i].key, 32, digits);
+		if (memcmp(rows[i].key, own, 32) != 0 && memcmp(digits, name, 16) == 0) is = &rows[i];
+	}
+	if (!is) return name;
+	int twice = 0;
+	for (size_t i = 0; i < count; i++) twice |= &rows[i] != is && strcasecmp(rows[i].name, is->name) == 0;
+	if (twice) snprintf(out, sizeof out, "~%s (%.4s)", cli_safe(is->name, &n), name);
+	else snprintf(out, sizeof out, "~%s", cli_safe(is->name, &n));
+	return out;
+}
+
 /* `line` as this user reads it: by its own names for whom it names, no marks. */
 static void names_said(struct names_kept *k, const char *group, fzn_rpc_inbox_entry_t *line) {
 	if (!fzn_rpc_names_somebody(line)) return;
@@ -5612,7 +5649,7 @@ static int do_message_vote(const char *cmd, const cli_opts_t *o) {
 			const char *sep = " (";
 			for (size_t v = 0; v < p.voter_count; v++) {
 				if (!(p.voters[v].choices >> i & 1u)) continue;
-				printf("%s%s", sep, p.voters[v].self ? "you" : cli_safe(p.voters[v].name, &n));
+				printf("%s%s", sep, p.voters[v].self ? "you" : cli_safe(writer_said(p.voters[v].name), &n));
 				sep = ", ";
 			}
 			printf("%s\n", p.votes[i] ? ")" : "");
@@ -5756,7 +5793,7 @@ static int do_message_kept(void) {
 		snprintf(where, sizeof where, "%.120s", name);
 		printf(" %s%s%s", k->outgoing ? "-> " : "<- ", k->group ? "@" : "", where);
 		if (k->group && (k->outgoing || k->sender_len))
-			printf(" %s", k->outgoing ? "you" : fzn_rpc_tty_escape(k->sender, k->sender_len, sender, sizeof sender));
+			printf(" %s", k->outgoing ? "you" : writer_said(fzn_rpc_tty_escape(k->sender, k->sender_len, sender, sizeof sender)));
 		if (!k->readable) {
 			printf(": (its words have not come to this device yet)\n");
 			continue;
@@ -6320,7 +6357,7 @@ static int do_group_lines(const cli_opts_t *o) {
 		char safe[2 * (CLI_SHOWN_MAX) + 1], shown[CLI_SHOWN_MAX];
 		line_shown(e->text, shown, sizeof shown);
 		print_hex(e->commitment, sizeof e->commitment);
-		printf(" %s%s: %s", e->outgoing ? "-> " : "<- ", e->outgoing ? "you" : e->sender_name,
+		printf(" %s%s: %s", e->outgoing ? "-> " : "<- ", e->outgoing ? "you" : writer_said(e->sender_name),
 		       fzn_rpc_tty_escape(shown, strlen(shown), safe, sizeof safe));
 		/* WHO HAS READ ONE'S OWN, where they tell it (sec 1273, sec 2046). */
 		if (e->outgoing && lines[i].read_by) printf(" (read by %u)", lines[i].read_by);
@@ -6390,7 +6427,7 @@ static int do_inbox(const cli_opts_t *o) {
 		line_shown(e->text, shown, sizeof shown);
 		fzn_rpc_tty_escape(shown, strlen(shown), safe, sizeof safe);
 		if (e->sender_name_len > 0) {
-			printf("%s%s: %s%s\n", dir, e->sender_name, safe, whose);
+			printf("%s%s: %s%s\n", dir, writer_said(e->sender_name), safe, whose);
 		} else {
 			printf("%s", dir);
 			print_hex(e->sender_host_pubkey, sizeof(e->sender_host_pubkey));

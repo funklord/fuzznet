@@ -460,12 +460,12 @@ static void pictures_settle(int ms)
 
 /* UNTIL IT IS SO, half a minute at the most: how long a loaded machine takes is
  * no fault of the view's. */
-static bool pictures_until(const std::function<bool()> &so)
+static bool pictures_until(const std::function<bool()> &so, int within_ms = 30000)
 {
 	QElapsedTimer t;
 
 	t.start();
-	while (!so() && t.elapsed() < 30000)
+	while (!so() && t.elapsed() < within_ms)
 		QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
 	return so();
 }
@@ -592,13 +592,16 @@ static struct pinning {
 #define GIL "616161616161616161616161616161616161616161616161616161616161616a"
 static int meeting;
 
-static int pinning_node(void *, const uint8_t *msg, size_t len, uint8_t *reply, size_t cap, size_t *reply_len)
+static int pinning_node(void *others, const uint8_t *msg, size_t len, uint8_t *reply, size_t cap, size_t *reply_len)
 {
 	static uint8_t body[600], out[620];
 	uint32_t body_len = 0, out_len = 0, n = 0;
 	const bool ours = len > 3u && msg[0] == FZN_CMD_MESSAGES && msg[1] == FZN_MESSAGES_LOCAL_OP_PIN;
 	size_t used = 0;
 
+	/* WHAT IS NO PIN'S, answered by a node with people in it, where one is given. */
+	if (!ours && others)
+		return picture_node::answer(others, msg, len, reply, cap, reply_len);
 	if (ours) {
 		pinning.asked++;
 		pinning.asked_of = QByteArray((const char *)msg + 3, (int)len - 3);
@@ -1318,7 +1321,7 @@ int main(int argc, char **argv)
 		fzn_conversation_view first(node, nullptr);
 		QPushButton *record = nullptr;
 		const bool loaded_at_once = fzn_voice_message::ready();
-		bool ready = false;
+		static bool ready; /* outlives a wait that gives up */
 
 		first.resize(320, 480);
 		first.show();
@@ -1330,8 +1333,9 @@ int main(int argc, char **argv)
 		CHECK(!loaded_at_once && record && record->isHidden(),
 		      "the system's sound was loaded on the window's thread, which stands still meanwhile");
 #endif
-		fzn_voice_message::when_ready(&app, [&ready]() { ready = true; });
-		CHECK(pictures_until([&]() { return ready; }) && (loaded_at_once || (record && record->isHidden() != first.voice()->can_record())),
+		fzn_voice_message::when_ready(&app, []() { ready = true; });
+		/* THE SOUND'S LIBRARIES on a machine at full load: half a minute was not enough. */
+		CHECK(pictures_until([&]() { return ready; }, 180000) && (loaded_at_once || (record && record->isHidden() != first.voice()->can_record())),
 		      "with the sound ready, Voice was not offered in the conversation already open");
 	}
 	fzn_conversation_view v(node, nullptr);
@@ -5508,9 +5512,9 @@ int main(int argc, char **argv)
 			picture_node people;
 
 			people.blocked.insert(QByteArray(32, 'z'), "Zed");
-			n.answer_binary(picture_node::answer, &people);
+			n.answer_binary_here(pinning_node, &people);
 			CHECK(n.refresh() && n.pinned() == "Pinned: a line not shown here", qPrintable("a line without words, somebody being blocked, was " + n.pinned()));
-			n.answer_binary(nullptr, nullptr);
+			n.answer_binary_here(pinning_node, nullptr);
 		}
 		pinning.id.clear();
 		CHECK(n.refresh() && bar->isHidden() && n.pinned().isEmpty(), "a line unpinned stood at the top");

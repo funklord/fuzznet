@@ -783,21 +783,21 @@ SABOTAGES = [
 	(
 		'mute-heard-within-the-second',
 		'node/daemon.c',
-		'\t\tif ((other = mark_of(k, name)) && other->at > after)\n',
+		'\t\tif ((other = mark_of(k, name)) && !other->far && other->at > after)\n',
 		'\t\tif (0 && (other = mark_of(k, name)))\n',
 		'a device told to be heard in the second all were muted in stays quiet; live_rpc m only -- sec 2180',
 	),
 	(
 		'mute-of-all-over-one-heard',
 		'node/daemon.c',
-		'all->on && !(own && own->at > all->at);\n',
+		'all->on && !(own && mark_after(own, all));\n',
 		'all->on;\n',
 		'a device told to be heard stays quiet with the others; live_rpc m only -- sec 2180',
 	),
 	(
 		'mute-of-all-under-an-old-no',
 		'node/daemon.c',
-		'all->on && !(own && own->at > all->at);\n',
+		'all->on && !(own && mark_after(own, all));\n',
 		'all->on && !own;\n',
 		'a device once told to be heard is never quiet with the others again; live_rpc m only -- sec 2180',
 	),
@@ -5180,8 +5180,8 @@ SABOTAGES = [
 	(
 		"request-knows-refusal-forgotten",
 		"node/contact_request.c",
-		"\t               && fzn_get_be64(before + FZN_CONTACT_REQUEST_NONCE_LEN) == REFUSED_KNOWS);\n",
-		"\t               && 0);\n",
+		"\t       && fzn_get_be64(bytes + FZN_CONTACT_REQUEST_NONCE_LEN) == REFUSED_KNOWS;\n}\n\nfzn_contact_request_err_t fzn_contact_request_refuse(",
+		"\t       && 0;\n}\n\nfzn_contact_request_err_t fzn_contact_request_refuse(",
 		"a refusal of an ask made since brings the hosts' own ask back; contact_request_test -- sec 2192",
 	),
 	(
@@ -36445,10 +36445,17 @@ SABOTAGES = [
 		"what somebody blocked writes in a group is counted unread; live_member_contact g -- sec 2293",
 	),
 	(
+		"writer-in-digits",
+		"cli/node_cli.c",
+		"\tif (!is) return name;\n",
+		"\treturn name;\n",
+		"a group's member who is no contact is sixteen digits in the command; live_member_name a -- sec 2298",
+	),
+	(
 		"blocked-first-word-stands",
 		"node/daemon.c",
-		"\treturn k ? k : x->at != y->at ? (x->at > y->at ? -1 : 1) : memcmp(y->host, x->host, FZN_PUBKEY_LEN);\n}\n\nstatic void blocked_walked",
-		"\treturn k ? k : x->at != y->at ? (x->at < y->at ? -1 : 1) : memcmp(y->host, x->host, FZN_PUBKEY_LEN);\n}\n\nstatic void blocked_walked",
+		"\treturn k ? k : x->far != y->far ? x->far - y->far : x->at != y->at ? (x->at > y->at ? -1 : 1) : memcmp(y->host, x->host, FZN_PUBKEY_LEN);\n}\n\nstatic void blocked_walked",
+		"\treturn k ? k : x->far != y->far ? x->far - y->far : x->at != y->at ? (x->at < y->at ? -1 : 1) : memcmp(y->host, x->host, FZN_PUBKEY_LEN);\n}\n\nstatic void blocked_walked",
 		"let ask again from another device, they are blocked still; live_member_contact h -- sec 2293",
 	),
 	(
@@ -36461,8 +36468,8 @@ SABOTAGES = [
 	(
 		"blocked-words-shown",
 		"gui/conversation_view.cpp",
-		"\tconst QString said = blocked ? fzn_blocked_people::said(true) : shown_words(l, about);\n",
-		"\tconst QString said = shown_words(l, about);\n",
+		"\tconst QString said = blocked ? fzn_blocked_people::said(true) : shown_words(l, about, &words_at);\n",
+		"\tconst QString said = shown_words(l, about, &words_at);\n",
 		"what somebody blocked wrote is read all the same; conversation_view_test -- sec 2293",
 	),
 	(
@@ -37826,8 +37833,8 @@ SABOTAGES = [
 	(
 		"quiet-off-in-its-hours-forgotten",
 		"node/daemon.c",
-		"\tif ((all && all->off && all->at > now - since && all->at > h->at)\n",
-		"\tif ((0 && all->off && all->at > now - since && all->at > h->at)\n",
+		"\tif ((all && all->off && !all->far && all->at > now - since && mark_after(all, h))\n",
+		"\tif ((0 && all->off && !all->far && all->at > now - since && mark_after(all, h))\n",
 		"Turn off does nothing in quiet hours; live_quiet d -- sec 2288",
 	),
 	(
@@ -37840,8 +37847,8 @@ SABOTAGES = [
 	(
 		"quiet-off-says-no-next-hours",
 		"node/daemon.c",
-		"\t\t\t*next += ends;\n",
-		"\t\t\t*next = 0;\n",
+		"\t\t*next = ends;\n",
+		"\t\t*next = 0;\n\t\treturn 0;\n",
 		"turned off in its hours, nothing says when they begin again, and a window does not look; live_quiet h -- sec 2288",
 	),
 	(
@@ -37861,7 +37868,7 @@ SABOTAGES = [
 	(
 		"quiet-off-outlives-new-hours",
 		"node/daemon.c",
-		"all->at > now - since && all->at > h->at)\n",
+		"all->at > now - since && mark_after(all, h))\n",
 		"all->at > now - since)\n",
 		"hours set the same evening it was turned off do not hold; live_quiet d -- sec 2288",
 	),

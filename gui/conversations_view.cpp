@@ -340,8 +340,8 @@ static bool place_of(const QTreeWidget *tree, QTreeWidgetItem *item, bool flat, 
 
 fzn_conversations_view::fzn_conversations_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
                                                QWidget *parent)
-    : QWidget(parent), m_rpc(new fzn_gui_rpc),
-      m_faces(new fzn_faces(this, ask, ask_ctx, [this]() { draw_faces(); })), m_blocked(new fzn_blocked_people), m_now(0)
+    : QWidget(parent), m_rpc(new fzn_gui_rpc), m_blocked(new fzn_blocked_people),
+      m_faces(new fzn_faces(this, ask, ask_ctx, [this]() { draw_faces(); })), m_now(0)
 {
 	/* TOLD WHEN A HOST PINS THE LAYOUT, sec 1580. */
 	fzn_phone_layout_watch(this);
@@ -409,7 +409,10 @@ fzn_conversations_view::fzn_conversations_view(fzn_notebook_view_ask_t ask, void
 	 * it is looked at, and the list read again only where they did. */
 	m_hours_turn = new QTimer(this);
 	m_hours_turn->setInterval(60000);
-	connect(m_hours_turn, &QTimer::timeout, this, [this] { (void)hours_turned(); });
+	connect(m_hours_turn, &QTimer::timeout, this, [this] {
+		if (isVisible())
+			(void)hours_turned();
+	});
 	m_hours_turn->start();
 	m_named = new QLineEdit(this);
 	m_named->setPlaceholderText(tr("Find a name"));
@@ -1238,7 +1241,7 @@ bool fzn_conversations_view::hours_turned()
 	QSet<QByteArray> now;
 	size_t found = 0;
 
-	if (!isVisible() || !m_quiet->known())
+	if (!m_quiet->known())
 		return false;
 	int got = fzn_rpc_muted_list(&m_rpc->c, reinterpret_cast<uint8_t(*)[24]>(rows.data()), (size_t)rows.size() / 24u, &found);
 	if (got == FZN_RPC_OK && found > (size_t)rows.size() / 24u) {

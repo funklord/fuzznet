@@ -168,6 +168,10 @@ def main(argv):
 			if names(socks["bob"]) != {"own": "Bob B"} or "Bob B" not in cli("carol", "name-list"):
 				raise failed("a: bob has %r, carol's command %r" % (names(socks["bob"]), cli("carol", "name-list")))
 
+			does("bob", "add message @kin out %s hello" % ("5b" * 16))
+			until("a: carol's command does not say whose bob's line is: %r" % cli("carol", "group-lines", "--group", "kin"),
+			      lambda: "~Bob B: hello" in cli("carol", "group-lines", "--group", "kin"), 60.0)
+
 			cli("tablet", "name-set", "--name", "Carol C")
 			until("b: her phone does not have it", lambda: reads("carol", "own", "Carol C"), 60.0)
 			took = until("b: bob does not read carol's name", lambda: reads("bob", "carol", "Carol C"), 60.0)
