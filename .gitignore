@@ -211,6 +211,7 @@
 /persist/test/persist_kat_test
 /persist/test/persist_file_test
 /persist/test/file_names_test
+/persist/test/start_rows_test
 /spool/test/plan_test
 /spool/test/message_test
 /spool/test/transfer_test
@@ -620,4 +621,5 @@ __pycache__/
 /wire/test/journal_place_record_vectors
 /wire/test/message_keys_record_vectors
 /wire/test/file_names_record_vectors
+/wire/test/start_rows_record_vectors
 /node/test/settings_registry_test

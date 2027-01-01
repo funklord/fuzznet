@@ -115097,3 +115097,39 @@ second more. What a host answers of its holdings and the opening of a round are 
 
 **Tests:** `freshness_test`, `cache_test`, `metric_test`. Sabotage: `replay-*`, `cache-row-freed-under-its-walk`,
 `cache-buried-row-told`, `metric-place-believed`.
+
+## 2281. A start has the rows it reads from one file, 2027-01-01 {#start-rows}
+
+Status:  settled 2027-01-01
+Decides: start-rows
+
+**A host started on a cold disk answered nobody for minutes** (diskcfgd, 2027-01-01: six, on a server just booted). Sec 2178
+had the lines' streams and the names from one file each; what was left are the rows themselves, a file to each: a few for
+every host, and one for every record. Reading 20,000 of them took 186 to 236 s on a disk that moves its head for each.
+**Asking how 20,000 files stand took 4 to 10 s**, in the order of their numbers, as those answers lie together on the disk.
+
+**So `start/rows` holds the rows a start reads** (`persist/start_rows.h`), written once a start is over and read whole by the
+next. **A row is given from it where its own file stands as it did**: its number, its size and when it was last changed. The
+rows' files stay the store. A power cut, a backup put back, a copy of the directory, an older program between: each leaves
+rows that do not match, and those are read from their own files. Every entry has a check of its own, as the file is not synced.
+
+- **Which rows is found by watching**: what is loaded while the start is on, and what is saved later of a kind a start reads
+  all of. The records' are gathered as the rules weigh them, each hour.
+- **It is written again** where an eighth of them are no longer in it as they are, looked at every six hours, and at a stop,
+  for a second at most. Written 20 ms at a time.
+- **No secret of this device's own is in it**, nor a key to what somebody wrote: the kinds it may hold are a list
+  (`START_KINDS`). **What changes or is let go is blanked in it at once**, so that nothing stays there longer than in the store.
+
+**Measured** with the store of the first device of 600 hosts, 11,609 files scattered over a disk nothing of which was in
+memory: **66.7 and 66.8 s** to the first answer with each read from its own file, **14.0 and 13.1 s** with the one file. What is
+left is asking how the files stand, and the streams' own.
+
+*Rejected:* the files opened ahead in the order of their numbers: 54 s. One file the rows are appended to as they are saved:
+after a power cut its end may be missing with the row's own file there, and nothing says so. Believing it where the
+directory has not changed, as the names are: a busy host's has always.
+
+*Left:* a record filed since the rules last weighed them is read from its own file. What a start reads of streams by spine
+and base is sec 2178's.
+
+**Tests:** `start_rows_test`, `start_rows_record.vectors`, `live_start_rows` (stopped, killed, put back from a copy, an older
+program between, no secret in it). Sabotage: `start-rows-*`.

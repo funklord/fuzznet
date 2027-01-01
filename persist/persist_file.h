@@ -84,6 +84,12 @@ void fzn_persist_file_index_moving(fzn_persist_file_t *store, void (*fn)(void *c
  * doing, and read every name again. */
 void fzn_persist_file_index_beside(fzn_persist_file_t *store, int done);
 
+/* HOW A ROW'S OWN FILE STANDS: its number, when it was last changed in nanoseconds, and how
+ * long it is. 1, or 0 where there is none or it cannot be said. A row written again has
+ * another file, as every save renames one over the last. */
+int fzn_persist_file_row_stands(const fzn_persist_file_t *store, fzn_persist_slot_t slot,
+                                const uint8_t *subject, uint64_t *inode, uint64_t *changed, uint64_t *len);
+
 /* How many times the directory was read whole. */
 uint64_t fzn_persist_file_index_reads(const fzn_persist_file_t *store);
 

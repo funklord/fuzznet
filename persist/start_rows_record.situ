@@ -1,0 +1,26 @@
+// The rows a start reads, in one file, project.md sec 2281. persist/start_rows.c writes
+// and reads it through the code situ generates from this; `_record`, so the generated
+// file's name meets no source's.
+//
+// What the schema says and the generated code checks: the version, whether an entry
+// stands, and that its bytes are all there. What it cannot say: `check` is a hash of the
+// entry from `slot` on, as the file is not synced; and no entry is used unless the row's own
+// file has still the number, the size and the change time written here.
+
+target buffer;
+endian big;
+
+struct fzn_start_rows {
+	u8   version [must_eq = 1];
+}
+
+struct fzn_start_row {
+	u8   stands [max = 1];           // 0: changed or gone since, its bytes blanked
+	u8   check[16];
+	u8   slot;
+	u8   subject[32];
+	u64  inode;                      // of the row's own file
+	u64  changed;                    // nanoseconds
+	u32  len [max = 4096];           // FZN_START_ROW_MAX
+	u8   bytes[len];
+}

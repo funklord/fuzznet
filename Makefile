@@ -281,7 +281,7 @@ GEN_SRCS  := wire/generated/frame.c wire/generated/frame_relate.c \
              wire/generated/notes_local.c wire/generated/search_wire.c wire/generated/search_local.c \
              wire/generated/heard_row.c wire/generated/last_way_row.c wire/generated/person_picture_row.c wire/generated/person_name_record.c wire/generated/group_code_record.c wire/generated/session_frame_wire.c \
              wire/generated/group_act_record.c wire/generated/group_line_wire.c \
-             wire/generated/settings_registry.c wire/generated/permit.c wire/generated/verify_memo_record.c wire/generated/journal_place_record.c wire/generated/journal_lost_record.c wire/generated/file_names_record.c wire/generated/message_keys_record.c \
+             wire/generated/settings_registry.c wire/generated/permit.c wire/generated/verify_memo_record.c wire/generated/journal_place_record.c wire/generated/journal_lost_record.c wire/generated/file_names_record.c wire/generated/start_rows_record.c wire/generated/message_keys_record.c \
              wire/generated/exif.c wire/generated/id3.c wire/generated/flac.c wire/generated/ogg.c wire/generated/mp4.c wire/generated/mpeg.c \
              wire/generated/json.c wire/generated/tzif.c wire/generated/item.c \
              wire/generated/contact_card_record.c wire/generated/routing_record.c \
@@ -320,7 +320,7 @@ GEN_TEST_SRCS := wire/generated/call_vectors.c wire/generated/status_vectors.c \
                  wire/generated/search_wire_vectors.c wire/generated/search_local_vectors.c \
                  wire/generated/heard_row_vectors.c wire/generated/last_way_row_vectors.c wire/generated/person_picture_row_vectors.c wire/generated/person_name_record_vectors.c wire/generated/group_code_record_vectors.c wire/generated/session_frame_wire_vectors.c \
                  wire/generated/group_act_record_vectors.c wire/generated/group_line_wire_vectors.c \
-                 wire/generated/verify_memo_record_vectors.c wire/generated/journal_place_record_vectors.c wire/generated/journal_lost_record_vectors.c wire/generated/message_keys_record_vectors.c wire/generated/file_names_record_vectors.c wire/generated/contact_card_record_vectors.c \
+                 wire/generated/verify_memo_record_vectors.c wire/generated/journal_place_record_vectors.c wire/generated/journal_lost_record_vectors.c wire/generated/message_keys_record_vectors.c wire/generated/file_names_record_vectors.c wire/generated/start_rows_record_vectors.c wire/generated/contact_card_record_vectors.c \
                  wire/generated/routing_record_vectors.c wire/generated/fix_row_vectors.c \
                  wire/generated/opjournal_row_vectors.c wire/generated/contact_request_record_vectors.c \
                  wire/generated/prekey_record_vectors.c wire/generated/setting_record_vectors.c \
@@ -884,7 +884,7 @@ TEST_BINS := $(BUILD_DIR)/chain/test/chain_test \
              $(BUILD_DIR)/wire/test/journal_place_record_vectors \
              $(BUILD_DIR)/wire/test/journal_lost_record_vectors \
              $(BUILD_DIR)/wire/test/message_keys_record_vectors \
-             $(BUILD_DIR)/wire/test/file_names_record_vectors \
+             $(BUILD_DIR)/wire/test/file_names_record_vectors $(BUILD_DIR)/wire/test/start_rows_record_vectors \
              $(BUILD_DIR)/wire/test/contact_card_record_vectors \
              $(BUILD_DIR)/wire/test/routing_record_vectors \
              $(BUILD_DIR)/wire/test/fix_row_vectors \
@@ -1176,9 +1176,9 @@ endif
 # compares the source lists against what is in the tree, and a list that
 # empties itself when a subsystem is off makes the gate report two real
 # files as unlisted. A false finding in a gate is worse than no finding.
-PERSIST_FILE_SRCS := persist/persist_file.c persist/file_names.c
-PERSIST_FILE_HDRS := persist/persist_file.h persist/file_names.h
-PERSIST_FILE_TSRC := persist/test/persist_file_test.c persist/test/file_names_test.c
+PERSIST_FILE_SRCS := persist/persist_file.c persist/file_names.c persist/start_rows.c
+PERSIST_FILE_HDRS := persist/persist_file.h persist/file_names.h persist/start_rows.h
+PERSIST_FILE_TSRC := persist/test/persist_file_test.c persist/test/file_names_test.c persist/test/start_rows_test.c
 
 ifdef PERSIST_FILE_ON
 CPPFLAGS  += -DFZN_PERSIST_FILE_ON
@@ -1187,6 +1187,7 @@ HDRS      += $(PERSIST_FILE_HDRS)
 TEST_SRCS += $(PERSIST_FILE_TSRC)
 TEST_BINS += $(BUILD_DIR)/persist/test/persist_file_test
 TEST_BINS += $(BUILD_DIR)/persist/test/file_names_test
+TEST_BINS += $(BUILD_DIR)/persist/test/start_rows_test
 endif
 
 # The spool's sparse-file backend, gated the same way and SEPARATELY.
@@ -3771,6 +3772,14 @@ $(BUILD_DIR)/persist/test/file_names_test: \
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ -o $@
 
+# THE ROWS A START READS IN ONE FILE, sec 2281.
+$(BUILD_DIR)/persist/test/start_rows_test: \
+        $(BUILD_DIR)/persist/test/start_rows_test.o \
+        $(BUILD_DIR)/persist/persist_file.o $(BUILD_DIR)/persist/start_rows.o \
+        $(BUILD_DIR)/wire/generated/start_rows_record.o $(BUILD_DIR)/wire/generated/situ.o $(PERSIST_OBJS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $^ -o $@
+
 # prekey/ reaches trust/, which is the point rather than an accident: the
 # record and the act of pinning it are one feature, and a record with no
 # pinning act is a blob nobody adopts.
@@ -6053,6 +6062,13 @@ $(BUILD_DIR)/wire/test/file_names_record_vectors: wire/generated/file_names_reco
 	@mkdir -p $(dir $@)
 	$(CC) $(GEN_CFLAGS) -Iwire/generated $(filter %.c,$^) -o $@
 
+# THE ROWS A START READS, generated, sec 2281.
+$(BUILD_DIR)/wire/test/start_rows_record_vectors: wire/generated/start_rows_record_vectors.c \
+                                          wire/generated/start_rows_record.c wire/generated/situ.c \
+                                          $(wildcard wire/generated/*.h)
+	@mkdir -p $(dir $@)
+	$(CC) $(GEN_CFLAGS) -Iwire/generated $(filter %.c,$^) -o $@
+
 # A GROUP'S LINE IN TRANSIT, generated, sec 1326.
 $(BUILD_DIR)/wire/test/group_line_wire_vectors: wire/generated/group_line_wire_vectors.c \
                                                wire/generated/group_line_wire.c wire/generated/situ.c \
@@ -7204,7 +7220,7 @@ FUZZNETD_SHELF_OBJS := $(BUILD_DIR)/node/shelf.o $(BUILD_DIR)/node/files.o \
 # "serve.h" without -Inode. FUZZNETD_LINK is everything but that main: the
 # node as a call (sec 670), which another daemon's main links too.
 FUZZNETD_LINK = $(BUILD_DIR)/node/daemon.o $(BUILD_DIR)/node/contact_check.o $(BUILD_DIR)/wire/generated/contact_pair.o $(BUILD_DIR)/node/power.o $(BUILD_DIR)/wire/generated/power_row.o $(BUILD_DIR)/node/way.o $(BUILD_DIR)/node/tcp_way.o $(BUILD_DIR)/node/schema_files.o $(BUILD_DIR)/net/stream.o $(BUILD_DIR)/node/spare.o $(BUILD_DIR)/node/secret.o $(BUILD_DIR)/node/client.o $(BUILD_DIR)/node/machine_load.o $(BUILD_DIR)/node/nvidia_load.o $(BUILD_DIR)/node/load_watch.o $(BUILD_DIR)/node/ring.o $(BUILD_DIR)/wire/generated/load_wire.o $(if $(RECORD_STORE_FILE_ON),$(BUILD_DIR)/node/mend.o $(BUILD_DIR)/node/fork_follow.o $(BUILD_DIR)/node/twin.o) $(BUILD_DIR)/node/backup_file.o $(BUILD_DIR)/wire/generated/backup_file.o $(BUILD_DIR)/node/drafts.o $(BUILD_DIR)/wire/generated/draft_row.o $(BUILD_DIR)/node/visited.o $(BUILD_DIR)/wire/generated/visited_row.o $(BUILD_DIR)/wire/generated/ring_refusal_row.o $(BUILD_DIR)/node/auth.o $(BUILD_DIR)/node/auth_wire.o $(BUILD_DIR)/wire/generated/login_wire.o $(BUILD_DIR)/node/challenge_mschap.o $(BUILD_DIR)/node/password_monocypher.o $(BUILD_DIR)/device/device.o $(MEDIA_TAGS_OBJS) $(MEDIA_SOUND_OBJS) $(BUILD_DIR)/node/duplicates.o \
-              $(BUILD_DIR)/persist/delta.o $(BUILD_DIR)/persist/cache.o $(if $(PERSIST_FILE_ON),$(BUILD_DIR)/persist/file_names.o) $(BUILD_DIR)/node/verify_memo.o $(BUILD_DIR)/node/pressure.o $(BUILD_DIR)/node/live.o $(BUILD_DIR)/node/reach.o $(BUILD_DIR)/node/metric.o \
+              $(BUILD_DIR)/persist/delta.o $(BUILD_DIR)/persist/cache.o $(if $(PERSIST_FILE_ON),$(BUILD_DIR)/persist/file_names.o $(BUILD_DIR)/persist/start_rows.o) $(BUILD_DIR)/node/verify_memo.o $(BUILD_DIR)/node/pressure.o $(BUILD_DIR)/node/live.o $(BUILD_DIR)/node/reach.o $(BUILD_DIR)/node/metric.o \
               $(BUILD_DIR)/node/guard.o $(BUILD_DIR)/net/bearer.o $(BUILD_DIR)/location/location.o \
               $(BUILD_DIR)/location/tpv.o $(JSON_WALK_OBJS) $(BUILD_DIR)/location/gpsd.o $(NODE_SERVE_OBJS) \
               $(LINK_OBJ) $(BUILD_DIR)/sched/sched.o \
@@ -9851,7 +9867,7 @@ SITU_SPECS := chain/hop_record.situ chain/revocation_record.situ chain/manifest_
               record/store_file.situ catalog/attribute_row.situ \
               roster/roster_record.situ chain/root_act_record.situ chain/succession_record.situ chain/trusted_set_record.situ node/trusted_row.situ node/contact_pair.situ node/power_row.situ node/call.situ wire/status.situ node/address.situ \
               record/exchange_wire.situ \
-              wire/session_frame_wire.situ node/verify_memo_record.situ node/journal_place_record.situ node/journal_lost_record.situ node/message_keys_record.situ persist/file_names_record.situ notes/sync_wire.situ node/members_wire.situ notes/note_row.situ node/opjournal_row.situ messages/line_record.situ \
+              wire/session_frame_wire.situ node/verify_memo_record.situ node/journal_place_record.situ node/journal_lost_record.situ node/message_keys_record.situ persist/file_names_record.situ persist/start_rows_record.situ notes/sync_wire.situ node/members_wire.situ notes/note_row.situ node/opjournal_row.situ messages/line_record.situ \
               messages/keys_wire.situ messages/names_record.situ messages/deliver_wire.situ state/setting_record.situ \
               node/reconcile_wire.situ node/buckets_row.situ \
               log/entry_record.situ log/cause_wire.situ log/gather_wire.situ chunk/piece_wire.situ \
@@ -10023,6 +10039,8 @@ else
 	@TMPDIR=/dev/shm timeout 800 python3 tool/live_road_back.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# A START READS WHAT IS NEW, and is right about the rest, sec 2178.
 	@TMPDIR=/dev/shm timeout 730 python3 tool/live_start_new.py $(BUILD_DIR)/faults/fuzznetd
+	@# AND THE ROWS IT READS from one file, sec 2281.
+	@TMPDIR=/dev/shm timeout 300 python3 tool/live_start_rows.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 440 python3 tool/live_deliver.py $(FUZZNETD)
 	@# WHAT IS STILL OWED OF 5200 LINES, from those alone, sec 1989.
 	@TMPDIR=/dev/shm timeout 240 python3 tool/live_owed.py $(FUZZNETD) $(BUILD_DIR)/fuzznet
@@ -11432,8 +11450,12 @@ schema:
 	         --out $(BUILD_DIR)/.gen.new node/message_keys_record.situ node/message_keys_record.vectors >/dev/null 2>&1
 	@$(BUILD_DIR)/.situ-head/bin/situc build --target c --prefix fzn_file_names_record --layer edit \
 	         --out $(BUILD_DIR)/.gen.new persist/file_names_record.situ >/dev/null 2>&1
+	@$(BUILD_DIR)/.situ-head/bin/situc build --target c --prefix fzn_start_rows_record --layer edit \
+	         --out $(BUILD_DIR)/.gen.new persist/start_rows_record.situ >/dev/null 2>&1
 	@$(BUILD_DIR)/.situ-head/bin/situc gen-tests --target c --prefix fzn_file_names_record \
 	         --out $(BUILD_DIR)/.gen.new persist/file_names_record.situ persist/file_names_record.vectors >/dev/null 2>&1
+	@$(BUILD_DIR)/.situ-head/bin/situc gen-tests --target c --prefix fzn_start_rows_record \
+	         --out $(BUILD_DIR)/.gen.new persist/start_rows_record.situ persist/start_rows_record.vectors >/dev/null 2>&1
 	@$(BUILD_DIR)/.situ-head/bin/situc build --target c --prefix fzn_settings_registry \
 	         --out $(BUILD_DIR)/.gen.new node/settings_registry.situ >/dev/null 2>&1
 	@# AND THE LOCAL PERMIT'S GRAMMAR, sec 1415.
@@ -11579,7 +11601,7 @@ schema:
 	          journal_place_record_vectors.c \
 	          journal_lost_record.c journal_lost_record.h journal_lost_record_build.h journal_lost_record_vectors.c \
 	          message_keys_record.c message_keys_record.h message_keys_record_build.h message_keys_record_vectors.c \
-	          file_names_record.c file_names_record.h file_names_record_build.h file_names_record_vectors.c \
+	          file_names_record.c start_rows_record.c file_names_record.h start_rows_record.h file_names_record_build.h start_rows_record_build.h file_names_record_vectors.c start_rows_record_vectors.c \
 	          contact_card_record.c contact_card_record.h contact_card_record_build.h contact_card_record_edit.h \
 	          contact_card_record_vectors.c \
 	          routing_record.c routing_record.h routing_record_build.h routing_record_edit.h routing_record_vectors.c \

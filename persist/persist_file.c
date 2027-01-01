@@ -1001,6 +1001,21 @@ fzn_persist_err_t fzn_persist_file_holds(const fzn_persist_file_t *store,
 	return S_ISREG(st.st_mode) ? FZN_PERSIST_OK : FZN_PERSIST_ERR_BACKEND;
 }
 
+int fzn_persist_file_row_stands(const fzn_persist_file_t *store, fzn_persist_slot_t slot,
+                                const uint8_t *subject, uint64_t *inode, uint64_t *changed, uint64_t *len)
+{
+	char path[PATH_MAX_LEN];
+	struct stat st;
+
+	if (!store || !path_for(path, sizeof(path), store->dir, slot, subject, NULL) || stat(path, &st) != 0
+	    || !S_ISREG(st.st_mode))
+		return 0;
+	*inode = (uint64_t)st.st_ino;
+	*changed = (uint64_t)st.st_ctim.tv_sec * 1000000000u + (uint64_t)st.st_ctim.tv_nsec;
+	*len = (uint64_t)st.st_size;
+	return 1;
+}
+
 /* ENOENT IS SUCCESS: the slot is gone, which is what was asked. Durable to
  * the same degree as `file_save`, which syncs the file it writes and not the
  * directory it renames into -- a removal surviving a crash that a save would

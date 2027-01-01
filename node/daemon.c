@@ -46,6 +46,7 @@
 #include "verify_memo.h"
 #ifdef FZN_PERSIST_FILE_ON
 #include "../persist/file_names.h"
+#include "../persist/start_rows.h"
 #endif
 #include "scratch.h"
 #include "../persist/delta.h"
@@ -912,6 +913,43 @@ static const uint8_t *places_own;
 #define FZND_START_DIR "start"
 static fzn_file_names_file_t core_names, bulk_names;
 static fzn_persist_file_t *core_kept, *bulk_kept;
+/* AND THE ROWS IT READS, sec 2281, by `persist/start_rows.h`: of these kinds, a row or so for
+ * each host, contact or group, which a start reads all of, and of what the buckets hold the
+ * records. Never a secret of this device's own, nor a key to what somebody wrote. */
+static fzn_start_rows_t core_rows, bulk_rows;
+static fzn_persist_ops_t core_rowed, bulk_rowed;
+static const uint8_t START_KINDS[FZN_PERSIST_FILE_SLOT_MAX + 1u] = {
+	[FZN_PERSIST_PEER] = FZN_START_ROWS_ALL,
+	[FZN_PERSIST_NODE_PEER] = FZN_START_ROWS_ALL,
+	[FZN_PERSIST_VOTE] = FZN_START_ROWS_ALL,
+	[FZN_PERSIST_ROOT_CHANGE] = FZN_START_ROWS_ALL,
+	[FZN_PERSIST_CONTACT] = FZN_START_ROWS_ALL,
+	[FZN_PERSIST_NOTE_SHARE] = FZN_START_ROWS_ALL,
+	[FZN_PERSIST_LOG_RULE] = FZN_START_ROWS_ALL,
+	[FZN_PERSIST_ROSTER] = FZN_START_ROWS_ALL,
+	[FZN_PERSIST_FILE_SHARE] = FZN_START_ROWS_ALL,
+	[FZN_PERSIST_SETTING] = FZN_START_ROWS_ALL,
+	[FZN_PERSIST_GRANT] = FZN_START_ROWS_ALL,
+	[FZN_PERSIST_JOURNAL_BASE] = FZN_START_ROWS_ALL,
+	[FZN_PERSIST_BUCKET] = FZN_START_ROWS_ALL,
+	[FZN_PERSIST_SIBLING_PREKEY] = FZN_START_ROWS_ALL,
+	[FZN_PERSIST_HOST_HEARD] = FZN_START_ROWS_ALL,
+	[FZN_PERSIST_ROUTING] = FZN_START_ROWS_ALL,
+	[FZN_PERSIST_CONTACT_DEVICE] = FZN_START_ROWS_ALL,
+	[FZN_PERSIST_GROUP] = FZN_START_ROWS_ALL,
+	[FZN_PERSIST_GROUP_LABEL] = FZN_START_ROWS_ALL,
+	[FZN_PERSIST_CONTACT_REVOCATION] = FZN_START_ROWS_ALL,
+	[FZN_PERSIST_CONTACT_ESTATE] = FZN_START_ROWS_ALL,
+	[FZN_PERSIST_HOST_UNLINKED] = FZN_START_ROWS_ALL,
+	[FZN_PERSIST_TRUSTED] = FZN_START_ROWS_ALL,
+	[FZN_PERSIST_POWER] = FZN_START_ROWS_ALL,
+	[FZN_PERSIST_CONTACT_HEARD] = FZN_START_ROWS_ALL,
+	[FZN_PERSIST_RULE_LOAD] = FZN_START_ROWS_ALL,
+	[FZN_PERSIST_LAST_WAY] = FZN_START_ROWS_ALL,
+	[FZN_PERSIST_JOURNAL_SPINE] = FZN_START_ROWS_GATHERED,
+	[FZN_PERSIST_BUCKET_IDS] = FZN_START_ROWS_GATHERED,
+	[FZN_PERSIST_BUCKET_ITEM] = FZN_START_ROWS_GATHERED,
+};
 
 /* A FILE OF THIS PROGRAM'S BESIDE THE STORE'S ROWS made, moved or removed, said to the
  * index first: it would take the directory for changed by another and read all of it. */
@@ -12357,7 +12395,10 @@ static void records_trim(uint64_t now)
 
 		/* AND THE DEFAULTS, sec 963: an object's older values. */
 		n_mine += fzn_node_records_defaults(mine + n_mine, FZN_RETAIN_RULES_MAX - n_mine);
+		/* EVERY RECORD READ, as the next start will. */
+		core_rows.gathering = bulk_rows.gathering = 1;
 		rerr = fzn_node_records_trim_weigh(&node_records, mine, n_mine, wall_ms(), &records_going);
+		core_rows.gathering = bulk_rows.gathering = 0;
 
 		if (rerr != FZN_NODE_RECORDS_OK)
 			say(FZN_ENTRY_WARNING, "records", "weighing the records by the rules failed (%d)", (int)rerr);
@@ -75957,6 +75998,71 @@ static void names_keep(uint64_t now)
 	names_save("while running");
 }
 
+/* THE ROWS A START READS, in their one file for the next, sec 2281: once this start is over,
+ * and then where an eighth of them are not in it as they are, looked at every six hours, as
+ * it is some megabytes at a thousand hosts. What is missing from it is read by itself. */
+#define FZND_START_OVER_S 60u
+#define FZND_START_ROWS_EVERY_S 21600u
+#define FZND_START_ROWS_SLICE_MS 20u
+#define FZND_START_ROWS_STOP_MS 1000u
+static int start_rows_due(const fzn_start_rows_t *r)
+{
+	return r->store && r->short_of && r->short_of * 8u >= r->held + r->short_of;
+}
+
+static void start_rows_over(void)
+{
+	if (!core_rows.starting && !bulk_rows.starting)
+		return;
+	say(FZN_ENTRY_DEBUG, "store", "the start read %zu row(s) from one file, %zu from their own",
+	    core_rows.served + bulk_rows.served, core_rows.short_of + bulk_rows.short_of);
+	fzn_start_rows_over(&core_rows);
+	fzn_start_rows_over(&bulk_rows);
+}
+
+static void start_rows_keep(uint64_t now)
+{
+	static uint64_t from, next;
+	static fzn_start_rows_t *going;
+	const uint64_t every = FZN_TUNE("START_ROWS_EVERY_S", FZND_START_ROWS_EVERY_S, 86400u);
+	int more;
+
+	if (!from)
+		from = now;
+	if (!core_rows.store || now - from < FZN_TUNE("START_OVER_S", FZND_START_OVER_S, 3600u))
+		return;
+	start_rows_over();
+	if (!going && (now >= next || next > now + every)) {
+		next = now + every;
+		going = start_rows_due(&core_rows) ? &core_rows : start_rows_due(&bulk_rows) ? &bulk_rows : NULL;
+	}
+	if (!going)
+		return;
+	more = fzn_start_rows_write(going, FZND_START_ROWS_SLICE_MS);
+	if (more > 0)
+		return;
+	if (more < 0)
+		say(FZN_ENTRY_WARNING, "store", "the rows a start reads were not put in one file: the next start opens each");
+	else
+		say(FZN_ENTRY_DEBUG, "store", "%zu row(s) a start reads put in one file, %zu left to their own", going->held,
+		    going->short_of);
+	going = going == &core_rows && start_rows_due(&bulk_rows) ? &bulk_rows : NULL;
+}
+
+/* AND AT A STOP, as far as a second goes. */
+static void start_rows_stop(void)
+{
+	fzn_start_rows_t *const both[] = { &core_rows, &bulk_rows };
+	size_t i;
+
+	start_rows_over();
+	for (i = 0; i < 2u; i++) {
+		if (both[i]->store && both[i]->short_of && fzn_start_rows_write(both[i], FZND_START_ROWS_STOP_MS) != 0)
+			say(FZN_ENTRY_DEBUG, "store", "the rows a start reads were not put in one file at the stop: some are read by themselves");
+		fzn_start_rows_close(both[i]);
+	}
+}
+
 /* KEPT WHEN IT MOVED: at start, once what it read is verified, then now and then. So
  * a host that crashes starts as fast as its last save, and the disk is not worn. */
 static void verify_memo_keep(uint64_t now)
@@ -76025,6 +76131,7 @@ static int stop_serving(int lfd, const char *sock_path, int ufd)
 		face_claim = NULL;
 	}
 #endif
+	start_rows_stop();
 	/* LAST, as the face's files were in the store's directory. */
 	names_save("stopping");
 	return 0;
@@ -79231,6 +79338,14 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				(void)fzn_file_names_load(&bulk_names, &bulk_file, &hash_ops);
 			core_kept = &core_file;
 			bulk_kept = &bulk_file;
+			fzn_start_rows_open(&core_rows, &core_file, &hash_ops, START_KINDS, &core_rowed);
+			if (route.store != route.core) {
+				fzn_start_rows_open(&bulk_rows, &bulk_file, &hash_ops, START_KINDS, &bulk_rowed);
+				route.store = &bulk_rowed;
+			} else {
+				route.store = &core_rowed;
+			}
+			route.core = &core_rowed;
 		}
 		fzn_persist_route_ops(&route, &routed);
 		/* THE CONTACTS AND NOTES IN RAM, sec 926, 928: walked often. */
@@ -82137,6 +82252,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			LOOP_TIMED("verify_memo_keep", verify_memo_keep(now));
 			LOOP_TIMED("places_keep", places_keep(now));
 			LOOP_TIMED("names_keep", names_keep(now));
+			LOOP_TIMED("start_rows_keep", start_rows_keep(now));
 			LOOP_TIMED("live_pump", live_pump());
 			LOOP_TIMED("typing_sweep", typing_sweep());
 			LOOP_TIMED("typing_pay", typing_pay());

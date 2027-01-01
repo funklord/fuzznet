@@ -119,6 +119,7 @@
 #ifdef FZN_PERSIST_FILE_ON
 #include <fuzznet/persist/persist_file.h>
 #include <fuzznet/persist/file_names.h>
+#include <fuzznet/persist/start_rows.h>
 #endif
 #ifdef FZN_SPOOL_FILE_ON
 #include <fuzznet/spool/spool_file.h>
@@ -502,6 +503,7 @@
 #ifdef FZN_PERSIST_FILE_ON
 #include "persist/persist_file.h"
 #include "persist/file_names.h"
+#include "persist/start_rows.h"
 #endif
 #ifdef FZN_SPOOL_FILE_ON
 #include "spool/spool_file.h"
