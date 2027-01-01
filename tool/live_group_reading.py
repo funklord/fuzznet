@@ -18,6 +18,11 @@ Three stores over loopback. A (cy) is a contact of B (anna), and B of D
        reader's `group-lines` says who by its own name -- "@you" for itself,
        B's word and D's key at A -- and B, with crew muted, is told by
        `message-named` until it chooses not to be, and until it reads the line
+    p  A asks a poll (sec 2272), B and D answer it and D changes its mind: the
+       count is the same at all three, each voter by the reader's own name,
+       and no vote is an unread line; a vote it does not ask for and an end by
+       another than A are refused, and once A has ended it a vote is
+       too
     c  A takes D out; D, told, says in `group-show` that it was taken out,
        and says the group's id, asked by name, where it printed zeros
 
@@ -189,6 +194,45 @@ def phase_n(prog, socks, gid, roots):
 	print("livecheck: n: named at B though muted, and said at each by its own name")
 
 
+def phase_p(prog, socks, gid, roots):
+	"""A poll by A: voted in at B and at D, counted alike everywhere, and ended."""
+	def votes(who, line_id):
+		return cli(prog, socks[who], ["message-votes", "--to-group", gid, "--id", line_id])
+
+	def refused(who, args, why):
+		r = subprocess.run([prog] + args + ["--node-socket", socks[who]], capture_output=True, timeout=30)
+		if r.returncode == 0 or why not in (r.stdout + r.stderr).decode(errors="replace"):
+			raise failed("p: %r at %s was not refused for %r: %r" % (args, who.upper(), why, r))
+
+	cli(prog, socks["a"], ["message-poll", "--to-group", "crew", "--text", "Lunch?", "--option", "Pizza", "--option", "Sushi bar"])
+	asked = "asks Lunch? 1. Pizza 2. Sushi bar"
+	ids = {who: until("p: %s never held the poll" % who.upper(), TOLD_WITHIN,
+	                  lambda: line_of(prog, socks[who], asked, gid)).split()[0] for who in ("a", "b", "d")}
+	expect(socks["a"], "a", "set message @%s read %s" % (gid, ids["a"]), "ok")
+	vote = lambda who, n: cli(prog, socks[who], ["message-vote", "--to-group", gid, "--id", ids[who]] + (["--choice", n] if n else []))
+	vote("b", "1")
+	vote("d", "1")
+	vote("d", "2")
+	said = "Lunch? (one answer each%s)\n1. Pizza: 1 (%s)\n2. Sushi bar: 1 (%s)\n"
+	names = {"a": ("anna", roots["d"][:16]), "b": ("you", "dan"), "d": ("anna", "you")}
+	for who in ("a", "b", "d"):
+		until("p: %s does not count the votes: %r" % (who.upper(), votes(who, ids[who])), TOLD_WITHIN,
+		      lambda: votes(who, ids[who]) == said % ("", *names[who]))
+	rows = [w for w in ask(socks["a"], "list message unread").split() if w.startswith(gid[:48]) and w.split(",")[1] != "0"]
+	if rows:
+		raise failed("p: votes are unread lines at A: %r" % rows)
+	refused("b", ["message-vote", "--to-group", gid, "--id", ids["b"], "--choice", "1,2"], "one of that poll's options")
+	refused("b", ["message-vote", "--to-group", gid, "--id", ids["b"], "--choice", "3"], "one of that poll's options")
+	refused("b", ["message-poll-end", "--to-group", gid, "--id", ids["b"], "--force"], "not yours")
+	refused("a", ["message-poll-end", "--to-group", gid, "--id", ids["a"]], "--force ends it")
+	cli(prog, socks["a"], ["message-poll-end", "--to-group", gid, "--id", ids["a"], "--force"])
+	for who in ("b", "d"):
+		until("p: %s was not told the poll ended: %r" % (who.upper(), votes(who, ids[who])), TOLD_WITHIN,
+		      lambda: votes(who, ids[who]) == said % (", ended", *names[who]))
+	refused("b", ["message-vote", "--to-group", gid, "--id", ids["b"], "--choice", "2"], "has ended")
+	print("livecheck: p: a poll asked, answered by two and ended, counted alike at all three")
+
+
 def phase_c(prog, socks, gid, d_root, subs):
 	"""A takes D out; D's group-show says so, and says the group's id, not zeros."""
 	# D'S NAME FOR crew, as its list gave it while D was in it.
@@ -309,6 +353,11 @@ def main(argv):
 			# n: WHOM A LINE NAMES, sec 2156.
 			try:
 				phase_n(prog, socks, gid, {"d": d_root})
+			except failed as e:
+				faults.append(str(e))
+			# p: A POLL, sec 2272.
+			try:
+				phase_p(prog, socks, gid, {"d": d_root})
 			except failed as e:
 				faults.append(str(e))
 			# c: D TAKEN OUT, and told so by group-show.

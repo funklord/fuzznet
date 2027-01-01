@@ -398,6 +398,10 @@ static int replied(const char *start)
 #define ID2 "02020202020202020202020202020202"
 #define ID3 "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
 #define ID4 "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b"
+#define ID6 "1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a"
+#define ID7 "1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b"
+#define ID8 "1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c"
+#define ID9 "1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d"
 #define ID5 "0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c"
 #define FILE_ROOT "abababababababababababababababababababababababababababababababab"
 #define FILE_KEY "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
@@ -3006,15 +3010,19 @@ static size_t fake_ask_hosts(void *ctx, const uint8_t *ask, size_t len, const ui
 static void test_a_conversation_written_out(void)
 {
 	static const char want[] =
-	        "Conversation with carol, 5 lines, oldest first.\n"
+	        "Conversation with carol, 9 lines, oldest first.\n"
 	        "\n"
 	        "2023-11-14 22:13 +0000 carol: hello\n"
 	        "    world\n"
 	        "2023-11-14 22:14 +0000 me: (in reply to carol's line of 2023-11-14 22:13 +0000) hi\n"
 	        "2023-11-14 22:15 +0000 carol: (reacted ok to my line of 2023-11-14 22:14 +0000)\n"
 	        "2023-11-14 22:16 +0000 carol: [file] holiday photo.jpg, 4096 bytes\n"
-	        "2023-11-14 22:17 +0000 carol: a ?[2J trick\n";
-	char path[256], line[300], got[1024], detail[64];
+	        "2023-11-14 22:17 +0000 carol: a ?[2J trick\n"
+	        "2023-11-14 22:18 +0000 carol: (a poll, one answer each) Lunch? 1. Pizza 2. Sushi\n"
+	        "2023-11-14 22:19 +0000 me: (voted 2 in carol's line of 2023-11-14 22:18 +0000)\n"
+	        "2023-11-14 22:20 +0000 me: (took back a vote in carol's line of 2023-11-14 22:18 +0000)\n"
+	        "2023-11-14 22:21 +0000 carol: (ended the poll carol's line of 2023-11-14 22:18 +0000)\n";
+	char path[256], line[300], got[2048], detail[64];
 	const char *dir = getenv("TMPDIR");
 	struct stat st;
 	size_t n = 0;
@@ -3039,15 +3047,25 @@ static void test_a_conversation_written_out(void)
 	              && verb(&A, FZN_ORIGIN_SAME_USER, "add message carol in " ID5 " at 1700000240000 a%20%1b[2J%20trick")
 	              && replied("ok"),
 	      "fixture: five lines with carol: words over two lines, a reply, a reaction, a file, an escape");
+	CHECK(verb(&A, FZN_ORIGIN_SAME_USER,
+	           "add message carol in " ID6 " at 1700000300000 fzn:poll/one%20Lunch?%0aPizza%0aSushi")
+	              && replied("ok")
+	              && verb(&A, FZN_ORIGIN_SAME_USER, "add message carol out " ID7 " at 1700000360000 fzn:vote/" ID6 "%202")
+	              && replied("ok")
+	              && verb(&A, FZN_ORIGIN_SAME_USER, "add message carol out " ID8 " at 1700000420000 fzn:vote/" ID6)
+	              && replied("ok")
+	              && verb(&A, FZN_ORIGIN_SAME_USER, "add message carol in " ID9 " at 1700000480000 fzn:poll-end/" ID6)
+	              && replied("ok"),
+	      "fixture: a poll, a vote, one taken back, and its end");
 	snprintf(line, sizeof(line), "get message carol export %s", path);
-	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, line) && replied("ok 5 "), "the conversation was not written out");
+	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, line) && replied("ok 9 "), "the conversation was not written out");
 	f = fopen(path, "rb");
 	if (f) {
 		n = fread(got, 1, sizeof(got) - 1u, f);
 		fclose(f);
 	}
 	got[n] = '\0';
-	snprintf(detail, sizeof(detail), "ok 5 %zu", strlen(want));
+	snprintf(detail, sizeof(detail), "ok 9 %zu", strlen(want));
 	CHECK(!strcmp(got, want) && replied(detail),
 	      "the text written was not each line oldest first with when and who, a file by its name and size, a "
 	      "reply and a reaction by the line named, and an escape harmless; or its bytes not said");
@@ -3239,6 +3257,20 @@ static void test_the_search_here(void)
 	CHECK(SEARCH("list search dinner") && replied("ok 2 0 lines,") && strstr(reply, ",dinner%20sounds%20good")
 	              && strstr(reply, ",Dinner%20at%20eight?") && !strstr(reply, "fzn:"),
 	      "a line and a reply were not found by their own words, or a reaction was");
+	/* A POLL by its question and its answers, sec 2272, and no vote in it. */
+	memset(id, 0xc1, sizeof(id));
+	CHECK(fzn_messages_write(&A.nm.m, X, FZN_MESSAGE_IN, id, 3100u, "fzn:poll/any Which day?\nTuesday\nvote", 36u) == FZN_MESSAGES_OK,
+	      "fixture: a poll");
+	n = fzn_message_vote_write(id, 1u, text, sizeof(text));
+	memset(id, 0xc2, sizeof(id));
+	CHECK(n && fzn_messages_write(&A.nm.m, X, FZN_MESSAGE_IN, id, 3200u, text, n) == FZN_MESSAGES_OK, "fixture: a vote");
+	memset(id, 0xc1, sizeof(id));
+	n = fzn_message_poll_end_write(id, text, sizeof(text));
+	memset(id, 0xc3, sizeof(id));
+	CHECK(n && fzn_messages_write(&A.nm.m, X, FZN_MESSAGE_IN, id, 3300u, text, n) == FZN_MESSAGES_OK, "fixture: its end");
+	CHECK(SEARCH("list search tuesday") && replied("ok 1 0 lines,") && strstr(reply, "Which%20day?") && !strstr(reply, "fzn:")
+	              && SEARCH("list search vote") && replied("ok 1 0 lines,") && SEARCH("list search poll") && replied("ok 0"),
+	      "a poll was not found by its own words, or what was said of it was found as a line");
 	CHECK(SEARCH("list search in contacts carol") && replied("ok 1 0 contacts,") && strstr(reply, ",carol"),
 	      "a contact was not found by name in that store alone");
 	/* AN EDIT FOUND IS ITS LINE, sec 1783: a line of this user's, then
@@ -4674,6 +4706,25 @@ static void test_later_with_others(void)
 		CHECK(LATER(&A, "list message kept") && strstr(reply, "9999") && !strstr(reply, "1234") && !strstr(reply, "7777"),
 		      "a kept line its writer changed after a clear says its old words");
 	}
+	/* A POLL IS NOT CHANGED so either, sec 2272, and is for later where a vote is not. */
+	memset(id, 0xea, sizeof(id));
+	CHECK(fzn_messages_write(&A.nm.m, X, FZN_MESSAGE_IN, id, clock_ms + 3000u, "fzn:poll/one Lunch?\nPizza\nSushi", 31u)
+	                      == FZN_MESSAGES_OK
+	              && LATER(&A, "set message carol keep in eaeaeaeaeaeaeaeaeaeaeaeaeaeaeaea") && replied("ok")
+	              && LATER(&A, "remove message carol here all") && replied("ok"),
+	      "fixture: a poll kept, and its conversation cleared");
+	n = fzn_message_edit_write(id, "Shall I pay?", 12u, edit, sizeof(edit));
+	id[0] = 0xeb;
+	CHECK(fzn_messages_write(&A.nm.m, X, FZN_MESSAGE_IN, id, clock_ms + 4000u, edit, n) == FZN_MESSAGES_OK
+	              && LATER(&A, "list message kept") && strstr(reply, "Lunch?") && !strstr(reply, "pay"),
+	      "a poll kept was said in other words once its conversation was cleared");
+	(void)snprintf(line, sizeof(line), "add message carol out " ID7 " later %llu fzn:vote/" ID6 "%%201", (unsigned long long)clock_ms + 1000u);
+	CHECK(LATER(&A, line) && strstr(reply, "a line of its own"), "a vote was kept for later");
+	(void)snprintf(line, sizeof(line), "add message carol out " ID7 " later %llu fzn:poll-end/" ID6, (unsigned long long)clock_ms + 1000u);
+	CHECK(LATER(&A, line) && strstr(reply, "a line of its own"), "a poll's end was kept for later");
+	(void)snprintf(line, sizeof(line), "add message carol out " ID7 " later %llu fzn:poll/one%%20Lunch?%%0aPizza%%0aSushi",
+	               (unsigned long long)clock_ms + 1000u);
+	CHECK(LATER(&A, line) && replied("ok"), "a poll could not wait for its time");
 }
 
 /* TWO DEVICES SENT ONE LINE TO A GROUP, sec 2186: its members have it by the one's id or by the
@@ -4802,6 +4853,17 @@ static void test_lines_kept_by_the_verbs(void)
 	fzn_node_messages_kept_changed(&A.nm, X, FZN_MESSAGE_IN, (const uint8_t *)edit, n);
 	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, "list message kept") && strstr(reply, "the%20new%20code") && !strstr(reply, "gate"),
 	      "a kept line its writer changed says its old words");
+	/* A POLL KEPT STANDS AS IT WAS ASKED, sec 2272. */
+	memset(id, 0xea, sizeof(id));
+	CHECK(fzn_messages_write(&A.nm.m, X, FZN_MESSAGE_IN, id, clock_ms, "fzn:poll/one Lunch?\nPizza\nSushi", 31u) == FZN_MESSAGES_OK
+	              && verb(&A, FZN_ORIGIN_SAME_USER, "set message carol keep in eaeaeaeaeaeaeaeaeaeaeaeaeaeaeaea") && replied("ok"),
+	      "fixture: a poll kept");
+	n = fzn_message_edit_write(id, "Shall I pay?", 12u, edit, sizeof(edit));
+	fzn_node_messages_kept_changed(&A.nm, X, FZN_MESSAGE_IN, (const uint8_t *)edit, n);
+	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, "list message kept") && strstr(reply, "Lunch?") && !strstr(reply, "pay"),
+	      "a poll kept was said in other words than it was asked in");
+	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, "set message carol keep-no-more in eaeaeaeaeaeaeaeaeaeaeaeaeaeaeaea") && replied("ok"),
+	      "fixture: kept no more");
 	/* IN BINARY, each a row and then ok. */
 	CHECK(bin_asked(&A, 155u) && bin.n == 4u && bin.m[3][0] == 0x13 && bin.m[3][1] == 0 && bin.m[0][1] == 156u
 	              && !memcmp(bin.m[0] + 2, crew, 32u) && !memcmp(bin.m[0] + 34, by_id, 16u) && bin.m[0][50] == 1

@@ -102,6 +102,13 @@ public:
 	class fzn_find_lines *finding() const { return m_find; }
 	/* WHO HAS READ A LINE and who reacted, sec 2157, as its menu opened it. */
 	class fzn_line_people *people_of_line() const { return m_line_people; }
+	/* A POLL, sec 2272: the page where the line `id` is answered, the one where a poll is
+	 * asked, and a vote, `choices` a bit for each answer and 0 to take it back. */
+	class fzn_poll_votes *poll_page() const { return m_poll; }
+	class fzn_poll_ask *poll_ask_page() const { return m_poll_ask; }
+	bool open_poll(const QByteArray &id);
+	void write_poll();
+	bool vote(const QByteArray &id, uint32_t choices);
 	bool send_file(const QString &path);
 	/* THE CALLS A HOST'S WINDOW MAKES, sec 1529 (fuzzypickles' Files page
 	 * and share-in): a line or a file sent to any conversation, NAME or
@@ -668,6 +675,12 @@ private:
 	class fzn_name_list *m_names;
 	class fzn_line_people *m_line_people;
 	bool show_people(int row, const QByteArray &id);
+	class fzn_poll_votes *m_poll;
+	class fzn_poll_ask *m_poll_ask;
+	void close_pages();
+	void read_poll(const struct about_lines &about);
+	bool end_poll(const QByteArray &id);
+	bool ask_poll(const QByteArray &text);
 	QList<QByteArray> m_naming;
 	QSet<QByteArray> m_lines_kept; /* those of its lines this user keeps, sec 2185 */
 	bool m_can_keep = false; /* the node knows of keeping */

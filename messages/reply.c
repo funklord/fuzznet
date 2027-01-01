@@ -1,4 +1,5 @@
-/* A line about another line: a reply and a reaction, sec 1282, an unsend, sec 1284, and an edit, sec 1783. */
+/* A line about another line: a reply and a reaction, sec 1282, an unsend, sec 1284, an edit, sec 1783, and a poll
+ * with its votes, sec 2272. */
 #include "reply.h"
 
 #include <stdio.h>
@@ -311,15 +312,230 @@ void fzn_message_terms_say(fzn_message_term_t t[FZN_MESSAGE_TERMS_MAX], size_t *
 	t[(*n)++].seconds = seconds;
 }
 
+/* ONE LINE OF A POLL, its question or an option: some words, with no control byte, and no
+ * space at either end, which nobody would see. */
+static int poll_line_ok(const char *t, size_t n, size_t max)
+{
+	size_t i;
+
+	if (!t || !n || n > max || t[0] == ' ' || t[n - 1u] == ' ')
+		return 0;
+	for (i = 0; i < n; i++)
+		if ((unsigned char)t[i] < 0x20u || (unsigned char)t[i] == 0x7fu)
+			return 0;
+	return 1;
+}
+
+static int poll_ok(const fzn_message_poll_t *p)
+{
+	size_t i, k;
+
+	if (!poll_line_ok(p->question, p->question_len, FZN_MESSAGE_TEXT_MAX) || p->options < 2u
+	    || p->options > FZN_MESSAGE_POLL_OPTIONS_MAX)
+		return 0;
+	for (i = 0; i < p->options; i++) {
+		if (!poll_line_ok(p->option[i], p->option_len[i], FZN_MESSAGE_POLL_OPTION_MAX))
+			return 0;
+		for (k = 0; k < i; k++)
+			if (p->option_len[k] == p->option_len[i] && memcmp(p->option[k], p->option[i], p->option_len[i]) == 0)
+				return 0;
+	}
+	return 1;
+}
+
+/* THE SCHEME AND HOW MANY MAY BE CHOSEN, each as long as the other. */
+static const char POLL_ONE[] = FZN_MESSAGE_POLL_SCHEME "one ";
+static const char POLL_ANY[] = FZN_MESSAGE_POLL_SCHEME "any ";
+#define POLL_HEAD_LEN (sizeof(POLL_ONE) - 1u)
+
+size_t fzn_message_poll_write(const fzn_message_poll_t *poll, char *out, size_t cap)
+{
+	size_t at, i, need = POLL_HEAD_LEN;
+
+	if (!poll || !out || !poll_ok(poll))
+		return 0;
+	need += poll->question_len;
+	for (i = 0; i < poll->options; i++)
+		need += 1u + poll->option_len[i];
+	if (need > FZN_MESSAGE_TEXT_MAX || need >= cap)
+		return 0;
+	memcpy(out, poll->any ? POLL_ANY : POLL_ONE, POLL_HEAD_LEN);
+	at = POLL_HEAD_LEN;
+	memcpy(out + at, poll->question, poll->question_len);
+	at += poll->question_len;
+	for (i = 0; i < poll->options; i++) {
+		out[at++] = '\n';
+		memcpy(out + at, poll->option[i], poll->option_len[i]);
+		at += poll->option_len[i];
+	}
+	out[at] = '\0';
+	return at;
+}
+
+int fzn_message_poll_parse(const char *text, size_t len, fzn_message_poll_t *poll)
+{
+	fzn_message_poll_t p;
+	size_t at = POLL_HEAD_LEN, line = 0;
+
+	if (!text || !poll || len <= POLL_HEAD_LEN)
+		return 0;
+	memset(&p, 0, sizeof(p));
+	p.any = memcmp(text, POLL_ANY, POLL_HEAD_LEN) == 0;
+	if (!p.any && memcmp(text, POLL_ONE, POLL_HEAD_LEN) != 0)
+		return 0;
+	for (;; line++) {
+		const char *end = memchr(text + at, '\n', len - at);
+		const size_t n = end ? (size_t)(end - text) - at : len - at;
+
+		if (!line) {
+			p.question = text + at;
+			p.question_len = n;
+		} else if (line > FZN_MESSAGE_POLL_OPTIONS_MAX) {
+			return 0;
+		} else {
+			p.option[line - 1u] = text + at;
+			p.option_len[line - 1u] = n;
+			p.options = line;
+		}
+		if (!end)
+			break;
+		at += n + 1u;
+	}
+	if (!poll_ok(&p))
+		return 0;
+	*poll = p;
+	return 1;
+}
+
+size_t fzn_message_vote_write(const uint8_t id[FZN_MESSAGE_ID_LEN], uint32_t choices, char *out, size_t cap)
+{
+	char list[3u * FZN_MESSAGE_POLL_OPTIONS_MAX + 1u];
+	size_t at, n = 0;
+	unsigned i;
+
+	if (!id || !out || choices >> FZN_MESSAGE_POLL_OPTIONS_MAX)
+		return 0;
+	for (i = 0; i < FZN_MESSAGE_POLL_OPTIONS_MAX; i++)
+		if (choices >> i & 1u)
+			n += (size_t)snprintf(list + n, sizeof(list) - n, "%c%u", n ? ',' : ' ', i + 1u);
+	if (sizeof(FZN_MESSAGE_VOTE_SCHEME) - 1u + 2u * FZN_MESSAGE_ID_LEN + n >= cap)
+		return 0;
+	at = put_head(FZN_MESSAGE_VOTE_SCHEME, sizeof(FZN_MESSAGE_VOTE_SCHEME) - 1u, id, out);
+	memcpy(out + at, list, n);
+	out[at + n] = '\0';
+	return at + n;
+}
+
+int fzn_message_vote_parse(const char *text, size_t len, uint8_t id[FZN_MESSAGE_ID_LEN], uint32_t *choices)
+{
+	uint8_t got[FZN_MESSAGE_ID_LEN];
+	size_t at = sizeof(FZN_MESSAGE_VOTE_SCHEME) - 1u + 2u * FZN_MESSAGE_ID_LEN;
+	unsigned last = 0;
+	uint32_t said = 0;
+
+	if (!id || !choices || !head(text, len, FZN_MESSAGE_VOTE_SCHEME, sizeof(FZN_MESSAGE_VOTE_SCHEME) - 1u, got))
+		return 0;
+	while (at < len) {
+		unsigned v = 0, digits = 0;
+
+		/* A SPACE BEFORE THE FIRST, a comma before each other. */
+		if (text[at++] != (said ? ',' : ' '))
+			return 0;
+		for (; at < len && text[at] >= '0' && text[at] <= '9' && digits < 2u; at++, digits++) {
+			if (!digits && text[at] == '0')
+				return 0;
+			v = v * 10u + (unsigned)(text[at] - '0');
+		}
+		if (!digits || v <= last || v > FZN_MESSAGE_POLL_OPTIONS_MAX)
+			return 0;
+		said |= 1u << (v - 1u);
+		last = v;
+	}
+	memcpy(id, got, sizeof(got));
+	*choices = said;
+	return 1;
+}
+
+int fzn_message_vote_fits(const fzn_message_poll_t *poll, uint32_t choices)
+{
+	return poll && choices && !(choices >> poll->options) && (poll->any || !(choices & (choices - 1u)));
+}
+
+size_t fzn_message_poll_end_write(const uint8_t id[FZN_MESSAGE_ID_LEN], char *out, size_t cap)
+{
+	const size_t scheme_len = sizeof(FZN_MESSAGE_POLL_END_SCHEME) - 1u;
+	size_t at;
+
+	if (!id || !out || cap <= scheme_len + 2u * FZN_MESSAGE_ID_LEN)
+		return 0;
+	at = put_head(FZN_MESSAGE_POLL_END_SCHEME, scheme_len, id, out);
+	out[at] = '\0';
+	return at;
+}
+
+int fzn_message_poll_end_parse(const char *text, size_t len, uint8_t id[FZN_MESSAGE_ID_LEN])
+{
+	const size_t scheme_len = sizeof(FZN_MESSAGE_POLL_END_SCHEME) - 1u;
+	uint8_t got[FZN_MESSAGE_ID_LEN];
+
+	if (!id || len != scheme_len + 2u * FZN_MESSAGE_ID_LEN || !head(text, len, FZN_MESSAGE_POLL_END_SCHEME, scheme_len, got))
+		return 0;
+	memcpy(id, got, sizeof(got));
+	return 1;
+}
+
+int fzn_message_folded(const char *text, size_t len)
+{
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	uint32_t choices;
+	size_t at, n;
+
+	return fzn_message_reaction_parse(text, len, id, &at, &n) || fzn_message_edit_parse(text, len, id, &at)
+	       || fzn_message_vote_parse(text, len, id, &choices) || fzn_message_poll_end_parse(text, len, id);
+}
+
+void fzn_message_poll_tally(const fzn_message_poll_t *poll, fzn_message_poll_said_t *said, size_t n,
+                            fzn_message_poll_count_t *count)
+{
+	size_t i, k;
+
+	memset(count, 0, sizeof(*count));
+	/* EACH PERSON'S NEWEST, kept in the place of their number, which is below `n` as
+	 * everybody numbered has said something. */
+	for (i = 0; i < n; i++) {
+		said[i].stands = 0;
+		said[i].newest = n;
+	}
+	for (i = 0; i < n && !count->ended; i++) {
+		if (said[i].end)
+			count->ended = said[i].asker != 0;
+		else if (said[i].who < n && (!said[i].choices || fzn_message_vote_fits(poll, said[i].choices)))
+			said[said[i].who].newest = i;
+	}
+	for (i = 0; i < n; i++) {
+		const size_t at = said[i].newest;
+
+		if (at == n || !said[at].choices)
+			continue;
+		said[at].stands = 1;
+		count->people++;
+		for (k = 0; k < poll->options; k++)
+			count->votes[k] += said[at].choices >> k & 1u;
+	}
+}
+
 /* Where the id begins in a line about another, or 0. */
 static size_t about_at(const char *text, size_t len, uint8_t id[FZN_MESSAGE_ID_LEN])
 {
 	size_t at, n;
+	uint32_t choices;
 
 	return fzn_message_reply_parse(text, len, id, &at)         ? sizeof(FZN_MESSAGE_REPLY_SCHEME) - 1u
 	       : fzn_message_reaction_parse(text, len, id, &at, &n) ? sizeof(FZN_MESSAGE_REACTION_SCHEME) - 1u
 	       : fzn_message_unsend_parse(text, len, id)            ? sizeof(FZN_MESSAGE_UNSEND_SCHEME) - 1u
 	       : fzn_message_edit_parse(text, len, id, &at)         ? sizeof(FZN_MESSAGE_EDIT_SCHEME) - 1u
+	       : fzn_message_vote_parse(text, len, id, &choices)    ? sizeof(FZN_MESSAGE_VOTE_SCHEME) - 1u
+	       : fzn_message_poll_end_parse(text, len, id)          ? sizeof(FZN_MESSAGE_POLL_END_SCHEME) - 1u
 	                                                            : 0u;
 }
 

@@ -44,11 +44,19 @@ static int line_words(const fzn_message_t *p, const char **text, size_t *len)
 	fzn_message_names_t names;
 	uint8_t id[FZN_MESSAGE_ID_LEN];
 	size_t at = 0, n = 0;
-	uint32_t fade = 0;
+	uint32_t fade = 0, choices = 0;
+	fzn_message_poll_t poll;
 
 	if (!p->readable || !p->text_len || fzn_message_fade_parse(p->text, p->text_len, &fade)
-	    || fzn_message_reaction_parse(p->text, p->text_len, id, &at, &n))
+	    || fzn_message_reaction_parse(p->text, p->text_len, id, &at, &n)
+	    || fzn_message_vote_parse(p->text, p->text_len, id, &choices) || fzn_message_poll_end_parse(p->text, p->text_len, id))
 		return 0;
+	/* A POLL BY ITS QUESTION AND WHAT MAY BE ANSWERED, sec 2272. */
+	if (fzn_message_poll_parse(p->text, p->text_len, &poll)) {
+		*text = poll.question;
+		*len = p->text_len - (size_t)(poll.question - p->text);
+		return 1;
+	}
 	/* AN EDIT'S NEW WORDS too, sec 1783, so a line is found by what it was
 	 * changed to as well as what it first said. */
 	if (!fzn_message_reply_parse(p->text, p->text_len, id, &at)

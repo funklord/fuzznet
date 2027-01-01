@@ -2424,6 +2424,7 @@ static void kept_changed_late(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], 
 	char name[FZN_CONTACT_NAME_MAX + 1u];
 	size_t at = 0, head = 0, name_len = 0;
 	fzn_message_slip_t kept;
+	fzn_message_poll_t poll;
 	struct kept_writer by = { nm, &kept };
 	int (*same)(void *, const uint8_t[FZN_MESSAGE_ID_LEN]) = NULL;
 
@@ -2432,6 +2433,11 @@ static void kept_changed_late(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], 
 		return;
 	if (direction == FZN_MESSAGE_IN && fzn_node_group_name(nm->m.store, contact, name, &name_len) == FZN_CONTACT_OK)
 		same = by_kept_writer;
+	/* A POLL STANDS AS IT WAS ASKED, sec 2272. */
+	if (fzn_message_poll_parse(now, kept.text_len, &poll)) {
+		memset(now, 0, sizeof(now));
+		return;
+	}
 	/* AN ANSWER CHANGED ANSWERS THE SAME LINE. */
 	if (!fzn_message_reply_parse(now, kept.text_len, answered, &head))
 		head = 0;
@@ -2695,11 +2701,10 @@ static int nobody_by(const fzn_node_messages_t *nm, const uint8_t key[FZN_PUBKEY
 static int for_later(const char *text, size_t len)
 {
 	uint8_t named[FZN_MESSAGE_ID_LEN];
-	size_t head = 0, n = 0;
 	uint32_t seconds = 0;
 
-	return !fzn_message_edit_parse(text, len, named, &head) && !fzn_message_unsend_parse(text, len, named)
-	       && !fzn_message_reaction_parse(text, len, named, &head, &n) && !fzn_message_fade_parse(text, len, &seconds);
+	return !fzn_message_folded(text, len) && !fzn_message_unsend_parse(text, len, named)
+	       && !fzn_message_fade_parse(text, len, &seconds);
 }
 
 int fzn_node_messages_later(fzn_node_messages_t *nm, const uint8_t key[FZN_PUBKEY_LEN], const uint8_t id[FZN_MESSAGE_ID_LEN],
@@ -4538,7 +4543,8 @@ static void export_said(fzn_node_messages_t *nm, struct export_out *o, const str
 	uint8_t id[FZN_MESSAGE_ID_LEN];
 	fzn_attachment_t file;
 	size_t at = 0, reaction_len = 0, own_len = 0;
-	uint32_t fade = 0;
+	uint32_t fade = 0, choices = 0;
+	fzn_message_poll_t poll;
 	const char *own;
 #ifdef FZN_STICKERS_ON
 	static fzn_sticker_ref_t sticker;
@@ -4561,6 +4567,39 @@ static void export_said(fzn_node_messages_t *nm, struct export_out *o, const str
 		else
 			snprintf(said, sizeof(said), "(lines stay on the writer's devices again)");
 		export_puts(o, said);
+		return;
+	}
+	/* A POLL AND WHAT IS SAID OF IT, sec 2272: its options by their places, as a vote names them. */
+	if (fzn_message_poll_parse(e->text, e->text_len, &poll)) {
+		size_t i;
+
+		export_puts(o, poll.any ? "(a poll, several answers each) " : "(a poll, one answer each) ");
+		export_words(o, poll.question, poll.question_len);
+		for (i = 0; i < poll.options; i++) {
+			char place[16];
+
+			snprintf(place, sizeof(place), " %zu. ", i + 1u);
+			export_puts(o, place);
+			export_words(o, poll.option[i], poll.option_len[i]);
+		}
+		return;
+	}
+	if (fzn_message_vote_parse(e->text, e->text_len, id, &choices)) {
+		const size_t head = sizeof(FZN_MESSAGE_VOTE_SCHEME) + 2u * FZN_MESSAGE_ID_LEN;
+
+		export_puts(o, choices ? "(voted " : "(took back a vote in ");
+		if (choices) {
+			export_words(o, e->text + head, e->text_len - head);
+			export_puts(o, " in ");
+		}
+		export_named(o, g, id);
+		export_puts(o, ")");
+		return;
+	}
+	if (fzn_message_poll_end_parse(e->text, e->text_len, id)) {
+		export_puts(o, "(ended the poll ");
+		export_named(o, g, id);
+		export_puts(o, ")");
 		return;
 	}
 	if (fzn_message_reaction_parse(e->text, e->text_len, id, &at, &reaction_len)) {

@@ -1339,6 +1339,33 @@ static void test_far_stamps_do_not_stop_a_walk(void)
 		              && memcmp(now, "changed", 7u) == 0,
 		      "a line stamped far ahead hides a later change of one before it");
 	}
+	/* A POLL STANDS AS IT WAS ASKED, sec 2272, and let go takes its votes and its end along. */
+	{
+		static const char POLL[] = "fzn:poll/one Lunch?\nPizza\nSushi";
+		static char said[FZN_MESSAGE_TEXT_MAX], now[FZN_MESSAGE_TEXT_MAX];
+		uint8_t id[FZN_MESSAGE_ID_LEN], other[FZN_MESSAGE_ID_LEN], own[FZN_MESSAGE_ID_LEN];
+		size_t len = 0, n;
+
+		setup();
+		id_of(id, 1u);
+		id_of(other, 2u);
+		n = fzn_message_edit_write(id, "Shall I pay?", 12u, said, sizeof(said));
+		CHECK(fzn_messages_write(&A.m, X, FZN_MESSAGE_IN, id, clock_ms, POLL, sizeof(POLL) - 1u) == FZN_MESSAGES_OK
+		              && fzn_messages_write(&A.m, X, FZN_MESSAGE_IN, other, clock_ms + 1u, said, n) == FZN_MESSAGES_OK
+		              && fzn_messages_line_now(&A.m, X, FZN_MESSAGE_IN, id, NULL, NULL, own, now, &len)
+		              && len == sizeof(POLL) - 1u && memcmp(now, POLL, len) == 0,
+		      "a poll was said in other words than it was asked in");
+		id_of(other, 3u);
+		n = fzn_message_vote_write(id, 2u, said, sizeof(said));
+		CHECK(n && fzn_messages_write(&A.m, X, FZN_MESSAGE_OUT, other, clock_ms + 2u, said, n) == FZN_MESSAGES_OK, "fixture: a vote");
+		id_of(other, 4u);
+		n = fzn_message_poll_end_write(id, said, sizeof(said));
+		CHECK(n && fzn_messages_write(&A.m, X, FZN_MESSAGE_IN, other, clock_ms + 3u, said, n) == FZN_MESSAGES_OK
+		              && list(&A, X, 0u, 8u) && count == 4u,
+		      "fixture: its end");
+		CHECK(fzn_messages_let_go(&A.m, X, FZN_MESSAGE_IN, id) == FZN_MESSAGES_OK && list(&A, X, 0u, 8u) && count == 0u,
+		      "a poll was let go and what was said of it stood");
+	}
 }
 
 /* A READING OF A TIME NOT COME counts as told now, and what is written after it is unread. */
@@ -3468,6 +3495,18 @@ static void test_a_line_taken_back(void)
 		              && list(&A, X, 0u, 8u) && count == 5u
 		              && fzn_messages_unread(&A.m, X, &unread, &more) == FZN_MESSAGES_OK && unread == 0u,
 		      "a reaction or an edit that came in was counted unread as a line, or not listed");
+		/* NOR A VOTE, the shortest of them one taken back, or a poll's end, sec 2272. */
+		id_of(id, 2u);
+		n = fzn_message_vote_write(id, 0u, text, sizeof(text));
+		id_of(id, 13u);
+		CHECK(n && fzn_messages_write(&A.m, X, FZN_MESSAGE_IN, id, clock_ms + 2u, text, n) == FZN_MESSAGES_OK, "fixture: a vote");
+		id_of(id, 2u);
+		n = fzn_message_poll_end_write(id, text, sizeof(text));
+		id_of(id, 14u);
+		CHECK(n && fzn_messages_write(&A.m, X, FZN_MESSAGE_IN, id, clock_ms + 2u, text, n) == FZN_MESSAGES_OK
+		              && list(&A, X, 0u, 8u) && count == 7u
+		              && fzn_messages_unread(&A.m, X, &unread, &more) == FZN_MESSAGES_OK && unread == 0u,
+		      "a vote or a poll's end that came in was counted unread as a line, or not listed");
 		id_of(id, 12u);
 		CHECK(fzn_messages_write(&A.m, X, FZN_MESSAGE_IN, id, clock_ms + 3u,
 		                         "a line as long as an edit's head, and no edit at all", 52u) == FZN_MESSAGES_OK

@@ -15,6 +15,8 @@
  *     fzn:react/<id hex>
  *     fzn:unsend/<id hex>
  *     fzn:edit/<id hex> <text>
+ *     fzn:vote/<id hex> <choices>
+ *     fzn:poll-end/<id hex>
  *
  * So both inherit delivery, settlement, a group's sealing and the buckets,
  * and nothing a node stores or lists changes. THE CLIENT READS THEM: a
@@ -89,7 +91,8 @@ size_t fzn_message_unsend_write(const uint8_t id[FZN_MESSAGE_ID_LEN], char *out,
 /* `text` READ AS AN UNSEND, exactly: 1 with the line in `id`, or 0. */
 int fzn_message_unsend_parse(const char *text, size_t len, uint8_t id[FZN_MESSAGE_ID_LEN]);
 
-/* `text` READ AS ANY LINE ABOUT ANOTHER -- a reply, a reaction, an unsend or an edit: 1 with
+/* `text` READ AS ANY LINE ABOUT ANOTHER -- a reply, a reaction, an unsend, an edit, a vote or
+ * a poll's end: 1 with
  * the line it names in `id`, or 0. And the same text made to name `id` instead: as long as it
  * was, 1, or 0 where it names none. */
 int fzn_message_about(const char *text, size_t len, uint8_t id[FZN_MESSAGE_ID_LEN]);
@@ -118,6 +121,82 @@ size_t fzn_message_edit_write(const uint8_t id[FZN_MESSAGE_ID_LEN], const char *
 /* `text` READ AS AN EDIT: 1 with the line in `id` and its new words from
  * `*at`, or 0. */
 int fzn_message_edit_parse(const char *text, size_t len, uint8_t id[FZN_MESSAGE_ID_LEN], size_t *at);
+
+/*
+ * A POLL, sec 2272: a question and what may be answered, a line of its own whose lines are
+ * the question and then each option:
+ *
+ *     fzn:poll/one QUESTION
+ *     OPTION
+ *     OPTION
+ *
+ * `one` where each person chooses one, `any` where they may choose several. Like a reaction
+ * it is THE CLIENT'S TO READ, and so is what is said of it: a VOTE, `fzn:vote/<id> 1,3`, the
+ * options by their places from 1 in rising order, each person's newest standing and one with
+ * no choices taking theirs back; and its END, `fzn:poll-end/<id>`, which counts from whoever
+ * asked and from nobody else, no vote after it counting. An unknowing client shows the
+ * question and the options as they were written, under the scheme.
+ *
+ * A POLL IS NOT EDITED: changed words under votes already given would say of people what
+ * they never answered, so a client passes an edit of one over.
+ */
+#define FZN_MESSAGE_POLL_SCHEME "fzn:poll/"
+#define FZN_MESSAGE_VOTE_SCHEME "fzn:vote/"
+#define FZN_MESSAGE_POLL_END_SCHEME "fzn:poll-end/"
+#define FZN_MESSAGE_POLL_OPTIONS_MAX 12u
+#define FZN_MESSAGE_POLL_OPTION_MAX 100u
+
+typedef struct fzn_message_poll {
+	int any; /* several may be chosen */
+	const char *question;
+	size_t question_len;
+	const char *option[FZN_MESSAGE_POLL_OPTIONS_MAX];
+	size_t option_len[FZN_MESSAGE_POLL_OPTIONS_MAX];
+	size_t options;
+} fzn_message_poll_t;
+
+/* `poll` INTO `out`, NUL ended: its length, or 0 for one this format does not carry -- no
+ * question, fewer than two options or too many, two that read the same, a control byte, a
+ * space at either end -- or a room too small. */
+size_t fzn_message_poll_write(const fzn_message_poll_t *poll, char *out, size_t cap);
+/* `text` READ AS A POLL, which then points into it: 1, or 0. */
+int fzn_message_poll_parse(const char *text, size_t len, fzn_message_poll_t *poll);
+
+/* A VOTE in the poll `id`: `choices` a bit for each option, the first the lowest; 0 takes
+ * this user's back. */
+size_t fzn_message_vote_write(const uint8_t id[FZN_MESSAGE_ID_LEN], uint32_t choices, char *out, size_t cap);
+int fzn_message_vote_parse(const char *text, size_t len, uint8_t id[FZN_MESSAGE_ID_LEN], uint32_t *choices);
+/* 1 where `choices` answers `poll`: none past its options, and one only where one is asked. */
+int fzn_message_vote_fits(const fzn_message_poll_t *poll, uint32_t choices);
+
+/* THE END of the poll `id`. */
+size_t fzn_message_poll_end_write(const uint8_t id[FZN_MESSAGE_ID_LEN], char *out, size_t cap);
+int fzn_message_poll_end_parse(const char *text, size_t len, uint8_t id[FZN_MESSAGE_ID_LEN]);
+
+/* `text` SHOWN ON THE LINE IT NAMES and never as one of its own: a reaction, an edit, a vote,
+ * a poll's end. */
+int fzn_message_folded(const char *text, size_t len);
+
+/* WHAT WAS SAID OF ONE POLL, oldest first, for the count: `who` a number the caller gives
+ * each person in the order they are first met, from 0. */
+typedef struct fzn_message_poll_said {
+	size_t who;
+	uint32_t choices;
+	uint8_t end;
+	uint8_t asker;  /* said by who asked the poll */
+	uint8_t stands; /* written: this vote counts */
+	size_t newest;  /* the count's own */
+} fzn_message_poll_said_t;
+
+/* THE COUNT: which votes stand, how many chose each option and how many people voted, and
+ * whether it has ended. Every client that holds the same lines counts the same. */
+typedef struct fzn_message_poll_count {
+	size_t votes[FZN_MESSAGE_POLL_OPTIONS_MAX];
+	size_t people;
+	int ended;
+} fzn_message_poll_count_t;
+void fzn_message_poll_tally(const fzn_message_poll_t *poll, fzn_message_poll_said_t *said, size_t n,
+                            fzn_message_poll_count_t *count);
 
 /*
  * HOW LONG THE LINES OF A CONVERSATION STAY, sec 2160, said to the other side as a

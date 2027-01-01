@@ -20,6 +20,7 @@
 #include "../later_lines.h"
 #include "../later_when.h"
 #include "../line_people.h"
+#include "../poll_view.h"
 #include "../found_words.h"
 #include "../day_words.h"
 #include "../allow_way.h"
@@ -902,6 +903,42 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		                        BOB ",@crew:anna," ID1 ",in,-,1700005600000,1700005600000,1,hello\n");
 	if (crew_on == 4 && !strcmp(line, "list message @crew 0"))
 		return (size_t)snprintf(reply, cap, "ok 0 1 0 " BOB ",@crew:anna," ID3 ",in,-,1700005800000,1700005800000,1,ask\n");
+	/* POLLS, sec 2272: anna's of one answer each, which bob and she have voted in, she twice,
+	 * and which she says again in other words; and one of this user's of several. At 6 this
+	 * user has voted; at 7 bob has said it over, which is not his to say; at 8 anna has,
+	 * and bob votes after. */
+	if (crew_on >= 5 && crew_on <= 8 && !strcmp(line, "list message @crew 0")) {
+		char more[1200] = "";
+		int n = 7;
+
+		if (crew_on >= 8) {
+			n += 2;
+			snprintf(more, sizeof more,
+			         BOB ",@crew:bob,%032d,in,-,1700005990000,1700005990000,1,fzn:vote/" ID1 "%%202 "
+			         BOB ",@crew:anna,%032d,in,-,1700005980000,1700005980000,1,fzn:poll-end/" ID1 " ", 78, 77);
+		}
+		if (crew_on >= 7) {
+			n++;
+			snprintf(more + strlen(more), sizeof more - strlen(more),
+			         BOB ",@crew:bob,%032d,in,-,1700005970000,1700005970000,1,fzn:poll-end/" ID1 " ", 76);
+		}
+		if (crew_on >= 6) {
+			n++;
+			snprintf(more + strlen(more), sizeof more - strlen(more),
+			         BOB ",@crew,%032d,out,delivered,1700005960000,1700005960000,1,fzn:vote/" ID1 "%%202 ", 75);
+		}
+		return (size_t)snprintf(reply, cap,
+		                        "ok 0 %d 0 %s" BOB ",@crew:bob,%032d,in,-,1700005950000,1700005950000,1,fzn:vote/" ID1 "%%201,2 "
+		                        BOB ",@crew:anna,%032d,in,-,1700005940000,1700005940000,1,fzn:edit/" ID1 "%%20Shall%%20I%%20pay? "
+		                        BOB ",@crew:anna,%032d,in,-,1700005930000,1700005930000,1,fzn:vote/" ID1 "%%202 "
+		                        BOB ",@crew:bob,%032d,in,-,1700005920000,1700005920000,1,fzn:vote/" ID1 "%%201 "
+		                        BOB ",@crew:anna,%032d,in,-,1700005910000,1700005910000,1,fzn:vote/" ID1 "%%201 "
+		                        BOB ",@crew," ID2 ",out,delivered,1700005900000,1700005900000,1,"
+		                        "fzn:poll/any%%20When%%3f%%0aMonday%%0aTuesday "
+		                        BOB ",@crew:anna," ID1 ",in,-,1700005600000,1700005600000,1,"
+		                        "fzn:poll/one%%20Lunch%%3f%%0aPizza%%20%%252%%0aThe%%20sushi%%20place%%20by%%20the%%20station\n",
+		                        n, more, 74, 73, 72, 71, 70);
+	}
 	if (crew_on && !strcmp(line, "list message @crew 0"))
 		return (size_t)snprintf(reply, cap,
 		                        "ok 0 4 0 " BOB ",@crew:anna," ID4 ",in,-,1700005900000,1700005900000,1,"
@@ -2813,7 +2850,7 @@ int main(int argc, char **argv)
 			CHECK(w.open("hal") && w.can_send_later() && w.later()->strip_words().isEmpty(), "sending later was not offered");
 			for (QPushButton *b : w.findChildren<QPushButton *>()) {
 				later = b->text() == "Later" ? b : later;
-				file = b->text() == "Send a file" ? b : file;
+				file = b->text() == "Attach" ? b : file;
 				send = b->text() == "Send" ? b : send;
 			}
 			CHECK(later && later->isVisible() && file && send, "a wide window has no Later beside Send");
@@ -2822,6 +2859,10 @@ int main(int argc, char **argv)
 				for (QAction *a : menu->actions())
 					if (!a->isSeparator())
 						offered << a->text();
+				/* LATER FROM ATTACH'S MENU, and then the time. */
+				for (QAction *a : menu->actions())
+					if (a->text() == "Send later...")
+						return a;
 				return take < 0 ? nullptr : menu->actions().value(take);
 			});
 			take = 0;
@@ -2910,8 +2951,8 @@ int main(int argc, char **argv)
 			if (file)
 				file->click();
 			CHECK(offered.contains("Tomorrow at 08:00") && w.later_bar() == "What you send next goes on Monday at 08:00."
-			              && file && file->accessibleName() == "Send a file, or send later",
-			      "a phone's File did not lead to sending later");
+			              && file && file->accessibleName() == "Send a file or a poll, or send later",
+			      "a phone's Attach did not lead to sending later");
 			w.send_at(0);
 			w.set_text("");
 			/* ONE THAT WAITS, seen under the lines and opened. */
@@ -3485,7 +3526,7 @@ int main(int argc, char **argv)
 		for (QPushButton *b : gone->findChildren<QPushButton *>()) {
 			if (b->text() == "React")
 				react = b;
-			if (b->text() == "Send a file" || b->accessibleName() == "Send a file")
+			if (b->text() == "Attach")
 				file = b;
 		}
 		CHECK(react && file && lines && lines->item(0), "fixture: its buttons");
@@ -5192,6 +5233,113 @@ int main(int argc, char **argv)
 		crew_on = 3;
 		CHECK(n.refresh() && !who->opened() && !shown->isHidden() && n.lines().size() == 2, "who has read a line stood once it was deleted");
 		CHECK(n.open("bob") && !who->opened() && !shown->isHidden(), "who has read a line stood over another conversation");
+		n.hide();
+		crew_on = 0;
+	}
+
+	/* A POLL, sec 2272: on its line, answered, ended and asked. */
+	{
+		fzn_conversation_view n(node, nullptr);
+		fzn_poll_votes *page = n.poll_page();
+		fzn_poll_ask *ask = n.poll_ask_page();
+
+		n.set_now(NOW);
+		n.resize(320, 460);
+		n.show();
+		crew_on = 5;
+		CHECK(n.open("@crew") && n.lines().size() == 2, qPrintable("votes stood as lines of their own: " + n.lines().join('|')));
+		CHECK(n.lines().value(0).contains("Poll: Lunch?") && n.lines().value(0).contains("Pizza %2: 1\n")
+		              && n.lines().value(0).contains("by the station: 1\n") && n.lines().value(0).contains("2 person(s) voted."),
+		      qPrintable("a poll's line was said as " + n.lines().value(0)));
+		CHECK(n.lines().value(1).contains("Poll, several answers each: When?") && n.lines().value(1).contains("Nobody has voted yet."),
+		      qPrintable("a poll nobody has voted in was said as " + n.lines().value(1)));
+		CHECK(!n.lines().join('|').contains("pay") && !n.lines().join('|').contains("edited"), "a poll was said in other words than it was asked in");
+		CHECK(n.line_words(0) == "Lunch?\nPizza %2\nThe sushi place by the station", qPrintable("a poll is copied as " + n.line_words(0)));
+		CHECK(!n.line_actions(1).contains("Edit") && n.line_actions(1).contains("Vote, or see the votes"),
+		      "a poll could be changed under its votes, or not be answered");
+		QApplication::processEvents();
+		fzn_test_shot(&n, "conversation_view_poll_line");
+		n.select_line(0);
+		{
+			QPushButton *open = nullptr;
+
+			for (QPushButton *b : n.findChildren<QPushButton *>())
+				open = b->text() == "Open the poll" && b->isVisible() ? b : open;
+			CHECK(open, "a poll chosen did not offer to be opened");
+			if (open)
+				open->click();
+		}
+		CHECK(page->opened() && page->said() == "Lunch?|Choose one. 2 person(s) voted." && page->vote_words() == "Vote" && !page->may_vote()
+		              && !page->may_end() && page->rows() == QStringList({ "Pizza %2\n1: bob", "The sushi place by the station\n1: anna" }),
+		      qPrintable("the poll's page says " + page->said() + "|" + page->rows().join('|')));
+		page->tick(0, true);
+		CHECK(page->may_vote(), "an answer chosen could not be voted for");
+		page->tick(1, true);
+		QApplication::processEvents();
+		CHECK(n.width() == 320 && page->width() <= 320, "the poll's page did not fit 320 px");
+		fzn_test_shot(&n, "conversation_view_poll");
+		/* READ AGAIN MEANWHILE, what was ticked stays. */
+		last_add[0] = '\0';
+		CHECK(n.refresh() && page->opened() && page->may_vote() && !last_add[0], "a reading undid what was ticked, or voted");
+		crew_on = 6;
+		CHECK(page->vote() && strstr(last_add, "fzn:vote/" ID1 "%202") && !strstr(last_add, "%201,"),
+		      qPrintable(QString("one answer of two ticked was sent as ") + last_add));
+		CHECK(page->opened() && !page->may_vote() && page->rows().value(1).endsWith("2: you, anna")
+		              && n.lines().value(0).contains("station: 2, with yours"),
+		      qPrintable("a vote sent was not counted: " + page->rows().join('|')));
+		page->tick(1, false);
+		CHECK(page->may_vote() && page->vote_words() == "Take back your vote", "a vote could not be taken back");
+		page->tick(1, true);
+		page->close_it();
+		/* ONE'S OWN, of several answers, ended by a second press. */
+		CHECK(n.line_act(1, "Vote, or see the votes") && page->may_end() && page->said().startsWith("When?|Choose as many"), "one's own poll did not open");
+		page->tick(0, true);
+		page->tick(1, true);
+		last_add[0] = '\0';
+		CHECK(!page->end() && !last_add[0] && page->said().contains("Press again"), "a poll was ended by one press");
+		CHECK(page->end() && strstr(last_add, "fzn:poll-end/" ID2), "a poll was not ended by the second press");
+		CHECK(page->vote() && strstr(last_add, "fzn:vote/" ID2 "%201%2c2"), qPrintable(QString("several answers were sent as ") + last_add));
+		page->close_it();
+		/* ENDED, BY WHO ASKED IT ALONE. */
+		crew_on = 7;
+		CHECK(n.refresh() && !n.lines().value(0).contains("ended"), "a poll was ended by somebody who did not ask it");
+		crew_on = 8;
+		CHECK(n.refresh() && n.lines().value(0).contains("It has ended.") && n.lines().value(0).contains("Pizza %2: 1\n"),
+		      qPrintable("a poll that ended was said as " + n.lines().value(0)));
+		CHECK(n.open_poll(QByteArray::fromHex(ID1)) && page->vote_words().isEmpty() && !page->vote() && page->said() == "Lunch?|3 person(s) voted. It has ended.",
+		      qPrintable("a poll that ended could be voted in: " + page->said()));
+		/* ITS LINE GONE, its page goes. */
+		crew_on = 3;
+		CHECK(n.refresh() && !page->opened(), "a poll's page stood once its line was deleted");
+		/* ASKED, from the button a file is sent by. */
+		fzn_menu_set_exec([](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
+			for (QAction *a : menu->actions())
+				if (a->text() == "Ask in a poll")
+					return a;
+			return nullptr;
+		});
+		for (QPushButton *b : n.findChildren<QPushButton *>())
+			if (b->text() == "Attach")
+				b->click();
+		fzn_menu_set_exec(nullptr);
+		CHECK(ask->opened() && ask->options() == 2, "a poll could not be asked");
+		last_add[0] = '\0';
+		CHECK(!ask->ask() && ask->said() == "Write a question first.", "a poll of nothing was sent");
+		ask->set_question("  Where  to? ");
+		ask->set_option(0, "Here");
+		CHECK(!ask->ask() && ask->said().contains("two answers") && ask->options() == 2, "a poll of one answer was sent");
+		ask->set_option(1, "Here ");
+		CHECK(!ask->ask() && ask->said().contains("there twice") && ask->options() == 3, "a poll with an answer twice was sent");
+		QApplication::processEvents();
+		fzn_test_shot(&n, "conversation_view_poll_ask");
+		/* ANOTHER CONVERSATION MEANWHILE: put away, and what was written is kept. */
+		CHECK(n.open("bob") && !ask->opened() && n.open("@crew"), "fixture: another conversation");
+		n.write_poll();
+		ask->set_option(1, "There");
+		ask->set_any(true);
+		CHECK(!last_add[0] && ask->ask() && strstr(last_add, "message @crew ") && strstr(last_add, "fzn:poll/any%20Where%20to?%0aHere%0aThere"),
+		      qPrintable(QString("a poll was asked as ") + last_add));
+		CHECK(!ask->opened() && ask->options() == 2, "a poll sent was still being written");
 		n.hide();
 		crew_on = 0;
 	}

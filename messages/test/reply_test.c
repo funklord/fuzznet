@@ -42,6 +42,141 @@ static int is_reaction(const char *text)
 	return fzn_message_reaction_parse(text, strlen(text), id, &at, &n);
 }
 
+static fzn_message_poll_t lunch(void)
+{
+	fzn_message_poll_t p;
+
+	memset(&p, 0, sizeof(p));
+	p.question = "Lunch?";
+	p.question_len = 6u;
+	p.option[0] = "Pizza";
+	p.option_len[0] = 5u;
+	p.option[1] = "Sushi";
+	p.option_len[1] = 5u;
+	p.option[2] = "Nothing at all";
+	p.option_len[2] = 14u;
+	p.options = 3u;
+	return p;
+}
+
+static void test_a_poll(void)
+{
+	static const char *const NOT[] = {
+		"fzn:poll/one Lunch?\nPizza",                /* one option */
+		"fzn:poll/one Lunch?",                       /* none */
+		"fzn:poll/one \nPizza\nSushi",               /* no question */
+		"fzn:poll/two Lunch?\nPizza\nSushi",         /* neither one nor any */
+		"fzn:poll/one Lunch?\nPizza\nPizza",         /* two that read the same */
+		"fzn:poll/one Lunch?\nPizza\n Sushi",        /* a space nobody sees */
+		"fzn:poll/one Lunch?\nPizza\nSushi\n",       /* an empty option */
+		"fzn:poll/one Lunch?\nPizza\nSu\tshi",       /* a control byte */
+		"fzn:poll/one Q\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13", /* too many */
+		"fzn:poll/one ",
+		"",
+	};
+	char out[FZN_MESSAGE_TEXT_MAX + 1u], longest[FZN_MESSAGE_POLL_OPTION_MAX + 2u];
+	fzn_message_poll_t p = lunch(), got;
+	size_t n, i;
+
+	n = fzn_message_poll_write(&p, out, sizeof(out));
+	CHECK(n && !strcmp(out, "fzn:poll/one Lunch?\nPizza\nSushi\nNothing at all"), "a poll was not written as its lines");
+	CHECK(fzn_message_poll_parse(out, n, &got) && !got.any && got.options == 3u && got.question_len == 6u
+	              && !memcmp(got.question, "Lunch?", 6u) && got.option_len[2] == 14u
+	              && !memcmp(got.option[2], "Nothing at all", 14u),
+	      "a poll did not read back with its question and its options");
+	CHECK(fzn_message_poll_write(&p, out, n + 1u) == n && !fzn_message_poll_write(&p, out, n),
+	      "a poll was written past its room, or refused where it fits");
+	p.any = 1;
+	n = fzn_message_poll_write(&p, out, sizeof(out));
+	CHECK(fzn_message_poll_parse(out, n, &got) && got.any, "a poll of several answers each was not read as one");
+	for (i = 0; i < sizeof(NOT) / sizeof(NOT[0]); i++)
+		CHECK(!fzn_message_poll_parse(NOT[i], strlen(NOT[i]), &got), NOT[i]);
+	p.options = 1u;
+	CHECK(!fzn_message_poll_write(&p, out, sizeof(out)), "a poll of one option was written");
+	p.options = FZN_MESSAGE_POLL_OPTIONS_MAX + 1u;
+	CHECK(!fzn_message_poll_write(&p, out, sizeof(out)), "a poll of more options than it has room for was written");
+	p.options = 2u;
+	memset(longest, 'x', sizeof(longest));
+	p.option[1] = longest;
+	p.option_len[1] = FZN_MESSAGE_POLL_OPTION_MAX;
+	CHECK(fzn_message_poll_write(&p, out, sizeof(out)), "the longest option was refused");
+	p.option_len[1]++;
+	CHECK(!fzn_message_poll_write(&p, out, sizeof(out)), "an option past the longest was written");
+}
+
+static void test_a_vote(void)
+{
+	static const char *const NOT[] = {
+		"fzn:vote/" ID " ",     "fzn:vote/" ID " 0",   "fzn:vote/" ID " 2,1", "fzn:vote/" ID " 1,1",
+		"fzn:vote/" ID " 13",   "fzn:vote/" ID " 1,",  "fzn:vote/" ID " 01",  "fzn:vote/" ID ",1",
+		"fzn:vote/" ID " 1, 2", "fzn:vote/" ID " 111", "fzn:vote/" ID "1",    "fzn:vote/0011 1",
+	};
+	char out[FZN_MESSAGE_TEXT_MAX + 1u];
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	const fzn_message_poll_t one = lunch();
+	fzn_message_poll_t any = lunch();
+	uint32_t c = 0;
+	size_t n, i;
+
+	any.any = 1;
+	n = fzn_message_vote_write(THE_ID, 0x805u, out, sizeof(out));
+	CHECK(n && !strcmp(out, "fzn:vote/" ID " 1,3,12"), "a vote was not written by its options' places");
+	CHECK(fzn_message_vote_parse(out, n, id, &c) && c == 0x805u && !memcmp(id, THE_ID, sizeof(id)),
+	      "a vote did not read back");
+	CHECK(fzn_message_vote_write(THE_ID, 0x805u, out, n + 1u) == n && !fzn_message_vote_write(THE_ID, 0x805u, out, n),
+	      "a vote was written past its room, or refused where it fits");
+	n = fzn_message_vote_write(THE_ID, 0u, out, sizeof(out));
+	c = 7u;
+	CHECK(!strcmp(out, "fzn:vote/" ID) && fzn_message_vote_parse(out, n, id, &c) && !c, "a vote taken back did not read back");
+	CHECK(!fzn_message_vote_write(THE_ID, 1u << FZN_MESSAGE_POLL_OPTIONS_MAX, out, sizeof(out)),
+	      "a vote past the last option there can be was written");
+	for (i = 0; i < sizeof(NOT) / sizeof(NOT[0]); i++)
+		CHECK(!fzn_message_vote_parse(NOT[i], strlen(NOT[i]), id, &c), NOT[i]);
+	CHECK(fzn_message_vote_fits(&one, 4u) && !fzn_message_vote_fits(&one, 3u) && !fzn_message_vote_fits(&one, 8u)
+	              && !fzn_message_vote_fits(&one, 0u) && fzn_message_vote_fits(&any, 7u) && !fzn_message_vote_fits(&any, 8u),
+	      "a vote was fitted to a poll it does not answer, or refused one it does");
+	n = fzn_message_poll_end_write(THE_ID, out, sizeof(out));
+	CHECK(!strcmp(out, "fzn:poll-end/" ID) && fzn_message_poll_end_parse(out, n, id) && !memcmp(id, THE_ID, sizeof(id)),
+	      "a poll's end did not read back");
+	CHECK(!fzn_message_poll_end_write(THE_ID, out, n) && !fzn_message_poll_end_parse("fzn:poll-end/" ID " ", n + 1u, id),
+	      "a poll's end was written past its room, or read with more after it");
+	/* BOTH NAME A LINE, and are made to name another. */
+	(void)fzn_message_vote_write(THE_ID, 1u, out, sizeof(out));
+	memset(id, 0xab, sizeof(id));
+	CHECK(fzn_message_about_set(out, strlen(out), id) && !strcmp(out, "fzn:vote/abababababababababababababababab 1"),
+	      "a vote was not made to name the copy of its poll held here");
+	(void)fzn_message_poll_end_write(THE_ID, out, sizeof(out));
+	CHECK(fzn_message_about_set(out, strlen(out), id) && !strcmp(out, "fzn:poll-end/abababababababababababababababab"),
+	      "a poll's end was not made to name the copy of its poll held here");
+	CHECK(fzn_message_folded("fzn:vote/" ID, 41u) && fzn_message_folded(out, strlen(out))
+	              && fzn_message_folded("fzn:react/" ID, 42u) && fzn_message_folded("fzn:edit/" ID " hi", 44u)
+	              && !fzn_message_folded("fzn:reply/" ID " hi", 45u) && !fzn_message_folded("fzn:poll/one Q\n1\n2", 18u),
+	      "what is shown on another line was taken for a line of its own, or a line for what is not");
+}
+
+static void test_the_count(void)
+{
+	/* who, choices, end, asker: 0 asks. */
+	fzn_message_poll_said_t said[] = {
+		{ 0, 1u, 0, 1, 0, 0 }, { 1, 1u, 0, 0, 0, 0 }, { 2, 2u, 0, 0, 0, 0 }, { 1, 2u, 0, 0, 0, 0 },  /* 1 changes theirs */
+		{ 2, 0u, 0, 0, 0, 0 },                                                                       /* 2 takes theirs back */
+		{ 1, 3u, 0, 0, 0, 0 },                                                                       /* two where one is asked */
+		{ 2, 0u, 1, 0, 0, 0 },                                                                       /* an end by another than the asker */
+		{ 3, 4u, 0, 0, 0, 0 }, { 0, 0u, 1, 1, 0, 0 }, { 2, 1u, 0, 0, 0, 0 },                          /* ended, and a vote after it */
+	};
+	const fzn_message_poll_t p = lunch();
+	fzn_message_poll_count_t count;
+
+	fzn_message_poll_tally(&p, said, sizeof(said) / sizeof(said[0]), &count);
+	CHECK(count.votes[0] == 1u && count.votes[1] == 1u && count.votes[2] == 1u && count.people == 3u,
+	      "the newest vote of each person was not what was counted");
+	CHECK(count.ended, "a poll its asker ended was counted as going on");
+	CHECK(said[0].stands && !said[1].stands && said[3].stands && !said[5].stands && said[7].stands && !said[9].stands,
+	      "a vote was said to stand that does not, or the other way round");
+	fzn_message_poll_tally(&p, said, 8u, &count);
+	CHECK(!count.ended, "a poll was ended by somebody who did not ask it");
+}
+
 static void test_a_reply(void)
 {
 	char out[FZN_MESSAGE_TEXT_MAX + 1u];
@@ -259,6 +394,9 @@ static void test_a_fade(void)
 int main(void)
 {
 	test_own_text();
+	test_a_poll();
+	test_a_vote();
+	test_the_count();
 	test_a_reply();
 	test_what_a_reply_is_not();
 	test_a_reaction();

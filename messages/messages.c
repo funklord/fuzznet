@@ -4669,27 +4669,23 @@ fzn_messages_err_t fzn_messages_line_open(const fzn_messages_t *m, const uint8_t
 	return stored_keep(m, &s) ? FZN_MESSAGES_OK : FZN_MESSAGES_ERR_BACKEND;
 }
 
-/* NOT A LINE OF ITS OWN, to count unread: an unsend, a reaction or an edit,
+/* NOT A LINE OF ITS OWN, to count unread: an unsend, a reaction, an edit, a vote or a poll's end,
  * each of which a client folds into the line it names -- counted, a line
  * edited once read as two unread (fuzzypickles, 2026-12-12). Listed all the
  * same, but an unsend, for the clients to fold. Told from the index by its
- * length first: every one is at least FOLDED_MIN bytes, a reaction's and an
- * edit's head; a longer line's row is read to be sure. */
-#define FOLDED_MIN (FZN_MESSAGE_EDIT_HEAD_LEN < 10u + 2u * FZN_MESSAGE_ID_LEN \
-                        ? FZN_MESSAGE_EDIT_HEAD_LEN                         \
-                        : 10u + 2u * FZN_MESSAGE_ID_LEN)
+ * length first: every one is at least FOLDED_MIN bytes, a vote's taken back, the
+ * shortest; a longer line's row is read to be sure. */
+#define FOLDED_MIN (sizeof(FZN_MESSAGE_VOTE_SCHEME) - 1u + 2u * FZN_MESSAGE_ID_LEN)
 static int folded(const fzn_messages_t *m, const entry_t *e)
 {
 	static uint8_t buf[STORED_MAX];
 	uint8_t id[FZN_MESSAGE_ID_LEN];
-	size_t at = 0, n = 0;
 	stored_t s;
 
 	if (e->size < FOLDED_MIN || !stored_load(m, e->device, e->seq, buf, &s) || !s.opened)
 		return 0;
 	return fzn_message_unsend_parse((const char *)s.text, s.text_len, id)
-	       || fzn_message_reaction_parse((const char *)s.text, s.text_len, id, &at, &n)
-	       || fzn_message_edit_parse((const char *)s.text, s.text_len, id, &at) || edit_gone(&s);
+	       || fzn_message_folded((const char *)s.text, s.text_len) || edit_gone(&s);
 }
 
 /* THE LINES NEWER THAN THE READ POSITION, each once: counted, and each of
@@ -7153,6 +7149,7 @@ fzn_messages_err_t fzn_messages_let_go(const fzn_messages_t *m, const uint8_t co
 	        shared[FZN_MESSAGE_ID_LEN];
 	uint64_t place = 0, i, n;
 	size_t n_about = 0, k, at, len;
+	uint32_t choices = 0;
 	int has_shared = 0;
 	fzn_message_let_go_t g;
 	fzn_messages_err_t err;
@@ -7168,14 +7165,17 @@ fzn_messages_err_t fzn_messages_let_go(const fzn_messages_t *m, const uint8_t co
 	about[n_about].direction = direction;
 	memcpy(about[n_about].id, own, FZN_MESSAGE_ID_LEN);
 	about[n_about++].epoch = e.epoch;
-	/* ITS EDITS, which say what it says, AND THE REACTIONS TO IT, anybody's. */
+	/* ITS EDITS, which say what it says, AND THE REACTIONS TO IT, anybody's, with the votes in
+	 * a poll and its end. */
 	for (i = place + 1u, n = count_of(m, contact); i < n && i - place < ABOUT_MAX; i++) {
 		if (!index_entry(m, contact, i, &e) || e.size < FOLDED_MIN || entry_let_go(m, contact, &e)
 		    || !stored_load(m, e.device, e.seq, buf, &s) || !s.opened)
 			continue;
 		at = len = 0;
 		if (!((s.direction == direction && fzn_message_edit_parse((const char *)s.text, s.text_len, named, &at))
-		      || fzn_message_reaction_parse((const char *)s.text, s.text_len, named, &at, &len))
+		      || fzn_message_reaction_parse((const char *)s.text, s.text_len, named, &at, &len)
+		      || fzn_message_vote_parse((const char *)s.text, s.text_len, named, &choices)
+		      || fzn_message_poll_end_parse((const char *)s.text, s.text_len, named))
 		    || (memcmp(named, own, FZN_MESSAGE_ID_LEN) != 0
 		        && (!has_shared || memcmp(named, shared, FZN_MESSAGE_ID_LEN) != 0)))
 			continue;
@@ -9232,6 +9232,7 @@ int fzn_messages_line_now(const fzn_messages_t *m, const uint8_t contact[FZN_PUB
 	uint64_t place = 0, i, n, until, from;
 	size_t at = 0, head = 0;
 	int has_shared = 0;
+	fzn_message_poll_t poll;
 	stored_t s;
 	entry_t e;
 
@@ -9242,6 +9243,9 @@ int fzn_messages_line_now(const fzn_messages_t *m, const uint8_t contact[FZN_PUB
 		return 0;
 	*len = s.text_len;
 	memcpy(text, s.text, s.text_len);
+	/* A POLL STANDS AS IT WAS ASKED, sec 2272. */
+	if (fzn_message_poll_parse(text, *len, &poll))
+		return 1;
 	/* AN ANSWER CHANGED ANSWERS THE SAME LINE: its head stays before the new words. */
 	if (fzn_message_reply_parse(text, *len, answered, &at))
 		head = at;

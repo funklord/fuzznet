@@ -114822,3 +114822,37 @@ host for all that was new, while a person's call to it was told that it did not 
 *Found* by `live_apart`, which failed in 3 to 5 of 10 runs side by side, and in none of 14 with both.
 
 **Tests:** `serve_test`, `live_apart`. Sabotage: `unopened-word-answered`, `call-gone-though-it-asks`.
+
+## 2272. A poll, asked and answered in a conversation, 2027-01-01 {#poll-in-a-conversation}
+
+Status:  settled 2027-01-01
+Decides: poll-in-a-conversation
+
+**A question with its answers can be asked of a person or a group, and everybody sees who chose what.** It rides the lines'
+text as a reaction does (sec 1282), so delivery, settlement, a group's sealing and the buckets are what they were, and
+nothing a node keeps or sends changes:
+
+    fzn:poll/one QUESTION          each OPTION a line after it; `any` where several may be chosen
+    fzn:vote/<id> 1,3              the options by their places; with none, one's vote taken back
+    fzn:poll-end/<id>              from whoever asked, and from nobody else
+
+- **Every client counts alike**, by `fzn_message_poll_tally` over the lines in their own order: each person's newest vote
+  stands, one that does not fit the poll is passed over and the one before it stands, and none after the end counts.
+- **A poll is not reworded.** An edit of one is passed over by the client, by the node's own reading of a line and by what is
+  kept of it: votes would say of people what they never answered.
+- **No vote is an unread line** or one of the conversation's rows; a poll deleted takes its votes and its end along, and a
+  search finds a poll by its question and its answers.
+- Two to twelve answers, each of at most 100 bytes, all of it within one line's 512. Two that read the same are refused.
+- **In a window** a poll's line has each answer with its count; its page, in the lines' place, who chose which. A vote goes by
+  Vote, not as an answer is touched; the end by a second press. It is asked from Attach, which was "Send a file" and now
+  always opens its menu.
+- **On the command line**: `message-poll`, `message-vote`, `message-votes`, `message-poll-end`.
+
+*Rejected:* votes hidden until the end, which cannot be promised where every member holds them; a poll kept by the node with
+a record of its own, which would need every host in the group to know it before it could be asked.
+
+*Left:* a client from before shows a poll as its text, head included, and each vote as a line. A vote is taken for its
+writer's by the name the lines give a member, as a reaction is.
+
+**Tests:** `reply_test`, `messages_test`, node `messages_test`, `conversation_view_test`, `conversations_view_test`,
+`live_group_reading` p. Sabotage: `poll-*`, `gui-poll-*`.

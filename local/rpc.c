@@ -19967,7 +19967,7 @@ int fzn_rpc_line_people(fzn_rpc_t *c, const char *who, size_t who_len, const uin
 	fzn_rpc_inbox_entry_t line;
 	uint64_t stime_ms = 0, next_own = UINT64_MAX;
 	uint8_t other[16];
-	size_t room = 0, at = 0, len = 0;
+	size_t room = 0;
 	int rc = FZN_RPC_OK, more = 1, found = 0, next_read = 0;
 	memset(out, 0, sizeof *out);
 	memset(&place, 0, sizeof place);
@@ -19988,8 +19988,7 @@ int fzn_rpc_line_people(fzn_rpc_t *c, const char *who, size_t who_len, const uin
 				stime_ms = group ? page[i].seq : 0;
 			} else if (!reaction_seen(out, &room, e, id)) {
 				rc = fail(c, FZN_RPC_ERR_STORAGE_IO, "no room for the line's reactions");
-			} else if (e->outgoing && !fzn_message_reaction_parse(e->text, e->text_len, other, &at, &len) &&
-			           !fzn_message_edit_parse(e->text, e->text_len, other, &at) &&
+			} else if (e->outgoing && !fzn_message_folded(e->text, e->text_len) &&
 			           !fzn_message_unsend_parse(e->text, e->text_len, other)) {
 				/* THE LINE OF THIS USER'S AFTER IT: one who has read that
 				 * too is known to have by then, and not when they read this. */
@@ -20090,6 +20089,127 @@ int fzn_rpc_names_said(const fzn_rpc_person_t *people, size_t n_people, const ch
 	memcpy(line->text + head, said, n + 1);
 	line->text_len = head + n;
 	return w.named;
+}
+
+/* WHAT IS SAID OF A POLL, as the walk meets it, the newest first. */
+struct poll_said {
+	fzn_rpc_poll_voter_t by;
+	uint8_t end;
+};
+struct polling {
+	struct poll_said *said;
+	size_t n, room;
+};
+
+/* ONE OF `id`'S VOTES OR ITS END, kept: 0 only where there is no room. */
+static int poll_said_keep(struct polling *p, const fzn_rpc_inbox_entry_t *e, const uint8_t id[16]) {
+	uint8_t of[16];
+	uint32_t choices = 0;
+	const int end = fzn_message_poll_end_parse(e->text, e->text_len, of);
+	if ((!end && !fzn_message_vote_parse(e->text, e->text_len, of, &choices)) || memcmp(of, id, 16) != 0) return 1;
+	if (p->n == p->room) {
+		const size_t room = p->room ? p->room * 2 : 32;
+		struct poll_said *grown = realloc(p->said, room * sizeof *grown);
+		if (!grown) return 0;
+		p->said = grown;
+		p->room = room;
+	}
+	struct poll_said *s = &p->said[p->n++];
+	memset(s, 0, sizeof *s);
+	s->end = (uint8_t)end;
+	s->by.self = e->outgoing ? 1 : 0;
+	s->by.name_len = s->by.self ? 0 : e->sender_name_len;
+	memcpy(s->by.name, e->sender_name, s->by.name_len);
+	s->by.choices = choices;
+	s->by.at = e->stime;
+	return 1;
+}
+
+static int voter_same(const fzn_rpc_poll_voter_t *a, const fzn_rpc_poll_voter_t *b) {
+	return a->self == b->self && a->name_len == b->name_len && memcmp(a->name, b->name, a->name_len) == 0;
+}
+
+/* THE COUNT of what was kept, which is the newest first, into `out`. */
+static int poll_counted(fzn_rpc_t *c, const struct polling *p, fzn_rpc_poll_t *out) {
+	fzn_message_poll_t poll;
+	fzn_message_poll_count_t count;
+	fzn_rpc_poll_voter_t asker;
+	size_t people = 0;
+	if (!fzn_message_poll_parse(out->line.text, out->line.text_len, &poll))
+		return fail(c, FZN_RPC_ERR_NO_SUCH_MESSAGE, "that line is no poll");
+	memset(&asker, 0, sizeof asker);
+	asker.self = out->line.outgoing ? 1 : 0;
+	asker.name_len = asker.self ? 0 : out->line.sender_name_len;
+	memcpy(asker.name, out->line.sender_name, asker.name_len);
+	if (!p->n) return FZN_RPC_OK;
+	fzn_message_poll_said_t *said = calloc(p->n, sizeof *said);
+	const fzn_rpc_poll_voter_t **met = calloc(p->n, sizeof *met);
+	out->voters = calloc(p->n, sizeof *out->voters);
+	if (!said || !met || !out->voters) {
+		free(said);
+		free(met);
+		return fail(c, FZN_RPC_ERR_STORAGE_IO, "no room for the poll's votes");
+	}
+	for (size_t i = 0; i < p->n; i++) {
+		const struct poll_said *s = &p->said[p->n - 1 - i];
+		size_t w = 0;
+		while (w < people && !voter_same(met[w], &s->by)) w++;
+		if (w == people) met[people++] = &s->by;
+		said[i].who = w;
+		said[i].choices = s->by.choices;
+		said[i].end = s->end;
+		said[i].asker = (uint8_t)voter_same(&s->by, &asker);
+	}
+	fzn_message_poll_tally(&poll, said, p->n, &count);
+	for (size_t i = 0; i < p->n; i++)
+		if (said[i].stands) out->voters[out->voter_count++] = p->said[p->n - 1 - i].by;
+	_Static_assert(sizeof out->votes == sizeof count.votes, "as many counts as a poll has options");
+	memcpy(out->votes, count.votes, sizeof out->votes);
+	out->ended = count.ended;
+	free(said);
+	free(met);
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_poll(fzn_rpc_t *c, const char *who, size_t who_len, const uint8_t id[16], fzn_rpc_poll_t *out) {
+	const int group = who_len > 1 && who[0] == '@';
+	fzn_rpc_lines_place_t place;
+	struct polling said = {NULL, 0, 0};
+	int rc = FZN_RPC_OK, more = 1, found = 0;
+	memset(out, 0, sizeof *out);
+	memset(&place, 0, sizeof place);
+	fzn_rpc_group_line_t *page = calloc(LINE_PEOPLE_PAGE, sizeof *page);
+	fzn_rpc_inbox_entry_t *plain = group ? NULL : calloc(LINE_PEOPLE_PAGE, sizeof *plain);
+	if (!page || (!group && !plain)) rc = fail(c, FZN_RPC_ERR_STORAGE_IO, "no room for the conversation's lines");
+	for (unsigned p = 0; rc == FZN_RPC_OK && more && !found && p < LINE_PEOPLE_PAGES; p++) {
+		size_t count = 0;
+		rc = group ? fzn_rpc_group_lines_after(c, who + 1, who_len - 1, &place, page, LINE_PEOPLE_PAGE, &count, &more)
+		           : fzn_rpc_inbox_lines_after(c, who, who_len, &place, plain, LINE_PEOPLE_PAGE, &count, &more);
+		if (rc != FZN_RPC_OK || !count) break;
+		/* THE WHOLE PAGE IT IS ON, not as far as the poll alone: a vote stamped by a
+		 * clock behind the asker's stands before the question. */
+		for (size_t i = 0; rc == FZN_RPC_OK && i < count; i++) {
+			const fzn_rpc_inbox_entry_t *e = group ? &page[i].line : &plain[i];
+			if (memcmp(e->commitment, id, 16) == 0) {
+				found = 1;
+				out->line = *e;
+			} else if (!poll_said_keep(&said, e, id)) {
+				rc = fail(c, FZN_RPC_ERR_STORAGE_IO, "no room for the poll's votes");
+			}
+		}
+	}
+	free(page);
+	free(plain);
+	if (rc == FZN_RPC_OK && !found) rc = fail(c, FZN_RPC_ERR_NO_SUCH_MESSAGE, "no line of that conversation has that id");
+	if (rc == FZN_RPC_OK) rc = poll_counted(c, &said, out);
+	free(said.said);
+	if (rc != FZN_RPC_OK) fzn_rpc_poll_release(out);
+	return rc;
+}
+
+void fzn_rpc_poll_release(fzn_rpc_poll_t *p) {
+	free(p->voters);
+	memset(p, 0, sizeof *p);
 }
 
 int fzn_rpc_away_list(fzn_rpc_t *c, uint8_t (*keys)[24], size_t cap, size_t *count) {

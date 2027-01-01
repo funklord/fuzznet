@@ -459,6 +459,10 @@ static size_t node(void *ctx, const char *asked_line, char *reply, size_t cap)
 		                        : about_line == 9 ? "fzn:reply/00112233445566778899aabbccddeeff%20fzn:file/" UNREAD_FIELDS
 		                                            "/12%20../bill.pdf"
 		                        : about_line == 10 ? "fzn:file/" UNREAD_FIELDS "/12"
+		                        : about_line == 12 ? "fzn:poll/one%20Lunch%3f%0aPizza%0aSushi"
+		                        : about_line == 13 ? "fzn:vote/00112233445566778899aabbccddeeff%202"
+		                        : about_line == 14 ? "fzn:vote/00112233445566778899aabbccddeeff"
+		                        : about_line == 15 ? "fzn:poll-end/00112233445566778899aabbccddeeff"
 		                        : about_line == 11 ? "fzn:file/0303030303030303/12%20bill.pdf"
 		                                          : "fzn:react/00112233445566778899aabbccddeeff");
 	/* DAN'S MISSED CALL AT 23:30, his newest (sec 1270). */
@@ -587,6 +591,16 @@ int main(int argc, char **argv)
 	about_line = 5;
 	CHECK(v.refresh() && v.shown().value(1) == "  bob -- changed a line: at 9 then -- 23:50 (2 unread)",
 	      "an edit, a conversation's newest, was shown as its reference (sec 1783)");
+	/* A POLL AND WHAT IS SAID OF IT, sec 2272. */
+	{
+		static const char *const SAID[] = { "a poll: Lunch?", "voted in a poll", "took back a vote", "ended a poll" };
+
+		for (int i = 0; i < 4; i++) {
+			about_line = 12 + i;
+			CHECK(v.refresh() && v.shown().value(1) == QStringLiteral("  bob -- %1 -- 23:50 (2 unread)").arg(SAID[i]),
+			      qPrintable("of a poll, a conversation's newest, was said: " + v.shown().value(1)));
+		}
+	}
 	/* A FILE NOT TO BE HAD, sec 2089 (fuzzypickles, taking 4cd065f7): its
 	 * name holds U+202E, so its reference is refused (sec 2071) and came as
 	 * words -- shown as the raw `fzn:file/...`. Said so, in a reply too, and

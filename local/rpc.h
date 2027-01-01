@@ -3207,6 +3207,27 @@ typedef struct fzn_rpc_line_people {
 } fzn_rpc_line_people_t;
 int fzn_rpc_line_people(fzn_rpc_t *c, const char *who, size_t who_len, const uint8_t id[16], fzn_rpc_line_people_t *out);
 void fzn_rpc_line_people_release(fzn_rpc_line_people_t *p);
+/* A POLL AND ITS VOTES, sec 2272: the poll `line`, which fzn_message_poll_parse reads, how many
+ * chose each option, and each person whose vote stands, oldest first, with what they chose, a
+ * bit for each option. Out of the conversation's own lines, as every client counts them. An
+ * id that is no poll of that conversation's is NO_SUCH_MESSAGE. `*out` is released with
+ * fzn_rpc_poll_release. */
+typedef struct fzn_rpc_poll_voter {
+	char name[FZN_RPC_PEER_NAME_MAX + 1];
+	size_t name_len;
+	uint8_t self;
+	uint32_t choices;
+	uint64_t at; /* unix seconds, as they said it */
+} fzn_rpc_poll_voter_t;
+typedef struct fzn_rpc_poll {
+	fzn_rpc_inbox_entry_t line;
+	int ended;
+	size_t votes[12];
+	fzn_rpc_poll_voter_t *voters;
+	size_t voter_count;
+} fzn_rpc_poll_t;
+int fzn_rpc_poll(fzn_rpc_t *c, const char *who, size_t who_len, const uint8_t id[16], fzn_rpc_poll_t *out);
+void fzn_rpc_poll_release(fzn_rpc_poll_t *p);
 /* SOMEBODY A LINE MAY NAME, by this user's name for them: a member of the
  * group, `member` 1, this user among them with `self` 1; and this user's
  * contacts besides, `member` 0, for a line that names one no longer in it. A

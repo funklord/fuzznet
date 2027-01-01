@@ -19,6 +19,7 @@
 #include "later_lines.h"
 #include "later_when.h"
 #include "line_people.h"
+#include "poll_view.h"
 #include "line_words.h"
 #include "open_way.h"
 #include "conversation_export.h"
@@ -116,6 +117,8 @@ extern "C" {
 #define ROLE_FADE (Qt::UserRole + 60)
 /* Whether this user keeps the line, sec 2185. */
 #define ROLE_KEPT (Qt::UserRole + 61)
+/* Whether the line is a poll, sec 2272. */
+#define ROLE_POLL (Qt::UserRole + 62)
 #define ROLE_IN (Qt::UserRole + 2)
 /* A LINE'S PARTS FOR A BUBBLE, sec 1241: what it says -- with who said it,
  * for a group member's -- and when, with where this user's has got to. */
@@ -579,6 +582,15 @@ struct about_lines {
 		uint64_t at = 0;
 	};
 	QHash<QByteArray, edit> edits;
+	/* WHAT IS SAID OF EACH POLL, sec 2272, by the poll's id and in the lines' own order:
+	 * votes, and ends. */
+	struct poll_word {
+		QByteArray writer;
+		QString name;
+		uint32_t choices = 0;
+		bool end = false;
+	};
+	QHash<QByteArray, QVector<poll_word>> polls;
 	bool group = false;
 	/* THE LINES THIS USER KEEPS, sec 2185, by their ids. */
 	QSet<QByteArray> kept;
@@ -638,8 +650,11 @@ static QByteArray writer_of(const fzn_rpc_inbox_entry_t *l, bool group)
 static const about_lines::edit *edit_for(const fzn_rpc_inbox_entry_t *l, const about_lines &a)
 {
 	const auto e = a.edits.find(id_of(l) + writer_of(l, a.group));
+	fzn_message_poll_t poll;
 
-	if (e == a.edits.end() || l->state == FZN_RPC_LINE_UNSENT || e->at < l->stime
+	/* A POLL STANDS AS IT WAS ASKED: other words under the votes given would say of people
+	 * what they never answered (sec 2272). */
+	if (e == a.edits.end() || fzn_message_poll_parse(l->text, l->text_len, &poll) || l->state == FZN_RPC_LINE_UNSENT || e->at < l->stime
 	    || e->at - l->stime > FZN_MESSAGE_EDIT_WINDOW_MS / 1000u)
 		return nullptr;
 	return &*e;
@@ -683,6 +698,71 @@ static bool reaction_of(const fzn_rpc_inbox_entry_t *l, QByteArray *to, QByteArr
 	return true;
 }
 
+/* A VOTE OR A POLL'S END, kept under its poll: false for any other line. */
+static bool poll_word_of(const fzn_rpc_inbox_entry_t *l, about_lines *a)
+{
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	about_lines::poll_word w;
+
+	w.end = fzn_message_poll_end_parse(l->text, l->text_len, id);
+	if (!w.end && !fzn_message_vote_parse(l->text, l->text_len, id, &w.choices))
+		return false;
+	w.writer = writer_of(l, a->group);
+	w.name = l->outgoing ? QString() : fzn_poll_words(l->sender_name, l->sender_name_len);
+	a->polls[QByteArray((const char *)id, (int)sizeof id)] << w;
+	return true;
+}
+
+/* THE POLL `l` AS IT STANDS, by the one count every client makes: false for any other line. */
+static bool poll_as_it_stands(const fzn_rpc_inbox_entry_t *l, const about_lines &a, fzn_poll_shown *out)
+{
+	const QVector<about_lines::poll_word> said = a.polls.value(id_of(l));
+	QVector<fzn_message_poll_said_t> counted(said.size());
+	QHash<QByteArray, int> met;
+	fzn_message_poll_count_t count;
+	fzn_message_poll_t p;
+
+	if (l->state == FZN_RPC_LINE_UNSENT || !fzn_message_poll_parse(l->text, l->text_len, &p))
+		return false;
+	for (int i = 0; i < said.size(); i++) {
+		fzn_message_poll_said_t s;
+
+		memset(&s, 0, sizeof s);
+		if (!met.contains(said[i].writer))
+			met.insert(said[i].writer, met.size());
+		s.who = (size_t)met.value(said[i].writer);
+		s.choices = said[i].choices;
+		s.end = said[i].end;
+		s.asker = said[i].writer == writer_of(l, a.group);
+		counted[i] = s;
+	}
+	fzn_message_poll_tally(&p, counted.data(), (size_t)counted.size(), &count);
+	*out = fzn_poll_shown();
+	out->question = fzn_poll_words(p.question, p.question_len);
+	out->any = p.any != 0;
+	out->ended = count.ended != 0;
+	out->mine = l->outgoing && l->state != FZN_RPC_LINE_TAKEN_OUT;
+	out->people = (int)count.people;
+	for (size_t o = 0; o < p.options; o++) {
+		QStringList who;
+
+		for (int i = 0; i < said.size(); i++) {
+			if (!counted[i].stands || !(counted[i].choices >> o & 1u))
+				continue;
+			if (!said[i].name.isEmpty())
+				who << said[i].name;
+			else
+				who.prepend(QObject::tr("you"));
+		}
+		out->options << fzn_poll_words(p.option[o], p.option_len[o]);
+		out->who << who;
+	}
+	for (int i = 0; i < said.size(); i++)
+		if (counted[i].stands && said[i].writer == QByteArray("\001"))
+			out->chosen = counted[i].choices;
+	return true;
+}
+
 static void gather(const QVector<const fzn_rpc_inbox_entry_t *> &oldest_first, about_lines *a)
 {
 	for (const fzn_rpc_inbox_entry_t *l : oldest_first) {
@@ -705,6 +785,8 @@ static void gather(const QVector<const fzn_rpc_inbox_entry_t *> &oldest_first, a
 				a->reactions[to][who] = reaction;
 			continue;
 		}
+		if (poll_word_of(l, a))
+			continue;
 		a->words.insert(id_of(l), l->state == FZN_RPC_LINE_UNSENT ? QObject::tr("This line was taken back.")
 		                                                          : fzn_line_words(l->text, l->text_len, a->hidden));
 	}
@@ -723,10 +805,13 @@ static QString shown_words(const fzn_rpc_inbox_entry_t *l, const about_lines &a)
 	QString said;
 
 	const about_lines::edit *edited = edit_for(l, a);
+	fzn_poll_shown poll;
 
 	/* TAKEN BACK BY ITS SENDER, sec 1284: its text gone, said so. */
 	if (l->state == FZN_RPC_LINE_UNSENT)
 		said = QObject::tr("This line was taken back.");
+	else if (poll_as_it_stands(l, a, &poll))
+		said = poll.words();
 	else if (fzn_message_reply_parse(l->text, l->text_len, id, &at)) {
 		const QString to = a.words.value(QByteArray((const char *)id, (int)sizeof id)).simplified();
 		const QString body = edited ? fzn_line_words(edited->words.constData(), (size_t)edited->words.size(), a.hidden)
@@ -874,8 +959,8 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	m_older_again->setSingleShot(true);
 	connect(m_older_again, &QTimer::timeout, [this]() { older_again(); });
 	m_older = new QPushButton(tr("Older lines"), this);
-	m_send_file = new QPushButton(tr("Send a file"), this);
-	m_send_file->setAccessibleName(tr("Send a file"));
+	m_send_file = new QPushButton(tr("Attach"), this);
+	m_send_file->setAccessibleName(tr("Send a file or a poll"));
 	/* A REACTION TO THE CHOSEN LINE, sec 1282: a few, as LINE and Signal
 	 * offer, from a menu -- the notice holds one action, a reply. */
 	m_react = new QPushButton(tr("React"), this);
@@ -1041,6 +1126,22 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	});
 	col->insertWidget(3, m_line_people, 1);
 	/* WHAT WAITS FOR ITS TIME, sec 2186, where the lines end and it will stand. */
+	/* A POLL ANSWERED, AND ONE ASKED, sec 2272, in the lines' place as well. */
+	m_poll = new fzn_poll_votes(this);
+	m_poll_ask = new fzn_poll_ask(this);
+	m_poll->on_open([this](bool on) {
+		m_lines->setVisible(!on);
+		if (!on)
+			m_lines->setFocus();
+	});
+	m_poll_ask->on_open([this](bool on) {
+		m_lines->setVisible(!on);
+		if (!on)
+			m_lines->setFocus();
+	});
+	m_poll->on_vote([this](const QByteArray &id, uint32_t choices) { return vote(id, choices); });
+	m_poll->on_end([this](const QByteArray &id) { return end_poll(id); });
+	m_poll_ask->on_ask([this](const QByteArray &text) { return ask_poll(text); });
 	m_later = new fzn_later_lines(m_rpc, this, this);
 	m_later->on_open([this](bool on) {
 		m_lines->setVisible(!on);
@@ -1050,6 +1151,8 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	m_later->on_changed([this]() { (void)refresh(); });
 	m_later->on_words([this](const fzn_later_row &row) { change_later(row); });
 	col->insertWidget(4, m_later, 1);
+	col->insertWidget(5, m_poll, 1);
+	col->insertWidget(6, m_poll_ask, 1);
 	col->addWidget(m_later->strip());
 	/* THE LINE BEING WRITTEN LAST, sec 1253: on a phone the window ends at
 	 * the keyboard, so what is last sits right above it -- the notice and
@@ -1263,19 +1366,16 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 				return;
 			}
 	});
-	/* A PHOTO OR A FILE, where the host can take a photo (fuzzypickles'
-	 * Android walk, item 7): asked through the host's menu hook, as React's
+	/* A FILE, A POLL (sec 2272), and a photo where the host can take one
+	 * (fuzzypickles' Android walk, item 7): asked through the host's menu hook, as React's
 	 * menu is (sec 1515). */
 	connect(m_send_file, &QPushButton::clicked, [this]() {
 		/* LATER IS HERE where the row has no place for its own button. */
 		const bool offer_later = m_can_later && m_send_later->isHidden();
-		if (!m_take_photo && !offer_later) {
-			send_file(QString());
-			return;
-		}
 		QMenu menu;
 		QAction *photo = m_take_photo ? menu.addAction(tr("Take a photo")) : nullptr;
 		menu.addAction(tr("Choose a file"));
+		QAction *poll = menu.addAction(tr("Ask in a poll"));
 		QAction *when = offer_later ? menu.addAction(tr("Send later...")) : nullptr;
 		const QByteArray in = open_who();
 		QAction *chosen = fzn_menu_exec(&menu, m_send_file, m_send_file->mapToGlobal(QPoint(0, m_send_file->height())));
@@ -1285,6 +1385,8 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 			ask_when(m_send_file);
 		else if (chosen == photo)
 			(void)take_photo();
+		else if (chosen == poll)
+			write_poll();
 		else
 			send_file(QString());
 	});
@@ -1386,6 +1488,8 @@ bool fzn_conversation_view::open(const QString &contact)
 		m_bubbles->looked_for.clear();
 		m_find->close_it();
 		m_line_people->close_it();
+		m_poll->close_it();
+		m_poll_ask->close_it();
 		m_later->let_go();
 		m_older->setEnabled(false);
 		m_notice->clear();
@@ -1478,13 +1582,11 @@ void fzn_conversation_view::look_unread()
 	m_held->seen = false;
 }
 
-/* A LINE THAT IS ONE TO READ: come in, and not a reaction or an edit, which
- * the node does not count either (sec 1787). */
+/* A LINE THAT IS ONE TO READ: come in, and not one shown on another, a reaction, an
+ * edit or a vote, which the node does not count either (sec 1787). */
 static bool to_read(const fzn_rpc_inbox_entry_t *l)
 {
-	QByteArray to, what;
-
-	return !l->outgoing && !reaction_of(l, &to, &what) && !edit_of(l, &to, &what);
+	return !l->outgoing && !fzn_message_folded(l->text, l->text_len);
 }
 
 /* THE FIRST UNREAD AMONG WHAT IS HELD, sec 2154, once per draw: of a count,
@@ -1871,6 +1973,8 @@ QListWidgetItem *fzn_conversation_view::line_item(const fzn_rpc_group_line_t &h,
 	item->setData(ROLE_REACTIONS, !about.reactions.value(id_of(l)).isEmpty());
 	item->setData(ROLE_FILE, file_of(l->text, l->text_len));
 	item->setData(ROLE_RAW, raw_of(l, about));
+	fzn_message_poll_t poll;
+	item->setData(ROLE_POLL, l->state != FZN_RPC_LINE_UNSENT && fzn_message_poll_parse(l->text, l->text_len, &poll) != 0);
 	item->setData(ROLE_STICKER, sticker_of(l->text, l->text_len));
 	uint32_t fade = 0;
 	item->setData(ROLE_FADE, !l->outgoing && fzn_message_fade_parse(l->text, l->text_len, &fade) ? QVariant(fade + 1u)
@@ -1904,7 +2008,6 @@ bool fzn_conversation_view::draw_held(bool mark, uint32_t now)
 	const bool group = m_contact.startsWith(QLatin1Char('@'));
 	const fzn_rpc_inbox_entry_t *newest_in = nullptr;
 	about_lines about;
-	QByteArray to, reaction;
 
 	about.hidden = m_hidden_file_words;
 	about.kept = m_lines_kept;
@@ -1918,12 +2021,13 @@ bool fzn_conversation_view::draw_held(bool mark, uint32_t now)
 	for (int i = m_held->lines.size(); i-- > 0;) {
 		const fzn_rpc_inbox_entry_t *l = &m_held->lines[i].line;
 
-		/* A REACTION IS SHOWN ON ITS LINE, never as one (sec 1282), and an
-		 * edit in it (sec 1783). */
-		if (reaction_of(l, &to, &reaction) || edit_of(l, &to, &reaction))
+		/* A REACTION IS SHOWN ON ITS LINE, never as one (sec 1282), an edit in it
+		 * (sec 1783) and a vote in its poll (sec 2272). */
+		if (fzn_message_folded(l->text, l->text_len))
 			continue;
 		m_lines->addItem(line_item(m_held->lines[i], about, now));
 	}
+	read_poll(about);
 	/* THE CALLS AMONG THE LINES, a group's too (sec 1984); past the oldest
 	 * shown only where every line is. */
 	merge_calls(m_held->more, now);
@@ -3336,7 +3440,7 @@ bool fzn_conversation_view::may_edit(const QListWidgetItem *item) const
 	const qulonglong now = m_now ? m_now : (qulonglong)time(NULL);
 
 	if (!item || item->data(ROLE_ID).toByteArray().size() != (int)FZN_MESSAGE_ID_LEN || item->data(ROLE_IN).toBool()
-	    || item->data(ROLE_UNSENT).toBool() || item->data(ROLE_TAKEN_OUT).toBool()
+	    || item->data(ROLE_UNSENT).toBool() || item->data(ROLE_TAKEN_OUT).toBool() || item->data(ROLE_POLL).toBool()
 	    || !item->data(ROLE_FILE).toByteArray().isEmpty()
 	    || !item->data(ROLE_STICKER).toByteArray().isEmpty() || item->data(ROLE_RAW).toByteArray().isEmpty())
 		return false;
@@ -3590,6 +3694,12 @@ void fzn_conversation_view::offer_for(QListWidgetItem *item)
 	}
 	/* ANY OTHER LINE CAN BE ANSWERED, sec 1282; a past call cannot. */
 	const QByteArray id = item ? item->data(ROLE_ID).toByteArray() : QByteArray();
+	/* A POLL IS FOR ANSWERING, whoever asked it; what else it offers is in its menu. */
+	if (item && item->data(ROLE_POLL).toBool() && id.size() == (int)FZN_MESSAGE_ID_LEN) {
+		m_notice->offer(tr("A poll: choose an answer, or see who chose what."), tr("Open the poll"),
+		                [this, id]() { (void)open_poll(id); });
+		return;
+	}
 	/* THIS USER'S OWN LINE, under an hour old, taken back instead, sec
 	 * 1284 -- offered only where this user has unsend on. */
 	if (may_unsend(item)) {
@@ -3660,6 +3770,8 @@ QStringList fzn_conversation_view::line_actions(int row)
 	/* A FILE, A STICKER, ANY LINE BUT A CALL can be answered and reacted
 	 * to -- the chosen line's single offer left a file or a sticker with
 	 * no reply, and an own line with Unsend in its place. */
+	if (item->data(ROLE_POLL).toBool() && id.size() == (int)FZN_MESSAGE_ID_LEN)
+		out << tr("Vote, or see the votes");
 	if (id.size() == (int)FZN_MESSAGE_ID_LEN && !item->data(ROLE_UNSENT).toBool()) {
 		out << tr("Reply");
 		for (const QString &r : reactions())
@@ -3708,6 +3820,15 @@ QString fzn_conversation_view::line_words(int row) const
 {
 	const QListWidgetItem *item = row >= 0 ? m_lines->item(row) : nullptr;
 
+	/* A POLL'S ARE its question and its answers, without the head they are sent under. */
+	if (item && item->data(ROLE_POLL).toBool()) {
+		const QByteArray raw = item->data(ROLE_RAW).toByteArray();
+		fzn_message_poll_t poll;
+
+		return fzn_message_poll_parse(raw.constData(), (size_t)raw.size(), &poll)
+		               ? QString::fromUtf8(raw.mid((int)(poll.question - raw.constData())))
+		               : QString();
+	}
 	/* A FILE AND A STICKER have a reference and no words of their own. */
 	return !item || !item->data(ROLE_FILE).toByteArray().isEmpty() || !item->data(ROLE_STICKER).toByteArray().isEmpty()
 	               ? QString()
@@ -3828,6 +3949,8 @@ bool fzn_conversation_view::line_act(int row, const QString &action)
 		reply_to(id);
 		return true;
 	}
+	if (action == tr("Vote, or see the votes"))
+		return open_poll(id);
 	if (action == tr("Take back your reaction"))
 		return react(id, QString());
 	if (action == tr("Unsend"))
@@ -4321,13 +4444,96 @@ void fzn_conversation_view::find_open()
 		m_notice->say(tr("This conversation cannot be searched now: %1").arg(failed_words(m_rpc)));
 		return;
 	}
-	m_line_people->close_it();
+	close_pages();
 	m_find_open->hide();
 	m_find->open(key);
 }
 
 /* How far back a search hit is looked for: 256 pages of 200 lines. */
 #define FZN_SHOW_LINE_PAGES 256u
+
+/* THE LINES' PLACE IS ONE: whatever page stands there gives way to the next. */
+void fzn_conversation_view::close_pages()
+{
+	if (m_find->opened())
+		m_find->close_it();
+	m_line_people->close_it();
+	m_poll->close_it();
+	m_poll_ask->close_it();
+}
+
+/* THE POLL THAT IS OPEN, as it stands by what is held: closed where its line is gone. */
+void fzn_conversation_view::read_poll(const about_lines &about)
+{
+	fzn_poll_shown p;
+
+	if (!m_poll->opened())
+		return;
+	for (const fzn_rpc_group_line_t &h : m_held->lines)
+		if (id_of(&h.line) == m_poll->id() && poll_as_it_stands(&h.line, about, &p)) {
+			m_poll->read(p);
+			return;
+		}
+	m_poll->close_it();
+}
+
+bool fzn_conversation_view::open_poll(const QByteArray &id)
+{
+	about_lines about;
+	fzn_poll_shown p;
+
+	gather_held(m_held->lines, m_contact.startsWith(QLatin1Char('@')), &about);
+	for (const fzn_rpc_group_line_t &h : m_held->lines)
+		if (id_of(&h.line) == id && poll_as_it_stands(&h.line, about, &p)) {
+			close_pages();
+			m_poll->open(id, p);
+			return true;
+		}
+	return false;
+}
+
+/* A VOTE AND AN END GO AT ONCE: a time chosen for the next line is not for them. */
+bool fzn_conversation_view::vote(const QByteArray &id, uint32_t choices)
+{
+	char text[FZN_MESSAGE_TEXT_MAX + 1u];
+	size_t n;
+
+	if (id.size() != (int)FZN_MESSAGE_ID_LEN
+	    || !(n = fzn_message_vote_write((const uint8_t *)id.constData(), choices, text, sizeof text)) || !same_person()
+	    || !send_line(QByteArray(text, (int)n)))
+		return false;
+	refresh();
+	return true;
+}
+
+bool fzn_conversation_view::end_poll(const QByteArray &id)
+{
+	char text[FZN_MESSAGE_TEXT_MAX + 1u];
+	size_t n;
+
+	if (id.size() != (int)FZN_MESSAGE_ID_LEN
+	    || !(n = fzn_message_poll_end_write((const uint8_t *)id.constData(), text, sizeof text)) || !same_person()
+	    || !send_line(QByteArray(text, (int)n)))
+		return false;
+	refresh();
+	return true;
+}
+
+bool fzn_conversation_view::ask_poll(const QByteArray &text)
+{
+	if (!same_person() || !send_line(text))
+		return false;
+	refresh();
+	return true;
+}
+
+void fzn_conversation_view::write_poll()
+{
+	if (m_contact.isEmpty())
+		return;
+	close_pages();
+	m_poll_ask->open();
+}
 
 /* WHO HAS READ A LINE AND WHO REACTED, sec 2157, in the lines' place. */
 bool fzn_conversation_view::show_people(int row, const QByteArray &id)
@@ -4342,8 +4548,7 @@ bool fzn_conversation_view::show_people(int row, const QByteArray &id)
 		m_notice->say(failed_words(m_rpc));
 		return false;
 	}
-	if (m_find->opened())
-		m_find->close_it();
+	close_pages();
 	m_people_of = id;
 	m_line_people->open(words.size() > 80 ? words.left(80) + QStringLiteral("...") : words, p,
 	                    [now](uint64_t at) { return when_words(now, at); });
@@ -4356,6 +4561,8 @@ bool fzn_conversation_view::show_line(const QByteArray &id, const QString &looke
 	if (m_contact.isEmpty() || id.isEmpty())
 		return false;
 	m_line_people->close_it();
+	m_poll->close_it();
+	m_poll_ask->close_it();
 	m_bubbles->found = id;
 	m_bubbles->looked_for = looked_for;
 	m_lines->viewport()->update();
@@ -4406,7 +4613,6 @@ bool fzn_conversation_view::show_older()
 	m_held->place = place;
 	m_held->more = more != 0;
 	about_lines about;
-	QByteArray to, reaction;
 	uint8_t quoted[FZN_MESSAGE_ID_LEN];
 	size_t at = 0;
 
@@ -4444,7 +4650,7 @@ bool fzn_conversation_view::show_older()
 	for (int i = m_held->lines.size(); i-- > had;) {
 		const fzn_rpc_inbox_entry_t *l = &m_held->lines[i].line;
 
-		if (reaction_of(l, &to, &reaction) || edit_of(l, &to, &reaction))
+		if (fzn_message_folded(l->text, l->text_len))
 			continue;
 		m_lines->insertItem(row++, line_item(m_held->lines[i], about, now));
 	}
@@ -6100,6 +6306,8 @@ void fzn_conversation_view::apply_touch()
 		w->setMinimumHeight(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	m_find->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	m_line_people->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
+	m_poll->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
+	m_poll_ask->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	m_later->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	m_later_when->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	m_named->setMinimumHeight(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
@@ -6108,7 +6316,6 @@ void fzn_conversation_view::apply_touch()
 	 * the phone's keyboard after every message. Tab still reaches it. */
 	m_send->setFocusPolicy(finger ? Qt::TabFocus : Qt::StrongFocus);
 	m_notice->set_touch(finger);
-	m_send_file->setText(m_bubbles->narrow ? tr("File") : tr("Send a file"));
 	/* BY HEIGHT TOO, sec 1762: held sideways there is width for one row, and
 	 * none to spare above it. Upright with its keyboard up a phone is low as
 	 * well, and that is when stickers are suggested. */
@@ -6145,7 +6352,7 @@ void fzn_conversation_view::lay_write(bool narrow)
 	buttons << m_send;
 	m_record->setVisible(records);
 	m_send_later->setVisible(later);
-	m_send_file->setAccessibleName(m_can_later && !later ? tr("Send a file, or send later") : tr("Send a file"));
+	m_send_file->setAccessibleName(m_can_later && !later ? tr("Send a file or a poll, or send later") : tr("Send a file or a poll"));
 	m_write->removeWidget(m_record);
 	m_write->removeWidget(m_send_later);
 	const int n = (int)buttons.size();

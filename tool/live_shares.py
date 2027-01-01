@@ -165,6 +165,9 @@ def main(argv):
 						raise failed("d: list message answered %r" % reply)
 					return fields[4].split(",")[4]
 
+				# S OFF: it told R what it held within the same second once, and the
+				# line was delivered, which is no hand-off to give up on.
+				s.stop()
 				r = daemon(run, "r4", dirs["r"], socks["r"])
 				try:
 					r.wait_for(ROUND_END_RE, "R's round", within=WAIT)
