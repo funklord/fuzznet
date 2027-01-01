@@ -21,6 +21,7 @@
 #include "line_people.h"
 #include "poll_view.h"
 #include "line_styles.h"
+#include "several_lines.h"
 #include "line_words.h"
 #include "open_way.h"
 #include "conversation_export.h"
@@ -156,6 +157,8 @@ extern "C" {
  * in. Invalid for what is no words of somebody's -- a call, a file's name, a sticker. */
 #define ROLE_ROW_WORDS (Qt::UserRole + 48)
 #define ROLE_BODY_WORDS (Qt::UserRole + 49)
+/* HOW MUCH OF A ROW is when, who and what, before where it has got to. */
+#define ROLE_ROW_SAYS (Qt::UserRole + 50)
 
 /* A PICTURE'S SIZE AS DRAWN, sec 1767, in the view's own pixels. */
 #define ROLE_PICTURE (Qt::UserRole + 43)
@@ -276,6 +279,21 @@ public:
 		p->setPen(colours.small);
 		p->drawText(at, Qt::AlignRight | Qt::AlignBottom, index.data(ROLE_META).toString());
 		p->restore();
+		/* ITS BOX, sec 2274, in the quarter beside the bubble that is always free. */
+		const QVariant ticked = index.data(Qt::CheckStateRole);
+		if (ticked.isValid()) {
+			QStyleOptionViewItem box = option;
+			const QStyle *style = box.widget ? box.widget->style() : QApplication::style();
+			const QSize is(style->pixelMetric(QStyle::PM_IndicatorWidth, nullptr, box.widget),
+			               style->pixelMetric(QStyle::PM_IndicatorHeight, nullptr, box.widget));
+
+			box.rect = QRect(QPoint(in ? across_now(option) - 2 * PAD - is.width() : option.rect.left() + 2 * PAD,
+			                        b.center().y() - is.height() / 2),
+			                 is);
+			box.state &= ~(QStyle::State_On | QStyle::State_Off | QStyle::State_HasFocus);
+			box.state |= ticked.toInt() == Qt::Checked ? QStyle::State_On : QStyle::State_Off;
+			style->drawPrimitive(QStyle::PE_IndicatorItemViewItemCheck, &box, p, box.widget);
+		}
 	}
 
 	QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override
@@ -655,11 +673,11 @@ struct fzn_conversation_view::held {
 	int unread_n = 0, counted = 0;
 	bool go = false, seen = false;
 	/* THE OLDER PAGES ASKED AGAIN, sec 2158, a page a turn of the event loop,
-	 * and what was held as the last of them came; `let_go` the line this view
+	 * and what was held as the last of them came; `let_go` the lines this view
 	 * itself let go. */
 	QVector<fzn_rpc_group_line_t> again, was;
 	fzn_rpc_lines_place_t again_place;
-	QByteArray let_go;
+	QSet<QByteArray> let_go;
 	held()
 	{
 		memset(&place, 0, sizeof place);
@@ -1269,6 +1287,16 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	}
 	m_later_row->hide();
 	col->addWidget(m_later_row);
+	m_several = new fzn_several_bar(this);
+	m_several->copy = [this]() {
+		QApplication::clipboard()->setText(several_words());
+		choose_no_more();
+		m_notice->say(tr("Copied."));
+	};
+	m_several->forward = [this]() { ask_forward_several(); };
+	m_several->let_go = [this]() { ask_delete_several(); };
+	m_several->done = [this]() { choose_no_more(); };
+	col->addWidget(m_several);
 	m_send_later = new QPushButton(tr("Later"), this);
 	m_send_later->setAccessibleName(tr("Choose when it is to be sent"));
 	m_send_later->setToolTip(tr("Send it later"));
@@ -1314,7 +1342,7 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	m_text->on_other([this](const QMimeData *what) { return offer_dropped(what); });
 	connect(m_lines, &QListWidget::currentRowChanged, [this](int r) {
 		/* CHOSEN WHEN LET GO, not as pressed (sec 2015): press_ended. */
-		if (!m_pressing)
+		if (!m_pressing && !m_several->choosing())
 			select_line(r);
 	});
 	qtkit_choose_by_screen_reader(m_lines, nullptr);
@@ -1325,6 +1353,10 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 		        if (m_lines->row(item) == m_tapped_row
 		            && QDateTime::currentMSecsSinceEpoch() - m_tapped_at <= QApplication::doubleClickInterval())
 			        return;
+		        if (m_several->choosing()) {
+			        (void)tick(m_lines->row(item));
+			        return;
+		        }
 		        if (!show_picture(m_lines->row(item)) && !play_voice(m_lines->row(item)) && !play_line(m_lines->row(item)))
 			        (void)open_line(m_lines->row(item));
 	        });
@@ -1335,6 +1367,12 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 		const int row = m_lines->row(item);
 		if (m_tapped_over) {
 			m_tapped_over = false;
+			return;
+		}
+		if (m_several->choosing()) {
+			(void)tick(row);
+			m_tapped_row = row;
+			m_tapped_at = QDateTime::currentMSecsSinceEpoch();
 			return;
 		}
 		/* AND WHAT THE HOST PLAYS, sec 2015: a voice message this view
@@ -1506,6 +1544,7 @@ bool fzn_conversation_view::open(const QString &contact)
 	/* WHAT WAS TYPED STAYS WITH WHOM IT WAS TYPED TO, sec 1760: left in the
 	 * line, it was one Return from going to somebody else. */
 	if (other) {
+		choose_no_more();
 		/* AN EDIT ENDS WITH ITS CONVERSATION (sec 2015), as Cancel ends it:
 		 * its words were kept as the draft of the one left, and the edit's
 		 * end, after the next one's draft was put in, cleared that. */
@@ -2035,6 +2074,7 @@ QListWidgetItem *fzn_conversation_view::line_item(const fzn_rpc_group_line_t &h,
 	item->setData(ROLE_IN, !l->outgoing);
 	item->setData(ROLE_BODY, l->outgoing || !about.group ? said : QStringLiteral("%1\n%2").arg(writer, said));
 	item->setData(ROLE_META, when_words(now, l->stime) + state);
+	item->setData(ROLE_ROW_SAYS, (int)(item->text().size() - state.size()));
 	if (item->data(ROLE_FILE).toByteArray().isEmpty() && item->data(ROLE_STICKER).toByteArray().isEmpty()) {
 		item->setData(ROLE_ROW_WORDS, (int)(item->text().size() - state.size() - said.size()));
 		item->setData(ROLE_BODY_WORDS, (int)(item->data(ROLE_BODY).toString().size() - said.size()));
@@ -2185,6 +2225,7 @@ bool fzn_conversation_view::refresh()
 		if (m_notice->offering() && !working())
 			m_notice->clear();
 	}
+	show_ticks();
 	return r;
 }
 
@@ -2879,7 +2920,7 @@ bool fzn_conversation_view::fill_lines()
 	}
 	if (joined >= 0) {
 		for (const fzn_rpc_group_line_t &h : m_held->lines.mid(joined + 1))
-			if (m_held->let_go.isEmpty() || id_of(&h.line) != m_held->let_go)
+			if (!m_held->let_go.contains(id_of(&h.line)))
 				page << h;
 		m_held->lines = page;
 	} else {
@@ -3570,7 +3611,7 @@ bool fzn_conversation_view::delete_for_me(const QByteArray &id, bool came)
 		m_notice->say(failed_words(m_rpc));
 		return false;
 	}
-	m_held->let_go = id;
+	m_held->let_go.insert(id);
 	refresh();
 	m_notice->say_briefly(tr("Deleted for you. Your other devices follow as they are heard from."));
 	return true;
@@ -3868,7 +3909,7 @@ QStringList fzn_conversation_view::line_actions(int row)
 		out << (item->data(ROLE_KEPT).toBool() ? tr("Keep no more") : tr("Keep"));
 	/* ANY LINE, whoever sent it and however old, sec 2158; not a past call. */
 	if (id.size() == (int)FZN_MESSAGE_ID_LEN)
-		out << tr("Delete for me");
+		out << tr("Delete for me") << tr("Choose several");
 	return out;
 }
 
@@ -3984,6 +4025,192 @@ int fzn_conversation_view::row_still(const QString &key, const QString &conversa
 	return -1;
 }
 
+void fzn_conversation_view::choose_several(int row)
+{
+	if (!m_several->choosing()) {
+		select_line(-1);
+		m_ticked.clear();
+		m_several->choose(true);
+	}
+	if (!tick(row))
+		show_ticks();
+}
+
+void fzn_conversation_view::choose_no_more()
+{
+	if (!m_several->choosing())
+		return;
+	m_ticked.clear();
+	m_several->choose(false);
+	show_ticks();
+}
+
+bool fzn_conversation_view::tick(int row)
+{
+	const QListWidgetItem *item = row >= 0 ? m_lines->item(row) : nullptr;
+
+	if (!item || !m_several->choosing() || item->data(ROLE_ID).toByteArray().size() != (int)FZN_MESSAGE_ID_LEN)
+		return false;
+	const QString key = choice_key(item);
+	if (!m_ticked.remove(key))
+		m_ticked.insert(key);
+	show_ticks();
+	return true;
+}
+
+QList<int> fzn_conversation_view::ticked() const
+{
+	QList<int> out;
+
+	for (int i = 0; !m_ticked.isEmpty() && i < m_lines->count(); i++)
+		if (m_ticked.contains(choice_key(m_lines->item(i))))
+			out << i;
+	return out;
+}
+
+/* THE BOXES AS WHAT IS CHOSEN HAS THEM, a screen reader's too, after each thing that draws
+ * the lines again; a line that went is chosen no more. */
+void fzn_conversation_view::show_ticks()
+{
+	const bool choosing = m_several->choosing();
+	QSet<QString> still;
+	int sendable = 0;
+
+	for (int i = 0; i < m_lines->count(); i++) {
+		QListWidgetItem *item = m_lines->item(i);
+		const QString key = choosing ? choice_key(item) : QString();
+		const bool on = choosing && m_ticked.contains(key);
+		const QVariant box = choosing && item->data(ROLE_ID).toByteArray().size() == (int)FZN_MESSAGE_ID_LEN
+		                             ? QVariant(on ? Qt::Checked : Qt::Unchecked)
+		                             : QVariant();
+
+		if (on) {
+			still.insert(key);
+			sendable += !item->data(ROLE_RAW).toByteArray().isEmpty();
+		}
+		if (item->data(Qt::CheckStateRole) == box)
+			continue;
+		/* TICKED BY THE LINE, so not by its box as well, which would undo it. */
+		item->setFlags(item->flags() & ~Qt::ItemIsUserCheckable);
+		item->setData(Qt::CheckStateRole, box);
+	}
+	m_ticked = still;
+	m_several->tell((int)still.size(), sendable);
+}
+
+QString fzn_conversation_view::several_words() const
+{
+	QStringList out;
+
+	for (const int row : ticked()) {
+		const QListWidgetItem *item = m_lines->item(row);
+		const QVariant from = item->data(ROLE_ROW_WORDS);
+		const QString words = line_words(row);
+
+		out << (from.isValid() && !words.isEmpty() ? item->text().left(from.toInt()) + words
+		                                           : item->text().left(item->data(ROLE_ROW_SAYS).toInt()));
+	}
+	return out.join(QLatin1Char('\n'));
+}
+
+void fzn_conversation_view::ask_forward_several()
+{
+	QMenu menu;
+	QHash<QString, QByteArray> keys;
+	const QByteArray in = open_who();
+	QPushButton *by = m_several->forward_button();
+
+	for (const QString &to : forward_to(&keys))
+		menu.addAction(fzn_conversation_name(to).replace(QLatin1Char('&'), QStringLiteral("&&")))->setData(to);
+	if (menu.isEmpty()) {
+		m_notice->say(tr("There is nobody else to send it to."));
+		return;
+	}
+	const QAction *chosen = fzn_menu_exec(&menu, by, by->mapToGlobal(QPoint(0, by->height())));
+	if (chosen && in == open_who())
+		(void)forward_several(chosen->data().toString(), keys.value(chosen->data().toString()));
+}
+
+/* EACH IN ITS TURN, the oldest first. What could not go stays ticked, and why is said, so that
+ * it is sent again without the rest. */
+bool fzn_conversation_view::forward_several(const QString &conversation, const QByteArray &key)
+{
+	QStringList each;
+	QString refused;
+	int sent = 0;
+
+	for (const int row : ticked())
+		each << choice_key(m_lines->item(row));
+	for (const QString &one : each) {
+		if (sent)
+			QThread::msleep(2); /* in their order, as send_words has it */
+		if (forward(row_still(one, m_contact), conversation, key)) {
+			sent++;
+			m_ticked.remove(one);
+		} else if (refused.isEmpty()) {
+			refused = m_notice->text();
+		}
+	}
+	if (each.isEmpty())
+		return false;
+	if (sent == (int)each.size()) {
+		choose_no_more();
+		m_notice->say_briefly(tr("%n line(s) sent on to %1.", nullptr, sent).arg(fzn_conversation_name(conversation)));
+		return true;
+	}
+	show_ticks();
+	m_notice->say(tr("%1 of %2 sent on. Those still ticked were not: %3").arg(sent).arg(each.size()).arg(refused));
+	return false;
+}
+
+void fzn_conversation_view::ask_delete_several()
+{
+	const QByteArray in = open_who();
+	const int n = (int)ticked().size();
+
+	if (!n)
+		return;
+	m_notice->offer(m_contact.startsWith(QLatin1Char('@'))
+	                        ? tr("Delete %n line(s) on all your devices? The rest of the group keep theirs.", nullptr, n)
+	                        : tr("Delete %n line(s) on all your devices? %1 keeps theirs.", nullptr, n)
+	                                  .arg(fzn_conversation_name(m_contact)),
+	                tr("Delete"), [this, in, n]() {
+		                /* AS MANY AS WERE ASKED ABOUT, or asked again. */
+		                if (in == open_who() && n == (int)ticked().size())
+			                (void)delete_several();
+	                });
+}
+
+bool fzn_conversation_view::delete_several()
+{
+	const QByteArray who = open_who();
+	QString refused;
+	int gone = 0;
+
+	for (const int row : ticked()) {
+		const QListWidgetItem *item = m_lines->item(row);
+		const QByteArray id = item->data(ROLE_ID).toByteArray();
+
+		if (fzn_rpc_message_let_go(&m_rpc->c, who.constData(), (size_t)who.size(), item->data(ROLE_IN).toBool() ? 0 : 1,
+		                           (const uint8_t *)id.constData())
+		    != FZN_RPC_OK) {
+			refused = failed_words(m_rpc);
+			break;
+		}
+		m_held->let_go.insert(id);
+		m_ticked.remove(choice_key(item));
+		gone++;
+	}
+	if (refused.isEmpty())
+		choose_no_more();
+	refresh();
+	if (!refused.isEmpty())
+		m_notice->say(refused);
+	else
+		m_notice->say_briefly(tr("%n line(s) deleted for you. Your other devices follow as they are heard from.", nullptr, gone));
+	return refused.isEmpty() && gone;
+}
+
 bool fzn_conversation_view::line_act(int row, const QString &action)
 {
 	QListWidgetItem *item = row >= 0 ? m_lines->item(row) : nullptr;
@@ -4028,6 +4255,10 @@ bool fzn_conversation_view::line_act(int row, const QString &action)
 			                if (in == open_who())
 				                (void)delete_for_me(id, came);
 		                });
+		return true;
+	}
+	if (action == tr("Choose several")) {
+		choose_several(row);
 		return true;
 	}
 	if (action == tr("Edit"))
@@ -4697,7 +4928,7 @@ bool fzn_conversation_view::show_older()
 			continue;
 		QListWidgetItem *again = line_item(m_held->lines[*one], about, now);
 		item->setText(again->text());
-		for (const int role : { ROLE_BODY, ROLE_ROW_WORDS, ROLE_BODY_WORDS })
+		for (const int role : { ROLE_BODY, ROLE_ROW_WORDS, ROLE_BODY_WORDS, ROLE_ROW_SAYS })
 			item->setData(role, again->data(role));
 		delete again;
 	}
@@ -4720,6 +4951,7 @@ bool fzn_conversation_view::show_older()
 		m_lines->scrollToItem(top, QAbstractItemView::PositionAtTop);
 	draw_stickers();
 	draw_pictures();
+	show_ticks();
 	return true;
 }
 
@@ -5198,7 +5430,7 @@ bool fzn_conversation_view::open_line_menu(const QPoint &at)
 {
 	const int row = m_lines->row(m_lines->itemAt(at));
 	const QStringList actions = line_actions(row);
-	if (actions.isEmpty())
+	if (actions.isEmpty() || m_several->choosing())
 		return false;
 	QMenu menu, *react = nullptr;
 	/* THE REACTIONS UNDER ONE ENTRY, each by itself there: seven rows of the menu
@@ -5483,7 +5715,8 @@ void fzn_conversation_view::press_ended(const QPoint &at)
 	if (m_tapped_over)
 		m_press_dragged = true;
 	if (!m_press_dragged && (at - m_hold_at).manhattanLength() <= QApplication::startDragDistance()) {
-		select_line(m_lines->currentRow());
+		if (!m_several->choosing())
+			select_line(m_lines->currentRow());
 		return;
 	}
 	int chosen = -1;
@@ -6364,6 +6597,8 @@ void fzn_conversation_view::apply_touch()
 	m_find->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	m_line_people->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	m_poll->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
+	for (QPushButton *b : m_several->buttons())
+		b->setMinimumHeight(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	m_poll_ask->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	m_later->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	m_later_when->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);

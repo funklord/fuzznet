@@ -23,6 +23,7 @@
 #include "../poll_view.h"
 #include "../found_words.h"
 #include "../line_styles.h"
+#include "../several_lines.h"
 #include "../day_words.h"
 #include "../allow_way.h"
 #include "../open_way.h"
@@ -554,8 +555,14 @@ static size_t people_answer(char *reply, size_t cap)
 	return n + (size_t)snprintf(reply + n, cap - n, "\n");
 }
 
+/* EACH LINE SENT OR DELETED, in order, while several are (sec 2274). */
+static QStringList asked_of_lines;
+static bool ask_lines;
+
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
+	if (ask_lines && (!strncmp(line, "add message ", 12) || !strncmp(line, "remove message ", 15)))
+		asked_of_lines << QString::fromUtf8(line);
 	if (!strcmp(line, "list contact 0") && people_silent)
 		return 0;
 	if (!strcmp(line, "list contact 0") && !people.isEmpty())
@@ -2785,7 +2792,7 @@ int main(int argc, char **argv)
 		 * offers nothing. */
 		CHECK(e.can_unsend_row(1) && !e.can_unsend_row(0) && e.line_actions(1).contains("Unsend")
 		              && e.line_actions(1).contains("Reply")
-		              && !e.line_actions(1).contains("Take back your reaction") && e.line_actions(0) == QStringList({ "Delete for me" }),
+		              && !e.line_actions(1).contains("Take back your reaction") && e.line_actions(0) == QStringList({ "Delete for me", "Choose several" }),
 		      "a line's menu did not hold all it allows, or offered what it does not allow");
 		e.select_line(0);
 		CHECK(e.offered() != "Unsend" && e.offered() != "Reply", "a line taken back offered something");
@@ -5104,6 +5111,108 @@ int main(int argc, char **argv)
 		n.set_text("");
 		n.hide();
 		crew_on = crew_asked = 0;
+	}
+	/* SEVERAL LINES CHOSEN, sec 2274: ticked, copied, sent on in their order, deleted. */
+	{
+		fzn_conversation_view n(node, nullptr);
+		auto *shown = n.findChild<QListWidget *>();
+		fzn_several_bar *bar = n.several();
+		const auto box = [shown](int row) { return shown->item(row)->data(Qt::CheckStateRole); };
+		const auto press = [bar](const char *words) {
+			for (QPushButton *b : bar->buttons())
+				if (b->text() == words)
+					b->click();
+		};
+
+		n.set_now(NOW);
+		n.resize(320, 460);
+		n.show();
+		crew_on = 9;
+		CHECK(n.open("@crew") && !bar->choosing() && !box(0).isValid(), "lines had boxes with nobody choosing");
+		CHECK(n.line_act(0, "Choose several") && bar->choosing() && n.ticked() == QList<int>({ 0 }) && box(0) == Qt::Checked
+		              && box(1) == Qt::Unchecked && bar->said() == "1 line(s) chosen",
+		      qPrintable("choosing several began with " + bar->said()));
+		QApplication::processEvents();
+		/* ONE OPENED ALL THE SAME waits for a press, so it is closed. */
+		QTimer::singleShot(0, [] {
+			if (QWidget *menu = QApplication::activePopupWidget())
+				menu->close();
+		});
+		CHECK(!n.open_line_menu(shown->visualItemRect(shown->item(0)).center()), "a line's menu opened while several were chosen");
+		Q_EMIT shown->itemClicked(shown->item(1));
+		CHECK(n.ticked() == QList<int>({ 0, 1 }) && bar->said() == "2 line(s) chosen" && n.reply_bar().isEmpty(), "a tap did not tick a line");
+		for (const bool phone : { true, false }) {
+			n.set_touch(phone);
+			n.resize(phone ? 320 : 700, 460);
+			QApplication::processEvents();
+			for (int row = 0; row < 2; row++) {
+				shown->scrollToItem(shown->item(row));
+				QApplication::processEvents();
+				const QRect at = shown->visualItemRect(shown->item(row));
+				const QImage with = shown->viewport()->grab(at).toImage();
+
+				CHECK(n.tick(row) && box(row) == Qt::Unchecked, "a tap did not untick a line");
+				QApplication::processEvents();
+				CHECK(with != shown->viewport()->grab(at).toImage(), "a ticked line is drawn as one that is not");
+				CHECK(n.tick(row) && n.ticked().size() == 2, "fixture: ticked again");
+			}
+			if (phone && qEnvironmentVariableIsSet("FZN_SHOT_DIR"))
+				(void)n.grab().save(qEnvironmentVariable("FZN_SHOT_DIR") + "/conversation_view_several_phone-320.png");
+			else if (!phone)
+				fzn_test_shot(&n, "conversation_view_several");
+		}
+		CHECK(n.refresh() && n.ticked().size() == 2 && box(1) == Qt::Checked, "what was chosen was forgotten as the lines were read again");
+		press("Copy");
+		CHECK(QApplication::clipboard()->text() == "23:46 anna: Bring *warm woollen mittens and many more* tomorrow\n"
+		                                           "23:51 You: so _just_ `make *all*` and ~no~ more"
+		              && !bar->choosing() && !box(0).isValid() && n.ticked().isEmpty(),
+		      qPrintable("several were copied as " + QApplication::clipboard()->text()));
+		/* A LINE OF NO WORDS, a sticker or a picture, is copied as its row says it. */
+		n.choose_several(1);
+		shown->item(1)->setData(Qt::UserRole + 48, QVariant());
+		CHECK(n.several_words() == "23:51 You: so _just_ `make *all*` and ~no~ more", qPrintable("one line was copied as " + n.several_words()));
+		n.choose_no_more();
+		(void)n.refresh();
+		/* SENT ON, the oldest first. */
+		n.choose_several(1);
+		(void)n.tick(0);
+		asked_of_lines.clear();
+		ask_lines = true;
+		fzn_menu_set_exec([](QMenu *menu, QWidget *, const QPoint &) -> QAction * { return menu->actions().value(0); });
+		press("Forward");
+		fzn_menu_set_exec(nullptr);
+		CHECK(asked_of_lines.size() == 2 && asked_of_lines.value(0).contains("Bring%20*warm") && asked_of_lines.value(1).contains("so%20_just_")
+		              && !bar->choosing() && n.status().startsWith("2 line(s) sent on to "),
+		      qPrintable("several were sent on as " + asked_of_lines.join('|') + ": " + n.status()));
+		/* ONE GONE MEANWHILE is no longer among them, and another conversation ends it. */
+		n.choose_several(0);
+		(void)n.tick(1);
+		crew_on = 4;
+		CHECK(n.refresh() && bar->choosing() && n.ticked().isEmpty() && bar->said() == "Choose the lines to copy, forward or delete.",
+		      qPrintable("lines gone were still chosen: " + bar->said()));
+		crew_on = 9;
+		CHECK(n.refresh() && bar->choosing() && n.ticked().isEmpty(), "a line that went and came back was still chosen");
+		CHECK(n.open("bob") && !bar->choosing() && n.ticked().isEmpty(), "choosing several went on in another conversation");
+		crew_on = crew_asked = 0;
+		/* DELETED, asked once about all of them, each by the way it went. */
+		CHECK(n.open("hal") && shown->count() >= 2, "fixture: hal");
+		n.choose_several(0);
+		(void)n.tick(1);
+		asked_of_lines.clear();
+		press("Delete for me");
+		CHECK(asked_of_lines.isEmpty() && n.offered() == "Delete" && n.status() == "Delete 2 line(s) on all your devices? hal keeps theirs.",
+		      qPrintable("several were deleted unasked, or asked about as " + n.status()));
+		(void)n.tick(1);
+		(void)n.take_offer();
+		CHECK(asked_of_lines.isEmpty() && n.ticked().size() == 1, "fewer lines were deleted than were asked about, unasked");
+		(void)n.tick(1);
+		press("Delete for me");
+		CHECK(n.take_offer() && asked_of_lines.size() == 2 && asked_of_lines.value(0).startsWith("remove message hal here in ")
+		              && asked_of_lines.value(1) == "remove message hal here out " ID2 && !bar->choosing()
+		              && n.status().startsWith("2 line(s) deleted for you."),
+		      qPrintable("several were deleted as " + asked_of_lines.join('|') + ": " + n.status()));
+		ask_lines = false;
+		n.hide();
 	}
 	{
 		const QDate today(2023, 11, 14);

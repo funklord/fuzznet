@@ -133,6 +133,15 @@ inline void fzn_paint_found(QPainter *p, const QStyleOptionViewItem &opt, const 
 	for (QPalette::ColorRole role : { QPalette::Text, QPalette::HighlightedText })
 		bare.palette.setColor(group, role, Qt::transparent);
 	style->drawControl(QStyle::CE_ItemViewItem, &bare, p, w);
+	/* ITS BOX AGAIN, whose tick a style draws in the words' colour, and so in none. */
+	if (opt.features & QStyleOptionViewItem::HasCheckIndicator) {
+		QStyleOptionViewItem box = opt;
+
+		box.rect = style->subElementRect(QStyle::SE_ItemViewItemCheckIndicator, &opt, w);
+		box.state &= ~(QStyle::State_HasFocus | QStyle::State_On | QStyle::State_Off);
+		box.state |= opt.checkState == Qt::Checked ? QStyle::State_On : QStyle::State_Off;
+		style->drawPrimitive(QStyle::PE_IndicatorItemViewItemCheck, &box, p, w);
+	}
 
 	const int margin = style->pixelMetric(QStyle::PM_FocusFrameHMargin, nullptr, w) + 1;
 	const QRect room = style->subElementRect(QStyle::SE_ItemViewItemText, &opt, w).adjusted(margin, 0, -margin, 0);

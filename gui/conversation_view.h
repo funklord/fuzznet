@@ -239,6 +239,19 @@ public:
 	 * each reaction, a reaction taken back, and this user's own recent
 	 * line taken back. What row `row` offers, and one of them done. */
 	QStringList line_actions(int row);
+	/* SEVERAL LINES AT ONCE, sec 2274, as "Choose several" in a line's menu begins with line
+	 * `row`: each line then has a box, a tap ticks it, and the bar under the lines
+	 * (`several_lines.h`) copies, sends on or deletes for this user all that are ticked. Opening
+	 * another conversation ends it, and a line that goes is no longer among them.
+	 * `several_words` is what Copy puts on the clipboard: who said each, and when. */
+	void choose_several(int row);
+	void choose_no_more();
+	bool tick(int row);
+	QList<int> ticked() const;
+	QString several_words() const;
+	bool forward_several(const QString &conversation, const QByteArray &key = QByteArray());
+	bool delete_several();
+	class fzn_several_bar *several() const { return m_several; }
 	bool line_act(int row, const QString &action);
 	/* A LINE COPIED, AND SENT ON, sec 1765: its words alone to the clipboard,
 	 * and the line itself -- words, a sticker, a file this host has whole -- to
@@ -628,6 +641,11 @@ private:
 	QElapsedTimer m_art_clock;
 	int m_art_wait_ms = 60000;
 	int m_touch_pin = -1;
+	class fzn_several_bar *m_several = nullptr;
+	QSet<QString> m_ticked;
+	void show_ticks();
+	void ask_forward_several();
+	void ask_delete_several();
 	class QGridLayout *m_write = nullptr;
 	void lay_write(bool narrow);
 	/* A PRESS HELD ON A LINE, sec 1541: its timer and where it began. */

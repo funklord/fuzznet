@@ -114880,3 +114880,27 @@ that text.
 or kept line and a notice show the text plain.
 
 **Tests:** `conversation_view_test`. Sabotage: `gui-style-*`.
+
+## 2274. Several lines are chosen at once, 2027-01-01 {#several-lines-chosen}
+
+Status:  settled 2027-01-01
+Decides: several-lines-chosen
+
+**To send on five photographs, or delete a morning's lines, somebody opened five menus.** *Choose several*, last in a line's
+menu, gives every line a box, the one it was opened on ticked. A tap ticks another instead of opening it, and a bar under
+the lines (`gui/several_lines.h`) says how many and has *Copy*, *Forward*, *Delete for me* and *Done*.
+
+- **Copied** as they stand, oldest first, each with when and by whom it was said and without where it has got to.
+- **Sent on** one after another in the order they were said. One that is refused stays ticked with the reason beside it, so
+  that asking again sends no other twice.
+- **Deleted** for this user alone, as the one line's entry does, asked about once for all. Where fewer or more are ticked
+  by the time of the yes, it is asked again.
+- Another conversation, Escape and a phone's Back end it, and a line that goes meanwhile is no longer among them.
+
+*Rejected:* a long press that begins it, as WhatsApp has it: here that opens the line's menu, and has since sec 1541. The
+list's own way of choosing many with Ctrl and Shift: a phone has neither, and the line chosen there is what an answer, an
+edit and the keys go by.
+
+*Left:* taking lines back for everybody is done one by one, as is keeping them.
+
+**Tests:** `conversation_view_test`. Sabotage: `gui-several-*`.
