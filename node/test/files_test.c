@@ -297,6 +297,12 @@ static const uint8_t *self_carol(void)
 	return key;
 }
 
+static int stands_not(const uint8_t who[FZN_PUBKEY_LEN])
+{
+	(void)who;
+	return 0;
+}
+
 static const uint8_t *self_nobody(void)
 {
 	static uint8_t key[FZN_PUBKEY_LEN];
@@ -3473,6 +3479,21 @@ int main(void)
 		F.self = self_nobody;
 		CHECK(!fzn_node_files_shared_with(&F, t.root, carol), "this user out of the group, its members still had what it was given");
 		F.self = NULL;
+		/* A CONTACT OR NOT, sec 2289: what a file's rows say of somebody by name, and of every
+		 * contact, is a contact's; what the group is given is its member's all the same. */
+		F.stands = stands_not;
+		CHECK(!fzn_node_files_shared_with(&F, t.root, bob), "removed as a contact, bob still had the file shared with him");
+		CHECK(fzn_node_files_shared_with(&F, t.root, carol), "carol, no contact, lost what the group is given");
+		(void)snprintf(line, sizeof(line), "file %s public", root_hex);
+		CHECK(said(&F, FZN_VERB_SET, line, reply, sizeof(reply)) && strcmp(reply, "ok") == 0
+		              && !fzn_node_files_shared_with(&F, t.root, bob),
+		      "a public file was given to somebody who is no contact");
+		F.stands = NULL;
+		CHECK(fzn_node_files_shared_with(&F, t.root, bob), "a contact again, bob was not given the public file");
+		(void)snprintf(line, sizeof(line), "file %s private", root_hex);
+		CHECK(said(&F, FZN_VERB_SET, line, reply, sizeof(reply)) && strcmp(reply, "ok") == 0
+		              && fzn_node_files_shared_with(&F, t.root, bob),
+		      "fixture: the file private again, and bob's");
 		{
 			uint64_t made = 0, then = 0;
 

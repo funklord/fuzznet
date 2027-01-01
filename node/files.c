@@ -3445,7 +3445,10 @@ int fzn_node_files_shared_with(const fzn_node_files_t *files,
 		return 1;
 	if (!files->store)
 		return 0;
-	if (row_held(files, root, FZN_NODE_FILES_EVERY_CONTACT) || row_held(files, root, sender))
+	/* A CONTACT'S, sec 2289, while whoever asks is one: a member of a common group asks here
+	 * too, who was removed, or never was a contact. */
+	if ((!files->stands || files->stands(sender))
+	    && (row_held(files, root, FZN_NODE_FILES_EVERY_CONTACT) || row_held(files, root, sender)))
 		return 1;
 	/* AND EVERY GROUP IT IS IN, read now, at the request. */
 	if (fzn_node_group_ids_shared(files->store, files->self ? files->self() : NULL, sender, &in) != FZN_CONTACT_OK)

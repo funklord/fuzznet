@@ -171,6 +171,10 @@ typedef struct fzn_node_files {
 	/* THIS USER, as a group knows one, sec 2286: a file shared with a group is for its
 	 * members while this user is one. NULL, whatever group is held. */
 	const uint8_t *(*self)(void);
+	/* WHETHER `who` IS A CONTACT OF THIS USER'S NOW, sec 2289: a public file is every
+	 * contact's, and one shared with somebody by name theirs while they are one; a group's
+	 * goes by who is in it. NULL, whoever asks. */
+	int (*stands)(const uint8_t who[FZN_PUBKEY_LEN]);
 	/* THE FILES HELD, by root, sec 955: read from `dir` and kept while
 	 * the directory is unchanged since, by its time. */
 	struct fzn_node_files_roots *roots;

@@ -5265,6 +5265,8 @@ static size_t read_shared(fzn_node_notes_t *n, int listing, const uint8_t *at, s
 
 static void shared_scope(fzn_node_notes_t *n, const uint8_t *sender, const uint8_t *only,
                          fzn_notes_sync_scope_t *scope);
+static void scope_of(fzn_node_notes_t *n, const uint8_t *sender, int direct, const uint8_t *only,
+                     fzn_notes_sync_scope_t *scope);
 
 /* THE MOST NOTES ONE SEARCH OPENS, newest edited first: each is a blob
  * opened and its text scored, and a search must answer within its asker's
@@ -5579,7 +5581,7 @@ int fzn_node_notes_search(void *ctx, const fzn_search_query_t *q, const uint8_t 
 	if (q->within) {
 		fzn_notes_sync_scope_t scope;
 
-		shared_scope(n, q->within, NULL, &scope);
+		scope_of(n, q->within, 1, NULL, &scope);
 		return search_tree(n, &n->store, q, &scope, emit, emit_ctx, &opens);
 	}
 	{
@@ -8917,8 +8919,8 @@ static uint64_t joined_ms(const fzn_node_notes_t *n, const uint8_t *id, const fz
  * joined after it was made a FLOOR: the notes it reaches are served from
  * that member's joining on. A note another share reaches without one has
  * none; one two floored shares reach has the lower. */
-static void shared_scope_work(fzn_node_notes_t *n, const uint8_t *sender, const uint8_t *only,
-                              fzn_notes_sync_scope_t *scope);
+static void shared_scope_work(fzn_node_notes_t *n, const uint8_t *sender, int direct,
+                              const uint8_t *only, fzn_notes_sync_scope_t *scope);
 
 /* THE LAST ASKER'S SCOPE KEPT, sec 995, while the notes stamp stands: a
  * scope sorts every note twice to walk a share, and was worked out again
@@ -8927,11 +8929,11 @@ static void shared_scope_work(fzn_node_notes_t *n, const uint8_t *sender, const 
  * guessed the cost. What it depends on -- the share rows, the groups, the
  * notes -- is in the store the stamp counts; with no stamp, worked out each
  * time as before. `reach` is written here alone. */
-static void shared_scope(fzn_node_notes_t *n, const uint8_t *sender, const uint8_t *only,
-                         fzn_notes_sync_scope_t *scope)
+static void scope_of(fzn_node_notes_t *n, const uint8_t *sender, int direct, const uint8_t *only,
+                     fzn_notes_sync_scope_t *scope)
 {
 	static uint8_t kept_sender[FZN_PUBKEY_LEN], kept_only[FZN_PUBKEY_LEN];
-	static int kept_has_only;
+	static int kept_has_only, kept_direct;
 	static fzn_notes_sync_scope_t kept;
 	static uint64_t kept_stamp;
 	static const fzn_notes_store_t *kept_of;
@@ -8939,15 +8941,16 @@ static void shared_scope(fzn_node_notes_t *n, const uint8_t *sender, const uint8
 	uint64_t stamp = n && n->store.stamp ? n->store.stamp(n->store.stamp_ctx) : 0u;
 
 	if (have && sender && n->store.stamp && kept_of == &n->store && stamp == kept_stamp
-	    && memcmp(kept_sender, sender, FZN_PUBKEY_LEN) == 0 && kept_has_only == (only != NULL)
+	    && memcmp(kept_sender, sender, FZN_PUBKEY_LEN) == 0 && kept_direct == direct && kept_has_only == (only != NULL)
 	    && (!only || memcmp(kept_only, only, FZN_PUBKEY_LEN) == 0)) {
 		*scope = kept;
 		return;
 	}
 	have = 0;
-	shared_scope_work(n, sender, only, scope);
+	shared_scope_work(n, sender, direct, only, scope);
 	if (sender && n->store.stamp) {
 		memcpy(kept_sender, sender, FZN_PUBKEY_LEN);
+		kept_direct = direct;
 		kept_has_only = only != NULL;
 		if (only)
 			memcpy(kept_only, only, FZN_PUBKEY_LEN);
@@ -8958,8 +8961,17 @@ static void shared_scope(fzn_node_notes_t *n, const uint8_t *sender, const uint8
 	}
 }
 
-static void shared_scope_work(fzn_node_notes_t *n, const uint8_t *sender, const uint8_t *only,
-                              fzn_notes_sync_scope_t *scope)
+/* WHAT `sender` IS GIVEN. By its own name only while it is a contact, sec 2289: a request
+ * comes from a member of a common group as well, and one removed as a contact read on, each
+ * note written since. Asked here, so nothing that asks for a scope has to remember to. */
+static void shared_scope(fzn_node_notes_t *n, const uint8_t *sender, const uint8_t *only,
+                         fzn_notes_sync_scope_t *scope)
+{
+	scope_of(n, sender, !only && sender && (!n->stands || n->stands(sender)), only, scope);
+}
+
+static void shared_scope_work(fzn_node_notes_t *n, const uint8_t *sender, int direct,
+                              const uint8_t *only, fzn_notes_sync_scope_t *scope)
 {
 	/* AS MANY AS ARE SHARED, sec 958: every row read once, the sender's own
 	 * and its groups' taken from it, into room grown to the rows. */
@@ -9003,8 +9015,9 @@ static void shared_scope_work(fzn_node_notes_t *n, const uint8_t *sender, const 
 		seeds_room = n_rows;
 	}
 	/* ONLY ONE GROUP'S, sec 1401, where `only` names it: the sender's own
-	 * rows passed over, and every other group's. */
-	for (r = 0; r < n_rows && !only; r++)
+	 * rows passed over, and every other group's; and the sender's own of one
+	 * who is no contact, sec 2289 (`direct`). */
+	for (r = 0; r < n_rows && direct; r++)
 		if (memcmp(rows[r].contact, sender, FZN_PUBKEY_LEN) == 0) {
 			memcpy(seeds[seed_count], rows[r].subtree, FZN_TREE_ID_LEN);
 			seed_floor[seed_count++] = 0;

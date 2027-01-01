@@ -12945,7 +12945,7 @@ SABOTAGES = [
 	(
 		"notes-within-group-passes-own-rows",
 		"node/notes.c",
-		"\tfor (r = 0; r < n_rows && !only; r++)\n",
+		"\tfor (r = 0; r < n_rows && direct; r++)\n",
 		"\tfor (r = 0; r < n_rows; r++)\n",
 		"a member's search within a group finds what was shared with it alone -- sec 1401",
 	),
@@ -28964,8 +28964,8 @@ SABOTAGES = [
 	(
 		"share-sent-ends-by-hand",
 		"node/daemon.c",
-		"\tyes = fzn_attachments_in(&node_attachments, sender, root) && share_standing(1, root, sender, value, &len) != 0;\n",
-		"\tyes = fzn_attachments_in(&node_attachments, sender, root);\n\t(void)value;\n\t(void)len;\n",
+		"\tyes = by_name && fzn_attachments_in(&node_attachments, sender, root) && share_standing(1, root, sender, value, &len) != 0;\n",
+		"\tyes = by_name && fzn_attachments_in(&node_attachments, sender, root);\n\t(void)value;\n\t(void)len;\n",
 		"a file sent and then taken back is given all the same; live_share_outlives only -- sec 1885",
 	),
 	(
@@ -32616,8 +32616,8 @@ SABOTAGES = [
 	(
 		"shared-with-misses-public",
 		"node/files.c",
-		"\tif (row_held(files, root, FZN_NODE_FILES_EVERY_CONTACT) || row_held(files, root, sender))\n",
-		"\tif (row_held(files, root, sender))\n",
+		"\t    && (row_held(files, root, FZN_NODE_FILES_EVERY_CONTACT) || row_held(files, root, sender)))\n",
+		"\t    && row_held(files, root, sender))\n",
 		"a public file is refused to a contact it was not shared with by name -- sec 954",
 	),
 	(
@@ -37738,6 +37738,48 @@ SABOTAGES = [
 		"\t\tuint32_t soonest = m_quiet->changes_in();\n",
 		"\t\tuint32_t soonest = 0;\n",
 		"the window goes on saying do not disturb in the morning; conversations_view_test -- sec 2288",
+	),
+	(
+		"gone-notes-by-name",
+		"node/notes.c",
+		"!only && sender && (!n->stands || n->stands(sender))",
+		"!only",
+		"somebody removed as a contact reads on, and writes in a list, as the member of a common group: notes_test, live_no_contact d -- sec 2289",
+	),
+	(
+		"gone-notes-scope-kept",
+		"node/notes.c",
+		" && kept_direct == direct && kept_has_only",
+		" && kept_has_only",
+		"the scope kept from before somebody was removed is theirs till a note is written: notes_test -- sec 2289",
+	),
+	(
+		"gone-files-by-name",
+		"node/files.c",
+		"\tif ((!files->stands || files->stands(sender))\n\t    && (row_held",
+		"\tif ((row_held",
+		"a public file is given to whoever shares a group, a contact or not: files_test, live_no_contact d -- sec 2289",
+	),
+	(
+		"gone-notes-untold",
+		"node/daemon.c",
+		"\t\t\t\t\t\tnode_notes.stands = gives_by_name;\n",
+		"",
+		"the daemon's notes ask nobody who is a contact: live_no_contact d -- sec 2289",
+	),
+	(
+		"gone-files-untold",
+		"node/daemon.c",
+		"\t\t\t\t\tfiles.stands = gives_by_name;\n",
+		"",
+		"the daemon's files ask nobody who is a contact: live_no_contact d -- sec 2289",
+	),
+	(
+		"gone-sent-by-name",
+		"node/daemon.c",
+		"\tyes = by_name && fzn_attachments_in(",
+		"\tyes = fzn_attachments_in(",
+		"a file sent to somebody since removed is theirs to fetch: live_no_contact d -- sec 2289",
 	),
 	(
 		"machine-named-a-minute-late",

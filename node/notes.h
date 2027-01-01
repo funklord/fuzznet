@@ -250,6 +250,11 @@ typedef struct fzn_node_notes {
 	/* THIS USER, as a group knows one, sec 2286: a share with a group is for its members
 	 * while this user is one. NULL, whatever group is held. */
 	const uint8_t *(*self)(void);
+	/* WHETHER `who` IS A CONTACT OF THIS USER'S NOW, sec 2289: what is shared with somebody
+	 * by name is theirs while they are. What a group is given goes by who is in it, so a
+	 * member who was removed as a contact, or never was one, has the group's alone. NULL,
+	 * whoever a share names. */
+	int (*stands)(const uint8_t who[FZN_PUBKEY_LEN]);
 	/* Set when a write takes -- a note, a share, an import -- or emptying
 	 * the trash leaves purges waiting, for a caller that converses on a
 	 * timer to do so now instead; the caller clears it. sec 449. */

@@ -27090,6 +27090,22 @@ static void file_share_told(const uint8_t *root, const uint8_t *whom, int add)
 }
 #endif
 
+/* WHETHER `who` HAS WHAT IS SHARED BY NAME, and with every contact: while it is a contact,
+ * sec 2289. Said once for each asker, a fetch asking for every piece. */
+static int gives_by_name(const uint8_t who[FZN_PUBKEY_LEN])
+{
+	static uint8_t said[FZN_PUBKEY_LEN];
+
+	if (!running_admin || fzn_node_admin_contact_stands(running_admin, who))
+		return 1;
+	if (memcmp(said, who, sizeof(said)) != 0) {
+		memcpy(said, who, sizeof(said));
+		say(FZN_ENTRY_DEBUG, "serve", "%02x%02x%02x%02x asks as a member of a group and is no contact: given what the group has, and nothing shared by name or with every contact",
+		    who[0], who[1], who[2], who[3]);
+	}
+	return 0;
+}
+
 #if defined(FZN_FILES_ON)
 /* WHETHER `root` WAS SENT TO `sender`, or in a group it is in, and is theirs still. A
  * fetch asks many times over, so the last few answers are kept a while. */
@@ -27098,21 +27114,25 @@ static int sent_to(const uint8_t *root, const uint8_t *sender)
 	static struct {
 		uint8_t root[32], sender[32];
 		uint64_t until;
-		int yes;
+		int yes, by_name;
 	} known[16];
 	static size_t next;
 	static fzn_group_held_t in;
 	uint8_t value[FZN_SETTING_VALUE_MAX];
 	const uint64_t now = mono_ms();
 	size_t i, len = 0;
-	int yes;
+	int yes, by_name;
 
 	if (!node_attachments.store)
 		return 0;
+	/* SENT TO THEM ALONE, sec 2289: theirs while they are a contact, asked each time so an
+	 * answer kept does not outlast that. */
+	by_name = gives_by_name(sender);
 	for (i = 0; i < sizeof(known) / sizeof(known[0]); i++)
-		if (known[i].until > now && !memcmp(known[i].root, root, 32u) && !memcmp(known[i].sender, sender, 32u))
+		if (known[i].until > now && !memcmp(known[i].root, root, 32u) && !memcmp(known[i].sender, sender, 32u)
+		    && known[i].by_name == by_name)
 			return known[i].yes;
-	yes = fzn_attachments_in(&node_attachments, sender, root) && share_standing(1, root, sender, value, &len) != 0;
+	yes = by_name && fzn_attachments_in(&node_attachments, sender, root) && share_standing(1, root, sender, value, &len) != 0;
 	if (!yes && fzn_node_group_ids_of(node_attachments.store, sender, &in) == FZN_CONTACT_OK)
 		for (i = 0; i < in.n && !yes; i++)
 			yes = fzn_attachments_in(&node_attachments, in.ids[i], root)
@@ -27121,6 +27141,7 @@ static int sent_to(const uint8_t *root, const uint8_t *sender)
 	memcpy(known[next].sender, sender, 32u);
 	known[next].until = now + 5000u;
 	known[next].yes = yes;
+	known[next].by_name = by_name;
 	next = (next + 1u) % (sizeof(known) / sizeof(known[0]));
 	return yes;
 }
@@ -82093,6 +82114,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					admin.files_ctx = &files;
 					files.store = store_ops;
 					files.self = estate_owner;
+					files.stands = gives_by_name;
 					files.also_shared = files_also_shared;
 					files.share_told = file_share_told;
 					files.now_ms = estate_ms;
@@ -82170,6 +82192,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					if (shelf_on) {
 						node_notes.seal = shelf_seal;
 						node_notes.self = estate_owner;
+						node_notes.stands = gives_by_name;
 						node_notes.open = shelf_open;
 						node_notes.text_ctx = &shelf;
 						node_notes.collect = shelf_collect;

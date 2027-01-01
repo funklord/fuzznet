@@ -551,6 +551,13 @@ static void hex_id(const char *hex, uint8_t out[FZN_TREE_ID_LEN])
 	}
 }
 
+/* NOBODY IS A CONTACT, sec 2289. */
+static int stands_not(const uint8_t who[FZN_PUBKEY_LEN])
+{
+	(void)who;
+	return 0;
+}
+
 /* THE NOTES UNDER A PARENT IN BINARY, sec 1191: `list note`'s rows, in its
  * order, each field as the text says it, the title and labels raw, then a
  * STATUS ok; another user denied, a request that is none refused. */
@@ -1973,6 +1980,12 @@ static void test_share(void)
 		      "moved into the shared folder, its blob is");
 		CHECK(!fzn_node_notes_shares_blob(&notes, PEER, root),
 		      "and not another contact's");
+		/* REMOVED AS A CONTACT, sec 2289, with nothing written meanwhile: the scope kept
+		 * from the ask before is not hers any more. */
+		notes.stands = stands_not;
+		CHECK(!fzn_node_notes_shares_blob(&notes, carol, root), "nor carol's once she is no contact");
+		notes.stands = NULL;
+		CHECK(fzn_node_notes_shares_blob(&notes, carol, root), "and hers again when she is one");
 		root[0] ^= 1u;
 		CHECK(!fzn_node_notes_shares_blob(&notes, carol, root), "nor another root");
 		root[0] ^= 1u;
@@ -2309,6 +2322,12 @@ static void test_a_contact_ticks_and_adds(void)
 	CHECK(item_from(carol, list, 3u, 1u, "eggs") == (int)FZN_STATUS_OK && ask(line) == FZN_REPLY_OK
 	              && !strcmp(detail_of(), "3 0 0,milk 0,eggs 0,bread"),
 	      "a contact's tick could not be taken back");
+	/* NO CONTACT ANY MORE, sec 2289: asked still, as the member of a group both are in. */
+	notes.stands = stands_not;
+	CHECK(item_from(carol, list, 2u, 1u, "eggs") == (int)FZN_STATUS_DENIED && item_from(carol, list, 1u, 0u, "rum") == (int)FZN_STATUS_DENIED
+	              && ask(line) == FZN_REPLY_OK && !strcmp(detail_of(), "3 0 0,milk 0,eggs 0,bread"),
+	      "somebody removed as a contact went on writing in a list");
+	notes.stands = NULL;
 	CHECK(item_from(carol, list, 4u, 0u, "milk") == (int)FZN_STATUS_DENIED && ask(line) == FZN_REPLY_OK && has("milk"),
 	      "a contact took an item out");
 	CHECK(item_from(carol, list, 2u, 0u, "caviar") == (int)FZN_STATUS_ERROR, "an item not there was ticked");
