@@ -192,6 +192,41 @@ static void test_within(void)
 
 /* FORGOTTEN, sec 1994: a leg's loss of a way that was gone goes back to its prior, still
  * measured, and the next answer moves it from there. */
+/* MORE NAMES THAN THERE ARE PLACES to look for them first: each is its own row all the same,
+ * as its place comes to be another's, or its row another name's. */
+static void test_many_names(void)
+{
+	static fzn_metrics_t m;
+	static fzn_metric_t rows[3000];
+	char name[FZN_METRIC_NAME_MAX + 1u];
+	size_t i, round, right = 0, kept = 0;
+	uint64_t gone = 0;
+
+	fzn_metrics_init(&m);
+	CHECK(fzn_metrics_use(&m, rows, 3000u), "room for them");
+	for (round = 0; round < 3u; round++)
+		for (i = 0; i < 2500u; i++) {
+			(void)snprintf(name, sizeof(name), "many/%zu", i);
+			if (fzn_metrics_open_within(&m, name, 0u, "many/", 2500u, &gone))
+				(void)fzn_metrics_count(&m, name, i + 1u, 1000u + i + round * 5000u);
+		}
+	for (i = 0; i < 2500u; i++) {
+		(void)snprintf(name, sizeof(name), "many/%zu", i);
+		right += fzn_metrics_get(&m, name) && fzn_metrics_get(&m, name)->total == 3u * (i + 1u);
+	}
+	CHECK(m.n == 2500u && right == 2500u, "each name counts in a row of its own");
+	for (i = 0; i < 100u; i++) {
+		(void)snprintf(name, sizeof(name), "many/other%zu", i);
+		(void)fzn_metrics_open_within(&m, name, 0u, "many/", 2500u, &gone);
+		(void)fzn_metrics_count(&m, name, 7u, 90000u + i);
+	}
+	for (i = 0; i < 2500u; i++) {
+		(void)snprintf(name, sizeof(name), "many/%zu", i);
+		kept += fzn_metrics_get(&m, name) != NULL;
+	}
+	CHECK(m.n == 2500u && kept == 2400u, "a name whose row was given to another is not found");
+}
+
 static void test_forget(void)
 {
 	static fzn_metrics_t m;
@@ -231,6 +266,7 @@ int main(void)
 	test_pages();
 	test_a_count();
 	test_within();
+	test_many_names();
 	test_forget();
 	if (failures) {
 		fprintf(stderr, "node metric_test: %d of %d checks failed\n", failures, checks);

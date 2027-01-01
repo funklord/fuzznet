@@ -115056,3 +115056,44 @@ says it. The window hid the fault, as it asks for the list itself while it waits
 event it could not send, at WARNING, with its words.
 
 **Tests:** `live_group_code` a listens as the one who asks. Sabotage: `group-joined-told-as-two-words`.
+
+## 2280. Where the processor of a host among hundreds went, 2027-01-01 {#among-hundreds}
+
+Status:  settled 2027-01-01
+Decides: among-hundreds
+
+**With sec 2278 a host of 600 held still for 3 s at most, and still most never heard of half the others.** All 600 ran on one
+machine of 24 threads, which they filled, so what each does for nothing decided how far they came. Sampled, a third of the
+first device's processor went on one thing and a sixth or more of every other's on four:
+
+| what | was | now |
+|---|---|---|
+| a frame held against every nonce of the last five minutes, and the expired ones swept out, at every frame | 31 % at the first device | found by a hash under a seed of this run's; swept when something is due, and no more often than each 8 s while there is room |
+| every member's chain of grants held against its signatures, for who may write notes, in every turn of the loop | 8 to 13 % | when the peers, the grants or a revocation moved, and once a second |
+| every setting walked by the shares, the catalogue and the sealed values, each second while settings come | 17 to 22 % | never more than a fiftieth of the time |
+| a file opened for each host in every walk of the siblings, those taken out, the paired and the buckets | 17 to 21 % | held in memory, as contacts and settings are |
+| who this device is in a group, asked in every turn for pictures that are not due | 11 % at the first device | where one is due |
+| a count kept by each host's name found among thousands, two for every answer | 6 % at the first device | looked for first where it was |
+
+**The seed matters**: a peer chooses its nonces, so places it could foresee would let it make every frame of a device's slow.
+It is random at each start, and the window is what it was for whoever has no index.
+
+**A walk may let rows go** (`persist/cache.h`): a row removed by what the walk itself calls was freed under it. It is buried
+until the walk ends, and passed over.
+
+**The serving socket asks for 4 MiB** of room for what comes while the loop is busy. Without leave to pass the machine's
+limit it gets what that allows, twice what it had.
+
+**Measured**, 600 hosts on the NAS: before sec 2278 a host knew 231 others at the most after two and a half hours, and with
+both the median knew 548 after 17 minutes and 599 after 35. The first device runs at a priority of its own in `make scale`
+now: it has a machine of its own in an estate, and here it had a tenth of one thread while hundreds asked it.
+
+*Rejected:* a window for each peer: a peer's nonces come over several addresses and through relays, and its room would be a
+fixed rate for each. Sweeping by a timer alone: a window nearly full has to be swept at once.
+
+*Left:* one peer exchanged for another within a second, with their number the same, may write notes, or may not, for that
+second more. What a host answers of its holdings and the opening of a round are the first device's largest costs now, 6 and
+4 %, and both are work asked for.
+
+**Tests:** `freshness_test`, `cache_test`, `metric_test`. Sabotage: `replay-*`, `cache-row-freed-under-its-walk`,
+`cache-buried-row-told`, `metric-place-believed`.

@@ -144,6 +144,78 @@ static void *no_memory(size_t len)
 	return NULL;
 }
 
+/* A WALK THAT SAVES AND REMOVES what it is told of, and what it is not yet, sec 2280. Six rows of
+ * one bucket, so that each is the next of another. */
+static struct {
+	const fzn_persist_ops_t *ops;
+	unsigned seen[16], met;
+} torn;
+
+/* A ROW GIVEN BACK WHILE WALKED is one the walk still reads. */
+static const fzn_persist_cache_t *torn_cache;
+static unsigned torn_early;
+static void torn_release(void *at)
+{
+	torn_early += torn_cache->walking != 0u;
+	free(at);
+}
+
+static void twin(uint8_t k[FZN_PUBKEY_LEN], uint8_t i)
+{
+	memset(k, 0x21, FZN_PUBKEY_LEN);
+	k[31] = i;
+}
+
+static int tears(void *arg, const uint8_t subject[FZN_PUBKEY_LEN])
+{
+	uint8_t k[FZN_PUBKEY_LEN], v = 9u;
+
+	(void)arg;
+	if (subject[30] != 0x21 || subject[0] != 0x21)
+		return 1;
+	if (subject[31] < 16u)
+		torn.seen[subject[31]]++;
+	if (!torn.met++) {
+		/* THE ONE TOLD OF saved anew, and the two that come after it gone. */
+		memcpy(k, subject, sizeof(k));
+		CHECK(torn.ops->save(torn.ops->ctx, SLOT, k, &v, 1u), "a row under the walk is saved");
+		twin(k, (uint8_t)(subject[31] - 1u));
+		CHECK(torn.ops->remove(torn.ops->ctx, SLOT, k), "the next row is removed");
+		twin(k, (uint8_t)(subject[31] - 2u));
+		CHECK(torn.ops->remove(torn.ops->ctx, SLOT, k), "and the one after");
+	}
+	return 1;
+}
+
+static void test_a_walk_that_lets_go(void)
+{
+	fzn_persist_cache_t c;
+	fzn_persist_ops_t ops;
+	uint8_t k[FZN_PUBKEY_LEN], v = 1u;
+	unsigned i, told = 0;
+
+	memset(store, 0, sizeof(store));
+	refuse_writes = 0;
+	unreadable = -1;
+	fzn_persist_cache_init(&c, &BASE, SLOT, &ops);
+	c.release = torn_release;
+	torn_cache = &c;
+	CHECK(fzn_persist_each(&ops, SLOT, tears, NULL), "an empty walk");
+	for (i = 1; i <= 6u; i++) {
+		twin(k, (uint8_t)i);
+		CHECK(ops.save(ops.ctx, SLOT, k, &v, 1u), "a row is taken");
+	}
+	memset(&torn, 0, sizeof(torn));
+	torn.ops = &ops;
+	CHECK(fzn_persist_each(&ops, SLOT, tears, NULL), "a walk that lets go of rows goes on");
+	for (i = 1; i <= 6u; i++)
+		told += torn.seen[i];
+	CHECK(torn.met == 4u && told == 4u, "each row left is told of once, and no row that was gone by then");
+	CHECK(!torn_early, "a row was given back under the walk that reads it");
+	CHECK(c.rows == 4u && !c.buried && !c.walking, "what was let go of is freed when the walk is over");
+	fzn_persist_cache_drop(&c);
+}
+
 int main(void)
 {
 	fzn_persist_cache_t c;
@@ -151,6 +223,8 @@ int main(void)
 	uint8_t k[FZN_PUBKEY_LEN], v;
 	unsigned i, before;
 
+	test_a_walk_that_lets_go();
+	memset(store, 0, sizeof(store));
 	for (i = 1; i <= 5u; i++) {
 		key(k, (uint8_t)i);
 		v = (uint8_t)(i + 100u);

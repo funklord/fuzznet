@@ -894,6 +894,12 @@ static uint64_t node_started;
 /* THE STORE'S DELTA AND THE HOST'S PRESSURE, sec 917. */
 static fzn_persist_delta_t store_delta;
 static fzn_persist_cache_t contact_cache, note_cache, label_cache, setting_cache, base_cache;
+/* A ROW OR SO A HOST: the siblings and what each says, those taken out, the paired, and how
+ * many of each host's records, lines and logs are held. */
+static const fzn_persist_slot_t HOST_SLOTS[] = { FZN_PERSIST_SIBLING_PREKEY, FZN_PERSIST_HOST_UNLINKED, FZN_PERSIST_PEER,
+	                                         FZN_PERSIST_BUCKET };
+static fzn_persist_cache_t host_caches[sizeof(HOST_SLOTS) / sizeof(HOST_SLOTS[0])];
+static fzn_persist_ops_t host_cached[sizeof(HOST_SLOTS) / sizeof(HOST_SLOTS[0])];
 /* WHAT HAS VERIFIED, and where it is kept across a start, sec 938. */
 static fzn_verify_memo_t verify_memo;
 static char verify_memo_path[512];
@@ -1742,6 +1748,17 @@ struct read_from {
 	int taken;
 	size_t reads, kept; /* how often read, and how often what was read stood */
 };
+
+/* WHEN EVERY SETTING MAY BE WALKED AGAIN by what does so each `every_ms` while they move: then, or
+ * later where the last walk, begun at `began`, was long, so that none takes more than a fiftieth
+ * of the time (sec 2280). A device joining an estate of hundreds has settings come for minutes
+ * without a second's rest, and a tenth of its processor went on walking them all each second. */
+static uint64_t walk_again(uint64_t began, uint64_t every_ms)
+{
+	const uint64_t now = mono_ms(), rest = (now - began) * 50u;
+
+	return now + (rest > every_ms ? rest : every_ms);
+}
 
 /* 1 where nothing the settings are read from has moved since `f` was taken, 0 where it has, or `again_ms`
  * have passed, for anything else they hang on by; either way `f` is now. A store that cannot say where a
@@ -5645,6 +5662,33 @@ static void admit_writers(const fzn_node_state_t *state, const fzn_node_roots_t 
 	    == SIZE_MAX)
 		say(FZN_ENTRY_WARNING, "notes", "no memory to admit the estate's %zu writers; the %zu "
 		    "admitted are kept", n, node_notes.admitted_count);
+}
+
+/* THE SAME BEFORE EACH ANSWER, where anything it goes by has moved, and once a second, as a grant
+ * may run out (sec 2280): every member's chain was held against its signatures at every turn of
+ * the loop, an eighth of the processor of a host among hundreds. Who is a peer no more is let
+ * in by nothing else either, so what moved without its count moving may wait out that second. */
+#define WRITERS_EVERY_MS 1000u
+static void writers_now(const fzn_node_state_t *state, const fzn_node_roots_t *roots)
+{
+	static struct {
+		uint64_t at, generation;
+		size_t peers, pulled, standing;
+		int any;
+	} last;
+	const uint64_t now = mono_ms(), generation = fzn_revocation_generation(node_apply.revocations);
+	const size_t standing = roots ? fzn_node_roots_standing_most(roots) : 0u;
+
+	if (last.any && now - last.at < WRITERS_EVERY_MS && last.generation == generation && last.peers == state->peer_count
+	    && last.pulled == n_pulled_members && last.standing == standing)
+		return;
+	last.any = 1;
+	last.at = now;
+	last.generation = generation;
+	last.peers = state->peer_count;
+	last.pulled = n_pulled_members;
+	last.standing = standing;
+	admit_writers(state, roots);
 }
 
 /* ---- the round's conversations, sec 636 ------------------------------------
@@ -16307,6 +16351,9 @@ static void alarm_changed(void)
 	round_soon("an alarm");
 }
 
+/* What the serving socket may hold unread, asked of the kernel. */
+#define UDP_ROOM (4 * 1024 * 1024)
+
 /* THE REPLAY WINDOW GROWN BEFORE IT FILLS (sec 1825; the holder: no
  * arbitrary caps). Its slots are held a request's lifetime, so a fixed room
  * is a fixed rate -- 32768 slots, 109 requests a second -- and past it the
@@ -16315,6 +16362,32 @@ static void alarm_changed(void)
  * a plain array of `used` entries. Growing refused (out of memory, or the
  * refusal point) leaves it to fill, which `fzn.replay.full` says. */
 static fzn_replay_entry_t *replay_heap;
+
+static const fzn_random_ops_t *replay_rng;
+
+/* AND WHERE EACH OF THEM IS, sec 2280: without it every frame is held against all of them. Done
+ * without where there is no memory for it, which costs time alone. */
+static void replay_indexed(fzn_replay_window_t *w)
+{
+	static uint32_t *held;
+	uint8_t seed[FZN_REPLAY_SEED_LEN];
+	size_t len = 64u;
+	uint32_t *slots;
+
+	while (len / 2u < w->capacity && len <= SIZE_MAX / 2u / sizeof(*slots))
+		len *= 2u;
+	slots = malloc(len * sizeof(*slots));
+	if (!slots || !replay_rng || !replay_rng->fill(replay_rng->ctx, seed, sizeof(seed))
+	    || fzn_replay_index(w, slots, len, seed) != FZN_FRESH_OK) {
+		say(FZN_ENTRY_WARNING, "frame/replay", "no index of the %zu slots of the replay window: every frame is held against each",
+		    w->capacity);
+		(void)fzn_replay_index(w, NULL, 0, NULL);
+		free(slots);
+		slots = NULL;
+	}
+	free(held);
+	held = slots;
+}
 
 static void replay_room(void)
 {
@@ -16334,6 +16407,7 @@ static void replay_room(void)
 	replay_heap = more;
 	w->entries = more;
 	w->capacity = cap;
+	replay_indexed(w);
 	say(FZN_ENTRY_INFO, "frame/replay", "the replay window grown to %zu slots, %zu held", cap, w->used);
 }
 
@@ -25909,7 +25983,9 @@ static void sealed_tick(void)
 	static size_t hosts_cap;
 	static size_t grants_seen, in_the_clear;
 	static struct read_from from;
+	static uint64_t again_ms;
 	uint64_t now = wall_clock();
+	int walked;
 	size_t c, i;
 	fzn_setting_rank_t own_rank;
 	long count;
@@ -25920,7 +25996,7 @@ static void sealed_tick(void)
 		grants_seen = node_apply.grants_used;
 		sealed_due = SEALED_SOON;
 	}
-	if ((now < last + 60u && !(sealed_due && now >= last + 3u)) || !contact_id || !contact_id->agree_secret || !contact_aead_ops
+	if ((now < last + 60u && !(sealed_due && now >= last + 3u && mono_ms() >= again_ms)) || !contact_id || !contact_id->agree_secret || !contact_aead_ops
 	    || !contact_rng_ops || !node_apply.store || !node_settings.id || !node_settings.unseal)
 		return;
 	last = now;
@@ -25931,11 +26007,13 @@ static void sealed_tick(void)
 	 * seal (sec 2141). */
 	if (settings_unmoved(&from, mono_ms(), SEALED_READ_AGAIN_MS) && !n_sealed_copies && !in_the_clear)
 		return;
+	again_ms = mono_ms();
 	in_the_clear = auth_unsealed_kept();
 	(void)auth_logins_read();
 	n_sealed_copies = 0;
-	if (fzn_node_settings_each(&node_settings, sealed_copy_seen, NULL) != FZN_NODE_SETTINGS_OK
-	    || !n_sealed_copies || !sealing_rank(node_settings.id->pubkey, &own_rank)
+	walked = fzn_node_settings_each(&node_settings, sealed_copy_seen, NULL) == FZN_NODE_SETTINGS_OK;
+	again_ms = walk_again(again_ms, 3000u);
+	if (!walked || !n_sealed_copies || !sealing_rank(node_settings.id->pubkey, &own_rank)
 	    || (count = sealing_hosts(&hosts, &hosts_cap)) < 0)
 		return;
 	for (c = 0; c < n_sealed_copies; c++) {
@@ -26485,7 +26563,7 @@ static void shares_pass(int alone)
 	fzn_contact_t contact;
 	char name[FZN_CONTACT_NAME_MAX + 1u];
 	size_t i, n_files = 0, len = 0, made = 0;
-	uint64_t stamp;
+	uint64_t stamp, began;
 	const int tell = carried && (alone || node_idle.caught_up);
 
 	if (mono_ms() < next_ms || !node_settings.store || !node_settings.estate || !node_settings.store->stamp)
@@ -26505,8 +26583,10 @@ static void shares_pass(int alone)
 		carried = 1u;
 	all.n = 0;
 	all.short_of_room = 0;
+	began = mono_ms();
 	if (fzn_node_settings_each(&node_settings, share_gathered, &all) != FZN_NODE_SETTINGS_OK)
 		return;
+	next_ms = walk_again(began, 1000u);
 	for (i = 0; i < all.n; i++) {
 		const struct share_said *r = &all.rows[i];
 
@@ -35987,12 +36067,17 @@ static void group_pictures_tend(void)
 {
 	static fzn_contact_device_t own;
 	const uint64_t now = mono_ms();
+	const int all = !group_pictures_all_ms || now - group_pictures_all_ms >= GROUP_PICTURES_ALL_MS;
 	size_t i;
 
-	if (!node_apply.store || !node_groups.log.store || !contact_hash_ops || !groups_signer(NULL, &own))
+	if (!node_apply.store || !node_groups.log.store || !contact_hash_ops)
+		return;
+	/* WHO THIS DEVICE IS IN ONE only where something is to be read: it walks the estate, and
+	 * was asked in every turn of the loop (sec 2280). */
+	if ((all || n_group_pictures_dues) && !groups_signer(NULL, &own))
 		return;
 	group_lost_read();
-	if (!group_pictures_all_ms || now - group_pictures_all_ms >= GROUP_PICTURES_ALL_MS) {
+	if (all) {
 		static fzn_group_held_t ids_room;
 		uint8_t (*ids)[FZN_GROUP_ID_LEN] = NULL;
 		size_t n = 0;
@@ -74745,6 +74830,7 @@ static void catalog_watch_tend(void)
 		for (i = 0; i < n_catalog_watches; i++)
 			catalog_watches[i].seen = 0;
 		(void)fzn_node_settings_each(&node_settings, catalog_watch_said, (void *)&now);
+		read_ms = walk_again(now, 3000u);
 		for (i = 0; i < n_catalog_watches; i++) {
 			struct catalog_watch *w = &catalog_watches[i];
 
@@ -78902,6 +78988,8 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 	}
 	alarm_replay = &replay;
 	replay_window = &replay;
+	replay_rng = &rng_ops;
+	replay_indexed(&replay);
 	state.hash = &hash_ops;
 	state.aead = &aead_ops;
 	state.sign = &sign_ops;
@@ -79159,8 +79247,19 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 		/* AND WHERE EACH STREAM BEGINS, sec 2278: asked of a file a device at every record that
 		 * came, and in an estate of hundreds of each of them. */
 		fzn_persist_cache_init(&base_cache, &setting_cached, FZN_PERSIST_JOURNAL_BASE, &base_cached);
-		/* THE SHARE AND GROUP WRITES COUNTED, sec 1598. */
-		scope_count_ops(&base_cached, &scope_counted);
+		/* AND WHO IS HERE and what is held of each, sec 2280: short rows, one to a host, walked
+		 * by every pass and every answer, and a file opened for each. */
+		{
+			const fzn_persist_ops_t *under = &base_cached;
+			size_t k;
+
+			for (k = 0; k < sizeof(HOST_SLOTS) / sizeof(HOST_SLOTS[0]); k++) {
+				fzn_persist_cache_init(&host_caches[k], under, HOST_SLOTS[k], &host_cached[k]);
+				under = &host_cached[k];
+			}
+			/* THE SHARE AND GROUP WRITES COUNTED, sec 1598. */
+			scope_count_ops(under, &scope_counted);
+		}
 		/* A STORE THAT GOES ON WHEN ITS DISK WILL NOT, sec 917. */
 		fzn_persist_delta_init(&store_delta, &scope_counted, 0u, &store_delta_ops);
 		store_delta_on = 1;
@@ -80005,6 +80104,18 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 		state.config.serves_remote = 1;
 		face_served_port = udp_port;
 		node_udp_fd = ufd;
+		/* ROOM FOR WHAT COMES WHILE THE LOOP IS AT SOMETHING ELSE, sec 2280: the kernel's own 208
+		 * KiB holds some 250 datagrams, and the first device of an estate of 600 dropped 200,000
+		 * of its members' asks as they all started. A program of the machine's may go past the
+		 * limit the machine sets; another has as much as that limit lets it. */
+		{
+			const int room = UDP_ROOM;
+
+#ifdef SO_RCVBUFFORCE
+			if (setsockopt(ufd, SOL_SOCKET, SO_RCVBUFFORCE, &room, sizeof(room)) != 0)
+#endif
+				(void)setsockopt(ufd, SOL_SOCKET, SO_RCVBUF, &room, sizeof(room));
+		}
 		/* EACH DATAGRAM'S MARK REPORTED, sec 1112: counted by `get marks`. */
 		if (fzn_udp_read_marks(ufd) != FZN_UDP_OK)
 			say(FZN_ENTRY_WARNING, "node", "the udp socket will not report marks");
@@ -81138,7 +81249,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				    && fzn_udp_resolve(AF_INET, "127.0.0.1", port, &own) == FZN_UDP_OK)
 					loopback_check(&own);
 			}
-			admit_writers(&state, running_roots);
+			writers_now(&state, running_roots);
 			/* A LINE A CRASH LEFT OUT OF ITS CONVERSATION, sec 1848, put in
 			 * before anybody is answered: the first round's absorb did, after
 			 * its waits, and until then a client that sent it again was told

@@ -38,14 +38,32 @@ static int name_ok(const char *name, size_t *len)
 	return 1;
 }
 
+static size_t place_of(const char *name)
+{
+	uint32_t h = 2166136261u;
+
+	for (; *name; name++)
+		h = (h ^ (uint8_t)*name) * 16777619u;
+	return (h ^ (h >> 15)) % FZN_METRIC_PLACES;
+}
+
 static fzn_metric_t *find(const fzn_metrics_t *m, const char *name)
 {
-	size_t i;
+	size_t i = m && m->rows ? m->at[place_of(name)] : 0u;
 
+	if (i && i <= m->n && strcmp(m->rows[i - 1u].name, name) == 0)
+		return &m->rows[i - 1u];
 	for (i = 0; m && m->rows && i < m->n; i++)
 		if (strcmp(m->rows[i].name, name) == 0)
 			return &m->rows[i];
 	return NULL;
+}
+
+/* IT IS LOOKED FOR THERE FIRST from now on. */
+static fzn_metric_t *placed(fzn_metrics_t *m, fzn_metric_t *r)
+{
+	m->at[place_of(r->name)] = (uint32_t)(r - m->rows) + 1u;
+	return r;
 }
 
 fzn_metric_t *fzn_metrics_open(fzn_metrics_t *m, const char *name, uint64_t prior)
@@ -56,7 +74,7 @@ fzn_metric_t *fzn_metrics_open(fzn_metrics_t *m, const char *name, uint64_t prio
 	if (!m || !m->rows || !name_ok(name, &len))
 		return NULL;
 	if ((r = find(m, name)) != NULL)
-		return r;
+		return placed(m, r);
 	if (m->n >= m->cap)
 		return NULL;
 	r = &m->rows[m->n++];
@@ -64,7 +82,7 @@ fzn_metric_t *fzn_metrics_open(fzn_metrics_t *m, const char *name, uint64_t prio
 	memcpy(r->name, name, len + 1u);
 	r->estimate = r->prior = prior;
 	r->used = 1;
-	return r;
+	return placed(m, r);
 }
 
 fzn_metric_t *fzn_metrics_open_within(fzn_metrics_t *m, const char *name, uint64_t prior,
@@ -78,7 +96,7 @@ fzn_metric_t *fzn_metrics_open_within(fzn_metrics_t *m, const char *name, uint64
 	if (!m || !m->rows || !max || !name_ok(name, &len))
 		return NULL;
 	if ((r = find(m, name)) != NULL)
-		return r;
+		return placed(m, r);
 	for (i = 0; i < m->n; i++) {
 		if (strncmp(m->rows[i].name, within, wlen) != 0)
 			continue;
@@ -95,7 +113,7 @@ fzn_metric_t *fzn_metrics_open_within(fzn_metrics_t *m, const char *name, uint64
 	memcpy(oldest->name, name, len + 1u);
 	oldest->estimate = oldest->prior = prior;
 	oldest->used = 1;
-	return oldest;
+	return placed(m, oldest);
 }
 
 const fzn_metric_t *fzn_metrics_get(const fzn_metrics_t *m, const char *name)

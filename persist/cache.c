@@ -9,6 +9,8 @@
 
 typedef struct fzn_persist_cache_row {
 	struct fzn_persist_cache_row *chain;
+	struct fzn_persist_cache_row *under; /* the one buried before it */
+	int gone;
 	uint8_t subject[FZN_PUBKEY_LEN];
 	size_t len;
 	uint8_t bytes[];
@@ -79,8 +81,14 @@ static void forget(fzn_persist_cache_t *c, const uint8_t *subject)
 
 			*at = r->chain;
 			c->bytes -= r->len;
-			give(c, r);
 			c->rows--;
+			if (c->walking) {
+				r->gone = 1;
+				r->under = c->buried;
+				c->buried = r;
+			} else {
+				give(c, r);
+			}
 			return;
 		}
 }
@@ -106,6 +114,7 @@ static int keep(fzn_persist_cache_t *c, const uint8_t *subject, const uint8_t *b
 	if (len)
 		memcpy(r->bytes, bytes, len);
 	r->len = len;
+	r->gone = 0;
 	r->chain = c->buckets[b];
 	c->buckets[b] = r;
 	c->rows++;
@@ -254,17 +263,25 @@ static int cache_each(void *ctx, fzn_persist_slot_t slot,
 {
 	fzn_persist_cache_t *c = ctx;
 	size_t b;
+	int over = 0;
 
 	if (slot != c->slot || !held_whole(c))
 		return fzn_persist_each(c->base, slot, fn, arg);
 	c->walks++;
-	for (b = 0; b < FZN_PERSIST_CACHE_BUCKETS; b++) {
+	c->walking++;
+	for (b = 0; b < FZN_PERSIST_CACHE_BUCKETS && !over; b++) {
 		const row_t *r;
 
-		for (r = c->buckets[b]; r; r = r->chain)
-			if (!fn(arg, r->subject))
-				return 1;
+		for (r = c->buckets[b]; r && !over; r = r->chain)
+			over = !r->gone && !fn(arg, r->subject);
 	}
+	if (!--c->walking)
+		while (c->buried) {
+			row_t *r = c->buried;
+
+			c->buried = r->under;
+			give(c, r);
+		}
 	return 1;
 }
 
@@ -272,7 +289,8 @@ void fzn_persist_cache_drop(fzn_persist_cache_t *c)
 {
 	size_t b;
 
-	if (!c || !c->buckets)
+	/* NOT UNDER A WALK, whose rows they are. */
+	if (!c || !c->buckets || c->walking)
 		return;
 	for (b = 0; b < FZN_PERSIST_CACHE_BUCKETS; b++)
 		while (c->buckets[b]) {

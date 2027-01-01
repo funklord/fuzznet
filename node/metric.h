@@ -27,6 +27,7 @@
 #define FZN_METRIC_NAME_MAX 160u
 #define FZN_METRIC_SMOOTH_SHIFT 3u
 #define FZN_METRIC_OWN 16u
+#define FZN_METRIC_PLACES 1024u
 /* A COUNT'S WINDOW, sec 1057: its rate is what the last whole window carried,
  * a second at a time, as the meter's rows' are (sec 685). */
 #define FZN_METRIC_WINDOW_MS 5000u
@@ -50,6 +51,10 @@ typedef struct fzn_metrics {
 	fzn_metric_t *rows;
 	size_t cap, n;
 	fzn_metric_t own[FZN_METRIC_OWN];
+	/* WHERE A NAME OPENED LATELY IS, its place and one, by a hash of it: looked at first, and
+	 * held against the row's own name. Every answer counts a row or two to each host, out of
+	 * thousands in an estate of hundreds (sec 2280). */
+	uint32_t at[FZN_METRIC_PLACES];
 } fzn_metrics_t;
 
 void fzn_metrics_init(fzn_metrics_t *m);

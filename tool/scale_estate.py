@@ -25,7 +25,9 @@ per daemon:
     phases    how long each of this script's own phases took, and its
               reading of the logs (sec 2108)
 
-The daemons run at --nice (19): 300 of them on 24 cores left this script one
+The daemons run at --nice (19), but for the first: in an estate it has a machine of its
+own, and here hundreds ask it at once, while it had a tenth of one processor of 24
+(sec 2280). 300 of them on 24 cores left this script one
 claimant among 300, and it read their logs for most of an hour. What a round
 counts is cut at the window's end by the lines' own stamps, however late the
 reader comes to them.
@@ -550,7 +552,7 @@ def run(args):
 					wrap = ["valgrind", "--tool=massif", "--vgdb=yes", "--depth=8",
 					        "--threshold=0.02",
 					        "--massif-out-file=" + os.path.abspath(args.massif) + ".end"]
-				h.start(fuzznetd, extra, env, args.log_segment, wrap, args.nice)
+				h.start(fuzznetd, extra, env, args.log_segment, wrap, 0 if h is hosts[0] else args.nice)
 
 			def answering(h):
 				"""Waited for until it answers; started again on another port where

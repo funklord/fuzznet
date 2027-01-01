@@ -300,7 +300,24 @@ typedef struct fzn_replay_window {
 	uint64_t max_ahead;
 	/* Where this window says what happened, or NULL for silence. */
 	struct flog_t *log;
+	/* NO ENTRY EXPIRES BEFORE THIS, so a sweep before it has nothing to do; 0 is not known,
+	 * which is what a window built by hand has, and sweeps. */
+	uint64_t soonest;
+	/* WHERE EACH NONCE IS (`fzn_replay_index`), NULL for none: then every entry is looked at. */
+	uint32_t *index;
+	size_t index_len;
+	uint32_t seed[6];
 } fzn_replay_window_t;
+
+/* THE WINDOW'S NONCES FOUND WITHOUT LOOKING THROUGH THEM, sec 2280: `slots` of the caller's,
+ * `len` of them, a power of two and twice the window's capacity at least, `seed` random and told
+ * to nobody, as a sender chooses its nonces and could choose ones that fall together. Given
+ * again whenever the entries or the capacity are: a window without one answers the same, at the
+ * cost of a look at every entry for every frame. MALFORMED for a length it will not take, and
+ * NULL `slots` takes the index away. */
+#define FZN_REPLAY_SEED_LEN 24u
+fzn_fresh_err_t fzn_replay_index(fzn_replay_window_t *window, uint32_t *slots, size_t len,
+                                 const uint8_t seed[FZN_REPLAY_SEED_LEN]);
 
 /*
  * Give this window somewhere to say what happened, or NULL to silence it.

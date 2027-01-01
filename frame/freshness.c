@@ -121,6 +121,69 @@ fzn_fresh_err_t fzn_freshness_check(uint64_t expires_at, fzn_expiry_rule_t kind,
 	return FZN_FRESH_OK;
 }
 
+/* HOW LONG an expired entry may keep its slot in a window with an index, in the clock's units. */
+#define REPLAY_SWEEP_LATE 8u
+
+/* WHERE `nonce` FALLS in the index: six halves of it against six of the seed (NH, whose two nonces
+ * fall together by chance alone whoever chose them), stirred so that its low bits are of all. */
+static size_t slot_of(const fzn_replay_window_t *w, const uint8_t *nonce)
+{
+	uint64_t h = 0;
+	size_t i;
+
+	for (i = 0; i < 6u; i += 2u) {
+		const uint32_t a = (uint32_t)nonce[4u * i] | (uint32_t)nonce[4u * i + 1u] << 8 | (uint32_t)nonce[4u * i + 2u] << 16
+		                   | (uint32_t)nonce[4u * i + 3u] << 24;
+		const uint32_t b = (uint32_t)nonce[4u * i + 4u] | (uint32_t)nonce[4u * i + 5u] << 8
+		                   | (uint32_t)nonce[4u * i + 6u] << 16 | (uint32_t)nonce[4u * i + 7u] << 24;
+
+		h += (uint64_t)(uint32_t)(a + w->seed[i]) * (uint32_t)(b + w->seed[i + 1u]);
+	}
+	h ^= h >> 33;
+	h *= 0xff51afd7ed558ccdu;
+	h ^= h >> 33;
+	return (size_t)h & (w->index_len - 1u);
+}
+
+/* THE SLOT THAT HAS `nonce`, or the free one it would take. The index is at most half full. */
+static uint32_t *index_at(const fzn_replay_window_t *w, const uint8_t *nonce)
+{
+	size_t s = slot_of(w, nonce);
+
+	while (w->index[s] && !nonce_eq(w->entries[w->index[s] - 1u].nonce, nonce))
+		s = (s + 1u) & (w->index_len - 1u);
+	return &w->index[s];
+}
+
+static void index_made(fzn_replay_window_t *w)
+{
+	size_t i;
+
+	if (!w->index)
+		return;
+	memset(w->index, 0, w->index_len * sizeof(*w->index));
+	for (i = 0; i < w->used; i++)
+		*index_at(w, w->entries[i].nonce) = (uint32_t)(i + 1u);
+}
+
+fzn_fresh_err_t fzn_replay_index(fzn_replay_window_t *window, uint32_t *slots, size_t len,
+                                 const uint8_t seed[FZN_REPLAY_SEED_LEN])
+{
+	if (!window || !window->entries || window->used > window->capacity)
+		return FZN_FRESH_ERR_MALFORMED;
+	window->index = NULL;
+	window->index_len = 0;
+	if (!slots)
+		return FZN_FRESH_OK;
+	if (!seed || !len || (len & (len - 1u)) || window->capacity > len / 2u || len > UINT32_MAX / 2u)
+		return FZN_FRESH_ERR_MALFORMED;
+	memcpy(window->seed, seed, sizeof(window->seed));
+	window->index = slots;
+	window->index_len = len;
+	index_made(window);
+	return FZN_FRESH_OK;
+}
+
 void fzn_replay_set_log(fzn_replay_window_t *window, struct flog_t *log)
 {
 	if (!window)
@@ -145,6 +208,10 @@ fzn_fresh_err_t fzn_replay_init(fzn_replay_window_t *window, fzn_replay_entry_t 
 	/* Quiet unless somebody asks. */
 	window->log = NULL;
 	window->max_ahead = max_ahead;
+	window->soonest = 0;
+	window->index = NULL;
+	window->index_len = 0;
+	memset(window->seed, 0, sizeof(window->seed));
 
 	return FZN_FRESH_OK;
 }
@@ -190,6 +257,13 @@ size_t fzn_replay_expire(fzn_replay_window_t *window, uint64_t now)
 	if (window->used > window->capacity)
 		return 0;
 
+	/* NOTHING DUE YET, sec 2280. Every frame came through here, and a host that answers
+	 * hundreds of others holds a hundred thousand of them: most of its processor went on
+	 * copying nothing. */
+	if (window->soonest > now)
+		return 0;
+	window->soonest = UINT64_MAX;
+
 	/* Compact in place, preserving order. Order is not required by
 	 * anything here, but a stable window is one a test can compare with
 	 * memcmp, and that property is cheap to keep and annoying to
@@ -204,6 +278,8 @@ size_t fzn_replay_expire(fzn_replay_window_t *window, uint64_t now)
 	 * is the formula quietly being wrong by one. */
 	for (size_t i = 0; i < window->used; i++) {
 		if (window->entries[i].expires_at > now) {
+			if (window->entries[i].expires_at < window->soonest)
+				window->soonest = window->entries[i].expires_at;
 			if (kept != i)
 				window->entries[kept] = window->entries[i];
 			kept++;
@@ -212,6 +288,8 @@ size_t fzn_replay_expire(fzn_replay_window_t *window, uint64_t now)
 
 	dropped = window->used - kept;
 	window->used = kept;
+	if (dropped)
+		index_made(window);
 
 	return dropped;
 }
@@ -221,6 +299,8 @@ fzn_fresh_err_t fzn_replay_admit(fzn_replay_window_t *window,
                                   fzn_expiry_rule_t kind, uint64_t now)
 {
 	fzn_fresh_err_t err;
+	uint32_t *slot = NULL;
+	size_t from = 0, to;
 
 	if (!window || !window->entries || !nonce)
 		return FZN_FRESH_ERR_MALFORMED;
@@ -248,8 +328,13 @@ fzn_fresh_err_t fzn_replay_admit(fzn_replay_window_t *window,
 	 * matters, a fresh command meeting a full window, always swept before
 	 * the capacity check. But `fzn_replay_expire` is exported precisely so
 	 * a quiet receiver can hand memory back, and a claim in a header that
-	 * is only usually true is the kind that gets relied on. */
-	(void)fzn_replay_expire(window, now);
+	 * is only usually true is the kind that gets relied on.
+	 *
+	 * WITH AN INDEX, a few seconds' worth at a time while there is room: what has expired is
+	 * refused below before it is looked for, so it costs nothing but its slot, and each sweep
+	 * makes the index anew. */
+	if (!window->index || window->used >= window->capacity / 2u || now >= window->soonest + REPLAY_SWEEP_LATE)
+		(void)fzn_replay_expire(window, now);
 
 	/* Freshness first, so a stale frame never costs a slot. Doing it the
 	 * other way round lets a stranger fill the window with rubbish that
@@ -280,7 +365,14 @@ fzn_fresh_err_t fzn_replay_admit(fzn_replay_window_t *window,
 	if (expires_at == 0)
 		return FZN_FRESH_OK;
 
-	for (size_t i = 0; i < window->used; i++) {
+	/* BY THE INDEX, the one entry that can be it, or none. */
+	to = window->used;
+	if (window->index) {
+		slot = index_at(window, nonce);
+		from = *slot ? *slot - 1u : 0u;
+		to = *slot ? *slot : 0u;
+	}
+	for (size_t i = from; i < to; i++) {
 		if (nonce_eq(window->entries[i].nonce, nonce)) {
 			/* THE SECURITY EVENT THIS MODULE EXISTS FOR, and the
 			 * return value reaches a caller that may do nothing
@@ -318,6 +410,10 @@ fzn_fresh_err_t fzn_replay_admit(fzn_replay_window_t *window,
 	memcpy(window->entries[window->used].nonce, nonce, FZN_NONCE_LEN);
 	window->entries[window->used].expires_at = expires_at;
 	window->used++;
+	if (expires_at < window->soonest)
+		window->soonest = expires_at;
+	if (slot)
+		*slot = (uint32_t)window->used;
 
 	return FZN_FRESH_OK;
 }

@@ -746,8 +746,62 @@ static void test_the_window_says_replay_and_says_it_is_full(void)
 }
 #endif
 
+/* FOUND BY AN INDEX, sec 2280: the same answers as a window without one, in an order that fills it,
+ * empties part of it and fills it again, and never a look at more than it must. */
+static void test_an_index_answers_as_the_scan_does(void)
+{
+	static fzn_replay_entry_t plain[256], kept[256];
+	static uint32_t slots[512];
+	static const uint8_t seed[FZN_REPLAY_SEED_LEN] = { 7, 1, 9, 200, 3, 77, 5, 1, 2, 90, 4, 6, 8, 11, 250, 1, 9, 9, 31, 5, 6, 2, 1, 44 };
+	fzn_replay_window_t a, b;
+	uint8_t nonce[FZN_NONCE_LEN];
+	uint32_t x = 12345u;
+	unsigned i, k, same = 1, replays = 0, full = 0;
+
+	CHECK(fzn_replay_init(&a, plain, 256, 400) == FZN_FRESH_OK && fzn_replay_init(&b, kept, 256, 400) == FZN_FRESH_OK,
+	      "init failed");
+	CHECK(fzn_replay_index(&b, slots, 500, seed) == FZN_FRESH_ERR_MALFORMED && !b.index, "an index of no power of two was taken");
+	CHECK(fzn_replay_index(&b, slots, 256, seed) == FZN_FRESH_ERR_MALFORMED && !b.index, "an index that can fill up was taken");
+	CHECK(fzn_replay_index(&b, slots, 512, NULL) == FZN_FRESH_ERR_MALFORMED && !b.index, "an index with no seed was taken");
+	CHECK(fzn_replay_index(&b, slots, 512, seed) == FZN_FRESH_OK, "an index was refused");
+	for (i = 0; i < 20000u; i++) {
+		const uint64_t now = 1000u + i / 8u;
+		fzn_fresh_err_t ea, eb;
+
+		x = x * 1103515245u + 12345u;
+		memset(nonce, 0, sizeof(nonce));
+		k = (x >> 16) % 3000u;
+		nonce[x % 3u] = (uint8_t)k;
+		nonce[23] = (uint8_t)(k >> 8);
+		x = x * 1103515245u + 12345u;
+		ea = fzn_replay_admit(&a, nonce, now + 1u + (x >> 16) % 60u, FZN_EXPIRY_REQUIRED, now);
+		eb = fzn_replay_admit(&b, nonce, now + 1u + (x >> 16) % 60u, FZN_EXPIRY_REQUIRED, now);
+		same &= ea == eb && a.used <= b.used;
+		replays += ea == FZN_FRESH_ERR_REPLAY;
+		full += ea == FZN_FRESH_ERR_WINDOW_FULL;
+	}
+	CHECK(same, "a window with an index answers otherwise than one without");
+	CHECK(replays > 100u, "fixture: %u replays only", replays);
+	(void)full;
+	/* NOTHING DUE, NOTHING WALKED: an entry made stale behind the window's back stays until the
+	 * time the window knows of. */
+	CHECK(fzn_replay_init(&a, plain, 256, 400) == FZN_FRESH_OK, "init failed");
+	nonce[0] = 1;
+	CHECK(fzn_replay_admit(&a, nonce, 1300u, FZN_EXPIRY_REQUIRED, 1000u) == FZN_FRESH_OK && a.soonest == 1300u,
+	      "the soonest expiry is not known");
+	nonce[0] = 2;
+	CHECK(fzn_replay_admit(&a, nonce, 1200u, FZN_EXPIRY_REQUIRED, 1000u) == FZN_FRESH_OK && a.soonest == 1200u,
+	      "a sooner expiry was not noted");
+	plain[0].expires_at = 5u;
+	CHECK(fzn_replay_expire(&a, 1100u) == 0u && a.used == 2u, "a window with nothing due was looked through");
+	plain[0].expires_at = 1300u;
+	CHECK(fzn_replay_expire(&a, 1199u) == 0u && fzn_replay_expire(&a, 1200u) == 1u && a.soonest == 1300u,
+	      "a sweep does not know the next one due");
+}
+
 int main(void)
 {
+	test_an_index_answers_as_the_scan_does();
 	test_command_expiry_is_mandatory();
 	test_grants_do_not_expire_by_default();
 	test_replay_is_refused();

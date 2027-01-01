@@ -40,6 +40,10 @@ typedef struct fzn_persist_cache {
 	int whole; /* every row of the slot is here, so a miss is an absence */
 	unsigned rest; /* walks to leave to the store, after a fill that could not finish */
 	unsigned long walks, misses;
+	/* A ROW LET GO WHILE THE SLOT IS WALKED, by what the walk calls, is kept until the walk is
+	 * over (sec 2280), and the walk passes over it. */
+	unsigned walking;
+	struct fzn_persist_cache_row *buried;
 	uint64_t changes; /* saves and removes of the slot, so a list can tell it is current */
 } fzn_persist_cache_t;
 
