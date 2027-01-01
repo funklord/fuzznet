@@ -65,6 +65,9 @@ live_trim.DEADLINE = time.monotonic() + 420.0 + 20.0 * LOSS
 PASS_RE = re.compile(r"contact pass: (\d+) contact\(s\) asked, (\d+) kept from members, "
                      r"(\d+) paired, (\d+) host\(s\) to deliver to")
 KEPT_RE = re.compile(r"a contact request from ([0-9a-f]{16}), waiting")
+# OR THERE ALREADY: A, still up as B came back, relayed it before it was started again.
+THROUGH_RE = re.compile(r"line\(s\) offered to 127\.0\.0\.1 through 127\.0\.0\.1: "
+                        r"(?:[1-9]\d* delivered|0 delivered, [1-9]\d* settled)")
 RELAYED_RE = re.compile(r"line\(s\) offered to 127\.0\.0\.1 through 127\.0\.0\.1: 1 delivered")
 # A ROUND'S OWN END, after its fetches and log pass: "history pass" comes
 # before them (sec 637).
@@ -277,7 +280,7 @@ def main(argv):
 			for rnd in range(4 + LOSS // 2):
 				d = turn("a", "a-e%d" % rnd)
 				try:
-					d.wait_for(RELAYED_RE, "A's round relaying the second line through B1")
+					d.wait_for(THROUGH_RE, "A's round relaying the second line through B1")
 					break
 				except failed:
 					if rnd == 3 + LOSS // 2:
