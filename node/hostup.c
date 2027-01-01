@@ -253,14 +253,22 @@ struct walk {
 	void (*each)(void *ctx, const fzn_node_hostup_hold_t *h);
 	void *ctx;
 	int64_t ahead;
+	const fzn_node_hostup_t *n;
 };
+
+/* WHETHER `h` IS HELD BY A HOST OUT OF THE ESTATE. A hold is its holder's own record, whose
+ * whole key it has; one let go by another has that one's, and is no hold. */
+static int held_by_out(const fzn_node_hostup_t *n, const fzn_node_hostup_hold_t *h)
+{
+	return n->out && memcmp(h->by, h->holder, FZN_NODE_HOSTUP_ID_LEN) == 0 && n->out(h->by);
+}
 
 static void walk_one(void *ctx, const fzn_node_list_member_t *m)
 {
 	struct walk *w = ctx;
 	fzn_node_hostup_hold_t h;
 
-	if (!hold_of(m, &h))
+	if (!hold_of(m, &h) || held_by_out(w->n, &h))
 		return;
 	h.from_ms = shifted(h.from_ms, w->ahead < 0 ? (uint64_t)-w->ahead : (uint64_t)w->ahead, w->ahead < 0);
 	w->each(w->ctx, &h);
@@ -273,11 +281,52 @@ int fzn_node_hostup_each(const fzn_node_hostup_t *n, void (*each)(void *ctx, con
 
 	if (!n || !n->records || !each)
 		return 0;
+	w.n = n;
 	w.each = each;
 	w.ctx = ctx;
 	w.ahead = n->ahead_ms ? n->ahead_ms() : 0;
 	return fzn_node_records_list_each(n->records, (const uint8_t *)FZN_NODE_HOSTUP_LIST,
 	                                  sizeof(FZN_NODE_HOSTUP_LIST) - 1u, walk_one, &w);
+}
+
+/* THE FIRST OF THEM, the walk over before anything is written. */
+struct out_held {
+	const fzn_node_hostup_t *n;
+	fzn_node_hostup_hold_t h;
+	int found;
+};
+
+static void out_one(void *ctx, const fzn_node_list_member_t *m)
+{
+	struct out_held *o = ctx;
+	fzn_node_hostup_hold_t h;
+
+	if (o->found || !hold_of(m, &h) || !held_by_out(o->n, &h))
+		return;
+	o->h = h;
+	o->found = 1;
+}
+
+size_t fzn_node_hostup_let_go_out(const fzn_node_hostup_t *n, void (*gone)(void *ctx, const fzn_node_hostup_hold_t *h), void *ctx)
+{
+	struct out_held o;
+	size_t let = 0;
+
+	if (!n || !n->records || !n->out)
+		return 0;
+	for (;;) {
+		memset(&o, 0, sizeof(o));
+		o.n = n;
+		/* ONE THAT WOULD NOT BE WRITTEN ends it, to be tried again at the next call. */
+		if (!fzn_node_records_list_each(n->records, (const uint8_t *)FZN_NODE_HOSTUP_LIST, sizeof(FZN_NODE_HOSTUP_LIST) - 1u,
+		                                out_one, &o)
+		    || !o.found
+		    || fzn_node_hostup_remove(n, o.h.target, o.h.holder, (const uint8_t *)o.h.tag, o.h.tag_len) != FZN_NODE_HOSTUP_OK)
+			return let;
+		let++;
+		if (gone)
+			gone(ctx, &o.h);
+	}
 }
 
 struct standing {

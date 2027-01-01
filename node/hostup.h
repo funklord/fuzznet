@@ -84,6 +84,9 @@ typedef struct fzn_node_hostup {
 	/* WHAT THE ESTATE'S TIME IS AHEAD of `records->now_ms`, ms, less than 0 for behind, sec 2251: a hold
 	 * is filed by the estate's time and told by this host's. NULL: by this host's as it is. */
 	int64_t (*ahead_ms)(void);
+	/* WHETHER `host` IS OUT OF THE ESTATE, sec 2289: what it held stands no more. A hold of every
+	 * night is written once, so a laptop lost kept the machine it named up each of them. NULL: none is. */
+	int (*out)(const uint8_t host[FZN_PUBKEY_LEN]);
 } fzn_node_hostup_t;
 
 typedef struct fzn_node_hostup_hold {
@@ -125,9 +128,13 @@ fzn_node_hostup_err_t fzn_node_hostup_remove(const fzn_node_hostup_t *n,
                                          const uint8_t *tag, size_t tag_len);
 
 /* EVERY HOLD WRITTEN AND NOT LET GO, standing now or not, to `each` in order of
- * key. 1, or 0 when the records could not be read. */
+ * key; none of a host that is `out`. 1, or 0 when the records could not be read. */
 int fzn_node_hostup_each(const fzn_node_hostup_t *n, void (*each)(void *ctx, const fzn_node_hostup_hold_t *h),
                         void *ctx);
+
+/* LET GO WHAT A HOST THAT IS `out` HELD, for good, each told to `gone`: how many. For a host that
+ * may say so for the estate; to every other they count for nothing as it is. */
+size_t fzn_node_hostup_let_go_out(const fzn_node_hostup_t *n, void (*gone)(void *ctx, const fzn_node_hostup_hold_t *h), void *ctx);
 
 /* WHERE A TARGET STANDS at `now`: how many hold it, until when the last of
  * them, and when the next not yet holding starts (UINT64_MAX for none). */

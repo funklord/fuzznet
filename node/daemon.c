@@ -15597,9 +15597,16 @@ static void hostup_idle(uint64_t now)
  * once where a hold or a switch has come (sec 2161): a machine woken for a hold
  * that was let go two seconds after it arrived never saw it stand, took itself
  * for one a person had switched on, and stayed on. */
+static void hostup_out_let_go(void *ctx, const fzn_node_hostup_hold_t *h)
+{
+	(void)ctx;
+	say(FZN_ENTRY_NOTE, "node/hostup", "%02x%02x%02x%02x is out of the estate: what it held up, %02x%02x%02x%02x for %s, is let go",
+	    h->by[0], h->by[1], h->by[2], h->by[3], h->target[0], h->target[1], h->target[2], h->target[3], h->tag);
+}
+
 static void hostup_pass(void)
 {
-	static uint64_t last;
+	static uint64_t last, looked;
 	uint64_t now;
 
 	if (!node_hostup.records || !node_hostup.self || !node_records.now_ms || !node_apply.store)
@@ -15611,6 +15618,13 @@ static void hostup_pass(void)
 		return;
 	hostup_due = 0;
 	last = now;
+	/* A HOLD OF A HOST THAT IS OUT, sec 2289, holds nothing at any host as it is; a host in charge
+	 * lets it go, so that one let in again, or a build of before, is not held to it. */
+	if ((!looked || now < looked || now - looked >= FZN_TUNE("HOSTUP_OUT_MS", 60000u, 3600000u)) && running_admin && running_admin->roots
+	    && fzn_node_roots_in_charge(running_admin->roots, node_hostup.self)) {
+		looked = now;
+		(void)fzn_node_hostup_let_go_out(&node_hostup, hostup_out_let_go, NULL);
+	}
 	hostup_wake(now);
 	if (fzn_node_hostup_serve(&node_hostup))
 		say(FZN_ENTRY_INFO, "node/hostup", "this host was turned on, and says so: none wakes it for that any more");
@@ -81898,6 +81912,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				node_hostup.changed = hostup_changed;
 				node_hostup.heard = hostup_heard;
 				node_hostup.ahead_ms = hostup_ahead_ms;
+				node_hostup.out = host_out;
 				node_tasks.records = &node_records;
 				node_tasks.hash = &hash_ops;
 				node_tasks.self = identity.pubkey;

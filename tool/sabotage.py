@@ -37796,6 +37796,27 @@ SABOTAGES = [
 		"the login that alone manages everything goes, its group with it: live_no_contact a -- sec 2289",
 	),
 	(
+		"gone-holds-counted",
+		"node/hostup.c",
+		"\tif (!hold_of(m, &h) || held_by_out(w->n, &h))\n",
+		"\tif (!hold_of(m, &h))\n",
+		"a laptop that was lost keeps a machine on each night: records_test, live_no_contact c -- sec 2289",
+	),
+	(
+		"gone-holds-untold",
+		"node/daemon.c",
+		"\t\t\t\tnode_hostup.out = host_out;\n",
+		"",
+		"the daemon's holds ask nobody who is out of the estate: live_no_contact c -- sec 2289",
+	),
+	(
+		"gone-holds-kept",
+		"node/daemon.c",
+		"\t\t(void)fzn_node_hostup_let_go_out(&node_hostup, hostup_out_let_go, NULL);\n",
+		"",
+		"what a lost device held is never let go for good: live_no_contact c -- sec 2289",
+	),
+	(
 		"machine-named-a-minute-late",
 		"node/daemon.c",
 		"\t\tnext = now + MACHINE_ALONE_MS;\n",

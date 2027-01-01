@@ -1547,6 +1547,20 @@ static int64_t hostup_ahead_ms(void)
 	return hostup_ahead;
 }
 
+/* THE HOST WHOSE KEY IS ALL 0x66 IS OUT OF THE ESTATE, sec 2289. */
+static int sixes_out(const uint8_t host[FZN_PUBKEY_LEN])
+{
+	return host[0] == 0x66u;
+}
+
+static size_t out_told;
+
+static void on_out(void *ctx, const fzn_node_hostup_hold_t *h)
+{
+	(void)ctx;
+	out_told += !strcmp(h->tag, "lost");
+}
+
 static void test_the_hostup_holds(void)
 {
 	fzn_node_records_cache_t cache;
@@ -1661,6 +1675,33 @@ static void test_the_hostup_holds(void)
 	      "a hold let go by a clock behind its writer's still stood");
 	CHECK(hostup_said(&n, FZN_ORIGIN_SAME_USER, "list hostup") && strcmp(reply, "ok 0 0 0\n") == 0,
 	      "holds let go were listed");
+
+	/* A HOLDER OUT OF THE ESTATE, sec 2289: what it held, each night for good, holds nothing and
+	 * is not listed; and is let go for good, told of once, by a host that may. */
+	{
+		uint8_t d[FZN_SHA256_LEN];
+		size_t k;
+
+		fzn_sha256("lost", 4u, d);
+		snprintf(maint_key, sizeof(maint_key), "list/hostup/3333333333333333.6666666666666666.");
+		for (k = 0; k < 8u; k++)
+			snprintf(maint_key + strlen(maint_key), 3u, "%02x", d[k]);
+		snprintf(value, sizeof(value), "%llu 600000 86400000 lost", (unsigned long long)start);
+		CHECK(filed_from(&nr, 0x66, start + 600000u, maint_key, value) && fzn_node_hostup_of(&n, target, clock_ms, &st)
+		              && st.holding == 1u,
+		      "the hold of a host about to be lost did not stand");
+		n.out = sixes_out;
+		CHECK(fzn_node_hostup_of(&n, target, clock_ms, &st) && st.holding == 0u && st.next == UINT64_MAX,
+		      "a hold of a host out of the estate still stood, or would");
+		CHECK(hostup_said(&n, FZN_ORIGIN_SAME_USER, "list hostup") && strcmp(reply, "ok 0 0 0\n") == 0,
+		      "a hold of a host out of the estate was listed");
+		out_told = 0;
+		CHECK(fzn_node_hostup_let_go_out(&n, on_out, NULL) == 1u && out_told == 1u && fzn_node_hostup_let_go_out(&n, on_out, NULL) == 0u,
+		      "what a host out of the estate held was not let go, once");
+		n.out = NULL;
+		CHECK(hostup_said(&n, FZN_ORIGIN_SAME_USER, "list hostup") && strcmp(reply, "ok 0 0 0\n") == 0,
+		      "what a host out of the estate held stood again with nobody out");
+	}
 
 	/* NO CAP ON A TAG BUT THE RECORD'S VALUE: one of 120 bytes held, listed
 	 * whole and let go; one past what the value holds with its times refused. */
