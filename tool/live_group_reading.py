@@ -23,6 +23,8 @@ Three stores over loopback. A (cy) is a contact of B (anna), and B of D
        and no vote is an unread line; a vote it does not ask for and an end by
        another than A are refused, and once A has ended it a vote is
        too
+    q  B pins a line of A's (sec 2277): each of the three has it at the top by
+       the id it knows the line by, and has none once D unpins it
     c  A takes D out; D, told, says in `group-show` that it was taken out,
        and says the group's id, asked by name, where it printed zeros
 
@@ -233,6 +235,33 @@ def phase_p(prog, socks, gid, roots):
 	print("livecheck: p: a poll asked, answered by two and ended, counted alike at all three")
 
 
+def phase_q(prog, socks, gid):
+	"""A's line pinned by B, seen at every member, and then pinned no more by D."""
+	pinned = lambda who: cli(prog, socks[who], ["message-pin-line", "--to-group", gid])
+	cli(prog, socks["a"], ["group-send", "--group", "crew", "--text", "the gate code is 4417"])
+	ids = {who: until("q: %s never held the line" % who.upper(), TOLD_WITHIN,
+	                  lambda: line_of(prog, socks[who], "the gate code is 4417", gid)).split()[0] for who in ("a", "b", "d")}
+	for who in ("a", "b", "d"):
+		if pinned(who) != "no line is pinned\n":
+			raise failed("q: with none pinned %s says %r" % (who.upper(), pinned(who)))
+	cli(prog, socks["b"], ["message-pin-line", "--to-group", gid, "--id", ids["b"]])
+	for who in ("a", "b", "d"):
+		want = "%s %s: the gate code is 4417\n" % (ids[who], "yours" if who == "a" else "theirs")
+		try:
+			until("", TOLD_WITHIN, lambda: pinned(who) == want)
+		except failed:
+			raise failed("q: %s has pinned %r, not %r" % (who.upper(), pinned(who), want))
+	cli(prog, socks["d"], ["message-pin-line", "--to-group", gid, "--value", "off"])
+	for who in ("a", "b", "d"):
+		until("q: %s still has pinned %r" % (who.upper(), pinned(who)), TOLD_WITHIN, lambda: pinned(who) == "no line is pinned\n")
+	# ONE'S OWN, by the id its own listing gives it.
+	cli(prog, socks["a"], ["message-pin-line", "--to-group", "crew", "--id", ids["a"]])
+	for who in ("a", "d"):
+		until("q: %s has not what A pinned of its own" % who.upper(), TOLD_WITHIN,
+		      lambda: pinned(who).startswith(ids[who]))
+	print("livecheck: q: a line of one's pinned by another, seen at all three by its own id, and unpinned by the third")
+
+
 def phase_c(prog, socks, gid, d_root, subs):
 	"""A takes D out; D's group-show says so, and says the group's id, not zeros."""
 	# D'S NAME FOR crew, as its list gave it while D was in it.
@@ -358,6 +387,7 @@ def main(argv):
 			# p: A POLL, sec 2272.
 			try:
 				phase_p(prog, socks, gid, {"d": d_root})
+				phase_q(prog, socks, gid)
 			except failed as e:
 				faults.append(str(e))
 			# c: D TAKEN OUT, and told so by group-show.

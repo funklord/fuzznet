@@ -484,6 +484,36 @@ int fzn_message_poll_end_parse(const char *text, size_t len, uint8_t id[FZN_MESS
 	return 1;
 }
 
+size_t fzn_message_pin_write(const uint8_t *id, char *out, size_t cap)
+{
+	const size_t scheme_len = sizeof(FZN_MESSAGE_PIN_SCHEME) - 1u;
+	size_t at;
+
+	if (!out || cap < scheme_len + 2u * FZN_MESSAGE_ID_LEN + 1u)
+		return 0;
+	if (!id)
+		return (size_t)snprintf(out, cap, FZN_MESSAGE_PIN_SCHEME "none");
+	at = put_head(FZN_MESSAGE_PIN_SCHEME, scheme_len, id, out);
+	out[at] = '\0';
+	return at;
+}
+
+int fzn_message_pin_parse(const char *text, size_t len, uint8_t id[FZN_MESSAGE_ID_LEN])
+{
+	const size_t scheme_len = sizeof(FZN_MESSAGE_PIN_SCHEME) - 1u;
+	static const char none[] = FZN_MESSAGE_PIN_SCHEME "none";
+	uint8_t got[FZN_MESSAGE_ID_LEN];
+
+	if (!text || !id)
+		return 0;
+	if (len == sizeof(none) - 1u && memcmp(text, none, len) == 0)
+		return 2;
+	if (len != scheme_len + 2u * FZN_MESSAGE_ID_LEN || !head(text, len, FZN_MESSAGE_PIN_SCHEME, scheme_len, got))
+		return 0;
+	memcpy(id, got, sizeof(got));
+	return 1;
+}
+
 int fzn_message_folded(const char *text, size_t len)
 {
 	uint8_t id[FZN_MESSAGE_ID_LEN];
@@ -536,6 +566,7 @@ static size_t about_at(const char *text, size_t len, uint8_t id[FZN_MESSAGE_ID_L
 	       : fzn_message_edit_parse(text, len, id, &at)         ? sizeof(FZN_MESSAGE_EDIT_SCHEME) - 1u
 	       : fzn_message_vote_parse(text, len, id, &choices)    ? sizeof(FZN_MESSAGE_VOTE_SCHEME) - 1u
 	       : fzn_message_poll_end_parse(text, len, id)          ? sizeof(FZN_MESSAGE_POLL_END_SCHEME) - 1u
+	       : fzn_message_pin_parse(text, len, id) == 1          ? sizeof(FZN_MESSAGE_PIN_SCHEME) - 1u
 	                                                            : 0u;
 }
 

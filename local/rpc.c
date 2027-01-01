@@ -2670,6 +2670,7 @@ static int rest_messages_row(const uint8_t *msg, size_t len, uint8_t op, situ_vi
 	case FZN_MESSAGES_LOCAL_OP_KEPT_ID: return fzn_messages_local_message_body_kept_id_view(v, b) == SITU_OK;
 	case FZN_MESSAGES_LOCAL_OP_LATER_ROW: return fzn_messages_local_message_body_later_row_view(v, b) == SITU_OK;
 	case FZN_MESSAGES_LOCAL_OP_KEPT_ROW: return fzn_messages_local_message_body_kept_row_view(v, b) == SITU_OK;
+	case FZN_MESSAGES_LOCAL_OP_PIN_ROW: return fzn_messages_local_message_body_pin_row_view(v, b) == SITU_OK;
 	default: return 0;
 	}
 }
@@ -19919,6 +19920,34 @@ static int readers_read(fzn_rpc_t *c, const char *who, size_t who_len, struct re
 	snprintf(what, sizeof what, "message readers %s%s", group ? "@" : "", node_who_word(who + group, who_len - (size_t)group));
 	r->n = 0;
 	return paged_words(c, what, reader_word, r, &count);
+}
+
+static int pin_row(void *ctx, const uint8_t *msg, size_t len) {
+	fzn_rpc_pinned_t *o = ctx;
+	situ_view_t b;
+	if (!rest_messages_row(msg, len, FZN_MESSAGES_LOCAL_OP_PIN_ROW, &b) || o->is) return 0;
+	o->is = 1;
+	memcpy(o->id, fzn_messages_local_pin_row_id_ptr(b), sizeof o->id);
+	o->outgoing = fzn_messages_local_pin_row_outgoing_get(b);
+	o->at_ms = fzn_messages_local_pin_row_at_ms_get(b);
+	o->text_len = fzn_messages_local_pin_row_text_len(b);
+	memcpy(o->text, fzn_messages_local_pin_row_text_ptr(b), o->text_len);
+	o->text[o->text_len] = '\0';
+	return 1;
+}
+
+int fzn_rpc_pinned_line(fzn_rpc_t *c, const char *who, size_t who_len, fzn_rpc_pinned_t *out) {
+	uint8_t ask[80];
+	uint32_t body = 0;
+	int text = 0, rc;
+	memset(out, 0, sizeof *out);
+	if (who_len > 65) return encode_failed(c);
+	ask[0] = FZN_CMD_MESSAGES;
+	ask[1] = FZN_MESSAGES_LOCAL_OP_PIN;
+	if (fzn_messages_local_readers_ask_build(ask + 2, sizeof ask - 2, (const uint8_t *)who, (uint32_t)who_len, &body) != SITU_OK)
+		return encode_failed(c);
+	rc = rest_ask(c, ask, 2 + body, pin_row, out, &text);
+	return text ? fail(c, FZN_RPC_ERR_UNKNOWN_MSG_TYPE, "this node is from before lines were pinned") : rc;
 }
 
 void fzn_rpc_line_people_release(fzn_rpc_line_people_t *p) {

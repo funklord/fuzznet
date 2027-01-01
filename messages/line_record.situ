@@ -358,6 +358,18 @@ struct fzn_message_fading {
 	fzn_message_fading_term  terms[count];
 }
 
+// WHICH LINE OF A CONVERSATION IS PINNED for everybody in it, sec 2277, one row: what the
+// newest line `fzn:pin/` by its writer's stamp names, and that line as it is kept here once
+// it has been found -- the word may come before the line it is about.
+struct fzn_message_pinned {
+	u8   version [must_eq = 1];
+	u64  at;			// the word's stamp, ms
+	u8   word[16];			// its id, which settles two of one stamp
+	u8   line[16];			// the line it names, zeros for none
+	u8   found [max = 2];		// 0 not yet, or the line's direction
+	u8   own[16];			// the line's own id here, once found
+}
+
 enum fzn_message_line_what : u8 {
 	kept   = 1,
 	let_go = 2,

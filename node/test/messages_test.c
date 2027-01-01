@@ -737,6 +737,36 @@ static void test_a_line_asked_again_is_one(void)
 	      "a line asked again in binary by its id was written again");
 	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, "list message carol") && replied("ok 0 2 0 "),
 	      "the binary line asked again is listed other than once");
+	/* A LINE PINNED, sec 2277, asked for in binary as it reads now, edited since; and none. */
+	{
+		static const uint8_t ask[] = { 0x0a, 0xbe, 5, 'c', 'a', 'r', 'o', 'l' };
+		static const char pinned[] = "fzn:pin/0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d",
+		                  edit[] = "fzn:edit/0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d thrice";
+		uint8_t of[16];
+
+		memset(&bin, 0, sizeof(bin));
+		CHECK(fzn_node_messages_binary(&A.nm, ask, sizeof(ask), bin_put, NULL) == 1 && bin.n == 1u && bin.m[0][1] != 0xbf,
+		      "a line was pinned where nobody pinned one");
+		memset(of, 0x21, sizeof(of));
+		CHECK(fzn_node_messages_send(&A.nm, X, of, 0, NULL, pinned, sizeof(pinned) - 1u, &why) == 1, "fixture: pinned");
+		memset(of, 0x22, sizeof(of));
+		CHECK(fzn_node_messages_send(&A.nm, X, of, 0, NULL, edit, sizeof(edit) - 1u, &why) == 1, "fixture: edited");
+		memset(&bin, 0, sizeof(bin));
+		CHECK(fzn_node_messages_binary(&A.nm, ask, sizeof(ask), bin_put, NULL) == 1 && bin.n == 2u && bin.m[0][1] == 0xbf
+		              && !memcmp(bin.m[0] + 2, again, 16u) && bin.m[0][18] == 1u && bin.len[0] == 35u
+		              && !memcmp(bin.m[0] + 27, "\0\6thrice", 8u),
+		      "the line pinned was not answered as it reads now");
+		memset(of, 0x23, sizeof(of));
+		CHECK(fzn_node_messages_send(&A.nm, X, of, 0, NULL, "fzn:pin/none", 12u, &why) == 1, "fixture: unpinned");
+		CHECK(verb(&A, FZN_ORIGIN_SAME_USER, "list message carol") && replied("ok 0 5 0 "),
+		      "what was said of the line at the top is not in the conversation");
+		setup();
+		CHECK(fzn_contact_add(&A.store_ops, X, "carol", 5u, 1u) == FZN_CONTACT_OK
+		              && verb(&A, FZN_ORIGIN_SAME_USER, "add message carol out " ID1 " once") && replied("ok")
+		              && fzn_node_messages_send(&A.nm, X, again, 0, NULL, "twice", 5u, &why) == 1,
+		      "fixture: two lines again");
+		head = fzn_node_journal_received(&A.journal, A.pub, FZN_MESSAGE_STREAM);
+	}
 	/* ANOTHER ID IS ANOTHER LINE, the same words or not. */
 	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, "add message carol out " ID2 " once") && replied("ok")
 	              && fzn_node_journal_received(&A.journal, A.pub, FZN_MESSAGE_STREAM) > head

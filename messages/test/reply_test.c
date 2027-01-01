@@ -343,6 +343,31 @@ static void test_named_and_renamed(void)
 	      "a line that only quotes a reference was changed");
 }
 
+/* A LINE PINNED, sec 2277, and none: exactly as written, and the line it names told. */
+static void test_a_pin(void)
+{
+	uint8_t id[FZN_MESSAGE_ID_LEN], got[FZN_MESSAGE_ID_LEN];
+	char out[64], other[64];
+	size_t n;
+
+	memset(id, 0xab, sizeof(id));
+	n = fzn_message_pin_write(id, out, sizeof(out));
+	CHECK(n == 40u && !strcmp(out, "fzn:pin/abababababababababababababababab") && fzn_message_pin_parse(out, n, got) == 1
+	              && !memcmp(got, id, sizeof(id)),
+	      "a line pinned did not come back as it was said");
+	CHECK(fzn_message_about(out, n, got) && !memcmp(got, id, sizeof(id)), "a pin names no line");
+	memset(id, 0xcd, sizeof(id));
+	CHECK(fzn_message_about_set(out, n, id) && fzn_message_pin_parse(out, n, got) == 1 && !memcmp(got, id, sizeof(id)),
+	      "a pin was not made to name another line");
+	n = fzn_message_pin_write(NULL, other, sizeof(other));
+	CHECK(n == 12u && !strcmp(other, "fzn:pin/none") && fzn_message_pin_parse(other, n, got) == 2 && !fzn_message_about(other, n, got),
+	      "no line pinned did not come back as it was said");
+	CHECK(!fzn_message_pin_write(id, other, 40u) && !fzn_message_pin_parse(out, 39u, got) && !fzn_message_pin_parse("fzn:pin/", 8u, got)
+	              && !fzn_message_pin_parse("fzn:pin/none ", 13u, got) && !fzn_message_pin_parse("fzn:pin/nine", 12u, got)
+	              && !fzn_message_folded(out, 40u),
+	      "words that pin nothing pinned a line");
+}
+
 static void test_a_fade(void)
 {
 	char out[FZN_MESSAGE_TERMS_LEN_MAX];
@@ -403,6 +428,7 @@ int main(void)
 	test_an_unsend();
 	test_an_edit();
 	test_a_fade();
+	test_a_pin();
 	test_named_and_renamed();
 	/* THE SUITE CAN FAIL: a check that cannot fail proves nothing. */
 	{

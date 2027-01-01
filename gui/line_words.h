@@ -58,6 +58,10 @@ inline QString fzn_line_words(const char *text, size_t len, const fzn_hidden_fil
 	uint32_t stay = 0;
 	if (fzn_message_fade_parse(text, len, &stay))
 		return stay ? QObject::tr("how long lines stay: %1").arg(fzn_span_words(stay)) : QObject::tr("how long lines stay: for good");
+	/* A LINE PINNED, sec 2277, where the line that says so is quoted or kept. */
+	uint8_t pin[FZN_MESSAGE_ID_LEN];
+	if (const int pins = fzn_message_pin_parse(text, len, pin))
+		return pins == 1 ? QObject::tr("a line pinned") : QObject::tr("a line unpinned");
 	/* A POLL BY ITS QUESTION, where a line is quoted, kept or waits. */
 	if (fzn_poll_said(text, len, &out))
 		return out;

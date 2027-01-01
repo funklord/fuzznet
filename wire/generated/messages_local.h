@@ -66,6 +66,8 @@ typedef enum fzn_messages_local_op {
 	FZN_MESSAGES_LOCAL_OP_NAMED_ROW = 186,
 	FZN_MESSAGES_LOCAL_OP_READERS = 187,
 	FZN_MESSAGES_LOCAL_OP_READER_ROW = 188,
+	FZN_MESSAGES_LOCAL_OP_PIN = 190,
+	FZN_MESSAGES_LOCAL_OP_PIN_ROW = 191,
 	FZN_MESSAGES_LOCAL_OP_MUTE_FOR = 176,
 	FZN_MESSAGES_LOCAL_OP_MUTES = 177,
 	FZN_MESSAGES_LOCAL_OP_MUTE_ROW = 178,
@@ -134,6 +136,8 @@ static inline int fzn_messages_local_op_is_known(fzn_messages_local_op_t value)
 	case FZN_MESSAGES_LOCAL_OP_NAMED_ROW:
 	case FZN_MESSAGES_LOCAL_OP_READERS:
 	case FZN_MESSAGES_LOCAL_OP_READER_ROW:
+	case FZN_MESSAGES_LOCAL_OP_PIN:
+	case FZN_MESSAGES_LOCAL_OP_PIN_ROW:
 	case FZN_MESSAGES_LOCAL_OP_MUTE_FOR:
 	case FZN_MESSAGES_LOCAL_OP_MUTES:
 	case FZN_MESSAGES_LOCAL_OP_MUTE_ROW:
@@ -6044,6 +6048,192 @@ situ_err_t fzn_messages_local_reader_row_check(situ_view_t view, uint32_t *which
 #define FZN_MESSAGES_LOCAL_READER_ROW_NAME_LEN_CHECK 0u
 #define FZN_MESSAGES_LOCAL_READER_ROW_NAME_CHECK 1u
 
+/* ---- struct pin_row ---- */
+
+#define FZN_MESSAGES_LOCAL_PIN_ROW_SIZE_MIN   27u
+#define FZN_MESSAGES_LOCAL_PIN_ROW_SIZE_MAX   539u
+
+/* INVALIDATION: a pin_row view, and every view derived from
+ * it, is invalidated by writing `text_len` -- those decide where the
+ * members after them start. Use the setters at the end of this
+ * struct's section, which bump the message generation; a stale view
+ * is then caught on use in a SITU_CHECKED build.
+ *
+ * Re-acquire the view after any such write.
+ */
+/** Acquire a view. This struct is a frame: its extent depends on the
+ * data, so the caller supplies the length they have and the bounds
+ * check is made against that. The fields at a static offset are then
+ * constant offsets from the base; the rest resolve through their own
+ * offset functions below.
+ */
+static inline situ_err_t fzn_messages_local_pin_row_view(const situ_msg_t *msg, uint32_t offset, uint32_t length,
+		situ_view_t *out)
+{
+	if (length < FZN_MESSAGES_LOCAL_PIN_ROW_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_at(msg, offset, length, out);
+}
+
+/** pin_row.id : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(16) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_MESSAGES_LOCAL_PIN_ROW_ID_COUNT 16u
+static inline uint8_t *fzn_messages_local_pin_row_id_ptr(situ_view_t view)
+{
+	return situ_base(view) + 0u;
+}
+
+#define FZN_MESSAGES_LOCAL_PIN_ROW_OUTGOING_VALUE_MAX 1u
+
+/** pin_row.outgoing : u8  at AbsoluteStatic(0x10)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_messages_local_pin_row_outgoing_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[16u]);
+}
+static inline uint8_t *fzn_messages_local_pin_row_outgoing_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 16u);
+}
+static inline void fzn_messages_local_pin_row_outgoing_set(situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[16u] = (uint8_t)value;
+}
+
+/** pin_row.at_ms : u64  at AbsoluteStatic(0x11)
+ * size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint64_t fzn_messages_local_pin_row_at_ms_get(situ_view_t view)
+{
+	return (uint64_t)(situ_get_be64(situ_base(view) + 17u));
+}
+static inline void fzn_messages_local_pin_row_at_ms_set(situ_view_t view, uint64_t value)
+{
+	situ_put_be64(situ_base(view) + 17u, (uint64_t)value);
+}
+
+#define FZN_MESSAGES_LOCAL_PIN_ROW_TEXT_LEN_VALUE_MAX 512u
+
+/** pin_row.text_len : u16  at AbsoluteStatic(0x19)
+ * size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint16_t fzn_messages_local_pin_row_text_len_get(situ_view_t view)
+{
+	return (uint16_t)(situ_get_be16(situ_base(view) + 25u));
+}
+/* No plain setter: `text_len` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_messages_local_pin_row_text_len_set(),
+ * which takes the message and bumps its generation. */
+
+/** pin_row.text : u8  at AbsoluteStatic(0x1B)
+ * size=Bounded(0, 512) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+ */
+static inline uint32_t fzn_messages_local_pin_row_text_len(situ_view_t view)
+{
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 25u))),
+		situ_remaining_u32(view.limit, 27u));
+}
+static inline uint8_t *fzn_messages_local_pin_row_text_ptr(situ_view_t view)
+{
+	return situ_base(view) + 27u;
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member whose length comes from an earlier field
+ *              writing a different length moves every member after this one
+ *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
+ */
+
+/** How many bytes one `pin_row` occupies at this view's base.
+ *
+ * A run of these is walked rather than indexed, and the walk needs
+ * to know where each one ends. For a struct whose own members are
+ * delimited that is a scan, not a constant.
+ */
+static inline uint32_t fzn_messages_local_pin_row_extent(situ_view_t view)
+{
+	uint8_t padded[28];
+
+	if (!situ_in_bounds(view, 0u, 28u)) {
+		view = situ_view_padded(view, padded, 28u);
+	}
+
+	uint32_t extent = 27u;
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64(situ_get_be16(situ_base(view) + 25u)))));
+	return extent;
+}
+
+/** How many bytes a whole `pin_row` needs, given `have` of them.
+ *
+ * SITU_OK            a complete one is present; *need is its length
+ * SITU_ERR_TRUNCATED not yet; *need is a lower bound on the total
+ *
+ * For framing a stream: read, ask, read the difference, ask again. The
+ * length fields are read only once the bytes holding them have arrived,
+ * which is the case every hand-written version of this gets wrong.
+ */
+static inline situ_err_t fzn_messages_local_pin_row_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	uint32_t at = 27u;
+	situ_view_t view;
+
+	/* A view over what has arrived, so every length expression below
+	 * reads through the same bounds the accessors do. */
+	view.base       = (uint8_t *)(uintptr_t)(const void *)data;
+	view.limit      = have;
+	view.generation = 0u;
+	view.owner      = NULL;
+
+	/* pin_row.text: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < 27u) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64(situ_get_be16(situ_base(view) + 25u)));
+
+		at = situ_need_u32(at, len);
+	}
+
+	*need = at;
+	return have >= at ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Writing any of these changes where later members start, so each
+ * one bumps the message generation and invalidates outstanding
+ * views. In a SITU_CHECKED build a stale view is then caught on
+ * use; in a release build the check compiles out.
+ */
+static inline void fzn_messages_local_pin_row_text_len_set(situ_msg_t *msg, situ_view_t view, uint16_t value)
+{
+	situ_put_be16(situ_base(view) + 25u, (uint16_t)value);
+	situ_msg_touch(msg);
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_messages_local_pin_row_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_messages_local_pin_row_check(situ_view_t view, uint32_t *which);
+#define FZN_MESSAGES_LOCAL_PIN_ROW_OUTGOING_CHECK 0u
+#define FZN_MESSAGES_LOCAL_PIN_ROW_TEXT_LEN_CHECK 1u
+#define FZN_MESSAGES_LOCAL_PIN_ROW_TEXT_CHECK 2u
+
 /* ---- struct draft_set ---- */
 
 #define FZN_MESSAGES_LOCAL_DRAFT_SET_SIZE_MIN   8u
@@ -7431,7 +7621,7 @@ static inline fzn_messages_local_op_t fzn_messages_local_message_op_get(situ_vie
 /* message.body : variant  at AbsoluteStatic(0x02)
  * size=Bounded(0, 4115) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting
  */
-/** `body` is a variant: exactly one of `newest`, `unread`, `newest_row`, `unread_row`, `lines`, `line_row`, `send`, `read`, `unsend`, `unread_one`, `count_row`, `mail_read`, `mail_unread`, `ring`, `ring_row`, `typing`, `mute`, `draft_set`, `draft_get`, `draft_row`, `unsettled`, `write_out`, `written`, `muted`, `muted_row`, `typing_list`, `typing_row`, `typing_groups`, `drafts`, `draft_place`, `lines_after`, `place_row`, `lines_who`, `disown`, `mark`, `let_go`, `clear`, `fade_get`, `fade_row`, `fade_set`, `marks`, `named`, `named_row`, `readers`, `reader_row`, `mute_for`, `mutes`, `mute_all`, `muted_here`, `mute_row`, `away`, `aways`, `keep`, `kept`, `kept_row`, `kept_in`, `kept_id`, `later`, `later_do`, `later_list`, `later_row` is
+/** `body` is a variant: exactly one of `newest`, `unread`, `newest_row`, `unread_row`, `lines`, `line_row`, `send`, `read`, `unsend`, `unread_one`, `count_row`, `mail_read`, `mail_unread`, `ring`, `ring_row`, `typing`, `mute`, `draft_set`, `draft_get`, `draft_row`, `unsettled`, `write_out`, `written`, `muted`, `muted_row`, `typing_list`, `typing_row`, `typing_groups`, `drafts`, `draft_place`, `lines_after`, `place_row`, `lines_who`, `disown`, `mark`, `let_go`, `clear`, `fade_get`, `fade_row`, `fade_set`, `marks`, `named`, `named_row`, `readers`, `reader_row`, `pin`, `pin_row`, `mute_for`, `mutes`, `mute_all`, `muted_here`, `mute_row`, `away`, `aways`, `keep`, `kept`, `kept_row`, `kept_in`, `kept_id`, `later`, `later_do`, `later_list`, `later_row` is
  * present, and which one is in the discriminant. The variant has no
  * accessor of its own -- there is no one thing to hand back -- and
  * each arm's members are below, guarded.
@@ -8617,6 +8807,83 @@ static inline situ_err_t fzn_messages_local_message_body_reader_row_view(situ_vi
 
 #define FZN_MESSAGES_LOCAL_MESSAGE_BODY_READER_ROW_NAME_LEN_VALUE_MAX 64u
 
+/* message.body.pin, present when the discriminant selects `op.pin`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end. */
+/** How many bytes `pin` occupies, for the switch
+ * that places whatever follows the variant.
+ */
+static inline uint32_t fzn_messages_local_message_body_pin_extent(situ_view_t view)
+{
+	situ_view_t whole;
+
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return 0u;
+	}
+	return fzn_messages_local_readers_ask_extent(whole);
+}
+static inline situ_err_t fzn_messages_local_message_body_pin_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_messages_local_message_op_get(view) != 190u) {
+		return SITU_ERR_VERSION;
+	}
+	situ_view_t whole;
+
+	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return SITU_ERR_BOUNDS;
+	}
+	const uint32_t size = fzn_messages_local_readers_ask_extent(whole);
+	if (size < 2u) {
+		return SITU_ERR_BOUNDS;
+	}
+	return situ_view_sub(view, 2u, size, out);
+}
+
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_PIN_WHO_LEN_VALUE_MIN 1u
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_PIN_WHO_LEN_VALUE_MAX 65u
+
+/* message.body.pin_row, present when the discriminant selects `op.pin_row`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end. */
+/** How many bytes `pin_row` occupies, for the switch
+ * that places whatever follows the variant.
+ */
+static inline uint32_t fzn_messages_local_message_body_pin_row_extent(situ_view_t view)
+{
+	situ_view_t whole;
+
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return 0u;
+	}
+	return fzn_messages_local_pin_row_extent(whole);
+}
+static inline situ_err_t fzn_messages_local_message_body_pin_row_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_messages_local_message_op_get(view) != 191u) {
+		return SITU_ERR_VERSION;
+	}
+	situ_view_t whole;
+
+	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return SITU_ERR_BOUNDS;
+	}
+	const uint32_t size = fzn_messages_local_pin_row_extent(whole);
+	if (size < 27u) {
+		return SITU_ERR_BOUNDS;
+	}
+	return situ_view_sub(view, 2u, size, out);
+}
+
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_PIN_ROW_OUTGOING_VALUE_MAX 1u
+
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_PIN_ROW_TEXT_LEN_VALUE_MAX 512u
+
 /** message.body.mute_for, present when the discriminant selects `op.mute_for`.
  *
  * Reading another arm's bytes as this one's stays inside the view
@@ -9341,6 +9608,20 @@ static inline situ_err_t fzn_messages_local_message_required(const uint8_t *data
 				*need = situ_need_u32(at, part);
 				return SITU_ERR_TRUNCATED;
 			}
+		} else if (fzn_messages_local_message_op_get(view) == 190u) {
+			e = fzn_messages_local_readers_ask_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
+		} else if (fzn_messages_local_message_op_get(view) == 191u) {
+			e = fzn_messages_local_pin_row_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
 		} else if (fzn_messages_local_message_op_get(view) == 176u) {
 			e = fzn_messages_local_mute_for_required(data + pos,
 			                situ_remaining_u32(have, pos), &part);
@@ -9535,22 +9816,24 @@ situ_err_t fzn_messages_local_message_check(situ_view_t view, uint32_t *which);
 #define FZN_MESSAGES_LOCAL_MESSAGE_BODY_NAMED_ROW_CHECK 45u
 #define FZN_MESSAGES_LOCAL_MESSAGE_BODY_READERS_CHECK 46u
 #define FZN_MESSAGES_LOCAL_MESSAGE_BODY_READER_ROW_CHECK 47u
-#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_MUTE_FOR_CHECK 48u
-#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_MUTES_CHECK 49u
-#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_MUTE_ALL_CHECK 50u
-#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_MUTED_HERE_CHECK 51u
-#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_MUTE_ROW_CHECK 52u
-#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_AWAY_CHECK 53u
-#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_AWAYS_CHECK 54u
-#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_KEEP_CHECK 55u
-#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_KEPT_CHECK 56u
-#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_KEPT_ROW_CHECK 57u
-#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_KEPT_IN_CHECK 58u
-#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_KEPT_ID_CHECK 59u
-#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_LATER_CHECK 60u
-#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_LATER_DO_CHECK 61u
-#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_LATER_LIST_CHECK 62u
-#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_LATER_ROW_CHECK 63u
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_PIN_CHECK 48u
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_PIN_ROW_CHECK 49u
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_MUTE_FOR_CHECK 50u
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_MUTES_CHECK 51u
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_MUTE_ALL_CHECK 52u
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_MUTED_HERE_CHECK 53u
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_MUTE_ROW_CHECK 54u
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_AWAY_CHECK 55u
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_AWAYS_CHECK 56u
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_KEEP_CHECK 57u
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_KEPT_CHECK 58u
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_KEPT_ROW_CHECK 59u
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_KEPT_IN_CHECK 60u
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_KEPT_ID_CHECK 61u
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_LATER_CHECK 62u
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_LATER_DO_CHECK 63u
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_LATER_LIST_CHECK 64u
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_LATER_ROW_CHECK 65u
 
 #ifdef __cplusplus
 }

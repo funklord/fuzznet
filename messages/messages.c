@@ -131,6 +131,7 @@ static int copy_let_go(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY
                        const uint8_t device[FZN_PUBKEY_LEN], uint64_t seq, const fzn_message_part_t *p);
 static int is_act(uint32_t kind);
 static int fade_heard(const fzn_messages_t *m, const struct stored *s);
+static int pin_heard(const fzn_messages_t *m, const struct stored *s);
 static int fading_now(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
                       const uint8_t id[FZN_MESSAGE_ID_LEN]);
 static int fading_floor_lower(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint64_t p);
@@ -593,7 +594,7 @@ static int stored_keep(const fzn_messages_t *m, stored_t *s)
 		s->text_len = EDIT_GONE_LEN;
 	}
 	/* AND WHAT A SIDE SAYS OF HOW LONG LINES STAY, sec 2160, heard wherever a line is. */
-	ok = stored_save(m, s) && fade_heard(m, s);
+	ok = stored_save(m, s) && fade_heard(m, s) && pin_heard(m, s);
 	opened_late += (uint64_t)late;
 	if (ok && m->on_text && s->opened && s->text && s->text_len && !edit_gone(s))
 		m->on_text(m->on_text_ctx, s->contact, s->direction, s->id, s->epoch, s->text,
@@ -8078,6 +8079,126 @@ void fzn_messages_fade_said(const fzn_messages_t *m, const uint8_t contact[FZN_P
 	*theirs_at = f.theirs_at;
 	*ours = f.ours;
 	*ours_at = f.ours_at;
+}
+
+/* ---- the line pinned for everybody, sec 2277 ------------------------------------------ */
+
+typedef struct pinned {
+	uint64_t at;
+	uint8_t word[FZN_MESSAGE_ID_LEN], line[FZN_MESSAGE_ID_LEN], own[FZN_MESSAGE_ID_LEN];
+	uint8_t found;
+} pinned_t;
+
+#define PINNED_LEN 58u
+static const uint8_t pinned_none[FZN_MESSAGE_ID_LEN];
+
+static int pinned_load(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], pinned_t *p)
+{
+	uint8_t row[FZN_PUBKEY_LEN], b[PINNED_LEN];
+	situ_msg_t msg;
+	situ_view_t v;
+	size_t len = 0;
+
+	memset(p, 0, sizeof(*p));
+	if (!index_row(m, "pinned", contact, 0u, row)
+	    || !m->store->load(m->store->ctx, FZN_PERSIST_MESSAGE_LETGO, row, b, sizeof(b), &len) || len != sizeof(b))
+		return 0;
+	situ_msg_init(&msg, b, (uint32_t)len);
+	if (fzn_line_record_fzn_message_pinned_view(&msg, 0u, &v) != SITU_OK
+	    || fzn_line_record_fzn_message_pinned_validate(v) != SITU_OK)
+		return 0;
+	p->at = fzn_line_record_fzn_message_pinned_at_get(v);
+	memcpy(p->word, fzn_line_record_fzn_message_pinned_word_ptr(v), FZN_MESSAGE_ID_LEN);
+	memcpy(p->line, fzn_line_record_fzn_message_pinned_line_ptr(v), FZN_MESSAGE_ID_LEN);
+	p->found = fzn_line_record_fzn_message_pinned_found_get(v);
+	memcpy(p->own, fzn_line_record_fzn_message_pinned_own_ptr(v), FZN_MESSAGE_ID_LEN);
+	return 1;
+}
+
+static int pinned_save(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], const pinned_t *p)
+{
+	uint8_t row[FZN_PUBKEY_LEN], b[PINNED_LEN];
+	uint32_t len = 0;
+
+	return fzn_line_record_fzn_message_pinned_build(b, sizeof(b), FZN_MESSAGE_VERSION, p->at, p->word, p->line, p->found, p->own,
+	                                                &len)
+	                       == SITU_OK
+	       && index_row(m, "pinned", contact, 0u, row)
+	       && m->store->save(m->store->ctx, FZN_PERSIST_MESSAGE_LETGO, row, b, len);
+}
+
+/* WHICH LINE IS PINNED, by a line, kept once it is read: the newest by its writer's stamp,
+ * however late it comes, and of two of one stamp the one of the higher id, so that every
+ * host shows the same. */
+static int pin_heard(const fzn_messages_t *m, const struct stored *s)
+{
+	uint8_t named[FZN_MESSAGE_ID_LEN];
+	pinned_t p;
+	int is;
+
+	if (!s->opened || !s->text || !(is = fzn_message_pin_parse((const char *)s->text, s->text_len, named)))
+		return 1;
+	/* ONE OF A TIME NOT COME YET would stand over every later word, as with how long lines
+	 * stay (sec 2203). */
+	if (s->direction == FZN_MESSAGE_IN && s->stime > m->now() + FZN_MESSAGE_AHEAD_MAX_MS)
+		return 1;
+	(void)pinned_load(m, s->contact, &p);
+	if (s->stime < p.at || (s->stime == p.at && memcmp(s->id, p.word, FZN_MESSAGE_ID_LEN) <= 0))
+		return 1;
+	memset(&p, 0, sizeof(p));
+	p.at = s->stime;
+	memcpy(p.word, s->id, FZN_MESSAGE_ID_LEN);
+	if (is == 1)
+		memcpy(p.line, named, FZN_MESSAGE_ID_LEN);
+	return pinned_save(m, s->contact, &p);
+}
+
+int fzn_messages_pinned(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t *direction,
+                        uint8_t id[FZN_MESSAGE_ID_LEN], uint8_t named[FZN_MESSAGE_ID_LEN], uint64_t *at)
+{
+	/* THE LAST SOUGHT IN VAIN: a line of a group by the name the others have for it is
+	 * sought through the whole conversation, and a window asks at every line that comes. */
+	static struct {
+		uint8_t contact[FZN_PUBKEY_LEN], line[FZN_MESSAGE_ID_LEN];
+		uint64_t count;
+	} vain;
+	uint8_t shared[FZN_MESSAGE_ID_LEN];
+	uint64_t place = 0;
+	int has_shared = 0;
+	pinned_t p;
+	entry_t e;
+
+	if (!ready(m) || !contact || !direction || !id || !named || !at || !pinned_load(m, contact, &p)
+	    || memcmp(p.line, pinned_none, FZN_MESSAGE_ID_LEN) == 0)
+		return 0;
+	if (!p.found) {
+		const uint64_t count = count_of(m, contact);
+
+		if (count == vain.count && memcmp(contact, vain.contact, FZN_PUBKEY_LEN) == 0
+		    && memcmp(p.line, vain.line, FZN_MESSAGE_ID_LEN) == 0)
+			return 0;
+		if (line_named(m, contact, FZN_MESSAGE_IN, p.line, &place, p.own, shared, &has_shared))
+			p.found = FZN_MESSAGE_IN;
+		else if (line_named(m, contact, FZN_MESSAGE_OUT, p.line, &place, p.own, shared, &has_shared))
+			p.found = FZN_MESSAGE_OUT;
+		else {
+			memcpy(vain.contact, contact, FZN_PUBKEY_LEN);
+			memcpy(vain.line, p.line, FZN_MESSAGE_ID_LEN);
+			vain.count = count;
+			return 0;
+		}
+		/* NOT KEPT is found again at the next asking. */
+		(void)pinned_save(m, contact, &p);
+	}
+	/* LET GO HERE, or taken back by its writer, it is pinned no more. */
+	if (!entry_find(m, contact, p.found, p.own, &place, &e) || entry_let_go(m, contact, &e)
+	    || fzn_messages_state(m, contact, p.found, p.own) == FZN_MESSAGE_UNSENT)
+		return 0;
+	*direction = p.found;
+	memcpy(id, p.own, FZN_MESSAGE_ID_LEN);
+	memcpy(named, p.line, FZN_MESSAGE_ID_LEN);
+	*at = p.at;
+	return 1;
 }
 
 /* Where a pass over one conversation has got to, across its pieces. */

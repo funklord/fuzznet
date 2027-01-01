@@ -6188,6 +6188,91 @@ static void test_a_reindex_after_a_clear(void)
 /* WHAT EACH SIDE SAID by a line is kept, the latest by its stamp; and more lines than a
  * piece takes, with the store failing at every place in turn, all go in the end and the
  * others stay. */
+/* THE LINE PINNED is line `n` of `direction`, or none where `n` is 0. */
+static int pinned_is(device_t *d, const uint8_t *contact, uint8_t direction, uint8_t n)
+{
+	uint8_t id[FZN_MESSAGE_ID_LEN], want[FZN_MESSAGE_ID_LEN], named[FZN_MESSAGE_ID_LEN], way = 0;
+	uint64_t at = 0;
+
+	id_of(want, n);
+	if (!fzn_messages_pinned(&d->m, contact, &way, id, named, &at))
+		return n == 0u;
+	/* AS THE REST KNOW IT, this user's own of a group by another. */
+	if (contact == Y && way == FZN_MESSAGE_OUT)
+		id_of(want, (uint8_t)(n ^ 0x80u));
+	if (memcmp(named, want, sizeof(named)) != 0)
+		return 0;
+	id_of(want, n);
+	return n && way == direction && memcmp(id, want, sizeof(id)) == 0 && at > 0u;
+}
+
+/* A word pinning line `n`, or none, of `direction`, its own id `own`. */
+static int write_pin(device_t *d, const uint8_t *contact, uint8_t direction, uint8_t own, uint8_t n)
+{
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	char text[64];
+
+	id_of(id, n);
+	return fzn_message_pin_write(n ? id : NULL, text, sizeof(text)) && write_line(d, contact, direction, own, text);
+}
+
+/* sec 2277: THE NEWEST WORD of either side says which line is pinned, however late it comes;
+ * one before the line it names waits for it; and a line gone is pinned no more. */
+static void test_a_line_pinned(void)
+{
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	char text[64];
+	uint64_t first;
+	int written = 0;
+	size_t n;
+
+	setup_standing();
+	A.m.shared_id = shared_in_y;
+	CHECK(pinned_is(&A, X, 0u, 0u), "a line was pinned before anybody pinned one");
+	CHECK(write_line(&A, X, FZN_MESSAGE_IN, 1u, "at six by the bridge") && write_line(&A, X, FZN_MESSAGE_OUT, 2u, "the address"),
+	      "fixture: two lines");
+	clock_ms += 1000u;
+	first = clock_ms;
+	CHECK(write_pin(&A, X, FZN_MESSAGE_IN, 3u, 2u) && pinned_is(&A, X, FZN_MESSAGE_OUT, 2u), "what the other side pinned is not pinned");
+	clock_ms += 1000u;
+	CHECK(write_pin(&A, X, FZN_MESSAGE_OUT, 4u, 1u) && pinned_is(&A, X, FZN_MESSAGE_IN, 1u), "a later word did not stand");
+	/* AN EARLIER ONE COME LATE, and one stamped years ahead. */
+	id_of(id, 2u);
+	n = fzn_message_pin_write(id, text, sizeof(text));
+	id_of(id, 5u);
+	CHECK(fzn_messages_import(&A.m, X, FZN_MESSAGE_IN, id, first + 500u, text, n, &written) == FZN_MESSAGES_OK && written
+	              && pinned_is(&A, X, FZN_MESSAGE_IN, 1u),
+	      "an earlier word come late stood over a later one");
+	id_of(id, 6u);
+	CHECK(fzn_messages_import(&A.m, X, FZN_MESSAGE_IN, id, clock_ms + FZN_MESSAGE_AHEAD_MAX_MS + 1000u, text, n, &written)
+	                      == FZN_MESSAGES_OK
+	              && written && pinned_is(&A, X, FZN_MESSAGE_IN, 1u),
+	      "a word of a time not come yet pinned a line");
+	/* ONE BEFORE ITS LINE, sought in vain till the line is here. */
+	clock_ms += 1000u;
+	CHECK(write_pin(&A, X, FZN_MESSAGE_IN, 7u, 8u) && pinned_is(&A, X, 0u, 0u) && pinned_is(&A, X, 0u, 0u),
+	      "a line not here was pinned, or the one before it still was");
+	CHECK(write_line(&A, X, FZN_MESSAGE_IN, 8u, "come after its pin") && pinned_is(&A, X, FZN_MESSAGE_IN, 8u),
+	      "a line come after the word that pins it was not pinned");
+	id_of(id, 8u);
+	CHECK(fzn_messages_let_go(&A.m, X, FZN_MESSAGE_IN, id) == FZN_MESSAGES_OK && pinned_is(&A, X, 0u, 0u),
+	      "a line let go of was still pinned");
+	clock_ms += 1000u;
+	CHECK(write_pin(&A, X, FZN_MESSAGE_OUT, 9u, 2u) && pinned_is(&A, X, FZN_MESSAGE_OUT, 2u)
+	              && mark(&A, X, FZN_MESSAGE_OUT, 2u, FZN_MESSAGE_UNSENT) && pinned_is(&A, X, 0u, 0u),
+	      "a line taken back was still pinned");
+	clock_ms += 1000u;
+	CHECK(write_pin(&A, X, FZN_MESSAGE_OUT, 10u, 1u) && pinned_is(&A, X, FZN_MESSAGE_IN, 1u), "fixture: pinned again");
+	clock_ms += 1000u;
+	CHECK(write_pin(&A, X, FZN_MESSAGE_IN, 11u, 0u) && pinned_is(&A, X, 0u, 0u), "a line unpinned was still pinned");
+	/* IN A GROUP this user's line goes by another id to the rest; no other conversation's. */
+	CHECK(write_line(&A, Y, FZN_MESSAGE_OUT, 12u, "ours") && write_pin(&A, Y, FZN_MESSAGE_IN, 13u, 12u ^ 0x80u)
+	              && pinned_is(&A, Y, FZN_MESSAGE_OUT, 12u) && pinned_is(&A, X, 0u, 0u),
+	      "a member's pin of this user's line was not found by the id the group knows it by");
+	A.m.shared_id = NULL;
+	CHECK(pinned_is(&A, Y, FZN_MESSAGE_OUT, 12u), "a line once found was sought through the conversation again");
+}
+
 static void test_a_fade_is_heard_and_gone_on_with(void)
 {
 	fzn_message_term_t t[1];
@@ -7032,6 +7117,7 @@ int main(void)
 	test_lines_that_go_after_a_time();
 	test_what_an_undo_brings_back_is_looked_at();
 	test_a_fade_is_heard_and_gone_on_with();
+	test_a_line_pinned();
 	test_items_go_in_parts();
 	test_lines_that_come_while_a_clear_goes_on();
 	test_a_conversation_cleared_every_day();

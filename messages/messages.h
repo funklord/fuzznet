@@ -378,6 +378,12 @@ int fzn_messages_fade(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_
 void fzn_messages_fade_said(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t *theirs,
                             uint64_t *theirs_at, uint32_t *ours, uint64_t *ours_at);
 
+/* THE LINE PINNED for everybody in the conversation, sec 2277, by the newest line `fzn:pin/`
+ * of anybody in it: 1 with its direction, its own id here, the id everybody knows it by and
+ * when it was pinned, ms, or 0 -- none is, or the line is not here, let go of or taken back. */
+int fzn_messages_pinned(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t *direction,
+                        uint8_t id[FZN_MESSAGE_ID_LEN], uint8_t named[FZN_MESSAGE_ID_LEN], uint64_t *at);
+
 /*
  * A LINE KEPT, sec 2185: its words are kept apart from its conversation until this user
  * lets them go, on every device of theirs, told to nobody else. So no rule that lets a

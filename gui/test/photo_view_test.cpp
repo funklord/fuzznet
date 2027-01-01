@@ -600,9 +600,9 @@ int main(int argc, char **argv)
 		CHECK(v.status().contains("damaged"), "a photograph cut short was not said to be damaged");
 		(void)shown(QByteArray("\0\0\0\x18" "ftypheic", 12) + QByteArray(100, '\0'));
 		/* WHERE THE DESKTOP READS THEM, as kimageformats does, one of nothing but its
-		 * name is a damaged one. */
+		 * name is one that cannot be read. */
 		CHECK(v.shown_picture().isNull()
-		              && v.status().contains(QImageReader::supportedImageFormats().contains("heic") ? "damaged" : "HEIC"),
+		              && v.status().contains(QImageReader::supportedImageFormats().contains("heic") ? "could not be shown" : "HEIC"),
 		      "a HEIC was not said to be one");
 		jpeg = was;
 	}

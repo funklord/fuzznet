@@ -23,6 +23,7 @@
 #include "../poll_view.h"
 #include "../found_words.h"
 #include "../line_styles.h"
+#include "../pin_bar.h"
 #include "../several_lines.h"
 #include "../day_words.h"
 #include "../allow_way.h"
@@ -33,6 +34,10 @@
 #include "../rpc_ask.h"
 #include "shot.h"
 #include "picture_node.h"
+extern "C" {
+#include "../../wire/generated/messages_local.h"
+#include "../../wire/generated/messages_local_build.h"
+}
 #include "packed_picture.h"
 #include "../sticker_picker_view.h"
 #include "../staged_file.h"
@@ -557,6 +562,42 @@ static size_t people_answer(char *reply, size_t cap)
 
 /* EACH LINE SENT OR DELETED, in order, while several are (sec 2274). */
 static QStringList asked_of_lines;
+/* A NODE THAT KNOWS OF LINES PINNED, sec 2277: `id` the one, empty for none. */
+static struct pinning {
+	QByteArray id, text, asked_of;
+	int asked = 0;
+} pinning;
+
+static int pinning_node(void *, const uint8_t *msg, size_t len, uint8_t *reply, size_t cap, size_t *reply_len)
+{
+	static uint8_t body[600], out[620];
+	uint32_t body_len = 0, out_len = 0, n = 0;
+	const bool ours = len > 3u && msg[0] == FZN_CMD_MESSAGES && msg[1] == FZN_MESSAGES_LOCAL_OP_PIN;
+	size_t used = 0;
+
+	if (ours) {
+		pinning.asked++;
+		pinning.asked_of = QByteArray((const char *)msg + 3, (int)len - 3);
+	}
+	if (ours && !pinning.id.isEmpty()
+	    && fzn_messages_local_pin_row_build(body, sizeof body, (const uint8_t *)pinning.id.constData(), 0u, 1700005900000ull,
+	                                        (const uint8_t *)pinning.text.constData(), (uint32_t)pinning.text.size(), &body_len)
+	               == SITU_OK
+	    && fzn_messages_local_message_build_pin_row(out, sizeof out, FZN_CMD_MESSAGES, body, body_len, &out_len) == SITU_OK
+	    && out_len + 2u < cap) {
+		reply[used++] = (uint8_t)(out_len >> 8);
+		reply[used++] = (uint8_t)out_len;
+		memcpy(reply + used, out, out_len);
+		used += out_len;
+	}
+	n = (uint32_t)fzn_status_write(out, sizeof out, ours ? FZN_STATUS_OK : FZN_STATUS_MALFORMED, nullptr);
+	reply[used++] = (uint8_t)(n >> 8);
+	reply[used++] = (uint8_t)n;
+	memcpy(reply + used, out, n);
+	*reply_len = used + n;
+	return 0;
+}
+
 static bool ask_lines;
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
@@ -5028,7 +5069,7 @@ int main(int argc, char **argv)
 			int taller = 0, shorter = 0;
 
 			n.set_touch(phone);
-			for (int across = 260; across <= 700; across += 20) {
+			for (int across = 260; across <= 700; across += 5) {
 				int is = 0;
 
 				n.resize(across, 460);
@@ -5059,6 +5100,7 @@ int main(int argc, char **argv)
 				one->setData(Qt::UserRole + 3, QStringLiteral("~struck~"));
 				one->setData(Qt::DisplayRole, QStringLiteral("~struck~"));
 				one->setData(Qt::UserRole + 48, 0);
+				one->setData(Qt::UserRole + 49, 0);
 				shown->scrollToItem(one);
 				QApplication::processEvents();
 				const QRect at = shown->visualItemRect(one);
@@ -5109,6 +5151,70 @@ int main(int argc, char **argv)
 		press("Ctrl+Shift+X");
 		CHECK(box->toPlainText() == "~~" && box->textCursor().position() == 1, "nothing chosen was not given its marks with the cursor between");
 		n.set_text("");
+		n.hide();
+		crew_on = crew_asked = 0;
+	}
+	/* A LINE PINNED FOR EVERYBODY, sec 2277: at the top as it reads, gone to, pinned and
+	 * unpinned; and nothing of it with a node from before. */
+	{
+		fzn_conversation_view n(node, nullptr), old(node, nullptr);
+		auto *shown = n.findChild<QListWidget *>();
+		fzn_pin_bar *bar = n.pin_bar();
+		QPushButton *go = bar ? bar->buttons().value(0) : nullptr, *off = bar ? bar->buttons().value(1) : nullptr;
+
+		crew_on = 9;
+		CHECK(old.open("@crew") && old.pinned().isEmpty() && !old.line_actions(0).contains("Pin for everybody"),
+		      "pinning was offered with a node that knows nothing of it");
+		n.answer_binary_here(pinning_node, nullptr);
+		n.set_now(NOW);
+		n.resize(320, 460);
+		n.show();
+		CHECK(go && off && n.open("@crew") && pinning.asked && pinning.asked_of.contains("@") && bar->isHidden() && n.pinned().isEmpty(),
+		      qPrintable("with no line pinned the top said " + n.pinned()));
+		CHECK(n.line_act(0, "Pin for everybody") && strstr(last_add, "fzn:pin/" ID1), qPrintable(QString("pinning sent ") + last_add));
+		pinning.id = QByteArray::fromHex(ID1);
+		pinning.text = "fzn:reply/" ID2 " Bring *warm woollen mittens and many more* tomorrow";
+		QApplication::processEvents();
+		CHECK(n.refresh() && !bar->isHidden() && n.pinned() == "Pinned: Bring *warm woollen mittens and many more* tomorrow"
+		              && go->accessibleName() == n.pinned(),
+		      qPrintable("the line pinned was said as " + n.pinned()));
+		QApplication::processEvents();
+		CHECK(n.width() == 320 && bar->width() <= 320 && off->geometry().right() < bar->width() && go->text().startsWith("Pinned: Bring")
+		              && go->text().endsWith(QChar(0x2026)) && go->height() >= go->sizeHint().height(),
+		      qPrintable(QString("the line at the top did not fit a phone: %1 px, \"%2\"").arg(bar->width()).arg(go->text())));
+		if (!qEnvironmentVariableIsEmpty("FZN_SHOT_DIR")) {
+			(void)n.grab().save(qEnvironmentVariable("FZN_SHOT_DIR") + "/conversation_view_pinned_phone-320.png");
+			fzn_test_shot(&n, "conversation_view_pinned");
+			n.resize(320, 460);
+		}
+		shown->setCurrentRow(-1);
+		go->click();
+		CHECK(shown->currentRow() == 0 && n.lines().value(0).contains("mittens"), "the line at the top, pressed, was not gone to");
+		CHECK(n.line_actions(0).contains("Unpin") && !n.line_actions(0).contains("Pin for everybody")
+		              && n.line_actions(1).contains("Pin for everybody"),
+		      "a line pinned was offered to be pinned, or another was not");
+		last_add[0] = '\0';
+		off->click();
+		CHECK(!last_add[0] && n.status() == "Unpin the line at the top, for everybody here?" && n.offered() == "Unpin",
+		      qPrintable("a line was unpinned unasked, or asked about as " + n.status()));
+		CHECK(n.take_offer() && strstr(last_add, "fzn:pin/none"), qPrintable(QString("unpinning sent ") + last_add));
+		/* ANOTHER PINNED MEANWHILE is not the one asked about. */
+		last_add[0] = '\0';
+		off->click();
+		pinning.id = QByteArray::fromHex(ID2);
+		pinning.text.clear();
+		CHECK(n.refresh() && n.pinned() == "Pinned: a line whose words have not come yet", qPrintable("with no words yet it was " + n.pinned()));
+		CHECK(n.take_offer() && !last_add[0], "a line pinned since was unpinned unasked");
+		pinning.id.clear();
+		CHECK(n.refresh() && bar->isHidden() && n.pinned().isEmpty(), "a line unpinned stood at the top");
+		pinning.id = QByteArray::fromHex(ID1);
+		CHECK(n.refresh() && !bar->isHidden(), "fixture: pinned again");
+		pinning.id.clear();
+		CHECK(n.open("bob") && bar->isHidden(), "a line stood at the top of another conversation");
+		QString said;
+		CHECK(fzn_pin_said("fzn:pin/" ID1, 40, false, &said) && said == "Pinned a line." && fzn_pin_said("fzn:pin/none", 12, true, &said)
+		              && said == "You unpinned the line at the top." && !fzn_pin_said("fzn:pin/", 8, true, &said),
+		      "what was said of the line at the top is not in words");
 		n.hide();
 		crew_on = crew_asked = 0;
 	}

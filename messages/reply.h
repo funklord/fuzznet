@@ -17,6 +17,7 @@
  *     fzn:edit/<id hex> <text>
  *     fzn:vote/<id hex> <choices>
  *     fzn:poll-end/<id hex>
+ *     fzn:pin/<id hex>
  *
  * So both inherit delivery, settlement, a group's sealing and the buckets,
  * and nothing a node stores or lists changes. THE CLIENT READS THEM: a
@@ -91,8 +92,8 @@ size_t fzn_message_unsend_write(const uint8_t id[FZN_MESSAGE_ID_LEN], char *out,
 /* `text` READ AS AN UNSEND, exactly: 1 with the line in `id`, or 0. */
 int fzn_message_unsend_parse(const char *text, size_t len, uint8_t id[FZN_MESSAGE_ID_LEN]);
 
-/* `text` READ AS ANY LINE ABOUT ANOTHER -- a reply, a reaction, an unsend, an edit, a vote or
- * a poll's end: 1 with
+/* `text` READ AS ANY LINE ABOUT ANOTHER -- a reply, a reaction, an unsend, an edit, a vote,
+ * a poll's end or a pin: 1 with
  * the line it names in `id`, or 0. And the same text made to name `id` instead: as long as it
  * was, 1, or 0 where it names none. */
 int fzn_message_about(const char *text, size_t len, uint8_t id[FZN_MESSAGE_ID_LEN]);
@@ -215,6 +216,17 @@ void fzn_message_poll_tally(const fzn_message_poll_t *poll, fzn_message_poll_sai
 size_t fzn_message_fade_write(uint32_t seconds, char *out, size_t cap);
 /* 1 where `text` is one, exactly as written above. */
 int fzn_message_fade_parse(const char *text, size_t len, uint32_t *seconds);
+
+/*
+ * A LINE PINNED FOR EVERYBODY in the conversation, sec 2277: `fzn:pin/<id>`, and
+ * `fzn:pin/none` for no line any more. Anybody in it may say so, and the newest by its
+ * writer's stamp stands: one line is pinned at a time.
+ */
+#define FZN_MESSAGE_PIN_SCHEME "fzn:pin/"
+/* `id` NULL for none: its length, NUL ended, or 0 where `cap` is short. */
+size_t fzn_message_pin_write(const uint8_t *id, char *out, size_t cap);
+/* 1 where `text` pins the line `id`, 2 where it pins none, 0 for any other text. */
+int fzn_message_pin_parse(const char *text, size_t len, uint8_t id[FZN_MESSAGE_ID_LEN]);
 
 /* WHAT A USER HAS SAID OF THEIR OWN DEVICES in one conversation: a line stamped from
  * `since` on goes `seconds` after it, 0 staying. Oldest first, each until the next,

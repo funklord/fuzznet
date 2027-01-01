@@ -246,6 +246,9 @@ static const char *const usage_pieces[] = {
 	      "                (a poll's options, how many chose each, and who)\n"
 	      "  message-poll-end (--to NAME | --to-group NAME) --id HEX --force\n"
 	      "                (end a poll of yours: no vote after it counts)\n"
+	      "  message-pin-line (--to NAME | --to-group NAME) [--id HEX | --value off]\n"
+	      "                (the line at the top of the conversation for everybody in it:\n"
+	      "                which it is, another one, or none any more)\n"
 	      "  message-delete (--to NAME | --to-group NAME) --id HEX\n"
 	      "                (one line, for you alone, on all your devices)\n"
 	      "  message-clear (--to NAME | --to-group NAME) --force\n"
@@ -5788,6 +5791,35 @@ static int do_message_fade(const cli_opts_t *o) {
 	return 0;
 }
 
+/* THE LINE PINNED for everybody, sec 2277: read, or said by a line of this user's. */
+static int do_message_pin_line(const cli_opts_t *o) {
+	const char *to = o->to ? o->to : o->to_group;
+	const int off = o->value && strcmp(o->value, "off") == 0;
+	uint8_t id[16];
+	char who[CLI_WHO_MAX + 2], out[64];
+	fzn_rpc_pinned_t p;
+	if (!o->to == !o->to_group || !length_in(to, 1, CLI_WHO_MAX) || (o->value && (!off || o->id)) ||
+	    (o->id && (strlen(o->id) != 32 || hex_decode(o->id, id, sizeof id) != 0))) {
+		say("message-pin-line requires --to NAME or --to-group NAME; --id HEX (32 hex, as inbox --ids or group-lines prints it)\n"
+		    "pins that line, and --value off none any more\n");
+		return 2;
+	}
+	if (o->id || off) return line_sent(o, out, fzn_message_pin_write(off ? NULL : id, out, sizeof out));
+	snprintf(who, sizeof who, "%s%s", o->to_group ? "@" : "", to);
+	const int rc = fzn_rpc_pinned_line(&g_call, who, strlen(who), &p);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	if (!p.is) {
+		printf("no line is pinned\n");
+		return 0;
+	}
+	char shown[FZN_RPC_PEER_TEXT_MAX + 128], safe[2 * sizeof shown];
+	print_hex(p.id, sizeof p.id);
+	line_shown(p.text, shown, sizeof shown);
+	printf(" %s: %s\n", p.outgoing ? "yours" : "theirs",
+	       p.text_len ? fzn_rpc_tty_escape(shown, strlen(shown), safe, sizeof safe) : "(its words have not come to this device yet)");
+	return 0;
+}
+
 /* A CONVERSATION BY ITS NAME, as the window keys its rows (sec 1766): a
  * contact's root key for --to, a group's id for --to-group. A name two of
  * them share is refused, and the key taken instead (sec 893) -- 64 hex, or
@@ -6082,6 +6114,13 @@ static const char *line_shown(const char *text, char *out, size_t cap) {
 		fzn_hex_encode(id, sizeof id, hex);
 		if (choices) snprintf(out, cap, "votes %s in %s", text + from, hex);
 		else snprintf(out, cap, "takes back a vote in %s", hex);
+		return out;
+	}
+	const int pins = fzn_message_pin_parse(text, len, id);
+	if (pins) {
+		fzn_hex_encode(id, sizeof id, hex);
+		if (pins == 1) snprintf(out, cap, "pins %s", hex);
+		else snprintf(out, cap, "unpins the line at the top");
 		return out;
 	}
 	if (fzn_message_poll_end_parse(text, len, id)) {
@@ -11370,6 +11409,7 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	    strcmp(cmd, "message-unsend") == 0 || strcmp(cmd, "message-edit") == 0 || strcmp(cmd, "message-disown") == 0)
 		return do_message_act(cmd, o);
 	if (strcmp(cmd, "message-poll") == 0) return do_message_poll(o);
+	if (strcmp(cmd, "message-pin-line") == 0) return do_message_pin_line(o);
 	if (strcmp(cmd, "message-vote") == 0 || strcmp(cmd, "message-votes") == 0 || strcmp(cmd, "message-poll-end") == 0)
 		return do_message_vote(cmd, o);
 	if (strcmp(cmd, "delivery") == 0) return do_delivery();

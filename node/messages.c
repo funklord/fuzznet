@@ -2305,6 +2305,27 @@ static int says_now(fzn_node_messages_t *nm, const uint8_t contact[FZN_PUBKEY_LE
 	                             nm, own, text, len);
 }
 
+int fzn_node_messages_pinned(fzn_node_messages_t *nm, const uint8_t conversation[FZN_PUBKEY_LEN], fzn_node_pinned_t *out)
+{
+	char name[FZN_CONTACT_NAME_MAX + 1u];
+	uint8_t own[FZN_MESSAGE_ID_LEN], id[FZN_MESSAGE_ID_LEN];
+	size_t name_len = 0;
+	int group;
+
+	if (!nm || !conversation || !out)
+		return 0;
+	memset(out, 0, sizeof(*out));
+	/* BY THE ID A LISTING GIVES IT, this user's own in a group by the members'. */
+	if (!fzn_messages_pinned(&nm->m, conversation, &out->direction, own, out->id, &out->at))
+		return 0;
+	group = fzn_node_group_name(nm->m.store, conversation, name, &name_len) == FZN_CONTACT_OK;
+	if (group)
+		(void)fzn_node_messages_named_here(nm, conversation, out->id);
+	if (!says_now(nm, conversation, out->direction, group, own, id, out->text, &out->len))
+		out->len = 0;
+	return 1;
+}
+
 /* THE LINE KEPT BY ANY ID IT IS KNOWN BY: its own, or in a group the one the members share,
  * which is made of what is kept though the line itself is gone. 1 with its own. */
 static int kept_named(fzn_node_messages_t *nm, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
@@ -2704,7 +2725,7 @@ static int for_later(const char *text, size_t len)
 	uint32_t seconds = 0;
 
 	return !fzn_message_folded(text, len) && !fzn_message_unsend_parse(text, len, named)
-	       && !fzn_message_fade_parse(text, len, &seconds);
+	       && !fzn_message_fade_parse(text, len, &seconds) && !fzn_message_pin_parse(text, len, named);
 }
 
 int fzn_node_messages_later(fzn_node_messages_t *nm, const uint8_t key[FZN_PUBKEY_LEN], const uint8_t id[FZN_MESSAGE_ID_LEN],
@@ -4545,6 +4566,7 @@ static void export_said(fzn_node_messages_t *nm, struct export_out *o, const str
 	size_t at = 0, reaction_len = 0, own_len = 0;
 	uint32_t fade = 0, choices = 0;
 	fzn_message_poll_t poll;
+	int pins;
 	const char *own;
 #ifdef FZN_STICKERS_ON
 	static fzn_sticker_ref_t sticker;
@@ -4600,6 +4622,14 @@ static void export_said(fzn_node_messages_t *nm, struct export_out *o, const str
 		export_puts(o, "(ended the poll ");
 		export_named(o, g, id);
 		export_puts(o, ")");
+		return;
+	}
+	if ((pins = fzn_message_pin_parse(e->text, e->text_len, id)) != 0) {
+		export_puts(o, pins == 1 ? "(pinned " : "(pinned no line any more)");
+		if (pins == 1) {
+			export_named(o, g, id);
+			export_puts(o, ")");
+		}
 		return;
 	}
 	if (fzn_message_reaction_parse(e->text, e->text_len, id, &at, &reaction_len)) {

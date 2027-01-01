@@ -629,6 +629,17 @@ int fzn_node_messages_unread_each(fzn_node_messages_t *nm,
                                   void (*each)(void *ctx, const uint8_t key[FZN_PUBKEY_LEN],
                                                size_t count, int more),
                                   void *ctx);
+/* THE LINE PINNED for everybody in `conversation`, sec 2277, as it reads now: 1 with it, `len`
+ * 0 where its words have not come to this host yet, or 0 where none is. */
+typedef struct fzn_node_pinned {
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	uint8_t direction;
+	uint64_t at; /* when it was pinned, ms */
+	char text[FZN_MESSAGE_TEXT_MAX];
+	size_t len;
+} fzn_node_pinned_t;
+int fzn_node_messages_pinned(fzn_node_messages_t *nm, const uint8_t conversation[FZN_PUBKEY_LEN], fzn_node_pinned_t *out);
+
 /* WHO HAS READ `conversation`, sec 2157, as `list message readers` says them:
  * each who tells this user of their reading, by their key's first 8 bytes, the
  * line's time they have read up to, by when (0 not known), and this user's name

@@ -3207,6 +3207,18 @@ typedef struct fzn_rpc_line_people {
 } fzn_rpc_line_people_t;
 int fzn_rpc_line_people(fzn_rpc_t *c, const char *who, size_t who_len, const uint8_t id[16], fzn_rpc_line_people_t *out);
 void fzn_rpc_line_people_release(fzn_rpc_line_people_t *p);
+/* THE LINE PINNED for everybody in a conversation, sec 2277, `is` 0 where none is: its id as
+ * the conversation lists it, when it was pinned, and its words as they read now, none where
+ * they have not come to the node yet. It is pinned by sending a line `fzn_message_pin_write`
+ * makes. A node from before answers FZN_RPC_ERR_UNKNOWN_MSG_TYPE. */
+typedef struct fzn_rpc_pinned {
+	int is, outgoing;
+	uint8_t id[16];
+	uint64_t at_ms;
+	char text[FZN_RPC_PEER_TEXT_MAX + 1];
+	size_t text_len;
+} fzn_rpc_pinned_t;
+int fzn_rpc_pinned_line(fzn_rpc_t *c, const char *who, size_t who_len, fzn_rpc_pinned_t *out);
 /* A POLL AND ITS VOTES, sec 2272: the poll `line`, which fzn_message_poll_parse reads, how many
  * chose each option, and each person whose vote stands, oldest first, with what they chose, a
  * bit for each option. Out of the conversation's own lines, as every client counts them. An

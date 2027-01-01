@@ -274,6 +274,29 @@ int fzn_node_messages_binary(fzn_node_messages_t *nm, const uint8_t *msg, size_t
 		listed = 1;
 		break;
 	}
+	/* THE LINE PINNED for everybody in a conversation, sec 2277: one row, or none. */
+	case FZN_MESSAGES_LOCAL_OP_PIN: {
+		static fzn_node_pinned_t pin;
+		uint8_t key[FZN_PUBKEY_LEN], row[FZN_NODE_MESSAGES_BINARY_MAX], out[FZN_NODE_MESSAGES_BINARY_MAX + 8u];
+		uint32_t row_len = 0, n = 0;
+		situ_view_t b;
+
+		if (fzn_messages_local_message_body_pin_view(v, &b) != SITU_OK)
+			return status(put, put_ctx, FZN_STATUS_MALFORMED, "not a messages request");
+		if (!fzn_node_messages_who(nm, (const char *)fzn_messages_local_readers_ask_who_ptr(b),
+		                           fzn_messages_local_readers_ask_who_len_get(b), key))
+			return status(put, put_ctx, FZN_STATUS_ERROR, "no such conversation");
+		if (fzn_node_messages_pinned(nm, key, &pin))
+			w.ok = fzn_messages_local_pin_row_build(row, sizeof(row), pin.id, (uint8_t)(pin.direction == FZN_MESSAGE_OUT),
+			                                        pin.at, (const uint8_t *)pin.text, (uint32_t)pin.len, &row_len)
+			               == SITU_OK
+			       && fzn_messages_local_message_build_pin_row(out, sizeof(out), (uint8_t)FZN_CMD_MESSAGES, row, row_len, &n)
+			                  == SITU_OK
+			       && put(put_ctx, out, n);
+		memset(&pin, 0, sizeof(pin));
+		listed = 1;
+		break;
+	}
 	/* A CONVERSATION READ, sec 1223: as `set message KEY read ID`, through
 	 * the verbs' own handler, so the conversation is checked and a read at
 	 * the line already read is `unchanged`, as the verb says it. */

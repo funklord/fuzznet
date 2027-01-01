@@ -56,6 +56,8 @@ enum op : u8 {
 	named_row   = 186, // an answer: one of them
 	readers     = 187, // who has read a conversation, and up to when, where they tell it (sec 2157)
 	reader_row  = 188, // an answer: one of them
+	pin         = 190, // the line pinned for everybody in a conversation (sec 2277)
+	pin_row     = 191, // an answer: it, where one is
 	mute_for    = 176, // a conversation muted on this host for so long from now, by its clock (sec 2153)
 	mutes       = 177, // the conversations muted, each with what is left of it
 	mute_row    = 178, // an answer: one
@@ -473,6 +475,16 @@ struct reader_row {
 	u8   name[name_len];
 }
 
+// ID the line's as the conversation lists it, AT when it was pinned, TEXT as it reads
+// now, none where its words have not come to this host yet.
+struct pin_row {
+	u8   id[16];
+	u8   outgoing [max = 1];
+	u64  at_ms;
+	u16  text_len [max = 512];
+	u8   text[text_len];
+}
+
 // PLACE the client's own name for where it was typed. TEXT a piece of it
 // FROM bytes in: from 0 it replaces what was kept, past 0 it follows what is
 // held, which must end at FROM. No TEXT at 0 lets it go.
@@ -592,6 +604,8 @@ struct message {
 		case op.named_row:  named_row  named_row;
 		case op.readers:    readers_ask readers;
 		case op.reader_row: reader_row reader_row;
+		case op.pin:        readers_ask pin;
+		case op.pin_row:    pin_row    pin_row;
 		case op.mute_for:   mute_for   mute_for;
 		case op.mutes:      nothing    mutes;
 		case op.mute_all:   mute_all   mute_all;

@@ -1,5 +1,6 @@
 /* A conversation with one contact, as a widget: gui/conversation_view.h, sec 1126. */
 #include "fade_words.h"
+#include "pin_bar.h"
 #include "face.h"
 #include "conversation_view.h"
 #include "type_here.h"
@@ -878,6 +879,8 @@ static QString shown_words(const fzn_rpc_inbox_entry_t *l, const about_lines &a)
 		said = fzn_line_words(edited->words.constData(), (size_t)edited->words.size(), a.hidden);
 	} else if (fzn_fade_said(l->text, l->text_len, l->outgoing, &said)) {
 		/* HOW LONG LINES STAY, sec 2160. */
+	} else if (fzn_pin_said(l->text, l->text_len, l->outgoing, &said)) {
+		/* A LINE PINNED for everybody, or none any more, sec 2277. */
 	} else {
 		said = fzn_line_words(l->text, l->text_len, a.hidden);
 	}
@@ -1187,6 +1190,11 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	/* ABOVE THE LINES, where the older ones go. */
 	col->insertLayout(1, older);
 	col->insertWidget(2, m_find);
+	/* THE LINE PINNED for everybody, sec 2277, over them all. */
+	m_pin = new fzn_pin_bar(this);
+	m_pin->go = [this] { (void)show_line(m_pin->id()); };
+	m_pin->off = [this] { ask_unpin(); };
+	col->insertWidget(1, m_pin);
 	/* WHO HAS READ A LINE, sec 2157, in the lines' place while it is open. */
 	m_line_people = new fzn_line_people(this);
 	m_line_people->on_open([this](bool on) {
@@ -1194,7 +1202,7 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 		if (!on)
 			m_lines->setFocus();
 	});
-	col->insertWidget(3, m_line_people, 1);
+	col->insertWidget(4, m_line_people, 1);
 	/* WHAT WAITS FOR ITS TIME, sec 2186, where the lines end and it will stand. */
 	/* A POLL ANSWERED, AND ONE ASKED, sec 2272, in the lines' place as well. */
 	m_poll = new fzn_poll_votes(this);
@@ -2583,6 +2591,12 @@ void fzn_conversation_view::picture_event(const QString &) { m_faces->picture_ev
 
 void fzn_conversation_view::answer_binary(fzn_rpc_binary_answer_t answer, void *ctx) { m_faces->answer_binary(answer, ctx); }
 
+void fzn_conversation_view::answer_binary_here(fzn_rpc_binary_answer_t answer, void *ctx)
+{
+	m_rpc->c.binary_answer = answer;
+	m_rpc->c.binary_ctx = ctx;
+}
+
 QPixmap fzn_conversation_view::face(int px)
 {
 	const QByteArray key = typing_key();
@@ -2801,6 +2815,7 @@ bool fzn_conversation_view::refresh_lines()
 	const bool r = fill_lines();
 	m_place_for = m_contact;
 	m_newest_seen = r ? newest_now() : QByteArray();
+	pin_now();
 	/* SAID TO A SCREEN READER, the newest that arrived while it was open:
 	 * a message arriving was silent to one (fuzzypickles' a11y walk). Its
 	 * words given, as a screen reader is told nothing of a row by its
@@ -3903,10 +3918,16 @@ QStringList fzn_conversation_view::line_actions(int row)
 	}
 	/* KEPT PAST EVERY RULE AND EVERY CLEAR, sec 2185. */
 	uint32_t stay = 0;
+	uint8_t named[FZN_MESSAGE_ID_LEN];
 	const QByteArray raw = item->data(ROLE_RAW).toByteArray();
 	if (m_can_keep && id.size() == (int)FZN_MESSAGE_ID_LEN && !item->data(ROLE_UNSENT).toBool()
 	    && !fzn_message_fade_parse(raw.constData(), (size_t)raw.size(), &stay))
 		out << (item->data(ROLE_KEPT).toBool() ? tr("Keep no more") : tr("Keep"));
+	/* AT THE TOP FOR EVERYBODY, sec 2277: a line that says something, and no word about another. */
+	if (m_can_pin && id.size() == (int)FZN_MESSAGE_ID_LEN && !item->data(ROLE_UNSENT).toBool()
+	    && !item->data(ROLE_CALL).toBool() && !raw.isEmpty() && !fzn_message_fade_parse(raw.constData(), (size_t)raw.size(), &stay)
+	    && !fzn_message_pin_parse(raw.constData(), (size_t)raw.size(), named))
+		out << (id == m_pin->id() ? tr("Unpin") : tr("Pin for everybody"));
 	/* ANY LINE, whoever sent it and however old, sec 2158; not a past call. */
 	if (id.size() == (int)FZN_MESSAGE_ID_LEN)
 		out << tr("Delete for me") << tr("Choose several");
@@ -4242,6 +4263,12 @@ bool fzn_conversation_view::line_act(int row, const QString &action)
 		return disown(id);
 	if (action == tr("Keep") || action == tr("Keep no more"))
 		return keep(id, item->data(ROLE_IN).toBool(), action == tr("Keep"));
+	if (action == tr("Pin for everybody"))
+		return pin(id);
+	if (action == tr("Unpin")) {
+		ask_unpin();
+		return true;
+	}
 	if (action == tr("Delete for me")) {
 		const bool came = item->data(ROLE_IN).toBool();
 		const QByteArray in = open_who();
@@ -4792,6 +4819,60 @@ bool fzn_conversation_view::vote(const QByteArray &id, uint32_t choices)
 	refresh();
 	return true;
 }
+
+/* WHICH LINE IS PINNED, sec 2277, asked with the lines: it may be from long before any held.
+ * A node from before it says nothing, and is asked no more. */
+void fzn_conversation_view::pin_now()
+{
+	static fzn_rpc_pinned_t p;
+	const QByteArray who = open_who();
+
+	if (m_contact.isEmpty() || who.isEmpty() || !m_can_pin) {
+		m_pin->show_pin(QByteArray(), QString());
+		return;
+	}
+	const int rc = fzn_rpc_pinned_line(&m_rpc->c, who.constData(), (size_t)who.size(), &p);
+	if (rc == FZN_RPC_ERR_UNKNOWN_MSG_TYPE)
+		m_can_pin = false;
+	if (rc != FZN_RPC_OK || !p.is) {
+		m_pin->show_pin(QByteArray(), QString());
+		return;
+	}
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	size_t at = 0;
+	if (!fzn_message_reply_parse(p.text, p.text_len, id, &at))
+		at = 0;
+	m_pin->show_pin(QByteArray((const char *)p.id, (int)sizeof p.id),
+	                p.text_len ? fzn_line_words(p.text + at, p.text_len - at, m_hidden_file_words)
+	                           : tr("a line whose words have not come yet"));
+	memset(&p, 0, sizeof p);
+}
+
+bool fzn_conversation_view::pin(const QByteArray &id)
+{
+	char text[64];
+	const size_t n = id.isEmpty() || id.size() == (int)FZN_MESSAGE_ID_LEN
+	                         ? fzn_message_pin_write(id.isEmpty() ? nullptr : (const uint8_t *)id.constData(), text, sizeof text)
+	                         : 0u;
+
+	if (!n || !same_person() || !send_line(QByteArray(text, (int)n)))
+		return false;
+	refresh();
+	return true;
+}
+
+/* ASKED FIRST: it goes from the top of everybody's conversation. */
+void fzn_conversation_view::ask_unpin()
+{
+	const QByteArray in = open_who(), id = m_pin->id();
+
+	m_notice->offer(tr("Unpin the line at the top, for everybody here?"), tr("Unpin"), [this, in, id]() {
+		if (in == open_who() && id == m_pin->id())
+			(void)pin(QByteArray());
+	});
+}
+
+QString fzn_conversation_view::pinned() const { return m_pin->said(); }
 
 bool fzn_conversation_view::end_poll(const QByteArray &id)
 {
@@ -6597,6 +6678,8 @@ void fzn_conversation_view::apply_touch()
 	m_find->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	m_line_people->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	m_poll->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
+	for (QPushButton *b : m_pin->buttons())
+		b->setMinimumHeight(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	for (QPushButton *b : m_several->buttons())
 		b->setMinimumHeight(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	m_poll_ask->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);

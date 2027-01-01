@@ -222,6 +222,10 @@ public:
 	/* THE CONVERSATION'S LINES GO FROM THIS USER'S DEVICES `seconds` after they are
 	 * written, from now on, sec 2160; 0 keeps them. The other side is told. */
 	bool fade(uint32_t seconds);
+	/* THE LINE `id` AT THE TOP for everybody in the conversation, sec 2277, or none any more
+	 * where it is empty; and what stands there, empty for none. */
+	bool pin(const QByteArray &id);
+	QString pinned() const;
 	/* NOT FROM ME, sec 2062: line `id`, sent in this user's name from a device they took out and
 	 * told back, which the contact -- or each member of the group who is a contact -- is asked
 	 * to mark as not theirs, as "Not from me" on such a line does. */
@@ -252,6 +256,7 @@ public:
 	bool forward_several(const QString &conversation, const QByteArray &key = QByteArray());
 	bool delete_several();
 	class fzn_several_bar *several() const { return m_several; }
+	class fzn_pin_bar *pin_bar() const { return m_pin; }
 	bool line_act(int row, const QString &action);
 	/* A LINE COPIED, AND SENT ON, sec 1765: its words alone to the clipboard,
 	 * and the line itself -- words, a sticker, a file this host has whole -- to
@@ -387,6 +392,10 @@ public:
 	void answer_binary(int (*answer)(void *ctx, const uint8_t *msg, size_t len, uint8_t *reply, size_t reply_cap,
 	                                 size_t *reply_len),
 	                   void *ctx);
+	/* THE SAME for what the window itself asks, as which line is pinned (sec 2277). */
+	void answer_binary_here(int (*answer)(void *ctx, const uint8_t *msg, size_t len, uint8_t *reply, size_t reply_cap,
+	                                      size_t *reply_len),
+	                        void *ctx);
 	/* THEIR PICTURE, or their initial, `px` across: for a host whose own page names the
 	 * conversation in place of the title, told by `on_face` when it is another. Null for a
 	 * group and where none is open. */
@@ -723,6 +732,10 @@ private:
 	void read_later();
 	QSet<QByteArray> m_names_me; /* every line held that names them */
 	QPushButton *m_named = nullptr;
+	class fzn_pin_bar *m_pin = nullptr;
+	bool m_can_pin = true;
+	void pin_now();
+	void ask_unpin();
 	const QVector<struct fzn_rpc_person> &people(bool fresh);
 	QByteArray marked(const QByteArray &words, int room);
 	void naming_ask();

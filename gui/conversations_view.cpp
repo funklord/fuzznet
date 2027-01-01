@@ -1,5 +1,6 @@
 /* Every conversation, as a list: gui/conversations_view.h, sec 1138. */
 #include "fade_words.h"
+#include "pin_bar.h"
 #include "face.h"
 #include "conversations_view.h"
 #include "type_here.h"
@@ -240,7 +241,8 @@ static QString line_words(const fzn_rpc_newest_entry_t *e, const fzn_hidden_file
 			/* said */
 		} else if (fzn_poll_said(e->text, e->text_len, &what)) {
 			/* A POLL, A VOTE, AN END, sec 2272. */
-		} else if (fzn_fade_said(e->text, e->text_len, e->outgoing, &what)) {
+		} else if (fzn_fade_said(e->text, e->text_len, e->outgoing, &what)
+		           || fzn_pin_said(e->text, e->text_len, e->outgoing, &what)) {
 			return what;
 		} else if (fzn_message_edit_parse(e->text, e->text_len, id, &at))
 			what = QObject::tr("changed a line: %1").arg(said(e->text + at, e->text_len - at));

@@ -49,7 +49,8 @@ static int line_words(const fzn_message_t *p, const char **text, size_t *len)
 
 	if (!p->readable || !p->text_len || fzn_message_fade_parse(p->text, p->text_len, &fade)
 	    || fzn_message_reaction_parse(p->text, p->text_len, id, &at, &n)
-	    || fzn_message_vote_parse(p->text, p->text_len, id, &choices) || fzn_message_poll_end_parse(p->text, p->text_len, id))
+	    || fzn_message_vote_parse(p->text, p->text_len, id, &choices) || fzn_message_poll_end_parse(p->text, p->text_len, id)
+	    || fzn_message_pin_parse(p->text, p->text_len, id))
 		return 0;
 	/* A POLL BY ITS QUESTION AND WHAT MAY BE ANSWERED, sec 2272. */
 	if (fzn_message_poll_parse(p->text, p->text_len, &poll)) {

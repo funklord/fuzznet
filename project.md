@@ -114976,3 +114976,36 @@ against another, with no place on the path between them:
 
 **Tests:** `pair_test`, `relay_test`, `serve_test`, `stream_test`, `live_lan`. Sabotage: `hello-*`, `probe-answered-for-anybody`,
 `relay-session-*`, `stranger-known-*`, `unopened-told-*`.
+
+## 2277. A line pinned for everybody in a conversation, 2027-01-01 {#line-pinned}
+
+Status:  settled 2027-01-01
+Decides: line-pinned
+
+**The gate code, the address, the hour: what everybody in a conversation asks for again is put at its top, by anybody in
+it.** It rides a line as how long lines stay does (sec 2160), `fzn:pin/<id>`, and `fzn:pin/none` for none any more, so it is
+sealed, delivered and carried between devices as they are, and one who joins later has it with the history.
+
+- **One line at a time, by the newest word.** The newest by its writer's stamp stands, however late it comes. One of a time
+  not come yet pins nothing, as it would stand over every later word.
+- **Anybody may**, in a group as with one person: what is pinned is a line all of them have, and the word of who pinned it
+  stands in the conversation. WhatsApp and Signal let every member as well, unless an admin says otherwise.
+- **The node keeps which**, one row a conversation in the store's slot of what was let go (`fzn_message_pinned`), since the
+  line may be from long before any page a window holds. The word may come before its line: it is looked for again when the
+  conversation has grown. Once found, the row has the line's own id here, as a group knows this user's lines by another. It is
+  told by the one a listing gives (found by the live run: a window would not have known the line for the one in it).
+- **A line let go of here, cleared or taken back by its writer is pinned no more**, and the one before it does not come back.
+- **In a window** it stands over the lines on one row, as many of its words as fit, as it reads now if it was edited. Pressed,
+  its line is shown in its place. "Pin for everybody" is in a line's menu; "Unpin" asks first, as it is everybody's.
+- **On the command line** `message-pin-line`, `message-pin` being a conversation kept first in one's own list (sec 2145). In binary, ops 190 and 191; a node from before refuses them, and the window then
+  offers nothing of it.
+
+*Rejected:* an act of a group's log, as its name is: only admins write there, a member of an older build takes nothing of the
+log after an act it does not know, and two people have none. Several pinned at once: a second row of a phone's screen for
+what a search finds.
+
+*Left:* a program from before shows the word as its text. Nothing says at the top who pinned the line. Who may pin in a
+group is not a setting of it.
+
+**Tests:** `reply_test`, `messages_test`, node `messages_test`, `conversation_view_test`, `live_group_reading` q. Sabotage:
+`pin-*`, `gui-pin-*`, `gui-unpin-another`.
