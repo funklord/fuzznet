@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """One contact introduced to another, each deciding: sec 2284.
 
-Over loopback, each daemon a machine of its own: alice, whose contacts bob, carol and dan
+Over loopback, each daemon a machine of its own: alice, whose contacts bob, carol, dan and erin
 are no contacts of each other's and share no group; and carol's tablet, which joined by her
 phone's code.
 
@@ -13,7 +13,11 @@ phone's code.
        other, and her tablet asks her no more
     c  a line that introduces nobody, one asked already, and a contact: each refused in words
     d  dan is off when bob asks for him; alice's host carries it once he is there again
-    e  dan refuses, and over two rounds is not asked again
+    e  dan refuses, and over two rounds is not asked again, nor when bob asks a second time
+    f  erin has bob's request, and his phone is at another address before she agrees: he is
+       told within 60 s
+    g  mel, whom bob never met, has a second device whose card says it is zoe's, and it asks
+       him to be a contact while he waits for zoe: he waits still (the faults build)
 
 Against a daemon that does not carry it, a never sees it.
 
@@ -36,7 +40,7 @@ from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
 live_trim.DEADLINE = time.monotonic() + 780.0
-WHO = ("alice", "bob", "carol", "tablet", "dan")
+WHO = ("alice", "bob", "carol", "tablet", "dan", "erin", "zoe", "mel", "pad")
 HOSTS_RE = re.compile(r"contact pass: \d+ contact\(s\) asked, \d+ kept from members, \d+ "
                       r"paired, ([1-9]\d*) host\(s\) to deliver to")
 
@@ -51,7 +55,7 @@ def main(argv):
 	run.fuzznetd = os.path.abspath(argv[1])
 	run.started = []
 	command_line = os.path.abspath(argv[2])
-	base = free_slot(58700, 5, 50, 5)
+	base = free_slot(58700, 10, 30, 10)
 	port = {k: str(base + i) for i, k in enumerate(WHO)}
 	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
 	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:
@@ -104,7 +108,7 @@ def main(argv):
 		try:
 			for k in WHO:
 				os.mkdir(dirs[k])
-			for k in ("alice", "bob", "carol", "dan"):
+			for k in ("alice", "bob", "carol", "dan", "erin", "zoe", "mel"):
 				command(run, ["--fuzznet-dir=" + dirs[k], "--new-root"], None)
 				keys[k] = command(run, ["--fuzznet-dir=" + dirs[k], "--prekey"], None)[PREKEY_HOST]
 				up(k)
@@ -113,12 +117,18 @@ def main(argv):
 			does("tablet", "add join " + does("carol", "add invite here").split()[1])
 			until("the tablet never joined", lambda: said("tablet", "get identity").split()[2:3] == [keys["carol"]], 60.0)
 			does("tablet", "set setting host net/address 127.0.0.1 " + port["tablet"])
-			for k in ("bob", "carol", "dan"):
+			os.environ["FZN_TUNE_CARD_OF_CONTACT"] = "1"
+			up("pad")
+			os.environ.pop("FZN_TUNE_CARD_OF_CONTACT")
+			does("pad", "add join " + does("mel", "add invite here").split()[1])
+			until("mel's second device never joined", lambda: said("pad", "get identity").split()[2:3] == [keys["mel"]], 60.0)
+			does("pad", "set setting host net/address 127.0.0.1 " + port["pad"])
+			for k in ("bob", "carol", "dan", "erin", "zoe"):
 				card = does("alice", "get card alice").split(" ", 1)[1]
 				does(k, "add contact alice " + card)
 				until("alice never kept %s's request" % k,
 				      lambda: said("alice", "grant request %s %s" % (keys[k], k)) == "ok", 60.0)
-			for k in WHO:
+			for k in WHO[:-2]:
 				started[k].wait_for(HOSTS_RE, "%s holding a contact's host" % k, within=240.0)
 
 			def introduces(name):
@@ -185,13 +195,44 @@ def main(argv):
 			took = until("d: dan has not bob's request", lambda: requests("dan").get(keys["bob"]) == "Bob%20B", 90.0)
 			print("livecheck: d: at dan %.1f s after he is there again" % took)
 			does("dan", "remove request " + keys["bob"])
-			ends = time.monotonic() + 25.0
-			while time.monotonic() < ends:
-				if requests("dan"):
-					raise failed("e: dan refused, and is asked again")
-				time.sleep(0.5)
+			for again in range(2):
+				ends = time.monotonic() + 25.0
+				while time.monotonic() < ends:
+					if requests("dan"):
+						raise failed("e: dan refused, and is asked again")
+					time.sleep(0.5)
+				if not again and "asked to be a contact" not in meets(ident, "--name", "daniel"):
+					raise failed("e: bob could not ask a second time")
 			if asked("bob") != [keys["dan"]]:
 				raise failed("e: bob reads dan's silence as a yes")
+
+			if "erin is asked to be a contact" not in meets(introduces("erin")):
+				raise failed("f: bob could not ask erin")
+			until("f: erin has not bob's request", lambda: requests("erin").get(keys["bob"]) == "Bob%20B", 60.0)
+			started["bob"].stop()
+			port["bob"] = str(base + len(WHO))
+			up("bob")
+			does("bob", "set setting host net/address 127.0.0.1 " + port["bob"])
+			until("f: alice is not told where he is now", lambda: "is reached elsewhere now: carried anew" in started["alice"].log(), 60.0)
+			time.sleep(3.0)
+			does("erin", "grant request %s bob" % keys["bob"])
+			took = until("f: bob is not told that erin said yes", lambda: keys["erin"] not in asked("bob"), 60.0)
+			print("livecheck: f: at another address, bob is told after %.1f s" % took)
+
+			ident = introduces("zoe")
+			started["zoe"].stop()
+			if "zoe is asked to be a contact" not in meets(ident):
+				raise failed("g: bob could not ask zoe")
+			does("pad", "add contact claimed " + keys["zoe"])
+			does("pad", "add contact bob " + does("bob", "get card bob").split(" ", 1)[1])
+			until("g: bob's host never had the request that is said to be zoe's",
+			      lambda: "taken on its card's word" in started["bob"].log(), 30.0)
+			ends = time.monotonic() + 10.0
+			while time.monotonic() < ends:
+				if keys["zoe"] not in asked("bob"):
+					raise failed("g: somebody else said yes for zoe, and bob believes it")
+				time.sleep(0.2)
+			print("livecheck: g: nobody says yes for zoe")
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e, file=sys.stderr)
 			for who, d in started.items():

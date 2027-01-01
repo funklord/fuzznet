@@ -4083,6 +4083,17 @@ bool fzn_conversation_view::forward(int row, const QString &conversation, const 
 
 	if (raw.isEmpty() || conversation.isEmpty())
 		return false;
+	/* SOMEBODY INTRODUCED, sec 2284: whoever reads it asks them through this user, which only
+	 * a contact of theirs can carry. */
+	if (item->data(ROLE_PERSON).toBool()) {
+		QByteArray who;
+		const QString name = fzn_person_introduced(raw.constData(), (size_t)raw.size(), &who);
+
+		if (met_already(who) != MET_CONTACT) {
+			m_notice->say(tr("%1 is no contact of yours yet, so nobody could ask them through you.").arg(name));
+			return false;
+		}
+	}
 	if (!ref.isEmpty()) {
 		const bool group = conversation.startsWith(QLatin1Char('@'));
 		const QByteArray to = fzn_gui_who(key, false, group ? conversation.mid(1) : conversation), name = ref.mid(72);

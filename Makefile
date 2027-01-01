@@ -10146,7 +10146,7 @@ endif
 	@$(if $(GROUPS_ON),TMPDIR=/dev/shm timeout 900 python3 tool/live_member_contact.py $(FUZZNETD) $(BUILD_DIR)/fuzznet,echo \
 	  "livecheck: a member asked to be a contact SKIPPED -- this build has no groups")
 	@# ONE CONTACT INTRODUCED TO ANOTHER, sec 2284.
-	@TMPDIR=/dev/shm timeout 900 python3 tool/live_meet.py $(FUZZNETD) $(BUILD_DIR)/fuzznet
+	@TMPDIR=/dev/shm timeout 900 python3 tool/live_meet.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# WHAT A GROUP'S PEOPLE CALL THEMSELVES, sec 2267.
 	@$(if $(GROUPS_ON),TMPDIR=/dev/shm timeout 900 python3 tool/live_member_name.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet,echo \
 	  "livecheck: what people call themselves SKIPPED -- this build has no groups")

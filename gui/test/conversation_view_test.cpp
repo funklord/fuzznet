@@ -5816,6 +5816,12 @@ int main(int argc, char **argv)
 		meeting = 3;
 		n.select_line(1);
 		CHECK(n.offered() == "Ask to be a contact", "one whose asking ran out could not be asked again");
+		/* SENT ON by one who cannot carry the asking: refused; by a contact of theirs, sent. */
+		last_add[0] = '\0';
+		CHECK(!n.forward(1, "mia") && !last_add[0] && n.status().contains("nobody could ask them through you"),
+		      qPrintable("an introduction nobody could ask by was sent on: " + n.status()));
+		meeting = 4;
+		CHECK(n.forward(1, "mia") && strstr(last_add, "fzn:person/" GIL), qPrintable(QString("a contact of one's own was sent on as ") + last_add));
 		n.select_line(-1);
 		meeting = 4;
 		n.select_line(1);

@@ -37462,8 +37462,8 @@ SABOTAGES = [
 	(
 		"meet-introducer-unsaid",
 		"node/daemon.c",
-		"\tif (!fzn_contact_meet_keep(node_apply.store, &m))\n\t\treturn FZN_CONTACT_MET_NO;\n\tif (!request_came",
-		"\tif (!request_came",
+		"\tif (!fzn_contact_meet_keep(node_apply.store, &m))\n\t\treturn FZN_CONTACT_MET_NO;\n\tconst int came",
+		"\tconst int came",
 		"a stranger's request does not say who introduced them, nor can it be answered: live_meet a -- sec 2284",
 	),
 	(
@@ -37528,6 +37528,34 @@ SABOTAGES = [
 		"(row->wanted && row->now.made_ms) || row->heard_ms > row->asked_ms ? FZND_FRESH_SOON_MS",
 		"(row->wanted && row->now.made_ms) ? FZND_FRESH_SOON_MS",
 		"a host that comes back while an ask for keys waits for it has none for a minute: live_fresh f -- sec 2285",
+	),
+	(
+		"gui-introduced-sent-on-by-anybody",
+		"gui/conversation_view.cpp",
+		"\t\tif (met_already(who) != MET_CONTACT) {\n",
+		"\t\tif (0) {\n",
+		"somebody is told of a person they can ask for through nobody: conversation_view_test -- sec 2284",
+	),
+	(
+		"meet-yes-said-by-anybody",
+		"node/daemon.c",
+		"\t\t\t(void)worded_take(&r->card.host, r->expires_at);\n\t\treturn 1;\n",
+		"\t\t\t(void)worded_take(&r->card.host, r->expires_at);\n\t\tmeet_over(r->card.host.owner);\n\t\treturn 1;\n",
+		"anybody says yes for somebody asked through another: live_meet g -- sec 2284",
+	),
+	(
+		"meet-first-request-kept-though-moved",
+		"node/daemon.c",
+		"\t\t\t\tif (c->len == len && memcmp(c->request, request, len) == 0)\n\t\t\t\t\treturn c->there",
+		"\t\t\t\tif (1)\n\t\t\t\t\treturn c->there",
+		"a yes goes where whoever asked is no more: live_meet f -- sec 2284",
+	),
+	(
+		"meet-asked-twice-is-another",
+		"node/daemon.c",
+		"\t\tmemcpy(m.nonce, was.nonce, sizeof(m.nonce));\n\t\tm.expires_at",
+		"\t\tm.expires_at",
+		"whoever refused is asked again by the same person: live_meet e -- sec 2284",
 	),
 	(
 		"machine-named-a-minute-late",

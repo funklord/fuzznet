@@ -199,6 +199,23 @@ struct fzn_contact_devices_listed size=2..65537 mutate=Shifting repr=ValueConver
   fzn_contact_devices_listed.len         offset=AbsoluteStatic(0x00) size=Fixed(2) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
   fzn_contact_devices_listed.entry       offset=AbsoluteStatic(0x02) size=Bounded(0, 65535) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
 
+struct fzn_contact_devices_meet_ask size=50..8242 mutate=Shifting atomic=NonAtomic
+  fzn_contact_devices_meet_ask.version   offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_contact_devices_meet_ask.type      offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  fzn_contact_devices_meet_ask.line      offset=AbsoluteStatic(0x02) size=Fixed(16) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  fzn_contact_devices_meet_ask.who       offset=AbsoluteStatic(0x12) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  fzn_contact_devices_meet_ask.request   offset=AbsoluteStatic(0x32) size=Bounded(0, 8192) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+
+struct fzn_contact_devices_meet_bring size=2..8194 mutate=Shifting atomic=NonAtomic
+  fzn_contact_devices_meet_bring.version offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_contact_devices_meet_bring.type    offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  fzn_contact_devices_meet_bring.request offset=AbsoluteStatic(0x02) size=Bounded(0, 8192) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+
+struct fzn_contact_devices_met size=3
+  fzn_contact_devices_met.version        offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_contact_devices_met.type           offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  fzn_contact_devices_met.state          offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+
 struct fzn_contact_devices_news size=2
   fzn_contact_devices_news.version       offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
   fzn_contact_devices_news.type          offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord

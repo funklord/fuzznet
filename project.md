@@ -115197,7 +115197,20 @@ Bob ask somebody else. What Bob asks is a contact request like any other, signed
   His own is in the request, as it is in one by a card.
 - **It goes at once where both are there**, and otherwise when one of Carol's devices asks Alice's for anything, which a
   host does as it comes back. Bob's asks again until one of hers has it, and every six hours then, until it runs out.
-- At most 8 are carried for one who asks, and 16 not yet answered are taken from one who introduces.
+- At most 64 that nobody has yet are carried for one who asks, and 16 not yet answered are taken from one who introduces.
+
+**A reading by somebody who had not written it found it wrong in eight ways**, before it was in use:
+
+- **Anybody could say yes for Carol.** A card may name any owner, and is asked about before the host is taken for theirs
+  (sec 1995); the request went for the answer already. Now a host known to be hers says it, or nobody.
+- **A yes went where Bob was no more**, his address changed since he asked: Alice's host kept the first request all week. One
+  said anew takes the place of the one carried, and a host that moves says its own again at once.
+- **Two who introduced the same person had them ask in turn**, each refusal forgetting the other: an asking not run out is
+  the same one through whomever it goes, and is brought to each host of who is asked once.
+- The ninth person one contact introduced was never asked for, and nothing said so; a request answered on another device
+  counted until it ran out; one that did not hold took away who had brought theirs; *introduced by* could stand on a request
+  come by a card; and an answer to somebody removed since left no word in the log.
+- And somebody introduced is sent on only by a contact of theirs: whoever read it had nobody to ask through.
 
 In the window it is *Introduce a contact...* under Attach, and the line says who somebody is and offers *Ask to be a
 contact*. `message-introduce` and `contact-meet` do it from a command line.
@@ -115210,7 +115223,8 @@ asked of her. Her asked first whether Alice may name her: Alice could say the na
 decides who becomes a contact.
 
 *Left:* in a group the line says who somebody is and offers nothing, as the one who introduces may be no contact of the
-reader's. What a host carries is in its memory: started again, it has the request when Bob's asks next, in two minutes. That
+reader's. What a host carries is in its memory: started again, it has the request when Bob's asks next, in two minutes. An
+asking is not taken back: Bob removes Carol, and she may still say yes, to nobody. That
 nobody can have one carried whom they were not introduced to is read in the code, and no test sends such a one.
 
 **Tests:** `reply_test`, `contact_meet_test`, `rpc_test`, `conversation_view_test`, `conversations_view_test`,
