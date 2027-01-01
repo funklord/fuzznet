@@ -115215,3 +115215,21 @@ nobody can have one carried whom they were not introduced to is read in the code
 
 **Tests:** `reply_test`, `contact_meet_test`, `rpc_test`, `conversation_view_test`, `conversations_view_test`,
 `contacts_view_test`, `live_meet`. Sabotage: `person-*`, `meet-*`, `gui-introduce*`.
+
+## 2285. A host that comes back while an ask for keys waits for it is asked again at once, 2027-01-01 {#fresh-come-back}
+
+Status:  settled 2027-01-01
+Decides: fresh-come-back
+
+**What was said to a contact's host that had just started waited a minute, now and then**, seen by `live_meet`: a request
+carried to somebody who was off came 88 s after they were back. Two hosts make keys of their own before they talk (sec 2245).
+An ask for some goes out three times in the first second and a half, and is given up on after three. A host that starts
+between the two is heard from and never saw the ask; once that was given up on, the next was put off for a minute, as for a
+host that is off.
+
+**One heard from since it was asked is asked again after two seconds**, and so is one that says it has not the keys it was
+spoken to under, whatever wait was begun for it before.
+
+**Measured** over loopback, the host started 1.8 to 2.8 s after the ask: keys 61 to 62 s after its start, and 3.2 to 4.2 now.
+
+**Tests:** `live_fresh` f. Sabotage: `fresh-back-while-asked-left-to-its-wait`.

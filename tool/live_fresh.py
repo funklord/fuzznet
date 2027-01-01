@@ -15,6 +15,8 @@ N and R are two people's hosts, contacts of each other, and L is N's second devi
     e  R as a host from before all this, its clock right again, put back to it while N has keys
        with it: it cannot say that it has not, and N asks once nothing is answered; refused, said
        once, and a line comes through all the same
+    f  N started while R is off, and R started while N's ask waits for it: the keys are made in
+       seconds, and not a minute after the ask, when that is given up on (sec 2285)
 
 BOUNDED FROM INSIDE: one deadline, each daemon gone with this script, scratch removed.
 Exit 0 on a pass, 1 on a failure.
@@ -33,7 +35,7 @@ from live_groups import KEPT_RE, PREKEY_HOST  # noqa: E402
 from live_later import LIBFAKETIME  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 240.0
+live_trim.DEADLINE = time.monotonic() + 270.0
 WHO = ("n", "l", "r")
 MADE = "what is said to %s goes under keys made just now"
 ASKED = "%s asked for keys to talk under, and has them"
@@ -182,6 +184,17 @@ def main(argv):
 			if count("n", REFUSED % short("r")) != 1:
 				raise failed("e: a host that makes no keys was asked %d times" % count("n", REFUSED % short("r")))
 			print("livecheck: e: a host from before them is talked to as before")
+
+			started.pop("r").stop()
+			started.pop("n").stop()
+			start("n")
+			# ITS ASK WAITS 3 s, sent for the last time after about 1.5: R comes back between.
+			until("f: N never asked R", lambda: "node/round" in started["n"].log())
+			time.sleep(2.2)
+			start("r")
+			began = time.monotonic()
+			logged("n", MADE % short("r"), "f", 1, 20.0)
+			print("livecheck: f: back while an ask waited for it: keys %.1f s after its start" % (time.monotonic() - began))
 		except (failed, OSError) as e:
 			print("livecheck: FAILED -- %s" % e, file=sys.stderr)
 			return 1

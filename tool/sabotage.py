@@ -37523,6 +37523,13 @@ SABOTAGES = [
 		"the list of conversations shows somebody introduced as a key: conversations_view_test -- sec 2284",
 	),
 	(
+		"fresh-back-while-asked-left-to-its-wait",
+		"node/daemon.c",
+		"(row->wanted && row->now.made_ms) || row->heard_ms > row->asked_ms ? FZND_FRESH_SOON_MS",
+		"(row->wanted && row->now.made_ms) ? FZND_FRESH_SOON_MS",
+		"a host that comes back while an ask for keys waits for it has none for a minute: live_fresh f -- sec 2285",
+	),
+	(
 		"machine-named-a-minute-late",
 		"node/daemon.c",
 		"\t\tnext = now + MACHINE_ALONE_MS;\n",

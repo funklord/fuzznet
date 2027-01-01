@@ -10112,7 +10112,7 @@ endif
 	@timeout 440 python3 tool/live_named.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@timeout 170 python3 tool/live_session.py $(EXT_DAEMON) $(BRIDGE) $(DEVICE_SIM)
 	@timeout 310 python3 tool/live_host_session.py $(EXT_DAEMON)
-	@TMPDIR=/dev/shm timeout 260 python3 tool/live_fresh.py $(BUILD_DIR)/faults/fuzznetd
+	@TMPDIR=/dev/shm timeout 290 python3 tool/live_fresh.py $(BUILD_DIR)/faults/fuzznetd
 	@# WHO ELSE IS RUNG, LEARNT AFTER THE RING, sec 2089: FZN_TUNE_OTHERS_LATE_MS,
 	@# which only this build reads, holds it from the last rung for 3 s.
 	@FZN_TUNE_OTHERS_LATE_MS=3000 timeout 720 python3 tool/live_group_call.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet

@@ -13851,6 +13851,9 @@ static void fresh_sent(void *ctx, const uint8_t lasting[FZN_AEAD_KEY_LEN], const
 	fzn_node_fresh_sent(fzn_node_fresh_row(&fresh_asked, lasting, 0), nonce, mono_ms());
 }
 
+/* THE SHORTEST WAIT between two askings of one host for keys. */
+#define FZND_FRESH_SOON_MS 2000u
+
 /* THE NEXT LOOK at who is to be asked for keys, 0 for the coming pass. */
 static uint64_t fresh_next;
 
@@ -13906,6 +13909,10 @@ static int fresh_lasting(void *ctx, const uint8_t lasting[FZN_AEAD_KEY_LEN], con
 	if (unopened && fzn_node_fresh_unopened(row, payload + 2)) {
 		row->wanted = 1;
 		fresh_next = 0;
+		/* IT IS THERE, and nothing said to it arrives until it has others: a wait begun when it
+		 * was off is cut to the shortest (sec 2285). */
+		if (row->wait_ms > row->asked_ms + FZND_FRESH_SOON_MS)
+			row->wait_ms = row->asked_ms + FZND_FRESH_SOON_MS;
 		say(FZN_ENTRY_DEBUG, "node/fresh", "a host has not the keys it was asked under, having started again: asked for new ones");
 	}
 	/* A GRANT IS TAKEN WHEREVER IT IS READ, as a wait on the same socket for something else
@@ -48454,7 +48461,6 @@ static struct pull_target *target_of(const uint8_t host[FZN_PUBKEY_LEN])
 #define FZND_FRESH_AGAIN_MAX_MS 600000u
 #define FZND_FRESH_PLAIN_MS 3600000u
 #define FZND_FRESH_WAIT_MS 3000u
-#define FZND_FRESH_SOON_MS 2000u
 /* NOTHING SAID UNDER A KEY ANSWERED for so long: asked for another, by the lasting key. The host
  * is most likely off, but one put back to a build from before this hears that alone. */
 #define FZND_FRESH_SILENT_MS 10000u
@@ -48518,7 +48524,10 @@ static void fresh_answered(void *ctx, const uint8_t *reply, size_t len)
 		} else {
 			/* WHERE THE HOST HAS NOT THE KEYS THIS ONE SEALS UNDER nothing it is told arrives until it
 			 * has others, so it is asked for them soon. */
-			const uint64_t first = row->wanted && row->now.made_ms ? FZND_FRESH_SOON_MS : FZND_FRESH_AGAIN_MS;
+			/* AND ONE HEARD SINCE IT WAS ASKED has come back while this waited, sec 2285: left for a
+			 * minute, a round that began meanwhile got nothing from it. */
+			const uint64_t first = (row->wanted && row->now.made_ms) || row->heard_ms > row->asked_ms ? FZND_FRESH_SOON_MS
+			                                                                                          : FZND_FRESH_AGAIN_MS;
 
 			row->put_off_ms = !row->put_off_ms ? first
 			                  : row->put_off_ms >= FZND_FRESH_AGAIN_MAX_MS / 2u ? FZND_FRESH_AGAIN_MAX_MS
