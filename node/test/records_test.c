@@ -846,6 +846,10 @@ static void lists_with(fzn_node_records_cache_t *cache)
 	              && said(&nr, FZN_ORIGIN_SAME_USER, "add record list/allow/cc on") && replied("denied")
 	              && said(&nr, FZN_ORIGIN_SAME_USER, "get listed allow cc") && replied("ok out"),
 	      "a list was changed by `add record`");
+	CHECK(said(&nr, FZN_ORIGIN_SAME_USER, "add record vote/7777777777777777/relay/enabled 1")
+	              && replied("denied") && said(&nr, FZN_ORIGIN_SAME_USER, "add record decided/tune/x a - - 5") && replied("denied")
+	              && said(&nr, FZN_ORIGIN_SAME_USER, "add record votes/x 1") && replied("ok"),
+	      "a vote was cast, or a decision written, by `add record`");
 	CHECK(said(&nr, FZN_ORIGIN_SAME_USER, "add record lists/allow 1") && replied("ok"),
 	      "a record of no list was refused as one");
 }

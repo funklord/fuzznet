@@ -51582,6 +51582,13 @@ SABOTAGES = [
 		"records_test: whoever may add records changes any list, and an object's value unchecked -- sec 2223",
 	),
 	(
+		"record-casts-a-vote",
+		"node/records.c",
+		"	if (key_len > FZN_NODE_VOTE_PREFIX_LEN && !memcmp(key, ",
+		"	if (0 && key_len > FZN_NODE_VOTE_PREFIX_LEN && !memcmp(key, ",
+		"records_test: whoever may add records votes as this host on another's setting -- sec 2223",
+	),
+	(
 		"auth-contact-device-gone-as-itself",
 		"node/daemon.c",
 		"\tif (contact_device_gone(key)) {\n",

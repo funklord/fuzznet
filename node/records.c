@@ -1,6 +1,8 @@
 /* See records.h. */
 
 #include "records.h"
+#include "decisions.h"
+#include "votes.h"
 #include "word.h"
 
 #include "../local/escape.h"
@@ -773,6 +775,12 @@ static size_t add_record(const fzn_node_records_t *nr, const uint8_t *at, size_t
 	 * alarm, a task -- each of which its own verb checks. */
 	if (key_len > FZN_NODE_LIST_PREFIX_LEN && !memcmp(key, FZN_NODE_LIST_PREFIX, FZN_NODE_LIST_PREFIX_LEN))
 		return say(reply, cap, FZN_REPLY_DENIED, "a list is changed by `add listed`, or by the verbs it is kept for");
+	/* NOR THIS HOST'S VOTE on another's setting, sec 909, or what was decided, sec 895: the one
+	 * counts as an admin's where this host is one, the other opens or closes a fork. */
+	if (key_len > FZN_NODE_VOTE_PREFIX_LEN && !memcmp(key, FZN_NODE_VOTE_PREFIX, FZN_NODE_VOTE_PREFIX_LEN))
+		return say(reply, cap, FZN_REPLY_DENIED, "a vote is cast by `add vote setting`");
+	if (key_len > FZN_NODE_DECIDED_PREFIX_LEN && !memcmp(key, FZN_NODE_DECIDED_PREFIX, FZN_NODE_DECIDED_PREFIX_LEN))
+		return say(reply, cap, FZN_REPLY_DENIED, "a decision is written by `add decided`");
 	/* HELD TO ITS WINDOW, sec 1049: a reading fed faster than its window -- a
 	 * sensor on a misconfigured timer -- is kept no oftener, its newest standing. */
 	if (nr->rate && nr->now_ms

@@ -113464,12 +113464,13 @@ other still go by the later, and in one ms by the greater host.
 
 **Whoever was granted `record` could change every list.** `add record list/object-value/lamp ...` wrote what
 `add listed` refuses for objects (sec 948): a value the lamp may not have, and without a grant on `object`. The same for
-a list of who is let in, for alarms and for tasks. `add record` refuses a list's key and names the verb to use.
+a list of who is let in, for alarms and for tasks. `add record` refuses a list's key and names the verb to use. So does it
+of `vote/` and `decided/` since 2027-01-01: a program that may note a reading cast an admin host's vote on another's setting.
 
 **Tests:** `admin_test`, `auth_test`, `records_test`, `contact_devices_test`, `live_first_host` f. Sabotage:
 `rekey-line-word-unread`, `rekey-line-drawn-anew`, `lost-again-line-drawn-anew`, `lost-again-counts-nothing`,
 `auth-nobody-let-in-by-a-grant`, `auth-k-of-any-answer`, `auth-apart-own-copy`, `listed-behind-the-clock`,
-`record-writes-a-list`, `auth-contact-device-gone-as-itself`, `auth-contact-device-gone-for-good`.
+`record-writes-a-list`, `record-casts-a-vote`, `auth-contact-device-gone-as-itself`, `auth-contact-device-gone-for-good`.
 
 **Left:** a time said twice (`since=`) is read by the times the acts carry, so acts a thief dates back are kept by a
 second press as by a first (sec 1831). A host that never knew a contact's device as theirs, one that joined after they
