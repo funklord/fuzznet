@@ -1252,11 +1252,21 @@ static int readable_on(device_t *d)
 	return count ? all : -1;
 }
 
+/* TOLD OF A LINE THAT OPENED, sec 2305. */
+static size_t n_opened;
+static void opened_said(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN])
+{
+	n_opened += ctx == &n_opened && !memcmp(contact, X, FZN_PUBKEY_LEN);
+}
+
 static void test_keys_travel(void)
 {
 	uint8_t id[FZN_MESSAGE_ID_LEN];
 
 	setup();
+	A.nm.opened = opened_said;
+	A.nm.opened_ctx = &n_opened;
+	n_opened = 0;
 	memset(id, 0x21, sizeof(id));
 	CHECK(fzn_messages_write(&B.nm.m, X, FZN_MESSAGE_IN, id, 5u, "from b", 6u) == FZN_MESSAGES_OK,
 	      "fixture: B writes a line");
@@ -1266,8 +1276,9 @@ static void test_keys_travel(void)
 	      "carried to A, B's line is a shell, and its key is lacked");
 	CHECK(round_driven(&A, &B) && t.taken == 1u && t.lacking == 0u && readable_on(&A) == 1,
 	      "A asks B, takes the key, and the line opens");
-	CHECK(round_with(&A, &B) && t.taken == 0u,
-	      "and asks no more for it");
+	CHECK(n_opened == 1u, "whoever shows the conversation is not told that its line opened");
+	CHECK(round_with(&A, &B) && t.taken == 0u && n_opened == 1u,
+	      "and asks no more for it, nor says again that it opened");
 	id[0] = 0x22;
 	CHECK(fzn_messages_write(&B.nm.m, X, FZN_MESSAGE_IN, id, 6u, "again", 5u) == FZN_MESSAGES_OK,
 	      "fixture: B writes again, under the key A now holds");

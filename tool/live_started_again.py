@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A host stopped, started again or put back from a copy, and what the others go on
-believing of it: `make livecheck`, secs 2303 and 2304.
+believing of it: `make livecheck`, secs 2303, 2304 and 2305.
 
 D and P are two devices of one person; B and C are two other people's hosts.
 
@@ -14,9 +14,16 @@ D and P are two devices of one person; B and C are two other people's hosts.
     c  and where B is started again, D's call is over within 20 s
     d  a call of three goes on between two when the third's program is killed, and is
        over when one of the two hangs up
+    e  the first edit of a shared note after the sharer was started again is at the
+       contact within 15 s, as a later one is, and the contact's client hears
+       `event note` of it
+    f  a first line written to P's person while P is off: a client at P that lists the
+       conversation at each event shows the line's words, whatever came first
+    g  a client at P that reads a note at each `event note` shows its text
 
 Against a daemon from before these, a: both said P held the file for as long as it was
-watched; b and c: D held the call up for ever; d: it stood with nobody in it.
+watched; b and c: D held the call up for ever; d: it stood with nobody in it; e: 26 and
+31 s; f: one time in five the line stood empty; g: the text came after the event.
 
 BOUNDED FROM INSIDE as live_rejoin.py is, whose daemon handling this reuses.
 
@@ -30,6 +37,7 @@ import signal
 import socket
 import sys
 import tempfile
+import threading
 import time
 
 sys.dont_write_bytecode = True
@@ -57,6 +65,42 @@ def until(what, test, within=60.0, step=0.1):
 		if time.monotonic() - began > within:
 			raise failed("%s within %.0f s" % (what, within))
 		time.sleep(step)
+
+
+class client:
+	"""One that waits for events and reads `line` again at each that says `subject`."""
+
+	def __init__(self, sock, subject, line):
+		self.sock, self.subject, self.line = sock, ("event %s " % subject).encode(), line
+		self.events = 0
+		self.shown = ask(sock, line)
+		self.s = socket.socket(socket.AF_UNIX)
+		self.s.connect(sock)
+		self.s.sendall(b"get events\n")
+		threading.Thread(target=self.follow, daemon=True).start()
+		time.sleep(0.3)
+
+	def follow(self):
+		buf = b""
+		while True:
+			try:
+				got = self.s.recv(4096)
+			except OSError:
+				return
+			if not got:
+				return
+			buf += got
+			while b"\n" in buf:
+				word, buf = buf.split(b"\n", 1)
+				if word.startswith(self.subject):
+					try:
+						self.shown = ask(self.sock, self.line)
+					except OSError:
+						return
+					self.events += 1
+
+	def close(self):
+		self.s.close()
 
 
 class hosts:
@@ -273,11 +317,63 @@ def phases_bcd(h):
 	h.start("b")
 
 
+def phase_e(h):
+	note = h.does("b", "add note top shared-words").split()[1]
+	h.does("b", "add share %s nd" % note)
+	reads = "get shared nb %s text" % note
+	until("e: D never had the shared note", lambda: h.ask("d", reads).startswith("ok"), 90.0)
+	took = []
+	for again in range(2):
+		h.kill("b")
+		h.start("b")
+		time.sleep(12.0)
+		shown = client(h.sock["d"], "note", reads)
+		for k in range(2):
+			word = "edit-%d-%d" % (again, k)
+			h.does("b", "set note %s text %s" % (note, word))
+			took.append(until("e: D never had edit %d after B's start" % (k + 1), lambda: word in h.ask("d", reads), 15.0)[0])
+			until("e: a client at D that waits for events never showed edit %d" % (k + 1), lambda: word in shown.shown, 3.0)
+			time.sleep(4.0)
+		shown.close()
+	print("livecheck: e: edits of a shared note after the sharer's start were at D in %s s"
+	      % ", ".join("%.1f" % t for t in took), flush=True)
+
+
+def phases_fg(h):
+	empty = []
+	for k, w in enumerate(("b", "c")):
+		h.kill("p")
+		h.does(w, "add message nd out %032x first-words-%s" % (0x50 + k, w))
+		until("f: D never had %s's line" % w.upper(), lambda: "first-words" in h.ask("d", "list message n" + w))
+		h.start("p")
+		shown = client(h.sock["p"], "message", "list message n" + w)
+		until("f: P never had the line", lambda: "first-words" in h.ask("p", "list message n" + w))
+		try:
+			until("f", lambda: "first-words" in shown.shown, 3.0)
+		except failed:
+			empty.append(w)
+		shown.close()
+	if empty:
+		raise failed("f: a client at P showed a line with no words, whose words had come: from %s" % ", ".join(empty))
+	print("livecheck: f: first lines came to P with their words, as a client saw them", flush=True)
+	note = h.does("d", "add note top first").split()[1]
+	reads = "get note %s text" % note
+	until("g: P never had the note", lambda: h.ask("p", reads).startswith("ok"))
+	for k in range(4):
+		shown = client(h.sock["p"], "note", reads)
+		h.does("d", "set note %s text words-%d" % (note, k))
+		until("g: P never had the text", lambda: "words-%d" % k in h.ask("p", reads))
+		until("g: a client at P never showed the text that had come, but %r" % shown.shown,
+		      lambda: "words-%d" % k in shown.shown, 3.0)
+		shown.close()
+	print("livecheck: g: a note's text came to P, and a client that waits for events showed it", flush=True)
+
+
 def main(argv):
 	if len(argv) not in (2, 3):
 		print("usage: live_started_again.py PATH_TO_FUZZNETD [PHASES]", file=sys.stderr)
 		return 2
-	phases = argv[2] if len(argv) == 3 else "abcd"
+	phases = argv[2] if len(argv) == 3 else "abcdefg"
 	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
 	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:
 		h = hosts(os.path.abspath(argv[1]), scratch, sock_dir)
@@ -299,6 +395,10 @@ def main(argv):
 					until("P never heard of its person's contact", lambda: h.ask("p", "list message n" + w).startswith("ok"), 120.0)
 			if set(phases) & set("bcd"):
 				phases_bcd(h)
+			if "e" in phases:
+				phase_e(h)
+			if set(phases) & set("fg"):
+				phases_fg(h)
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e, file=sys.stderr)
 			for w, one in h.up.items():

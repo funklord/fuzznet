@@ -637,10 +637,16 @@ static void seen(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t epoc
 static fzn_messages_err_t key_came(fzn_node_messages_t *nm, const uint8_t contact[FZN_PUBKEY_LEN], uint32_t epoch,
                                    const uint8_t device[FZN_PUBKEY_LEN], const uint8_t *key, int *was_new)
 {
-	const fzn_messages_err_t err = fzn_messages_key_take(&nm->m, contact, epoch, device, key, was_new);
+	const int waited = nm->opened && fzn_messages_key_wanted(&nm->m, contact, epoch, device);
+	int new_here = 0;
+	const fzn_messages_err_t err = fzn_messages_key_take(&nm->m, contact, epoch, device, key, &new_here);
 
+	if (was_new)
+		*was_new = new_here;
 	if (err == FZN_MESSAGES_OK && !fzn_messages_key_wanted(&nm->m, contact, epoch, device))
 		drop_key(nm->lacks, &nm->n_lacks, contact, epoch, device);
+	if (err == FZN_MESSAGES_OK && waited && new_here)
+		nm->opened(nm->opened_ctx, contact);
 	return err;
 }
 

@@ -2864,7 +2864,7 @@ QByteArray fzn_conversation_view::newest_line_now()
 		mark = "g";
 		if (count)
 			mark += QByteArray((const char *)newest.line.commitment, 16) + (char)newest.line.state
-			        + QByteArray::number(newest.read_by);
+			        + QByteArray::number(newest.read_by) + (newest.line.text_len ? '+' : '-');
 		return mark;
 	}
 	fzn_rpc_inbox_entry_t newest;
@@ -2875,7 +2875,8 @@ QByteArray fzn_conversation_view::newest_line_now()
 		return mark;
 	mark = "c";
 	if (count)
-		mark += QByteArray((const char *)newest.commitment, 16) + (char)newest.state;
+		mark += QByteArray((const char *)newest.commitment, 16) + (char)newest.state
+		        + (newest.text_len ? '+' : '-');
 	return mark;
 }
 

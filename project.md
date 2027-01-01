@@ -115788,3 +115788,34 @@ the other hung up.
 
 **Tests:** `live_test`, `live_started_again` b to d, `live_sibling_call` g and h. Sabotage: `call-own-words-heard`,
 `call-unknown-untold`, `call-unknown-though-ended`, `call-silent-one-stays`, `call-silent-device-stays`.
+
+## 2305. Told when it is whole: shares, late keys, a note's text, 2027-01-01 {#told-when-it-is-whole}
+
+Status:  settled 2027-01-01
+Decides: told-when-it-is-whole
+
+**What came was told before it could be read, or not told at all.** Four of one shape, found with a client that looks again at each
+event and at nothing else, as a window does:
+
+- **The first edit of a shared note after the sharer's start waited for the contact's next round**: 26.2 and 31.4 s, where the next
+  one took 0.4. Whoever a note is shared with is told when a digest of it moved, and the digest first taken was that of the edit.
+  **Each is now looked at once as the host starts**, before it serves anybody, and a group's member as its host comes to be known.
+- **A line stood empty in an open window.** A line and the key that opens it travel apart. Of 12 first lines two were told when they
+  could not be read and not again when they could: one was so for 17 s, one for the 20 it was watched. **A key that opens lines which
+  waited is told as the line was**, `event message`. And the window, which asks for the newest line alone and compares, sees that
+  the line it has is readable now.
+- **A contact's edit of a shared note gave no `event note`**, in 2 of 2. **Now it does**, where a round took something in.
+- **A note's text came 0.2 s after the one event that told of the note**, which the window therefore showed as it had been. **The
+  text is told as well**, and the key of one. Once a pass and at most twice a second, since a device that joins takes thousands.
+
+Measured after: every edit at the contact in 0.1 to 0.2 s, the first after a start as the next, and a client that waits for events
+showed each; first lines and texts as well, in six runs.
+
+*Rejected:* keeping the digests over a start, a file more for what is counted from the notes in a moment. Holding a line back until
+its key is here: a key may never come, and that there is a line is worth knowing. The note's text within its record, which a long one
+outgrows (sec 501).
+
+*Left:* `event note` names no note where a text came: a shelf knows blobs, not whose they are.
+
+**Tests:** `messages_test`, `conversation_view_test`, `live_started_again` e to g. Sabotage: `shares-first-edit-untold`,
+`line-opened-untold`, `gui-line-opened-unseen`, `note-text-untold`.

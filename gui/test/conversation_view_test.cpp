@@ -119,7 +119,7 @@ static int art_away;
 /* Dan's pack is among those kept (sec 1534). */
 static int dan_pack_kept;
 /* Bob has written again (sec 1522). */
-static int bob_more;
+static int bob_more; /* 2 before the key that opens it */
 /* BOB RANG AGAIN, a third call in his history. */
 static int bob_call_more;
 /* THIS USER HAS REACTED TO GIL'S QUESTION. */
@@ -875,12 +875,12 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		                        BOB ",bob," ID1 ",in,read,1700005900000,1700005900000,1,fzn:person/" GIL "%%20Gil%%20H\n");
 	if (!strcmp(line, "list message bob 0") && bob_more)
 		return (size_t)snprintf(reply, cap,
-		                        "ok 0 5 0 " BOB ",bob," ID5 ",in,-,1700005970000,1700005970000,1,are%%20you%%20there "
+		                        "ok 0 5 0 " BOB ",bob," ID5 ",in,-,1700005970000,1700005970000,%s "
 		                        BOB ",bob," ID4 ",out,-,1700005960000,"
 		                        "1700005960000,1,ok " BOB ",bob," ID3 ",in,read,1700005900000,1700005900000,1,"
 		                        "see%%20you%%1b[2J " BOB ",bob," ID2 ",out,delivered,1700005800000,"
 		                        "1700005800000,1,on%%20my%%20way " BOB ",bob," ID1 ",in,read,"
-		                        "1699900000000,1699900000000,1,hello\n");
+		                        "1699900000000,1699900000000,1,hello\n", bob_more == 2 ? "0," : "1,are%20you%20there");
 	if (!strcmp(line, "list message bob 0"))
 		return (size_t)snprintf(reply, cap,
 		                        "ok 0 4 0 " BOB ",bob," ID4 ",out,%s,1700005960000,"
@@ -1408,6 +1408,14 @@ int main(int argc, char **argv)
 		CHECK(bar && bar->value() == bar->maximum(), "a reader at the end had to scroll to see the new line");
 		CHECK(!v.watch_now() && fzn_test_heard().size() == 1,
 		      "the watch refreshed again for a line already shown, or said it again");
+		/* A LINE WHOSE KEY COMES AFTER IT, sec 2305: what it says is shown as that comes, the
+		 * line being the newest as before and nothing else of it new. */
+		bob_more = 2;
+		(void)v.refresh();
+		CHECK(v.lines().filter("bob: are you there").isEmpty(), "fixture: a line not opened yet says what it says");
+		bob_more = 1;
+		CHECK(v.watch_now() && v.lines().filter("bob: are you there").size() == 1,
+		      "a line opened after it came went on standing empty");
 		bob_more = 0;
 		(void)v.refresh();
 		/* A CALL IS AMONG THE LINES, and the watch sees it (fuzzypickles'

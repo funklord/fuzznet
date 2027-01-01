@@ -190,6 +190,10 @@ typedef struct fzn_node_messages {
 	 * host's, from its settings; NULL tells nobody. */
 	int (*tells_read)(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN]);
 	void *tells_read_ctx;
+	/* TOLD WHERE A KEY THAT CAME OPENED LINES of `contact` that had waited for it, sec 2305: what
+	 * is heard of a line when it is filed is then no longer how it reads. NULL for nobody. */
+	void (*opened)(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN]);
+	void *opened_ctx;
 	/* WHETHER `contact` IS ONE HERE, sec 2289: the lines of somebody removed are kept and counted
 	 * in no list of what is unread, which no client shows them in. A group held is always one.
 	 * NULL counts every conversation. */

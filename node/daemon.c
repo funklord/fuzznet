@@ -465,6 +465,12 @@ static void say(fzn_entry_level_t level, const char *subsystem, const char *fmt,
 	va_end(ap);
 }
 
+/* A NOTE'S TEXT CAME, or what opens it, sec 2305: after the note's record, whose coming is what
+ * `event note` said, so a client that waits for events went on showing a note whose text was
+ * not here yet. And what a contact shares, which came with no event at all. Told at the loop's
+ * next pass, once for all that came in it, and twice a second at most. */
+static int notes_came;
+
 /* A PEER'S NOTES SYNC, answered and said at debug: who asked, as which kind
  * of asker, and how much went back. A group member who pulls nothing a
  * sharer serves is otherwise invisible on the sharer's side (sec 1116). */
@@ -474,6 +480,8 @@ static size_t notes_remote_said(void *ctx, const uint8_t *sender, int shared,
 {
 	size_t n = fzn_node_notes_remote(ctx, sender, shared, request, request_len, reply, reply_cap);
 
+	/* A WRAP KEY GIVEN HERE, which opens a note held. */
+	notes_came |= n && request_len >= 2u && request[0] == FZN_CMD_NOTES && request[1] == FZN_NOTES_SYNC_GIVE;
 	say(FZN_ENTRY_DEBUG, "notes", "sync from %02x%02x%02x%02x as %s: %zu byte(s) asked, %zu answered",
 	    sender ? sender[0] : 0u, sender ? sender[1] : 0u, sender ? sender[2] : 0u,
 	    sender ? sender[3] : 0u, shared ? "a sharer's contact" : "this estate", request_len, n);
@@ -3699,6 +3707,17 @@ static int said_far(uint64_t at, uint64_t now)
 #define FZND_SIBLING_TARGETS_MAX 8u
 #endif
 #define FZND_ROUND_TARGETS_MAX (FZND_PULL_TARGETS_MAX + FZND_SIBLING_TARGETS_MAX)
+
+static void notes_came_told(void)
+{
+	static uint64_t told_ms;
+
+	if (!notes_came || (told_ms && mono_ms() - told_ms < 500u))
+		return;
+	notes_came = 0;
+	told_ms = mono_ms();
+	publish("note", NULL);
+}
 
 #ifdef FZN_SPOOL_FILE_ON
 /* LONG NOTES' TEXTS, on the shelf under the store directory, served to any
@@ -12172,6 +12191,18 @@ static int messages_upgrade(void)
 	return 1;
 }
 
+/* A KEY CAME AFTER ITS LINE, sec 2305: the line was told as it was filed, when nothing of it
+ * could be read, and a window on this user's other device went on showing it so. */
+static void line_opened(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN])
+{
+	char hex[2u * FZN_PUBKEY_LEN + 1u];
+
+	(void)ctx;
+	hex_of(contact, FZN_PUBKEY_LEN, hex);
+	say(FZN_ENTRY_DEBUG, "messages", "a key came for line(s) that waited in %.16s...", hex);
+	publish("message", hex);
+}
+
 static int messages_absorb(void)
 {
 	fzn_node_messages_tally_t t;
@@ -13357,6 +13388,7 @@ static void notes_after_peers(void)
 
 static void wraps_said(const char *host, fzn_notes_sync_err_t werr, const fzn_notes_wrap_tally_t *wt)
 {
+	notes_came |= wt->taken != 0u;
 	if (werr != FZN_NOTES_SYNC_OK)
 		say(FZN_ENTRY_WARNING, "notes/wrap", "wrap keys with %s: %s", host,
 		        fzn_notes_sync_err_str(werr));
@@ -19256,6 +19288,7 @@ static void shares_settle(void)
 
 		if (!st->live)
 			continue;
+		notes_came |= tally->learned || st->wraps.tally.taken;
 		if (st->pull_err != FZN_NOTES_SYNC_OK)
 			say(FZN_ENTRY_WARNING, "notes/received", "shared notes from %s: %s", target->host,
 			        fzn_notes_sync_err_str(st->pull_err));
@@ -19289,6 +19322,7 @@ static void shares_settle(void)
 			size_t k = want_texts(v, 0), count = v->count, got;
 
 			got = fzn_node_shelf_fetch_wants(&shelf, peer_ask, &asking);
+			notes_came |= got != 0u;
 			if (got)
 				say(FZN_ENTRY_INFO, "notes/received", "%zu shared text(s) from %s", got,
 				        target->host);
@@ -50370,12 +50404,45 @@ static void shares_given_told(void)
 	n_shares_given = 0;
 }
 
+/* EACH LOOKED AT SILENTLY FIRST, sec 2305: every contact shared something as this host starts,
+ * before it takes a write, and a group's member as its host comes to be known. The first look
+ * was taken at the first change, which was then told to nobody: one edit after each start
+ * waited out the contact's minute. */
+static void shares_looked_at(void)
+{
+	static fzn_notes_share_t *rows;
+	static size_t rows_room, groups_seen;
+	static int looked;
+	size_t n = 0, i;
+
+	if (!notes_on || (looked && groups_seen == ngroup_shares_in))
+		return;
+	if (!looked && fzn_notes_share_all(&node_notes.store, &rows, &rows_room, &n) != FZN_NOTES_OK)
+		return;
+	looked = 1;
+	groups_seen = ngroup_shares_in;
+	for (i = 0; i < n + ngroup_shares_in; i++) {
+		const uint8_t *const who = i < n ? rows[i].contact : group_shares_in[i - n].sharer;
+		size_t k;
+
+		for (k = 0; k < n_share_digests && memcmp(share_digests[k].contact, who, FZN_PUBKEY_LEN) != 0; k++)
+			;
+		if (k == n_share_digests)
+			(void)share_digest_moved(who);
+	}
+	free(rows);
+	rows = NULL;
+	rows_room = 0;
+}
+
 static void shares_told(void)
 {
 	static fzn_notes_share_t *rows;
 	static size_t rows_room;
 	static uint64_t told_ms;
 	size_t n = 0, i, k;
+
+	shares_looked_at();
 
 	if (!shares_due || !notes_on || mono_ms() - told_ms < 2000u)
 		return;
@@ -74715,8 +74782,10 @@ static int shelf_place(void *ctx, const uint8_t *root, uint64_t length, const ui
 		            && have == length;
 		return 1;
 	}
-	return fzn_node_shelf_place(sh, root, length, data, data_len, complete)
-	       == FZN_NODE_SHELF_OK;
+	if (fzn_node_shelf_place(sh, root, length, data, data_len, complete) != FZN_NODE_SHELF_OK)
+		return 0;
+	notes_came |= *complete;
+	return 1;
 }
 
 static int shelf_span(void *ctx, const uint8_t *root, uint64_t first, uint8_t *out, size_t cap,
@@ -77701,6 +77770,7 @@ static void fetch_texts(struct pull_target *pulls, size_t npulls, uint64_t now)
 			continue;
 		got = fzn_node_shelf_fetch_wants(&shelf, peer_ask, &asking);
 
+		notes_came |= got != 0u;
 		if (got)
 			say(FZN_ENTRY_INFO, "shelf/fetch", "%zu text(s) from %s", got, pulls[t].host);
 	}
@@ -77842,6 +77912,7 @@ static void texts_more(void)
 
 			got = fzn_node_shelf_fetch_wants(&shelf, peer_ask, &asking);
 		}
+		notes_came |= got != 0u;
 		if (got)
 			say(FZN_ENTRY_INFO, "notes/received", "%zu shared text(s) from %s", got,
 			        target.host);
@@ -82895,6 +82966,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 #endif
 					node_messages.refuses = group_refuses;
 					admin.messages_local = messages_local_here;
+					node_messages.opened = line_opened;
 					admin.messages_remote = fzn_node_messages_remote;
 					admin.messages_ctx = &node_messages;
 				} else {
@@ -83630,6 +83702,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 		}
 		load_contact_targets();
 		claims_start();
+		shares_looked_at();
 		/* THE ROUND'S CONVERSATIONS, awaited by the loop. sec 636. */
 		fzn_node_asks_init(&round_asks, round_reply, sizeof(round_reply), round_clock_ms);
 		/* WHAT A ROUND'S OPENING ANSWERED is not asked again, sec 2174. */
@@ -84486,6 +84559,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				LOOP_TIMED("collect_texts", collect_texts());
 			}
 #endif
+			notes_came_told();
 			/* A REQUEST NEVER FINISHED gives its slot back. */
 			if (state.reassembly)
 				(void)fzn_reasm_expire(state.reassembly, wall_clock());

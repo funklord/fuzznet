@@ -52386,6 +52386,34 @@ SABOTAGES = [
 		"\tif (1 || !k->has_sibling || !k->sibling_says || now_ms < k->sibling_ms + most)\n",
 		"a call on a device that is gone stands for the other end; live_sibling_call g -- sec 2304",
 	),
+	(
+		"shares-first-edit-untold",
+		"node/daemon.c",
+		"\t\tif (k == n_share_digests)\n\t\t\t(void)share_digest_moved(who);\n",
+		"",
+		"the first edit of a shared note after the sharer's start waits for the contact's next round; live_started_again e -- sec 2305",
+	),
+	(
+		"line-opened-untold",
+		"node/messages.c",
+		"\tif (err == FZN_MESSAGES_OK && waited && new_here)\n",
+		"\tif (0 && waited && new_here)\n",
+		"a line whose key comes after it stands empty in an open window; messages_test -- sec 2305",
+	),
+	(
+		"gui-line-opened-unseen",
+		"gui/conversation_view.cpp",
+		"\t\t        + (newest.text_len ? '+' : '-');\n\treturn mark;",
+		"\t\t        ;\n\treturn mark;",
+		"a line opened after it came goes on standing empty; conversation_view_test -- sec 2305",
+	),
+	(
+		"note-text-untold",
+		"node/daemon.c",
+		"\tif (!notes_came || (told_ms",
+		"\tif (1 || !notes_came || (told_ms",
+		"a note's text, and what a contact shares, come with no word to whoever shows them; live_started_again e -- sec 2305",
+	),
 ]
 
 
