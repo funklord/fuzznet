@@ -363,6 +363,11 @@ typedef struct fzn_node_admin {
 	 * which is the person's word that it is meant. NULL: never asked. */
 	size_t (*weigh)(void *ctx, int estate, const struct fzn_retain_rule *rule, char *reply, size_t cap);
 	void *weigh_ctx;
+	/* TOLD OF A RETENTION RULE TAKEN OUT here, this host's or the estate's, sec 2289: what was
+	 * said of it by its id -- suspended, kept running -- is over where nothing holds it still,
+	 * and the same rule made again runs. May be NULL. */
+	void (*rule_gone)(void *ctx, const struct fzn_retain_rule *rule);
+	void *rule_gone_ctx;
 } fzn_node_admin_t;
 
 /* A GROUP'S SHARES FORGOTTEN, notes and files, as `fzn_node_groups_t.forget`

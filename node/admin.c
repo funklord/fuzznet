@@ -2120,6 +2120,17 @@ static size_t change_retention(fzn_node_admin_t *admin, int add, const uint8_t *
 	                   fzn_log_rules_err_str(err));
 }
 
+/* A RULE CHANGED, answered in `reply`'s `n` bytes: one taken out is told of, sec 2289. */
+static size_t rule_changed(fzn_node_admin_t *admin, int add, const uint8_t *rest, size_t rest_len, const char *reply, size_t n)
+{
+	fzn_retain_rule_t rule;
+
+	if (!add && admin->rule_gone && n >= 2u && memcmp(reply, "ok", 2u) == 0
+	    && fzn_retain_parse((const char *)rest, rest_len, &rule) == FZN_RETAIN_OK)
+		admin->rule_gone(admin->rule_gone_ctx, &rule);
+	return n;
+}
+
 /* `ok COUNT RULE ...`, each rule in its canonical text with a byte below
  * 0x21, `%` and `,` as `%XX`, so a rule is one word. */
 static size_t rules_reply(const fzn_retain_rule_t *rules, size_t count, char *reply, size_t cap)
@@ -2573,8 +2584,9 @@ size_t fzn_node_admin_handle(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_
 		if (request->parsed == FZN_VERB_LIST)
 			return list_estate_retention(admin, reply, reply_cap);
 		if (request->parsed == FZN_VERB_ADD || request->parsed == FZN_VERB_REMOVE)
-			return change_estate_retention(admin, request->parsed == FZN_VERB_ADD, rest,
-			                               rest_len, reply, reply_cap);
+			return rule_changed(admin, request->parsed == FZN_VERB_ADD, rest, rest_len, reply,
+			                    change_estate_retention(admin, request->parsed == FZN_VERB_ADD, rest,
+			                                            rest_len, reply, reply_cap));
 	}
 	/* SUCCESSIONS, sec 499: re-keying a device, confirming another's
 	 * re-key, and reading what is held. */
@@ -2683,8 +2695,9 @@ size_t fzn_node_admin_handle(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_
 				                   "this node keeps no rules");
 			if (request->parsed == FZN_VERB_LIST)
 				return list_retention(admin, reply, reply_cap);
-			return change_retention(admin, request->parsed == FZN_VERB_ADD, r_rest, r_len,
-			                        reply, reply_cap);
+			return rule_changed(admin, request->parsed == FZN_VERB_ADD, r_rest, r_len, reply,
+			                    change_retention(admin, request->parsed == FZN_VERB_ADD, r_rest, r_len,
+			                                     reply, reply_cap));
 		}
 	}
 	/* NOTES, sec 431, when this node keeps them. */

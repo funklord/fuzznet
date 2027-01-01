@@ -68013,6 +68013,82 @@ static int rule_hold_write(const uint8_t id[FZN_RULE_ID_LEN], int suspend, const
 	return 2;
 }
 
+/* A HOST'S OWN RULE `id` of another host of the estate, as its setting. */
+struct rule_elsewhere {
+	const uint8_t *id;
+	int found;
+};
+
+static void rule_elsewhere_one(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t rank)
+{
+	struct rule_elsewhere *e = ctx;
+	fzn_retain_rule_t r;
+	uint8_t id[FZN_RULE_ID_LEN];
+	char text[FZN_RETAIN_TEXT_MAX];
+
+	(void)rank;
+	if (!e->found && s->scope == FZN_SCOPE_HOST && s->set && s->key_len > 10u && memcmp(s->key, "retention/", 10u) == 0
+	    && fzn_retain_parse((const char *)s->value, s->value_len, &r) == FZN_RETAIN_OK && rule_of_retain(&r, id, text, sizeof(text))
+	    && memcmp(id, e->id, FZN_RULE_ID_LEN) == 0 && !host_out(s->about))
+		e->found = 1;
+}
+
+/* A RETENTION RULE TAKEN OUT HERE, sec 2289. An id is its words', so the same rule made again a
+ * year later was suspended as it was made, or spared whatever it cost, by what was said of the
+ * one before. Both go with the last rule of that id: not while this host, the estate or another
+ * host of it has one. */
+static void rule_taken_out(void *ctx, const fzn_retain_rule_t *rule)
+{
+	static const char *const HOLD[2] = { RULE_SUSPENDED_KEY, RULE_KEEP_KEY };
+	static struct rule_force force[FZN_RETAIN_RULES_MAX];
+	struct rule_elsewhere e = { NULL, 0 };
+	uint8_t id[FZN_RULE_ID_LEN], value[FZN_SETTING_VALUE_MAX];
+	char text[FZN_RETAIN_TEXT_MAX], hex[FZN_RULE_ID_HEX + 1u];
+	fzn_setting_rank_t rank;
+	size_t i, n, len;
+
+	(void)ctx;
+	if (!rule_of_retain(rule, id, text, sizeof(text)))
+		return;
+	n = rules_in_force(force);
+	for (i = 0; i < n; i++)
+		if (memcmp(force[i].id, id, FZN_RULE_ID_LEN) == 0)
+			return;
+	e.id = id;
+	if (node_settings.store && (fzn_node_settings_each(&node_settings, rule_elsewhere_one, &e) != FZN_NODE_SETTINGS_OK || e.found))
+		return;
+	fzn_rule_id_hex(id, hex);
+	rule_ids_drop(&rule_holds.here, id);
+	for (i = 0; i < 2u && node_settings.estate; i++) {
+		char key[sizeof(RULE_SUSPENDED_KEY) + FZN_RULE_ID_HEX];
+		const int k = snprintf(key, sizeof(key), "%s%s", HOLD[i], hex);
+		fzn_node_settings_err_t err;
+
+		if (k <= 0 || (size_t)k >= sizeof(key)
+		    || !fzn_node_settings_get(&node_settings, FZN_SCOPE_ESTATE, node_settings.estate, (const uint8_t *)key, (size_t)k, value,
+		                              &len, &rank))
+			continue;
+		err = fzn_node_settings_write_now(&node_settings, FZN_SCOPE_ESTATE, node_settings.estate, (const uint8_t *)key, (size_t)k, 0,
+		                                  NULL, 0u);
+		if (err != FZN_NODE_SETTINGS_OK) {
+			say(FZN_ENTRY_WARNING, "node/rule-budget", "the rule %s (%s) is no more, and the estate's %s stays, which holds for it made "
+			    "again: %s", hex, text, i ? "word to keep it running" : "suspension of it", fzn_node_settings_err_str(err));
+			continue;
+		}
+		if (!i) {
+			/* NOT A RESUME, which this host would take its absence for at the next read. */
+			rule_ids_drop(&rule_holds.suspended, id);
+			rule_resumed_note(id);
+			fzn_rule_watches_restart(&rule_watches, id, wall_clock());
+		}
+		rule_holds.stale = 1;
+		journal_pushed = 1;
+		news_round_due = 1;
+		say(FZN_ENTRY_NOTE, "node/rule-budget", "the rule %s (%s) is no more, and %s", hex, text,
+		    i ? "is kept running no more" : "its suspension with it");
+	}
+}
+
 /* A HOST THAT SUSPENDED A RULE HERE ALONE, sec 2081 -- a device that may not write the estate's
  * settings -- says so in its alarm, `fzn.rule.heavy.ID` at ERROR, which every host holds. A host
  * that may write them takes it up for the estate only where its OWN judgement agrees: the rule
@@ -81631,6 +81707,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			running_admin = &admin;
 			/* A RETENTION RULE WEIGHED BEFORE IT IS ADDED, sec 2069. */
 			admin.weigh = weigh_refuse;
+			admin.rule_gone = rule_taken_out;
 			admin.revocations = &revoked;
 			admin.authority = my_authority;
 			admin.roots = &estate_roots;

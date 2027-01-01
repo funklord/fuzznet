@@ -938,6 +938,14 @@ static int ask(fzn_node_admin_t *admin, const fzn_peer_t *who, const char *line,
 	return ok;
 }
 
+static size_t rules_gone;
+
+static void rule_gone_told(void *ctx, const fzn_retain_rule_t *rule)
+{
+	(void)ctx;
+	rules_gone += rule->value != 0u;
+}
+
 int main(void)
 {
 	static struct node node, device;
@@ -3248,6 +3256,7 @@ int main(void)
 		CHECK(fzn_node_roots_retention(&again, rules, 0u, &n, &unread) == FZN_NODE_ROOTS_OK
 		              && n == 0u && unread == 1u,
 		      "a rule past the caller's room was dropped unseen rather than counted");
+		admin.rule_gone = rule_gone_told;
 		{
 			size_t before = (size_t)acts_by(node.id.pubkey);
 
@@ -3259,6 +3268,7 @@ int main(void)
 			              && (size_t)acts_by(node.id.pubkey) == before,
 			      "a rule the estate does not have was removed, or its refusal still logged "
 			      "an act");
+			CHECK(rules_gone == 0u, "a rule not taken out was told of as gone");
 		}
 		CHECK(ask(&admin, &owner, "remove estate-retention prune * level=D age 172800", reply,
 		          sizeof(reply), &reply_len)
@@ -3268,6 +3278,8 @@ int main(void)
 		              && fzn_reply_of(reply, reply_len, &detail, &detail_len) == FZN_REPLY_OK
 		              && detail_len == 1u && detail[0] == '0',
 		      "the rule was not removed by another spelling of it");
+		CHECK(rules_gone == 1u, "a rule taken out was not told of, once");
+		admin.rule_gone = NULL;
 	}
 
 	/* ---- RETENTION RULES AS SETTINGS, sec 541: with settings attached the
