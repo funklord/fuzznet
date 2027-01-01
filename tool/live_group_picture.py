@@ -12,7 +12,8 @@ who are no contacts of each other's. Bob is in the group from the start.
        nothing changes
     d  carol, who had none of it, has it within 100 s of being added
     e  the phone off, a second admin's word and bytes come from whoever is there: bob,
-       made an admin, chooses, and carol has it from him, and the phone once back
+       made an admin, chooses, and carol has it from him, and the phone once back; carol, no
+       contact of his, is put off once she has been answered 4 KB, and has the next all the same
     f  bob taken out: the next one comes to carol and the tablet and not to him
     g  carol leaves, and hers is let go; taken away on the phone, the tablet has none
 
@@ -217,9 +218,20 @@ def main(argv):
 			until("e: bob was not made an admin", lambda: "*" + keys["bob"] in said("bob", "get group kin"), 100.0)
 			until("e: carol does not know bob for an admin", lambda: "*" + keys["bob"] in said("carol", "get group kin"), 100.0)
 			started["phone"].stop()
+			# BOB'S ROOM FOR A STRANGER MADE SMALL, sec 2283: 4 KB at once and 200 bytes a second.
+			started["bob"].stop()
+			os.environ["FZN_TUNE_ASKER_ROOM_KB"], os.environ["FZN_TUNE_ASKER_ROOM_A_SECOND"] = "4", "200"
+			up("bob")
+			del os.environ["FZN_TUNE_ASKER_ROOM_KB"], os.environ["FZN_TUNE_ASKER_ROOM_A_SECOND"]
 			third = jpeg(5, 12345)
 			chosen("bob", third)
 			comes("e", third, ("bob", "carol"), 100.0)
+			again = jpeg(7, 12000)
+			chosen("bob", again)
+			until("e: bob answered carol, no contact of his, as much as she asked for",
+			      lambda: "has been answered as much as such a one is for now" in started["bob"].log(), 60.0)
+			comes("e: past the room he had for her", again, ("carol",), 160.0)
+			third = again
 			up("phone")
 			comes("e", third, ("phone", "tablet"), 100.0)
 

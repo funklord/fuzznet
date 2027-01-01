@@ -115149,3 +115149,24 @@ Both from fuzzypickles, seen in a group with three unread lines by somebody who 
 
 **Tests:** `conversation_view_test`, `conversations_view_test`. Sabotage: `gui-unread-that-fit-never-read`,
 `gui-list-stranger-by-digits`, `gui-list-name-come-late`.
+
+## 2283. A group's member who is no contact is answered a megabyte, and then 64 KB a second, 2027-01-01 {#asker-room}
+
+Status:  settled 2027-01-01
+Decides: asker-room
+
+**Where an answer goes is the word of whoever asked.** A datagram's source can be written by its sender, so somebody let in
+here could have a host answer at an address that asked for nothing. An asking for a group's picture is some 180 bytes, and
+its answer 49 kB: 270 times what was sent, and 85 of them push what others wait for out of the replies kept (sec 737). Of
+those let in, a group's members are the only ones this user never chose (secs 630, 2270).
+
+**So a member who is no contact is answered a megabyte at once, and 64 KB a second after** (`node/asker_room.h`), counted by
+person, whichever of their hosts asks, and for answers of more than a kilobyte. One who asks for more is told to ask again,
+as by a host that takes turns, and has the rest later. A group's log and a year of its lines come within that.
+
+*Rejected:* an address believed only once something came back from it. It would take a round trip before the first long
+answer to every host, contacts and one's own too, for a fault that needs somebody in a group who means harm.
+
+*Left:* a contact, whom this user chose, may still do it.
+
+**Tests:** `asker_room_test`, `live_group_picture` e. Sabotage: `asker-room-*`.

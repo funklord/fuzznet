@@ -352,7 +352,7 @@ SRCS      := constant_time/constant_time.c session/commitment.c \
              node/node.c node/local.c node/remote.c node/serve.c node/sessions.c node/fresh.c node/live.c node/reach.c node/rate.c node/metric.c node/guard.c node/replies.c \
              node/provision.c node/identity.c node/pair.c node/admin.c \
              node/revoke.c node/roots.c node/trusted.c node/spare.c node/secret.c node/client.c node/rule.c node/contact_check.c node/power.c node/way.c node/tcp_way.c node/roster.c node/succession.c node/notes.c \
-             node/journal.c node/journal_place.c node/journal_lost.c node/message_keys.c node/opjournal.c node/apply.c node/settings.c node/siblings.c node/heard.c node/last_way.c node/person_picture.c node/person_name.c node/group_code.c node/events.c node/routing.c node/contact_devices.c node/contact_card.c node/contact_request.c node/group_act.c node/group_log.c node/scratch.c node/group_line.c node/group_lines.c node/groups.c node/streams.c node/catalog.c node/catalog_search.c node/library_binary.c node/library_log.c node/file_refs.c node/asks.c node/talk.c node/state_dir.c node/apart.c node/relay.c node/holdings.c node/buckets.c node/reconcile.c node/handover.c \
+             node/journal.c node/journal_place.c node/journal_lost.c node/message_keys.c node/opjournal.c node/apply.c node/settings.c node/siblings.c node/heard.c node/last_way.c node/person_picture.c node/person_name.c node/asker_room.c node/group_code.c node/events.c node/routing.c node/contact_devices.c node/contact_card.c node/contact_request.c node/group_act.c node/group_log.c node/scratch.c node/group_line.c node/group_lines.c node/groups.c node/streams.c node/catalog.c node/catalog_search.c node/library_binary.c node/library_log.c node/file_refs.c node/asks.c node/talk.c node/state_dir.c node/apart.c node/relay.c node/holdings.c node/buckets.c node/reconcile.c node/handover.c \
              messages/line.c messages/attachment.c messages/reply.c messages/names.c messages/messages.c node/messages.c node/search.c node/search_binary.c node/messages_binary.c node/contacts_binary.c node/groups_binary.c \
              node/file_holds.c node/attachments.c node/records.c node/objects.c node/objects_binary.c node/task.c node/tasks.c node/tasks_binary.c node/hostup.c node/hostup_user.c node/machine_load.c node/nvidia_load.c node/load_watch.c node/ring.c node/wake.c node/login1.c node/alarms.c node/named.c node/rrpc_binary.c node/decisions.c node/decisions_binary.c node/invite.c node/visit.c node/offer.c node/presets.c node/votes.c local/client_config.c node/responsible.c \
              contact/contact.c \
@@ -459,7 +459,7 @@ HDRS      := constant_time/constant_time.h session/commitment.h \
              node/node.h node/local.h node/remote.h node/serve.h node/sessions.h node/fresh.h node/live.h node/reach.h node/rate.h node/metric.h node/guard.h node/replies.h \
              node/provision.h node/identity.h node/pair.h node/admin.h \
              node/revoke.h node/roots.h node/trusted.h node/spare.h node/secret.h node/client.h node/rule.h node/contact_check.h node/power.h node/way.h node/roster.h node/succession.h node/notes.h \
-             node/journal.h node/journal_place.h node/journal_lost.h node/message_keys.h node/opjournal.h node/apply.h node/settings.h node/siblings.h node/heard.h node/last_way.h node/person_picture.h node/person_name.h node/group_code.h node/events.h node/routing.h node/contact_devices.h node/contact_card.h node/contact_request.h node/group_act.h node/group_log.h node/scratch.h node/group_line.h node/group_lines.h node/groups.h node/streams.h node/catalog.h node/catalog_search.h node/library_binary.h node/library_log.h node/file_refs.h node/asks.h node/talk.h node/state_dir.h node/apart.h node/relay.h node/holdings.h node/buckets.h node/reconcile.h node/handover.h \
+             node/journal.h node/journal_place.h node/journal_lost.h node/message_keys.h node/opjournal.h node/apply.h node/settings.h node/siblings.h node/heard.h node/last_way.h node/person_picture.h node/person_name.h node/asker_room.h node/group_code.h node/events.h node/routing.h node/contact_devices.h node/contact_card.h node/contact_request.h node/group_act.h node/group_log.h node/scratch.h node/group_line.h node/group_lines.h node/groups.h node/streams.h node/catalog.h node/catalog_search.h node/library_binary.h node/library_log.h node/file_refs.h node/asks.h node/talk.h node/state_dir.h node/apart.h node/relay.h node/holdings.h node/buckets.h node/reconcile.h node/handover.h \
              messages/line.h messages/attachment.h messages/reply.h messages/names.h messages/messages.h node/messages.h node/search.h node/search_binary.h node/messages_binary.h node/contacts_binary.h node/groups_binary.h node/asked.h node/round_parts.h \
              node/file_holds.h node/attachments.h node/records.h node/duplicates.h node/objects.h node/objects_binary.h node/task.h node/tasks.h node/tasks_binary.h node/hostup.h node/hostup_user.h node/machine_load.h node/nvidia_load.h node/load_watch.h node/ring.h node/ring_held.h node/wake.h node/wake_words.h node/login1.h node/alarms.h node/named.h node/rrpc_binary.h node/decisions.h node/decisions_binary.h node/invite.h node/visit.h node/offer.h node/presets.h node/votes.h local/client_config.h node/responsible.h node/sibling_turn.h node/word.h \
              contact/contact.h \
@@ -619,7 +619,7 @@ TEST_SRCS := chain/test/chain_test.c chain/test/revocation_test.c \
              node/test/group_fuzz.c \
              node/test/attachments_test.c \
              node/test/peer_persist_test.c \
-             node/test/identity_test.c node/test/heard_test.c node/test/last_way_test.c node/test/person_picture_test.c node/test/person_name_test.c node/test/group_code_test.c node/test/scratch_test.c node/test/events_test.c \
+             node/test/identity_test.c node/test/heard_test.c node/test/last_way_test.c node/test/person_picture_test.c node/test/person_name_test.c node/test/asker_room_test.c node/test/group_code_test.c node/test/scratch_test.c node/test/events_test.c \
              node/test/routing_test.c node/test/contact_devices_test.c \
              node/test/contact_card_test.c node/test/contact_request_test.c \
              node/test/group_log_test.c node/test/groups_test.c node/test/streams_test.c \
@@ -802,6 +802,7 @@ TEST_BINS := $(BUILD_DIR)/chain/test/chain_test \
              $(BUILD_DIR)/node/test/last_way_test \
              $(BUILD_DIR)/node/test/person_picture_test \
              $(BUILD_DIR)/node/test/person_name_test \
+             $(BUILD_DIR)/node/test/asker_room_test \
              $(BUILD_DIR)/node/test/group_code_test \
              $(BUILD_DIR)/node/test/scratch_test \
              $(BUILD_DIR)/node/test/events_test \
@@ -6925,6 +6926,10 @@ $(BUILD_DIR)/node/test/person_picture_test: $(BUILD_DIR)/node/test/person_pictur
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ -o $@
 
+$(BUILD_DIR)/node/test/asker_room_test: $(BUILD_DIR)/node/test/asker_room_test.o $(BUILD_DIR)/node/asker_room.o
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $^ -o $@
+
 $(BUILD_DIR)/node/test/person_name_test: $(sort $(BUILD_DIR)/node/test/person_name_test.o \
                                    $(BUILD_DIR)/node/person_name.o $(BUILD_DIR)/wire/generated/person_name_record.o \
                                    $(BUILD_DIR)/node/group_log.o $(BUILD_DIR)/node/group_act.o $(BUILD_DIR)/node/scratch.o $(NODE_APPLY_LINK))
@@ -7268,7 +7273,7 @@ FUZZNETD_LINK = $(BUILD_DIR)/node/daemon.o $(BUILD_DIR)/node/contact_check.o $(B
               $(if $(LOG_PACK_ON),$(BUILD_DIR)/log/pack.o $(BUILD_DIR)/log/thin.o $(BUILD_DIR)/log/copy.o \
                 $(BUILD_DIR)/node/log_buckets.o $(BUILD_DIR)/node/pieces.o $(BUILD_DIR)/wire/generated/piece_wire.o \
                 $(BUILD_DIR)/node/piece_buckets.o $(BUILD_DIR)/hex/hex.o $(BUILD_DIR)/chunk/erasure.o) \
-              $(BUILD_DIR)/node/heard.o $(BUILD_DIR)/wire/generated/heard_row.o $(BUILD_DIR)/node/last_way.o $(BUILD_DIR)/wire/generated/last_way_row.o $(BUILD_DIR)/node/person_picture.o $(BUILD_DIR)/wire/generated/person_picture_row.o $(BUILD_DIR)/node/person_name.o $(BUILD_DIR)/wire/generated/person_name_record.o $(BUILD_DIR)/node/group_code.o $(BUILD_DIR)/wire/generated/group_code_record.o $(BUILD_DIR)/node/routing.o \
+              $(BUILD_DIR)/node/heard.o $(BUILD_DIR)/wire/generated/heard_row.o $(BUILD_DIR)/node/last_way.o $(BUILD_DIR)/wire/generated/last_way_row.o $(BUILD_DIR)/node/person_picture.o $(BUILD_DIR)/wire/generated/person_picture_row.o $(BUILD_DIR)/node/person_name.o $(BUILD_DIR)/wire/generated/person_name_record.o $(BUILD_DIR)/node/asker_room.o $(BUILD_DIR)/node/group_code.o $(BUILD_DIR)/wire/generated/group_code_record.o $(BUILD_DIR)/node/routing.o \
               $(BUILD_DIR)/node/contact_devices.o $(BUILD_DIR)/wire/generated/contact_devices_wire.o $(BUILD_DIR)/state/setting.o $(BUILD_DIR)/wire/generated/setting_record.o $(BUILD_DIR)/state/scope.o $(BUILD_DIR)/node/contact_card.o \
               $(BUILD_DIR)/node/contact_request.o $(BUILD_DIR)/wire/generated/contact_request_record.o $(BUILD_DIR)/wire/generated/contact_card_record.o $(BUILD_DIR)/wire/generated/prekey_record.o $(BUILD_DIR)/session/box.o \
               $(BUILD_DIR)/node/state_dir.o \
@@ -7909,7 +7914,7 @@ $(BUILD_DIR)/wire/test/err_str_test: $(BUILD_DIR)/wire/test/err_str_test.o \
                                       $(BUILD_DIR)/state/scope.o \
                                       $(BUILD_DIR)/state/setting.o $(BUILD_DIR)/wire/generated/setting_record.o \
                                       $(BUILD_DIR)/node/settings.o $(BUILD_DIR)/node/rate.o $(BUILD_DIR)/local/escape.o $(BUILD_DIR)/node/schema.o $(BUILD_DIR)/node/rule.o $(BUILD_DIR)/node/permit.o $(BUILD_DIR)/wire/generated/permit.o $(BUILD_DIR)/state/schema.o $(BUILD_DIR)/wire/generated/settings_registry.o $(BUILD_DIR)/node/siblings.o \
-                                      $(BUILD_DIR)/node/heard.o $(BUILD_DIR)/wire/generated/heard_row.o $(BUILD_DIR)/node/last_way.o $(BUILD_DIR)/wire/generated/last_way_row.o $(BUILD_DIR)/node/person_picture.o $(BUILD_DIR)/wire/generated/person_picture_row.o $(BUILD_DIR)/node/person_name.o $(BUILD_DIR)/wire/generated/person_name_record.o $(BUILD_DIR)/node/group_code.o $(BUILD_DIR)/wire/generated/group_code_record.o $(BUILD_DIR)/node/routing.o \
+                                      $(BUILD_DIR)/node/heard.o $(BUILD_DIR)/wire/generated/heard_row.o $(BUILD_DIR)/node/last_way.o $(BUILD_DIR)/wire/generated/last_way_row.o $(BUILD_DIR)/node/person_picture.o $(BUILD_DIR)/wire/generated/person_picture_row.o $(BUILD_DIR)/node/person_name.o $(BUILD_DIR)/wire/generated/person_name_record.o $(BUILD_DIR)/node/asker_room.o $(BUILD_DIR)/node/group_code.o $(BUILD_DIR)/wire/generated/group_code_record.o $(BUILD_DIR)/node/routing.o \
                                       $(BUILD_DIR)/node/contact_devices.o $(BUILD_DIR)/wire/status_message.o $(BUILD_DIR)/wire/generated/status.o $(BUILD_DIR)/wire/generated/contact_devices_wire.o $(BUILD_DIR)/state/setting.o $(BUILD_DIR)/wire/generated/setting_record.o $(BUILD_DIR)/state/scope.o $(BUILD_DIR)/node/contact_card.o \
               $(BUILD_DIR)/node/contact_request.o $(BUILD_DIR)/wire/generated/contact_request_record.o $(BUILD_DIR)/wire/generated/prekey_record.o $(BUILD_DIR)/node/group_act.o \
               $(BUILD_DIR)/node/group_log.o $(BUILD_DIR)/node/scratch.o $(BUILD_DIR)/node/streams.o \

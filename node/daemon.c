@@ -136,6 +136,7 @@
 #include "last_way.h"
 #include "group_code.h"
 #include "person_name.h"
+#include "asker_room.h"
 #include "person_picture.h"
 #ifdef FZN_LOG_PACK_ON
 #include "log_buckets.h"
@@ -70405,7 +70406,7 @@ static size_t search_ask_hosts(void *ctx, const uint8_t *ask, size_t len, const 
 }
 #endif
 
-static size_t relay_remote(void *ctx, const uint8_t *sender, const uint8_t *request,
+static size_t asked_remote(void *ctx, const uint8_t *sender, const uint8_t *request,
                            size_t request_len, uint8_t *reply, size_t reply_cap)
 {
 	static uint8_t frame[FZN_UDP_DATAGRAM_MAX];
@@ -70625,6 +70626,36 @@ static size_t relay_remote(void *ctx, const uint8_t *sender, const uint8_t *requ
 		return RELAY_NO("the frame would not send");
 #undef RELAY_NO
 	return fzn_status_write(reply, reply_cap, FZN_STATUS_OK, NULL);
+}
+
+/* WHAT A GROUP'S MEMBER WHO IS NOBODY'S CONTACT HERE IS ANSWERED, a megabyte at once and 64 KB a
+ * second after, sec 2283 (`node/asker_room.h`): theirs is the only asking of somebody this user
+ * never chose whose answer may be much longer than it, and where it goes is their word. */
+#define ASKER_ROOM_COUNTED 1024u
+#define ASKER_ROOM_KB FZN_TUNE("ASKER_ROOM_KB", 1024u, 1u << 20)
+static fzn_asker_room_t asker_room;
+
+static size_t answered_remote(void *ctx, const uint8_t *sender, const uint8_t *request, size_t request_len, uint8_t *reply,
+                              size_t reply_cap)
+{
+	uint8_t owner[FZN_PUBKEY_LEN];
+	const uint64_t now = mono_ms();
+	size_t n;
+	int own;
+
+	asker_room.burst = 1024u * (uint64_t)ASKER_ROOM_KB;
+	asker_room.a_second = FZN_TUNE("ASKER_ROOM_A_SECOND", 65536u, 1u << 30);
+	if (fzn_asker_room_any(&asker_room, now) && !group_owner_of(sender, owner, &own) && member_host_owner(sender, owner)
+	    && !fzn_asker_room_has(&asker_room, owner, now)) {
+		say(FZN_ENTRY_DEBUG, "node/peer",
+		    "host %02x%02x%02x%02x of a group's member who is no contact has been answered as much as such a one is for now: asked to ask again",
+		    sender[0], sender[1], sender[2], sender[3]);
+		return fzn_status_write(reply, reply_cap, FZN_STATUS_BUSY, "asked for too much at once");
+	}
+	n = asked_remote(ctx, sender, request, request_len, reply, reply_cap);
+	if (n > ASKER_ROOM_COUNTED && !group_owner_of(sender, owner, &own) && member_host_owner(sender, owner))
+		(void)fzn_asker_room_took(&asker_room, owner, n, now);
+	return n;
 }
 
 /* AN INTRODUCTION, sec 623, fuzzypickles' rendezvous among an estate's
@@ -80862,7 +80893,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					    (unsigned)FZN_NODE_RELAY_SESSIONS_MAX / 2u);
 				}
 			}
-			admin.relay_remote = relay_remote;
+			admin.relay_remote = answered_remote;
 			relay_tables.on_saw = hello_noted;
 			state.relay = &relay_tables;
 			state.on_heard = frame_heard;

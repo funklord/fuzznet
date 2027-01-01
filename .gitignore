@@ -389,6 +389,7 @@ __pycache__/
 /node/test/last_way_test
 /node/test/person_picture_test
 /node/test/person_name_test
+/node/test/asker_room_test
 /node/test/group_code_test
 /node/test/scratch_test
 /node/test/events_test

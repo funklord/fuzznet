@@ -37369,6 +37369,27 @@ SABOTAGES = [
 		"a stranger's name that came after the list is never in it; conversations_view_test -- sec 2282",
 	),
 	(
+		"asker-room-by-answer-alone",
+		"node/asker_room.c",
+		"\tto->spent = bytes > UINT64_MAX - was ? UINT64_MAX : was + bytes;",
+		"\tto->spent = bytes;",
+		"only the last answer counts, so as many as one likes are had; asker_room_test -- sec 2283",
+	),
+	(
+		"asker-room-never-made-up",
+		"node/asker_room.c",
+		"\treturn row->spent > made ? row->spent - made : 0u;",
+		"\treturn made ? row->spent : row->spent;",
+		"a member who once asked for much is never answered again; asker_room_test -- sec 2283",
+	),
+	(
+		"asker-room-not-asked",
+		"node/daemon.c",
+		"\t    && !fzn_asker_room_has(&asker_room, owner, now)) {",
+		"\t    && !fzn_asker_room_has(&asker_room, owner, now) && !now) {",
+		"a stranger in a group is answered without end at any address; live_group_picture -- sec 2283",
+	),
+	(
 		"machine-named-a-minute-late",
 		"node/daemon.c",
 		"\t\tnext = now + MACHINE_ALONE_MS;\n",
