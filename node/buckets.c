@@ -1201,8 +1201,9 @@ void fzn_buckets_walk_begin(fzn_buckets_walk_t *w, fzn_buckets_kind_t kind, cons
 	w->at = from;
 }
 
-int fzn_buckets_walk_next(const fzn_buckets_t *b, fzn_buckets_let_go_memo_t *memo, fzn_buckets_walk_t *w,
-                          uint8_t id[FZN_BUCKETS_ID_LEN], uint8_t *out, size_t cap, size_t *len)
+/* The next one held, of `want`, what `row_load` says: 1 bytes, 2 a ref. */
+static int walk_to(const fzn_buckets_t *b, fzn_buckets_let_go_memo_t *memo, fzn_buckets_walk_t *w, int want,
+                   uint8_t id[FZN_BUCKETS_ID_LEN], uint8_t *out, size_t cap, size_t *len)
 {
 	static uint8_t bytes[ROW_MAX];
 
@@ -1246,12 +1247,24 @@ int fzn_buckets_walk_next(const fzn_buckets_t *b, fzn_buckets_let_go_memo_t *mem
 			w->items |= (uint64_t)1u << (w->k - 1u);
 			spent_set(memo, w->chunk, w->items);
 		}
-		if (what != 1 || r.indexed != 1u || r.data_len > cap)
+		if (what != want || r.indexed != 1u || r.data_len > cap)
 			continue;
 		memcpy(out, r.data, r.data_len);
 		*len = r.data_len;
 		return 1;
 	}
+}
+
+int fzn_buckets_walk_next(const fzn_buckets_t *b, fzn_buckets_let_go_memo_t *memo, fzn_buckets_walk_t *w,
+                          uint8_t id[FZN_BUCKETS_ID_LEN], uint8_t *out, size_t cap, size_t *len)
+{
+	return walk_to(b, memo, w, 1, id, out, cap, len);
+}
+
+int fzn_buckets_walk_ref(const fzn_buckets_t *b, fzn_buckets_let_go_memo_t *memo, fzn_buckets_walk_t *w,
+                         uint8_t id[FZN_BUCKETS_ID_LEN], uint8_t ref[FZN_BUCKETS_REF_MAX], size_t *len)
+{
+	return walk_to(b, memo, w, 2, id, ref, FZN_BUCKETS_REF_MAX, len);
 }
 
 fzn_buckets_err_t fzn_buckets_drop(const fzn_buckets_t *b, fzn_buckets_kind_t kind,

@@ -154,6 +154,10 @@ void fzn_buckets_walk_begin(fzn_buckets_walk_t *w, fzn_buckets_kind_t kind, cons
 int fzn_buckets_walk_next(const fzn_buckets_t *b, fzn_buckets_let_go_memo_t *memo, fzn_buckets_walk_t *w,
                           uint8_t id[FZN_BUCKETS_ID_LEN], uint8_t *out, size_t cap, size_t *len);
 
+/* THE SAME OF WHAT IS LARGE, sec 2264: its ref, for a kind that keeps the bytes itself. */
+int fzn_buckets_walk_ref(const fzn_buckets_t *b, fzn_buckets_let_go_memo_t *memo, fzn_buckets_walk_t *w,
+                         uint8_t id[FZN_BUCKETS_ID_LEN], uint8_t ref[FZN_BUCKETS_REF_MAX], size_t *len);
+
 void fzn_buckets_let_go_free(fzn_buckets_let_go_memo_t *memo);
 
 /* `most` of the heads `memo` found, moved, and how many: each is a file fewer. */

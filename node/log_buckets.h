@@ -48,6 +48,8 @@
 /* The longest segment name an item carries. */
 #define FZN_LOG_BUCKETS_NAME_MAX 200u
 
+#define FZN_LOG_BUCKETS_SWEEP_MOST 2000u
+
 typedef struct fzn_log_buckets {
 	const fzn_buckets_t *b;
 	/* The log directory: this host's segments, and `copy/` below it. */
@@ -75,6 +77,14 @@ typedef struct fzn_log_buckets {
 	 * which the keeper lands. What it holds already is still read and let
 	 * go as its file goes. 0 after init. */
 	int kept_elsewhere;
+	/* ITEMS ASKED AFTER A SCAN, whether their files are there still, sec 2264: as many as
+	 * FZN_LOG_BUCKETS_SWEEP_MOST after init, 0 for all; where the last scan stopped; and which
+	 * are let go of, so that they are not read again. */
+	size_t sweep_most;
+	uint8_t sweep_subject[32];
+	uint32_t sweep_month;
+	uint64_t sweep_at;
+	fzn_buckets_let_go_memo_t let_go;
 	/* HOW FAR A COPY MAY UNPACK, sec 750: a copy of `subject`'s is checked
 	 * within the larger of `segment_of`'s answer -- the size `subject`
 	 * rotates its log at, 0 when not known -- and `copy_floor`, plus a line

@@ -815,6 +815,35 @@ static void test_removed_and_repacked(void)
 	      "a copy B let go was taken back");
 }
 
+/* A FEW A SCAN, sec 2264: each of three files is found gone by the third scan at the latest,
+ * wherever the one before stopped, and no other. */
+static void test_gone_found_a_few_at_a_time(void)
+{
+	static const unsigned long long at[3] = { JULY_2026, JULY_2026 + 1000u, SEPTEMBER_2026 };
+	size_t which, before, scans, let_go = 0, most = 0;
+
+	for (which = 0; which < 3u; which++)
+		for (before = 0; before < 4u; before++) {
+			char path[400];
+
+			fresh();
+			CHECK(lb_a.sweep_most == FZN_LOG_BUCKETS_SWEEP_MOST && a_logs() && fzn_log_buckets_scan(&lb_a, NULL, NULL),
+			      "fixture: A's log, scanned");
+			lb_a.sweep_most = 1u;
+			for (scans = 0; scans < before; scans++)
+				CHECK(fzn_log_buckets_scan(&lb_a, NULL, &let_go) && !let_go, "a segment there was let go");
+			snprintf(path, sizeof(path), "%s/netcfgd.%llu.42.log.zst", dir_a, at[which]);
+			CHECK(remove(path) == 0, "fixture: a segment gone");
+			for (scans = 1, let_go = 0; scans <= 3u && fzn_log_buckets_scan(&lb_a, NULL, &let_go) && !let_go; scans++)
+				;
+			most = scans > most ? scans : most;
+			CHECK(let_go == 1u && scans <= 3u, "a segment gone was not found in as many scans as there are");
+			for (scans = 0; scans < 4u; scans++)
+				CHECK(fzn_log_buckets_scan(&lb_a, NULL, &let_go) && !let_go, "one there was let go after it, or it twice");
+		}
+	CHECK(most == 3u, "a scan asks after more than it is to");
+}
+
 /* ARCHIVED, sec 588: an own segment moved into the archive is still held
  * -- not let go, and served to a peer from there; with no archive named the
  * same move is a file gone, let go. */
@@ -1026,6 +1055,7 @@ int main(void)
 	test_kept_elsewhere();
 	test_its_id_and_its_month();
 	test_removed_and_repacked();
+	test_gone_found_a_few_at_a_time();
 	test_archived_still_held();
 	test_archived_before_scanned();
 	test_peer_holds();

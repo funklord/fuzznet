@@ -114571,3 +114571,27 @@ beside much else can be out of descriptors for a moment; the store said so in th
 (`FZN_PERSIST_LOAD_FAILED`, sec 2261); writing it anew is what mends such a row.
 
 **Tests:** `persist_file_test` (no descriptor left), `buckets_test`. Sabotage: `store-*`, `bucket-unread-begun-anew`.
+
+## 2264. The keeper of many hosts' logs asks after some of them a minute, 2027-01-01 {#sweep-some}
+
+Status:  settled 2027-01-01
+Decides: sweep-some
+
+**Whether a log segment's file is still there was asked of every one ever listed, each round, and of each one let go as well**
+(sec 572). A host keeping 30,000 segments of 300 others, 60,000 more gone, was held a second a minute by it, and more every
+month: what is let go stays listed.
+
+- **2000 a round**, `FZN_LOG_BUCKETS_SWEEP_MOST`, the next from where the last stopped. Under 2000 kept nothing changes. What
+  was let go is remembered as the records' is (sec 2258), and not read.
+- **Those found gone are let go of together** (sec 2261).
+
+| a scan, of 30,000 kept and 60,000 gone | before | now |
+|---|---|---|
+| once all is let go | 1000 ms | 90 ms |
+
+*Rejected:* asking only when a directory changed: with a thousand hosts one always has.
+
+*Left:* a keeper of 30,000 finds a file gone up to a quarter of an hour late. Until then a peer asking for it is told it is not
+held, and asks another.
+
+**Tests:** `log_buckets_test` (a few at a time). Sabotage: `sweep-*`.

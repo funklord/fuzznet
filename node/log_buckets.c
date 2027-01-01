@@ -19,6 +19,8 @@
 #include <unistd.h>
 
 #define PATH_MAX_ 1024u
+/* Of those let go of before sec 2261, how many a scan moves: each is a row or so written. */
+#define HEADS_A_SCAN 64u
 
 
 static void hex_of(const uint8_t *in, size_t n, char *out)
@@ -50,6 +52,7 @@ int fzn_log_buckets_init(fzn_log_buckets_t *lb, const fzn_buckets_t *b, const ch
 	memcpy(lb->self, self, 32u);
 	lb->copy_floor = FZN_LOG_BUCKETS_COPY_FLOOR;
 	lb->verify_step = FZN_LOG_BUCKETS_VERIFY_STEP;
+	lb->sweep_most = FZN_LOG_BUCKETS_SWEEP_MOST;
 	return 1;
 }
 
@@ -70,6 +73,7 @@ void fzn_log_buckets_close(fzn_log_buckets_t *lb)
 {
 	if (!lb)
 		return;
+	fzn_buckets_let_go_free(&lb->let_go);
 	free(lb->staging);
 	lb->staging = NULL;
 	lb->staging_cap = lb->staged = 0;
@@ -202,51 +206,78 @@ static uint8_t *item_of_file(const char *path, const char *name, size_t *len)
 	return item;
 }
 
-/* EVERY ITEM WHOSE FILE IS GONE, let go, sec 572: a segment this host's
- * rules removed, or a copy the copy rules did. Its id stays in its bucket,
- * served as not held. */
+/* EVERY ITEM WHOSE FILE IS GONE, let go, sec 572: a segment this host's rules removed, or a
+ * copy the copy rules did. Its id stays in its bucket, served as not held.
+ *
+ * AS MANY AS `sweep_most` A SCAN, sec 2264, the next from where this one stopped: a host that
+ * keeps a thousand others' logs asked after each of them, and of all it ever let go, every
+ * round. A file found gone a round or some later costs a peer that asks for it an answer. */
 static int sweep(fzn_log_buckets_t *lb, size_t *let_go)
 {
 	/* GROWN TO FIT, sec 791: a bucket per source a month accrues for ever. */
 	static fzn_bucket_t *buckets;
 	static size_t room;
-	size_t n = 0, k;
+	size_t n = 0, k, first = 0, left = lb->sweep_most, turn, n_gone = 0, cap_gone = 0, went = 0;
+	uint8_t (*gone)[FZN_BUCKETS_ID_LEN] = NULL;
 	int ok = 1;
 
+	/* THE FILES OF THOSE LET GO BEFORE sec 2261, as the records' are. */
+	if (lb->let_go.n_heads)
+		(void)fzn_buckets_heads_move(lb->b, FZN_BUCKETS_LOGS, &lb->let_go, HEADS_A_SCAN, NULL);
 	if (fzn_buckets_list_all(lb->b, FZN_BUCKETS_LOGS, &buckets, &room, &n) != FZN_BUCKETS_OK)
 		return 0;
-	for (k = 0; k < n; k++) {
-		uint8_t ids[64][FZN_BUCKETS_ID_LEN];
-		uint64_t at = 0, total = 0;
-		size_t got = 0, i;
+	for (k = 0; k < n; k++)
+		if (buckets[k].month == lb->sweep_month && memcmp(buckets[k].subject, lb->sweep_subject, FZN_PUBKEY_LEN) == 0)
+			first = k;
+	/* THE FIRST ONE TWICE: from where the last scan stopped, and at the end what is before. */
+	for (turn = 0; n && turn < n + (lb->sweep_at > 0u); turn++) {
+		const fzn_bucket_t *const at = &buckets[(first + turn) % n];
+		fzn_buckets_walk_t w;
+		uint8_t id[FZN_BUCKETS_ID_LEN], ref[FZN_BUCKETS_REF_MAX];
+		size_t ref_len = 0;
+		int is;
 
-		do {
-			if (fzn_buckets_ids(lb->b, FZN_BUCKETS_LOGS, buckets[k].subject, buckets[k].month,
-			                    at, ids, 64u, &got, &total)
-			    != FZN_BUCKETS_OK)
-				return 0;
-			for (i = 0; i < got; i++) {
-				uint8_t ref[FZN_BUCKETS_REF_MAX];
-				char path[PATH_MAX_];
-				const char *name;
-				size_t ref_len = 0, name_len = 0;
-				uint64_t size = 0;
-				struct stat st;
+		fzn_buckets_walk_begin(&w, FZN_BUCKETS_LOGS, at->subject, at->month, turn ? 0u : lb->sweep_at);
+		while ((is = fzn_buckets_walk_ref(lb->b, &lb->let_go, &w, id, ref, &ref_len)) > 0) {
+			char path[PATH_MAX_];
+			const char *name;
+			size_t name_len = 0;
+			struct stat st;
 
-				if (fzn_buckets_ref(lb->b, FZN_BUCKETS_LOGS, ids[i], ref, &ref_len, &size)
-				            != FZN_BUCKETS_OK
-				    || !ref_path(lb, ref, ref_len, path, &name, &name_len))
-					continue;
-				if (stat(path, &st) == 0 || errno != ENOENT)
-					continue;
-				if (fzn_buckets_let_go(lb->b, FZN_BUCKETS_LOGS, ids[i]) != FZN_BUCKETS_OK)
-					ok = 0;
-				else if (let_go)
-					(*let_go)++;
+			if (ref_path(lb, ref, ref_len, path, &name, &name_len) && stat(path, &st) != 0 && errno == ENOENT) {
+				if (n_gone == cap_gone) {
+					const size_t want = cap_gone ? cap_gone * 2u : 64u;
+					uint8_t (*more)[FZN_BUCKETS_ID_LEN] = realloc(gone, want * sizeof(*more));
+
+					/* NO ROOM: found again by a later scan. */
+					if (!more) {
+						ok = 0;
+						goto over;
+					}
+					gone = more;
+					cap_gone = want;
+				}
+				memcpy(gone[n_gone++], id, sizeof(id));
 			}
-			at += got;
-		} while (got && at < total);
+			if (turn == n && w.at >= lb->sweep_at)
+				break;
+			if (left && !--left) {
+				memcpy(lb->sweep_subject, at->subject, FZN_PUBKEY_LEN);
+				lb->sweep_month = at->month;
+				lb->sweep_at = w.at;
+				goto over;
+			}
+		}
+		if (is < 0)
+			ok = 0;
 	}
+over:
+	/* TOGETHER, sec 2261: a row written for each few and not for each. */
+	if (fzn_buckets_let_go_many(lb->b, FZN_BUCKETS_LOGS, (const uint8_t (*)[FZN_BUCKETS_ID_LEN])gone, n_gone, &went) != FZN_BUCKETS_OK)
+		ok = 0;
+	if (let_go)
+		*let_go += went;
+	free(gone);
 	return ok;
 }
 

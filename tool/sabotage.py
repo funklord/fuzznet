@@ -23709,8 +23709,8 @@ SABOTAGES = [
 	(
 		'log-buckets-sweep-lets-the-removed-go',
 		'node/log_buckets.c',
-		'\t\t\t\tif (fzn_buckets_let_go(lb->b, FZN_BUCKETS_LOGS, ids[i]) != FZN_BUCKETS_OK)',
-		'\t\t\t\tif (0)',
+		'\tif (fzn_buckets_let_go_many(lb->b, FZN_BUCKETS_LOGS, (const uint8_t (*)[FZN_BUCKETS_ID_LEN])gone, n_gone, &went) != FZN_BUCKETS_OK)',
+		'\tif (0)',
 		'a segment the rules removed is still listed by a ref that reads nothing -- sec 572',
 	),
 	(
@@ -36254,6 +36254,27 @@ SABOTAGES = [
 		"\t\treturn len == FZN_PERSIST_LOAD_FAILED ? -1 : 0;\n\treturn bucket_is",
 		"\t\treturn 0;\n\treturn bucket_is",
 		"a month of records is begun anew, its count nought, where its row could not be read; buckets_test -- sec 2263",
+	),
+	(
+		"sweep-from-the-start-each-time",
+		"node/log_buckets.c",
+		"\t\t\t\tlb->sweep_at = w.at;\n",
+		"\t\t\t\tlb->sweep_at = 0;\n",
+		"past the first 2000 segments kept, none is found gone; log_buckets_test -- sec 2264",
+	),
+	(
+		"sweep-stops-at-the-last-bucket",
+		"node/log_buckets.c",
+		"turn < n + (lb->sweep_at > 0u)",
+		"turn < n - first",
+		"the segments before where a sweep stopped are never asked after again; log_buckets_test -- sec 2264",
+	),
+	(
+		"sweep-asks-after-all",
+		"node/log_buckets.c",
+		"\t\t\tif (left && !--left) {",
+		"\t\t\tif (0 && left && !--left) {",
+		"a host that keeps a thousand others' logs answers nobody for seconds of each minute; log_buckets_test -- sec 2264",
 	),
 	(
 		"machine-named-a-minute-late",
