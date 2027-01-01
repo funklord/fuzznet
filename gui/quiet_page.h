@@ -90,7 +90,7 @@ class fzn_quiet_page : public QWidget {
 		m_strip = new QWidget(strip_in);
 		m_strip_said = label(m_strip);
 		m_strip_off = new QPushButton(tr("Turn off"), m_strip);
-		m_strip_off->setAccessibleName(tr("Turn off do not disturb"));
+		m_strip_off->setAccessibleName(tr("Everything is quiet: turn it off"));
 		auto *bar = new QHBoxLayout(m_strip);
 		fzn_no_margins(bar);
 		bar->addWidget(m_strip_said, 1);
