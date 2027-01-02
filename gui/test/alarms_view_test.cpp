@@ -7,10 +7,12 @@
  */
 
 #include "../alarms_view.h"
+#include "many_hosts.h"
 #include "shot.h"
 #include "sole_node.h"
 
 #include <QApplication>
+#include <QElapsedTimer>
 #include <QPushButton>
 #include <QTableWidget>
 
@@ -214,6 +216,71 @@ int main(int argc, char **argv)
 		clock_gone = 0;
 	}
 	fzn_test_shot(&v, "alarms_view");
+
+	/* ONE DISK FILLING ON A HUNDRED MACHINES, sec 2355: a hundred rows, and a notice that said a
+	 * hundred alarms. One row, opened to its machines, and seen on all of them at once. */
+	{
+		fzn_alarms_view w(many_hosts, nullptr);
+		QPushButton *each = nullptr;
+
+		for (QPushButton *b : w.findChildren<QPushButton *>())
+			if (b->text() == QStringLiteral("Each machine"))
+				each = b;
+		CHECK(w.refresh() && w.rows() == QStringList({ "100 machines: Error: the disk is 96% full, and the like on 99 more" }),
+		      "one matter on a hundred machines was not one row, the worst saying it");
+		CHECK(w.unseen() == 1 && w.status().startsWith("1 alarm not yet seen, on 100 machines."),
+		      "the line under it did not say one alarm on so many machines");
+		CHECK(fzn_alarms_notice(many_hosts, nullptr)
+		              == QStringLiteral("1 alarm not yet seen, on 100 machines; the worst on store-042: Error: the disk is 96% full"),
+		      "the notice counted the machines as so many alarms");
+		w.resize(900, 600);
+		fzn_test_shot(&w, "alarms_view_many");
+		w.select(0);
+		CHECK(each && !each->isHidden() && each->isEnabled() && !each->isChecked(), "the one row could not be opened to its machines");
+		CHECK(w.open_chosen() && w.rows().size() == 101 && w.rows().value(1).startsWith("store-042: Error") && each->isChecked(),
+		      "opened, its machines were not under it, the worst first");
+		fzn_test_shot(&w, "alarms_view_each");
+		/* A PHONE TURNED: the same rows, their words wrapped to the other width. */
+		{
+			auto *table = w.findChild<QTableWidget *>();
+			const bool was_shown = w.isVisible();
+
+			w.resize(900, 600);
+			w.show();
+			for (int i = 0; i < 5; i++)
+				app.processEvents();
+			const int flat = table->rowHeight(1);
+			w.resize(320, 600);
+			for (int i = 0; i < 5; i++)
+				app.processEvents();
+			CHECK(table->rowHeight(1) > flat, "the window turned, and the words were cut short as the rows kept their height");
+			w.setVisible(was_shown);
+		}
+		/* ONE OF THEM SEEN BY ITSELF, and the rest still to be. */
+		w.select(1);
+		CHECK(w.mark_seen() && many_hosts_seen.size() == 1 && w.unseen() == 1 && w.rows().value(0).startsWith("100 machines: Warning"),
+		      "one machine's marked seen was not that one's alone");
+		CHECK(w.open_chosen() && w.rows().size() == 1, "it could not be made one row again");
+		w.select(0);
+		const long before = many_hosts_asked;
+		CHECK(w.mark_seen() && w.marking() && many_hosts_asked == before, "marked on all of them in the press, the window held for it");
+		CHECK(!w.mark_seen(), "marked a second time while it went on");
+		QElapsedTimer t;
+		t.start();
+		while (w.marking() && t.elapsed() < 20000)
+			QApplication::processEvents(QEventLoop::AllEvents, 20);
+		QApplication::processEvents();
+		CHECK(many_hosts_seen.size() == 100 && w.unseen() == 0 && w.status().contains("Marked seen on 99 machines"),
+		      "the matter was not marked seen on every machine of it");
+		CHECK(w.rows().value(0).endsWith("(seen)") && fzn_alarms_notice(many_hosts, nullptr).isEmpty(), "all seen, and still told of");
+		many_hosts_seen.clear();
+		/* SAID BY ONE OF A HUNDRED OTHERS, each named at its subject's end: one matter still. */
+		many_hosts_told_of = true;
+		w.open_chosen();
+		CHECK(w.refresh() && w.rows() == QStringList({ "100 machines: Warning: it cannot be reached by this version" }),
+		      qPrintable(QString("what one said of a hundred others was not one row: %1").arg(w.rows().mid(0, 3).join(" | "))));
+		many_hosts_told_of = false;
+	}
 
 	if (failures) {
 		fprintf(stderr, "alarms_view_test: %d of %d checks failed\n", failures, checks);

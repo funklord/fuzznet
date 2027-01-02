@@ -5,6 +5,7 @@
 #include "plain_label.h"
 #include <qtkit/qtkit_sheet.h>
 #include "combo.h"
+#include "fill_table.h"
 #include "keep_place.h"
 
 #include "rpc_ask.h"
@@ -142,6 +143,7 @@ bool fzn_objects_view::refresh()
 	/* THE PERSON'S PLACE AND THEIR LAST ANSWER, kept across the refill
 	 * (sec 1225). */
 	fzn_keep_place place(m_table);
+	fzn_table_still still(m_table->horizontalHeader()); /* hundreds of them, sec 2355 */
 	m_table->setRowCount((int)list.count);
 	m_allowed.clear();
 	for (size_t i = 0; i < list.count; i++) {

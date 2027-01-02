@@ -2,6 +2,7 @@
 #include "hosts_view.h"
 #include "compact.h"
 #include "count_words.h"
+#include "fill_table.h"
 #include "size_words.h"
 #include "answer_near.h"
 #include "apart_view.h"
@@ -784,6 +785,8 @@ bool fzn_hosts_view::refresh()
 	/* THE PERSON'S PLACE AND THEIR LAST ANSWER, kept across the refill
 	 * (sec 1225). */
 	fzn_keep_place place(m_table, 1);
+	/* IN PLACE AND STILL, sec 2355: made anew, 300 hosts held the window seven seconds. */
+	fzn_table_still still(m_table->horizontalHeader());
 	m_table->setRowCount((int)hosts->count);
 	m_row_keys.clear();
 	m_row_unlinked.clear();
@@ -798,17 +801,15 @@ bool fzn_hosts_view::refresh()
 			m_names.insert(key, name);
 		else if (h->out)
 			name = m_names.value(key, name);
-		m_table->setItem((int)i, 0, new QTableWidgetItem(name));
-		m_table->setItem((int)i, 1, new QTableWidgetItem(QString::fromLatin1(
-		                                    QByteArray((const char *)h->host_pubkey, 8).toHex())));
-		m_table->setItem((int)i, 2, new QTableWidgetItem(h->address_len ? QString::fromUtf8(h->address,
-		                                                                                     (int)h->address_len)
-		                                                                : tr("not known")));
+		(void)fzn_fill_cell(m_table, (int)i, 0, name);
+		(void)fzn_fill_cell(m_table, (int)i, 1, key.left(16));
+		(void)fzn_fill_cell(m_table, (int)i, 2, h->address_len ? QString::fromUtf8(h->address, (int)h->address_len) : tr("not known"));
 		/* AS THE NODE JUDGED IT at this listing: a pairing either way, or
 		 * unlinked here (sec 1595), which sends it nothing whatever pairs. */
-		m_table->setItem((int)i, 3, new QTableWidgetItem(h->out        ? tr("taken out or lost")
-		                                                 : h->unlinked ? tr("unlinked")
-		                                                 : h->valid ? tr("yes") : tr("no")));
+		(void)fzn_fill_cell(m_table, (int)i, 3, h->out        ? tr("taken out or lost")
+		                                        : h->unlinked ? tr("unlinked")
+		                                        : h->valid    ? tr("yes")
+		                                                      : tr("no"));
 		m_row_keys << key;
 		m_row_unlinked << (h->unlinked != 0);
 		/* NO WAY TO IT, and not one that only asks and did lately (sec 2218): restored on
@@ -820,8 +821,9 @@ bool fzn_hosts_view::refresh()
 	                             ? QString()
 	                             : tr("This device does not know where to find %1, so nothing goes between them until it gets in "
 	                                  "touch. To mend that now, choose it above, type its address and press \"%2\".")
-	                                       .arg(unreached.join(QStringLiteral(", ")), m_set->text()));
+	                                       .arg(fzn_first_names(unreached, 5), m_set->text()));
 	m_unreached->setVisible(!unreached.isEmpty());
+	still.go();
 	say(hosts->count ? QString() : tr("This user has no other host yet."));
 	read_backed_up();
 	read_spares();
@@ -861,7 +863,7 @@ bool fzn_hosts_view::refresh()
 				m_granted_said << line;
 			}
 			m_granted->setText(m_granted_said.isEmpty() ? tr("This host has granted no authority.")
-			                                            : tr("Granted: %1.").arg(m_granted_said.join(QStringLiteral("; "))));
+			                                            : tr("Granted: %1.").arg(fzn_first_names(m_granted_said, 8, QStringLiteral("; "))));
 		}
 		delete issued;
 	}

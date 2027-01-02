@@ -6,6 +6,10 @@
  * word as well as by weight, never by colour alone -- and since when. Unseen
  * ones first and in bold; "Mark seen" quiets the chosen one.
  *
+ * ONE THING WRONG ON MANY MACHINES IS ONE ROW, sec 2355, with how many it is on
+ * and the worst of it; "Each machine" shows them under it, and "Mark seen" on it
+ * marks it on all of them.
+ *
  * A BAD ONE CHOSEN SAYS WHAT WOULD GO WITH THE MACHINE, sec 2215: how many
  * files of the library it alone has, asked as a person chooses the row.
  *
@@ -45,6 +49,9 @@ QString fzn_alarms_notice(fzn_notebook_view_ask_t ask, void *ask_ctx);
  * host keeps up what it shows. */
 bool fzn_alarms_notice_read(fzn_notebook_view_ask_t ask, void *ask_ctx, QString *text);
 
+/* ONE MATTER ON MORE MACHINES THAN THIS is one row, sec 2355, opened to its machines. */
+#define FZN_ALARMS_FOLD_PAST 3
+
 class fzn_alarms_view : public QWidget {
 public:
 	fzn_alarms_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent = nullptr);
@@ -55,6 +62,11 @@ public:
 	/* THE CHOSEN ROW, and a person marking it seen: whether the node took it. */
 	void select(int row);
 	bool mark_seen();
+	/* A MATTER ON MANY MACHINES (sec 2355), the chosen row's: each machine of it shown under it,
+	 * or it as one row again. Whether the row was of such a one. Mark seen on its row marks it
+	 * on every machine, a step at a time from the event loop: `marking` while it goes on. */
+	bool open_chosen();
+	bool marking() const;
 
 	/* WHAT IS ON SCREEN: each row as "MACHINE: LEVEL: TEXT", with " (seen)"
 	 * after a seen one; how many are unseen; the status line. */
@@ -69,23 +81,34 @@ public:
 private:
 	void said_rows();
 	void read_alone(int row);
+	bool mark_all_seen(const QString &matter);
 	struct row {
 		/* key: the raiser's 16 hex digits; host: the machine it is about, by name; by: the
 		 * raiser's name where that is another (sec 2198); about: that machine's own digits. */
 		QString key, host, by, subject, level, text, about;
 		qint64 since_s;
 		bool seen;
+		/* THE MATTER, sec 2355: the subject without the machine it ends with. `machines` of a
+		 * row that stands for so many, 0 for an alarm by itself; `under` one of an opened one. */
+		QString matter = QString();
+		int machines = 0;
+		bool under = false;
 		bool operator==(const row &o) const
 		{
 			return key == o.key && host == o.host && by == o.by && about == o.about && subject == o.subject && level == o.level && text == o.text
-			       && since_s == o.since_s && seen == o.seen;
+			       && since_s == o.since_s && seen == o.seen && machines == o.machines && under == o.under;
 		}
 	};
 	struct fzn_gui_rpc *m_rpc;
 	QTableWidget *m_table;
-	QPushButton *m_seen, *m_refresh;
+	QPushButton *m_seen, *m_refresh, *m_each;
 	QLabel *m_status;
-	QList<row> m_rows;
+	QList<row> m_all;  /* every alarm */
+	QList<row> m_rows; /* the rows shown: a matter on many machines folded into one */
+	QSet<QString> m_open; /* the matters shown machine by machine */
+	class fzn_long_work *m_marking;
+	QList<row> folded() const;
+	void show_rows();
 	QString m_alone_on, m_alone; /* the machine asked about, and the words for what it alone has */
 	bool m_filling = false;
 	/* THE MACHINES' NAMES, asked again only for a machine not asked of

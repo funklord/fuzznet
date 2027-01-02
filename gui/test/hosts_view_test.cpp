@@ -11,8 +11,11 @@
 #include "../hosts_view.h"
 #include "sole_node.h"
 #include "../staged_file.h"
+#include "../count_words.h"
+#include "many_hosts.h"
 #include "shot.h"
 
+#include <QStyledItemDelegate>
 #include <QLocale>
 #include <QFileInfo>
 #include <QEventLoop>
@@ -401,6 +404,55 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strncmp(line, "put backup ", 11))
 		return (size_t)snprintf(reply, cap, "denied the directory is not empty\n");
 	return (size_t)snprintf(reply, cap, "ok\n");
+}
+
+/* HOW OFTEN A CELL IS MEASURED for its column's width, sec 2355. */
+struct measured : QStyledItemDelegate {
+	mutable long n = 0;
+	QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override
+	{
+		n++;
+		return QStyledItemDelegate::sizeHint(option, index);
+	}
+};
+
+/* THREE HUNDRED HOSTS, sec 2355: each column as wide as what it holds was measured again at each
+ * of the 900 cells set, and a refresh held the window for seven seconds. */
+static void hundreds(QApplication &app)
+{
+	fzn_hosts_view w(many_hosts, nullptr);
+	auto *t = w.findChild<QTableWidget *>();
+	measured m;
+
+	if (t)
+		t->setItemDelegate(&m);
+	w.resize(900, 600);
+	w.show();
+	app.processEvents();
+	CHECK(w.refresh() && t && t->rowCount() == 300 && t->item(299, 0) && t->item(299, 0)->text() == many_name(300), "fixture: three hundred hosts");
+	if (!t)
+		return;
+	QTableWidgetItem *was = t->item(200, 0);
+	{
+		const QSignalBlocker quiet(t->model());
+
+		for (int i = 0; i < 300; i++)
+			for (int c = 0; c < t->columnCount(); c++)
+				t->item(i, c)->setText("another");
+	}
+	app.processEvents();
+	m.n = 0;
+	many_hosts_later = 30;
+	CHECK(w.refresh() && t->item(200, 0) == was && t->item(7, 0)->text() == many_name(8), "a refresh made the cells anew, or left one as it was");
+	/* A FEW TIMES A CELL, and not every row of a column at each cell set in it. */
+	app.processEvents();
+	CHECK(m.n > 0 && m.n < 20L * 300 * t->columnCount(),
+	      qPrintable(QString("filled, the columns were measured again at each cell: %1 measured").arg(m.n)));
+	many_hosts_later = 0;
+	t->setItemDelegate(nullptr);
+
+	CHECK(fzn_first_names({ "a", "b", "c" }, 2) == "a, b, c" && fzn_first_names({ "a", "b", "c", "d" }, 2) == "a, b and 2 more",
+	      "a long run of names was said whole, or a short one cut");
 }
 
 int main(int argc, char **argv)
@@ -1282,6 +1334,7 @@ int main(int argc, char **argv)
 		}
 		v.hide();
 	}
+	hundreds(app);
 	CHECK(0, "deliberate");
 	failures--;
 	fzn_test_shot(&v, "hosts_view");

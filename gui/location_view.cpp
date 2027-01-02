@@ -11,6 +11,7 @@
 #include <qtkit/qtkit_sheet.h>
 #include "combo.h"
 #include "phone_layout.h"
+#include "fill_table.h"
 #include "keep_place.h"
 #include <qtkit/qtkit_refill.h>
 
@@ -1292,6 +1293,7 @@ void fzn_location_view::fill_devices()
 	{
 		const QSignalBlocker quiet(m_device_table);
 
+		fzn_table_still still(m_device_table->horizontalHeader()); /* hundreds of them, sec 2355 */
 		m_device_table->setRowCount((int)m_devices.size());
 		for (int i = 0; i < m_devices.size(); i++) {
 			const device &d = m_devices[i];
@@ -1328,6 +1330,7 @@ void fzn_location_view::fill_devices()
 			m_device_table->setItem(i, COL_PHONE,
 			                        new QTableWidgetItem(who + QLatin1Char('\n') + (d.placed ? known.join(QStringLiteral(", ")) : where)));
 		}
+		still.go();
 		m_device_table->resizeRowsToContents();
 	}
 	fit_devices();
