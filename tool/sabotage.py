@@ -39595,6 +39595,20 @@ SABOTAGES = [
 		'lines that go after a time stay in every conversation past a row that will not read -- sec 2440',
 	),
 	(
+		'pull-ends-at-a-piece-lacking',
+		'file_catalog/sync.c',
+		'if (err == FZN_NODE_FILES_ERR_NOT_THERE && s->piece < p->n_pieces) {',
+		'if (0) {',
+		'one piece gone at the source ends the backup of everything after it; catalog_sync_test -- sec 2440',
+	),
+	(
+		'pull-lacking-called-done',
+		'file_catalog/sync.c',
+		'\tif (p->lacked) {\n',
+		'\tif (0) {\n',
+		'a version with a piece missing is put in the store as whole; catalog_sync_test -- sec 2440',
+	),
+	(
 		"asker-cookie-not-sent",
 		"node/daemon.c",
 		"\t\tf->cookie = shown;\n",

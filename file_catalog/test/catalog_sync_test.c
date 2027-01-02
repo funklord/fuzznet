@@ -588,6 +588,70 @@ static void test_resume(void)
 	}
 }
 
+/* A PIECE GONE FROM THE SOURCE'S STORE, sec 2440: the others come all the same, the pull says how
+ * many it lacks and puts no version in the store; and with the piece back, that alone is asked. */
+static void test_a_piece_the_source_lacks(void)
+{
+	static fzn_file_catalog_pull_t p;
+	fzn_file_catalog_store_t a;
+	char root[512], path[900], away[720], hex[65];
+	uint64_t pieces;
+	struct stat st;
+	size_t i;
+	run_t r;
+
+	(void)snprintf(root, sizeof(root), "%s", at("src"));
+	memset(&r, 0, sizeof(r));
+	r.blob_answers_until = 4u;
+	CHECK(pull_of(&p, "into-lacks", root, 0) == FZN_FILE_CATALOG_OK, "fixture: a pull begun for its list");
+	drive(&p, &serve, &grants, &r);
+	while (p.stage == FZN_FILE_CATALOG_PULL_VERSION || p.stage == FZN_FILE_CATALOG_PULL_LISTING) {
+		r.blob_answers_until++;
+		drive(&p, &serve, &grants, &r);
+	}
+	CHECK(p.stage == FZN_FILE_CATALOG_PULL_PIECES && p.n_pieces > 30u, "fixture: the pull among its pieces");
+	/* ONE NOT COME YET, named once, and most of the others after it. */
+	for (i = 0; i < p.n_pieces; i++) {
+		size_t same = 0;
+
+		for (size_t k = 0; k < p.n_pieces; k++)
+			same += !memcmp(p.pieces[k].root, p.pieces[i].root, sizeof(p.pieces[i].root));
+		if (!p.pieces[i].done && i >= p.next && same == 1u)
+			break;
+	}
+	CHECK(i < p.n_pieces / 2u, "fixture: a piece still to fetch, with others after it");
+	for (size_t k = 0; i < p.n_pieces && k < 32u; k++)
+		(void)snprintf(hex + 2u * k, 3u, "%02x", p.pieces[i].root[k]);
+	pieces = p.n_pieces;
+	fzn_file_catalog_pull_stop(&p, "its list read");
+	fzn_file_catalog_pull_end(&p);
+	CHECK(open_store(&a, "source"), "fixture: the source's store");
+	(void)snprintf(path, sizeof(path), "%s/%s", a.files.dir, hex);
+	(void)snprintf(away, sizeof(away), "%.700s.away", path);
+	fzn_file_catalog_store_close(&a);
+	CHECK(rename(path, away) == 0, "fixture: the piece taken out of the source's store");
+
+	memset(&r, 0, sizeof(r));
+	CHECK(pull_of(&p, "into-lacks", root, 0) == FZN_FILE_CATALOG_OK, "a pull did not begin");
+	drive(&p, &serve, &grants, &r);
+	CHECK(p.stage == FZN_FILE_CATALOG_PULL_FAILED && p.lacked == 1u && p.held + p.fetched + 1u == pieces
+	              && strstr(p.why, "does not hold 1 of the"),
+	      "one piece the source lacks ended the pull, or was not said");
+	fzn_file_catalog_pull_end(&p);
+	(void)snprintf(path, sizeof(path), "%s/versions/%012llu", at("into-lacks"), (unsigned long long)v2);
+	CHECK(stat(path, &st) != 0, "a version with a piece missing was put in the store");
+	away[strlen(away) - 5u] = '\0';
+	(void)snprintf(path, sizeof(path), "%s.away", away);
+	CHECK(rename(path, away) == 0, "fixture: the piece put back");
+	memset(&r, 0, sizeof(r));
+	CHECK(pull_of(&p, "into-lacks", root, 0) == FZN_FILE_CATALOG_OK, "a pull did not begin again");
+	drive(&p, &serve, &grants, &r);
+	CHECK(p.stage == FZN_FILE_CATALOG_PULL_DONE && p.fetched == 1u && p.held + 1u == pieces && !p.lacked,
+	      "with the piece back, the pull did not end with that alone");
+	fzn_file_catalog_pull_end(&p);
+	CHECK(same_versions("source", v2, "into-lacks", v2), "the version pulled is not the source's");
+}
+
 /* STOPPED BY A PERSON, sec 2135: no failure, no version, what came kept --
  * and whatever it was at, the version's own list included. */
 static void test_cancel(void)
@@ -1380,6 +1444,7 @@ int main(void)
 	fzn_file_catalog_serve_init(&serve, &hash, &aead, &rng, LOG_OF);
 	test_whole_pull();
 	test_resume();
+	test_a_piece_the_source_lacks();
 	test_cancel();
 	test_metered();
 	test_part();

@@ -220,7 +220,7 @@ typedef enum fzn_file_catalog_pull_kind {
 typedef struct fzn_file_catalog_pull_piece {
 	uint8_t root[32], key[32];
 	uint64_t length;
-	int done; /* 0 to fetch, 1 held before the pull asked, 2 fetched by it */
+	int done; /* 0 to fetch, 1 held before the pull asked, 2 fetched by it, 3 the source lacks it */
 } fzn_file_catalog_pull_piece_t;
 
 /* ONE FETCH OF THE PULL'S, sec 2059: a piece's, or the version's own blob. */
@@ -275,6 +275,10 @@ typedef struct fzn_file_catalog_pull {
 	fzn_file_catalog_pull_piece_t *pieces;
 	size_t n_pieces, cap_pieces, next;
 	uint64_t held, fetched, bytes, bytes_fetched;
+	/* PIECES THE SOURCE DOES NOT HOLD ITSELF, sec 2440: passed by, and the
+	 * others fetched; the pull then ends saying how many, and its version is
+	 * not put in the store, as one there has every piece. */
+	uint64_t lacked;
 	/* THE VERSION'S LIST, read a step a call into the pieces (sec 2059):
 	 * its own store, `INTO/incoming`, and the reader open on it. */
 	fzn_file_catalog_store_t incoming;

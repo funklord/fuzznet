@@ -1538,6 +1538,11 @@ static void pull_finish(fzn_file_catalog_pull_t *p)
 	char from[FZN_FILE_CATALOG_DIR_MAX + 64u], to[FZN_FILE_CATALOG_DIR_MAX + 64u];
 	int fd;
 
+	if (p->lacked) {
+		pull_fail(p, "the source does not hold %llu of the %zu pieces its version names; the others are here, and it is put in "
+		          "the store once they all are", (unsigned long long)p->lacked, p->n_pieces);
+		return;
+	}
 	if (!fzn_file_catalog_version_path(&p->incoming, from, sizeof(from), p->number)
 	    || !fzn_file_catalog_version_path(&p->into, to, sizeof(to), p->number)) {
 		pull_fail(p, "the store's paths are too long");
@@ -1642,6 +1647,22 @@ static void fetch_over(fzn_file_catalog_pull_t *p, fzn_file_catalog_pull_slot_t 
 	if (placed)
 		s->failures = 0;
 	else if (++s->failures >= FETCH_TRIES) {
+		/* ONE PIECE GONE FROM THE SOURCE'S STORE costs the others nothing, sec
+		 * 2440: the pull ended there, at each run, and nothing after that piece
+		 * was ever backed up. */
+		if (err == FZN_NODE_FILES_ERR_NOT_THERE && s->piece < p->n_pieces) {
+			const uint8_t *root = p->pieces[s->piece].root;
+
+			(void)root; /* for the entry, which a build may leave out */
+			if (!p->lacked++)
+				SYNC_LOG(p->log, "file_catalog/pull", FLOG_WARN, "the source does not hold a piece its version %llu of "
+				         "%s names, %02x%02x%02x%02x, %llu bytes: on with the others", (unsigned long long)p->number,
+				         p->root, root[0], root[1], root[2], root[3], (unsigned long long)s->length);
+			p->pieces[s->piece].done = 3;
+			s->piece = FZN_FILE_CATALOG_PULL_FREE;
+			s->failures = 0;
+			return;
+		}
 		if (err == FZN_NODE_FILES_ERR_NOT_THERE)
 			pull_fail(p, "the source does not hold all its version names");
 		else
