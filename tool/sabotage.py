@@ -39268,7 +39268,7 @@ SABOTAGES = [
 	(
 		"root-index-last-not-moved",
 		"node/root_index.c",
-		"\tif (at != n - 1u)\n\t\tx->slots[s] = (uint32_t)at + 1u;\n",
+		"\tif (at != n - 1u)\n\t\tx->places[s] = (uint32_t)at + 1u;\n",
 		"\t(void)s;\n",
 		"the last file is not found as another goes; root_index_test -- sec 2400",
 	),

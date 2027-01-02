@@ -28,7 +28,7 @@ static size_t slot_of(const fzn_root_index_t *x, const void *rows, size_t each, 
 {
 	size_t s = falls_at(x, root);
 
-	while (x->slots[s] && memcmp(row_at(rows, each, x->slots[s] - 1u), root, FZN_BLOB_HASH_LEN) != 0)
+	while (x->places[s] && memcmp(row_at(rows, each, x->places[s] - 1u), root, FZN_BLOB_HASH_LEN) != 0)
 		s = (s + 1u) & (x->room - 1u);
 	return s;
 }
@@ -40,7 +40,7 @@ size_t fzn_root_index_find(const fzn_root_index_t *x, const void *rows, size_t e
 	if (!n)
 		return SIZE_MAX;
 	if (x->room) {
-		i = x->slots[slot_of(x, rows, each, root)];
+		i = x->places[slot_of(x, rows, each, root)];
 		return i ? i - 1u : SIZE_MAX;
 	}
 	for (i = 0; i < n; i++)
@@ -51,7 +51,7 @@ size_t fzn_root_index_find(const fzn_root_index_t *x, const void *rows, size_t e
 
 void fzn_root_index_free(fzn_root_index_t *x)
 {
-	free(x->slots);
+	free(x->places);
 	memset(x, 0, sizeof(*x));
 }
 
@@ -60,15 +60,15 @@ void fzn_root_index_made(fzn_root_index_t *x, const void *rows, size_t each, siz
 	size_t room = 64u, i;
 
 	/* HALF EMPTY AT LEAST, and a quarter full once made. */
-	while (room / 4u < n && room <= SIZE_MAX / 2u / sizeof(*x->slots))
+	while (room / 4u < n && room <= SIZE_MAX / 2u / sizeof(*x->places))
 		room *= 2u;
 	fzn_root_index_free(x);
-	if (n >= UINT32_MAX || room / 4u < n || !(x->slots = calloc(room, sizeof(*x->slots))))
+	if (n >= UINT32_MAX || room / 4u < n || !(x->places = calloc(room, sizeof(*x->places))))
 		return;
 	x->room = room;
-	x->seed = (uint64_t)(uintptr_t)x->slots * 0xbf58476d1ce4e5b9u;
+	x->seed = (uint64_t)(uintptr_t)x->places * 0xbf58476d1ce4e5b9u;
 	for (i = 0; i < n; i++)
-		x->slots[slot_of(x, rows, each, row_at(rows, each, i))] = (uint32_t)i + 1u;
+		x->places[slot_of(x, rows, each, row_at(rows, each, i))] = (uint32_t)i + 1u;
 }
 
 void fzn_root_index_added(fzn_root_index_t *x, const void *rows, size_t each, size_t n)
@@ -79,7 +79,7 @@ void fzn_root_index_added(fzn_root_index_t *x, const void *rows, size_t each, si
 		fzn_root_index_made(x, rows, each, n);
 		return;
 	}
-	x->slots[slot_of(x, rows, each, row_at(rows, each, n - 1u))] = (uint32_t)n;
+	x->places[slot_of(x, rows, each, row_at(rows, each, n - 1u))] = (uint32_t)n;
 }
 
 void fzn_root_index_removed(fzn_root_index_t *x, const void *rows, size_t each, size_t n, size_t at)
@@ -92,7 +92,7 @@ void fzn_root_index_removed(fzn_root_index_t *x, const void *rows, size_t each, 
 	/* THE LAST'S NUMBER FIRST, while each row is still where its slot says. */
 	hole = slot_of(x, rows, each, row_at(rows, each, at));
 	s = slot_of(x, rows, each, row_at(rows, each, n - 1u));
-	x->slots[hole] = 0;
+	x->places[hole] = 0;
 	/* THOSE AFTER IT BACK over the hole, where they fell at it or before it: an empty slot ends
 	 * a search. */
 	{
@@ -102,18 +102,18 @@ void fzn_root_index_removed(fzn_root_index_t *x, const void *rows, size_t each, 
 			size_t fell;
 
 			next = (next + 1u) & all;
-			if (!x->slots[next])
+			if (!x->places[next])
 				break;
-			fell = falls_at(x, row_at(rows, each, x->slots[next] - 1u));
+			fell = falls_at(x, row_at(rows, each, x->places[next] - 1u));
 			if (((next - fell) & all) < ((next - hole) & all))
 				continue;
-			x->slots[hole] = x->slots[next];
-			x->slots[next] = 0;
+			x->places[hole] = x->places[next];
+			x->places[next] = 0;
 			if (s == next)
 				s = hole;
 			hole = next;
 		}
 	}
 	if (at != n - 1u)
-		x->slots[s] = (uint32_t)at + 1u;
+		x->places[s] = (uint32_t)at + 1u;
 }

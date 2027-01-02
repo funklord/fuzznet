@@ -19,9 +19,9 @@
 
 /* All zeros is an index of nothing. */
 typedef struct {
-	uint32_t *slots; /* a row's number and one, 0 for none */
-	size_t room;     /* a power of two, or 0 */
-	uint64_t seed;   /* where a root falls is not for who chose it to say */
+	uint32_t *places; /* a row's number and one, 0 for none */
+	size_t room;      /* a power of two, or 0 */
+	uint64_t seed;    /* where a root falls is not for who chose it to say */
 } fzn_root_index_t;
 
 /* `root`'S ROW among the `n`, or SIZE_MAX. */

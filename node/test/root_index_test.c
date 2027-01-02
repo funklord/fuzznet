@@ -97,7 +97,7 @@ int main(void)
 	}
 	CHECK(good && all_found(&x) && x.room, "a root was lost, or found that had gone");
 	for (i = 0; i < x.room; i++)
-		used += x.slots[i] != 0;
+		used += x.places[i] != 0;
 	CHECK(used == n, "the index holds rows that are gone");
 	fzn_root_index_made(&x, rows, sizeof(rows[0]), n);
 	CHECK(all_found(&x), "a root was lost as the index was made anew");
