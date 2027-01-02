@@ -513,6 +513,44 @@ static void test_the_lines_kept_before_are_told(void)
 	      "weighed by the month, not the order noted: August goes, September stays");
 }
 
+static size_t each_held;
+
+static int count_each(void *ctx, const uint8_t id[32], const uint8_t *name, size_t name_len, uint64_t at_us, uint64_t bytes)
+{
+	(void)ctx, (void)id, (void)name, (void)name_len, (void)at_us, (void)bytes;
+	each_held++;
+	return 1;
+}
+
+/* sec 2440: one damaged entry is passed by, its file kept, and the rest are gone through. */
+static void test_a_damaged_entry_ends_no_walk(void)
+{
+	fzn_retain_rule_t r = rule("prune attachments age 0d");
+	uint8_t root[32];
+	size_t released = 9, i, k;
+	int added = 0, cut = 0;
+
+	fresh();
+	memset(root, 0x05, sizeof(root));
+	CHECK(take(0xc1, 1, 679u, 0x01, 10u, &added) && take(0xc1, 2, 678u, 0x05, 10u, &added)
+	              && take(0xc2, 3, 679u, 0x02, 10u, &added) && take(0xc2, 4, 681u, 0x03, 10u, &added),
+	      "fixture: four files of two conversations");
+	for (i = 0; i < ROWS; i++)
+		for (k = 0; rows[i].used && rows[i].slot == FZN_PERSIST_ATTACHMENT && k + 32u <= rows[i].len; k++)
+			if (memcmp(rows[i].bytes + k, root, 32u) == 0) {
+				rows[i].len--;
+				cut++;
+				break;
+			}
+	CHECK(cut == 1, "fixture: one entry cut short");
+	each_held = 0;
+	CHECK(fzn_attachments_held(&A, now_ms(), count_each, NULL) && each_held == 3u, "a damaged entry ends the telling of what is held");
+	CHECK(fzn_attachments_backfill_end(&A, &released) && fzn_attachments_backfilled(&A),
+	      "a damaged entry keeps the rules from ever reaching a file");
+	CHECK(trim(&r, 1u) && tally.passed == 1u && was_removed(0x01) && was_removed(0x02) && !was_removed(0x03) && !was_removed(0x05),
+	      "a damaged entry ends the trim, of its conversation and of the others");
+}
+
 static void test_the_suite_can_tell_pass_from_fail(void)
 {
 	int before = failures;
@@ -540,6 +578,7 @@ int main(void)
 	test_a_removal_that_cannot_run_waits();
 	test_each_all_and_a_default();
 	test_the_lines_kept_before_are_told();
+	test_a_damaged_entry_ends_no_walk();
 	test_the_suite_can_tell_pass_from_fail();
 	printf("attachments_test: %d checks, %d failure(s)\n", checks, failures);
 	return failures == 0 ? 0 : 1;

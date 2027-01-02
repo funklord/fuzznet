@@ -79,15 +79,21 @@ uint64_t fzn_attachments_count(const fzn_attachments_t *a, const uint8_t contact
 	return ready(a) && contact ? number(a, "count", contact) : 0u;
 }
 
+/* WHY A ROW DID NOT COME, sec 2440: 1 where the store could not be read just now. Else it is
+ * damaged or gone, and will be the next time, so a walk passes it by: one ended the trim of
+ * every conversation's files there, at each trim for good. What it held stays held. */
+static int row_failed;
+
 static int entry_load(const fzn_attachments_t *a, const uint8_t contact[32], uint64_t i,
                       uint8_t e[E_LEN])
 {
 	uint8_t row[32];
 	size_t len = 0;
+	const int got = row_of(a, "entry", contact, i, row)
+	                && a->store->load(a->store->ctx, FZN_PERSIST_ATTACHMENT, row, e, E_LEN, &len) && len == E_LEN;
 
-	return row_of(a, "entry", contact, i, row)
-	       && a->store->load(a->store->ctx, FZN_PERSIST_ATTACHMENT, row, e, E_LEN, &len)
-	       && len == E_LEN;
+	row_failed = !got && len == FZN_PERSIST_LOAD_FAILED;
+	return got;
 }
 
 static int entry_save(const fzn_attachments_t *a, const uint8_t contact[32], uint64_t i,
@@ -118,10 +124,11 @@ static int conversation_at(const fzn_attachments_t *a, uint64_t i, uint8_t conta
 {
 	uint8_t row[32];
 	size_t len = 0;
+	const int got = row_of(a, "conv", NOBODY, i, row)
+	                && a->store->load(a->store->ctx, FZN_PERSIST_ATTACHMENT, row, contact, 32u, &len) && len == 32u;
 
-	return row_of(a, "conv", NOBODY, i, row)
-	       && a->store->load(a->store->ctx, FZN_PERSIST_ATTACHMENT, row, contact, 32u, &len)
-	       && len == 32u;
+	row_failed = !got && len == FZN_PERSIST_LOAD_FAILED;
+	return got;
 }
 
 int fzn_attachments_conversation(const fzn_attachments_t *a, uint64_t i, uint8_t contact[32])
@@ -276,12 +283,18 @@ int fzn_attachments_backfill_end(const fzn_attachments_t *a, size_t *released)
 	 * before the record let go. A crash part way lets go again what is
 	 * left, and releasing what is not held writes nothing. */
 	for (c = 0; c < n_conv; c++) {
-		if (!conversation_at(a, c, contact))
-			return 0;
+		if (!conversation_at(a, c, contact)) {
+			if (row_failed)
+				return 0;
+			continue;
+		}
 		n = number(a, "count", contact);
 		for (i = 0; i < n; i++) {
-			if (!entry_load(a, contact, i, e))
-				return 0;
+			if (!entry_load(a, contact, i, e)) {
+				if (row_failed)
+					return 0;
+				continue;
+			}
 			if (e[E_RELEASED]
 			    || !fzn_file_hold_has(&h, e + E_ROOT, FZN_FILE_HOLD_LEGACY, LEGACY_ID))
 				continue;
@@ -499,8 +512,12 @@ static int trim_one(const fzn_attachments_t *a, const uint8_t contact[32],
 	 * ones (sec 796). Within a month, the later noted first. */
 	n_order = 0;
 	for (i = n; i > 0u; i--) {
-		if (!entry_load(a, contact, i - 1u, e))
-			return 0;
+		if (!entry_load(a, contact, i - 1u, e)) {
+			if (row_failed)
+				return 0;
+			tally->passed++;
+			continue;
+		}
 		if (e[E_RELEASED])
 			continue;
 		if (n_order == order_room) {
@@ -568,8 +585,11 @@ static int trim_one(const fzn_attachments_t *a, const uint8_t contact[32],
 		if (stays[k].stays || stays[k].epoch >= current)
 			continue;
 		for (i = n; i > 0u; i--) {
-			if (!entry_load(a, contact, i - 1u, e))
-				return 0;
+			if (!entry_load(a, contact, i - 1u, e)) {
+				if (row_failed)
+					return 0;
+				continue;
+			}
 			if (e[E_RELEASED] || fzn_get_be32(e + E_EPOCH) != stays[k].epoch)
 				continue;
 			let |= let_go(a, contact, i - 1u, e, stays[k].by, held_elsewhere, remove, ctx, tally);
@@ -589,18 +609,28 @@ int fzn_attachments_held(const fzn_attachments_t *a, uint64_t now_ms, fzn_retain
 		return 0;
 	n_conv = number(a, "convs", NOBODY);
 	for (c = 0; c < n_conv; c++) {
-		if (!conversation_at(a, c, contact))
-			return 0;
+		if (!conversation_at(a, c, contact)) {
+			if (row_failed)
+				return 0;
+			continue;
+		}
 		for (i = number(a, "count", contact); i > 0u; i = from) {
 			uint32_t epoch;
 			uint64_t start, end;
 
-			if (!entry_load(a, contact, i - 1u, e))
-				return 0;
-			epoch = fzn_get_be32(e + E_EPOCH);
-			for (from = i - 1u; from > 0u; from--) {
-				if (!entry_load(a, contact, from - 1u, e))
+			from = i - 1u;
+			if (!entry_load(a, contact, i - 1u, e)) {
+				if (row_failed)
 					return 0;
+				continue;
+			}
+			epoch = fzn_get_be32(e + E_EPOCH);
+			for (; from > 0u; from--) {
+				if (!entry_load(a, contact, from - 1u, e)) {
+					if (row_failed)
+						return 0;
+					break;
+				}
 				if (fzn_get_be32(e + E_EPOCH) != epoch)
 					break;
 			}
@@ -649,21 +679,28 @@ int fzn_attachments_trim(const fzn_attachments_t *a, const fzn_retain_rule_t *ru
 		       && rules[r].all_contacts && rules[r].limit != FZN_RETAIN_AGE;
 	/* EVERY CONTACT'S TOGETHER, summed once for the trim. */
 	for (c = 0; all && c < n_conv && ok; c++) {
-		if (!conversation_at(a, c, contact))
+		const int here = conversation_at(a, c, contact);
+
+		if (!here && row_failed)
 			ok = 0;
-		n = ok ? number(a, "count", contact) : 0u;
+		n = here ? number(a, "count", contact) : 0u;
 		for (i = 0; ok && i < n; i++) {
 			if (!entry_load(a, contact, i, e))
-				ok = 0;
+				ok = !row_failed;
 			else if (!e[E_RELEASED]
 			         && !sums_add(&s, fzn_get_be32(e + E_EPOCH), fzn_get_be64(e + E_SIZE)))
 				ok = 0;
 		}
 	}
-	for (c = 0; ok && c < n_conv; c++)
-		ok = conversation_at(a, c, contact)
-		     && trim_one(a, contact, rules, n_rules, drops, &s, now_ms * 1000u,
-		                 fzn_message_epoch_of(now_ms), held_elsewhere, remove, ctx, tally);
+	for (c = 0; ok && c < n_conv; c++) {
+		if (conversation_at(a, c, contact))
+			ok = trim_one(a, contact, rules, n_rules, drops, &s, now_ms * 1000u,
+			              fzn_message_epoch_of(now_ms), held_elsewhere, remove, ctx, tally);
+		else if (row_failed)
+			ok = 0;
+		else
+			tally->passed++;
+	}
 	free(s.m);
 	return ok;
 }

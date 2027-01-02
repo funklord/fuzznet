@@ -30284,6 +30284,7 @@ static int attachment_remove(void *ctx, const uint8_t root[32])
 static void attachments_trim(const fzn_retain_rule_t *gathered, size_t n_gathered)
 {
 	static fzn_retain_rule_t rules[FZN_RETAIN_RULES_MAX];
+	static size_t passed;
 	fzn_attachments_tally_t tally;
 	size_t n;
 
@@ -30300,6 +30301,7 @@ static void attachments_trim(const fzn_retain_rule_t *gathered, size_t n_gathere
 	if (!fzn_attachments_trim(&node_attachments, rules, n, wall_ms(), attachment_held_elsewhere,
 	                          attachment_remove, NULL, &tally))
 		say(FZN_ENTRY_WARNING, "messages", "trimming attachments by the rules failed part way");
+	rows_passed_said("messages", "row(s) of the attachments' index", tally.passed, &passed);
 	say(FZN_ENTRY_DEBUG, "messages",
 	    "attachment trim pass: %zu rule(s), %zu month(s) gone, %zu hold(s) released, %zu "
 	    "file(s) removed, %zu waiting",

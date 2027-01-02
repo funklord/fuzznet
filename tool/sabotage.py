@@ -39504,6 +39504,13 @@ SABOTAGES = [
 		'the key that comes leaves the lines past a damaged row sealed -- sec 2440',
 	),
 	(
+		'attachment-trim-ends-at-a-damaged-row',
+		'node/attachments.c',
+		'\t\t\tif (row_failed)\n\t\t\t\treturn 0;\n\t\t\ttally->passed++;\n',
+		'\t\t\treturn 0;\n\t\t\ttally->passed++;\n',
+		"one damaged row of the attachments' index ends their trim -- sec 2440",
+	),
+	(
 		"asker-cookie-not-sent",
 		"node/daemon.c",
 		"\t\tf->cookie = shown;\n",

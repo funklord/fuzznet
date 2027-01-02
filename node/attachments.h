@@ -99,6 +99,7 @@ typedef struct fzn_attachments_tally {
 	size_t released; /* holds released */
 	size_t removed;  /* files removed, their last hold released */
 	size_t waiting;  /* removals that could not run now */
+	size_t passed;   /* entries whose rows are damaged, passed by, their files kept (sec 2440) */
 } fzn_attachments_tally_t;
 
 /* TRIM BY THE RULES (`rules`, the attachment rules that reach this node)
