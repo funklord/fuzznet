@@ -72,6 +72,7 @@ class fzn_find_lines : public QWidget {
 		m_words->setPlaceholderText(tr("Find in this conversation"));
 		m_words->setAccessibleName(tr("Words to find in this conversation"));
 		m_words->setClearButtonEnabled(true);
+		qtkit_name_clear_button(m_words);
 		m_words->setMaxLength(200);
 		m_kind = new fzn_combo_box(this);
 		m_kind->setAccessibleName(tr("What to find"));

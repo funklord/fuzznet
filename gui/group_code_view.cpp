@@ -10,6 +10,7 @@
 #include "own_way.h"
 #include "tab_as_read.h"
 
+#include <qtkit/qtkit_announce.h>
 #include <qtkit/qtkit_flow_layout.h>
 
 #include <QClipboard>
@@ -43,6 +44,8 @@ fzn_group_code_view::fzn_group_code_view(fzn_notebook_view_ask_t ask, void *ask_
 	m_end->setToolTip(tr("Nobody more comes in by this code"));
 	m_status = fzn_plain_label(this);
 	m_status->setWordWrap(true);
+	/* HEARD TOO, sec 2450, by who cannot see it change. */
+	qtkit_announce_changes(m_status);
 
 	auto *col = new QVBoxLayout(this);
 	fzn_no_margins(col);

@@ -345,6 +345,7 @@ fzn_estate_tree::fzn_estate_tree(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	m_find->setPlaceholderText(tr("Find a machine"));
 	m_find->setAccessibleName(tr("Find a machine by its name, address, program or group"));
 	m_find->setClearButtonEnabled(true);
+	qtkit_name_clear_button(m_find);
 	m_sort = new fzn_combo_box(this);
 	m_sort->setAccessibleName(tr("Which machines are shown"));
 	m_choose_several = new QPushButton(tr("Several"), this);

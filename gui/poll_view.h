@@ -157,6 +157,8 @@ class fzn_poll_votes : public QWidget {
 			                            : tr("%1\n%2: %3").arg(fzn_own_way(p.options[i]), QString::number(who.size()), fzn_own_ways(who).join(tr(", "))));
 			item->setFlags(p.ended ? Qt::ItemIsEnabled | Qt::ItemIsSelectable
 			                       : Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable);
+			/* ONE THAT CANNOT BE CHANGED has a box no screen reader is told of. */
+			item->setData(Qt::AccessibleTextRole, p.ended && (p.chosen >> i & 1u) ? QVariant(tr("%1, your answer").arg(item->text())) : QVariant());
 			item->setCheckState((p.ended ? p.chosen : ticks) >> i & 1u ? Qt::Checked : Qt::Unchecked);
 		}
 		m_filling = false;

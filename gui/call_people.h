@@ -21,8 +21,11 @@
 #include "plain_label.h"
 #include "own_way.h"
 
+#include <qtkit/qtkit_announce.h>
+
 #include <QByteArray>
 #include <QGridLayout>
+#include <QHash>
 #include <QImage>
 #include <QLabel>
 #include <QPixmap>
@@ -119,9 +122,32 @@ public:
 	/* THE PEOPLE NOW, in the order they are to stand, in `most` of height; no one hides it. */
 	void show_people(const QVector<fzn_call_person> &people, int most)
 	{
+		QHash<QString, int> now;
+		QStringList news;
+
+		/* WHO CAME AND WHO WENT, heard as it is (sec 2450): the tiles alone said it. */
+		for (const fzn_call_person &p : people) {
+			const QString who = QString::fromLatin1(p.key.toHex()) + QLatin1Char(' ') + p.name;
+
+			/* IN IT FROM ANY OF THEIR DEVICES is in it. */
+			if (!p.mine && (p.in() || !now.contains(who)))
+				now.insert(who, p.how);
+		}
+		for (const fzn_call_person &p : people) {
+			const QString who = QString::fromLatin1(p.key.toHex()) + QLatin1Char(' ') + p.name, why = fzn_call_person_out(p.how);
+
+			if (p.mine || now.value(who) != p.how || m_was.value(who, p.how) == p.how || (!p.in() && why.isEmpty()))
+				continue;
+			const QString one = p.in() ? tr("%1 is in the call.").arg(fzn_own_way(p.name)) : tr("%1: %2.").arg(fzn_own_way(p.name), why);
+
+			if (!news.contains(one))
+				news << one;
+		}
+		m_was = now;
 		m_people = people;
 		m_most = most;
 		lay_out();
+		qtkit_announce(this, news.join(QLatin1Char(' ')));
 		setVisible(!people.isEmpty());
 	}
 
@@ -132,7 +158,7 @@ public:
 
 		for (const tile &t : m_tiles)
 			if (!t.box->isHidden())
-				out << t.box->accessibleName();
+				out << t.words->accessibleName();
 		if (!m_out->text().isEmpty())
 			out << m_out->text();
 		return out;
@@ -213,7 +239,8 @@ private:
 		t.words->setBackgroundRole(p.speaking ? QPalette::Highlight : QPalette::Window);
 		t.words->setForegroundRole(p.speaking ? QPalette::HighlightedText : QPalette::WindowText);
 		const QString all = how.isEmpty() ? p.name : tr("%1: %2").arg(fzn_own_way(p.name), how);
-		t.box->setAccessibleName(all);
+		/* ON THE WORDS, which are cut: on the tile as well, each was read twice. */
+		t.words->setAccessibleName(all);
 		t.box->setToolTip(fzn_plain_tip(all));
 	}
 
@@ -354,6 +381,7 @@ private:
 	}
 
 	face_fn m_face;
+	QHash<QString, int> m_was; /* how each was at the last look */
 	QVector<fzn_call_person> m_people;
 	QVector<tile> m_tiles;
 	QGridLayout *m_grid;

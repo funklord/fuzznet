@@ -6,6 +6,7 @@
 #include "count_words.h"
 #include "staged_file.h"
 #include "plain_label.h"
+#include <qtkit/qtkit_announce.h>
 #include <qtkit/qtkit_field.h>
 #include <qtkit/qtkit_sheet.h>
 
@@ -140,6 +141,8 @@ fzn_sticker_picker_view::fzn_sticker_picker_view(fzn_notebook_view_ask_t ask, vo
 	m_save->setAccessibleName(tr("Save the sticker pack on show to a file"));
 	m_status = fzn_plain_label(this);
 	m_status->setWordWrap(true);
+	/* HEARD TOO, sec 2450, by who cannot see it change. */
+	qtkit_announce_changes(m_status);
 
 	/* TWO ROWS of acts, so a 320 px screen holds them (sec 1562): what
 	 * comes in above, what the pack on show does below. */

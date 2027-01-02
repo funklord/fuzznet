@@ -47,7 +47,6 @@ fzn_duplicates_page::fzn_duplicates_page(struct fzn_gui_rpc *rpc, QWidget *paren
 		m_tree->header()->setSectionResizeMode(k, QHeaderView::ResizeToContents);
 	m_detail = fzn_plain_label(this);
 	m_detail->setWordWrap(true);
-	m_detail->setAccessibleName(tr("The chosen copy, all that is known of it"));
 	m_keep = new QPushButton(tr("Keep this copy"), this);
 	m_keep->setToolTip(tr("Keep the chosen copy of its group, whatever the order says"));
 	m_keep_only = new QPushButton(tr("Keep only this..."), this);

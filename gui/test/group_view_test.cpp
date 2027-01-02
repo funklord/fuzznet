@@ -275,6 +275,19 @@ int main(int argc, char **argv)
 		              && v.status() == "Press Remove again to take carol out of family; an admin can add them back.",
 		      "Remove acted on the first press, or did not say to whom");
 		fzn_test_shot(&v, "group_view_remove_asked");
+		/* AND THE KEYBOARD ON IT stays there as the page is read again, sec 2450: it went on to
+		 * the chooser under it, and Space there took nobody out. */
+		v.show();
+		v.activateWindow();
+		remove_button->setFocus();
+		CHECK(v.refresh(), "fixture: read again");
+		QApplication::processEvents();
+		CHECK(v.window()->focusWidget() == remove_button && remove_button->isEnabled(), "a refresh took the keyboard off Remove");
+		list->setCurrentRow(-1);
+		QApplication::processEvents();
+		CHECK(!remove_button->isEnabled(), "Remove could be pressed with nobody chosen");
+		list->setCurrentRow(2);
+		remove_button->click();
 		remove_button->click();
 		CHECK(!v.members().contains("carol") && v.status() == "Removed carol.",
 		      "a member was not removed on the second press");

@@ -165,7 +165,10 @@ static void test_the_code()
 	CHECK(w.said().contains("Sunday walk") && w.said().contains("while this device is on") && w.said().contains("Nobody has come in"),
 	      "what a code does is not said");
 	fzn_test_shot(&w, "group_code_open");
+	fzn_test_heard().clear();
 	copy->click();
+	CHECK(picture_until([&]() { return fzn_test_heard().join(' ').contains("The code is copied"); }),
+	      "that the code is copied is heard by nobody"); /* sec 2450 */
 	CHECK(QApplication::clipboard()->text() == "FZG1:MADEFOR7" && w.status().startsWith("The code is copied"), "the code was not copied");
 	/* THE ONE SENT OUT STOPS WORKING, so asked again. */
 	node.with([&]() { node.days = 0; });

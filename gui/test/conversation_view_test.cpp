@@ -129,7 +129,7 @@ static int art_away;
 /* Dan's pack is among those kept (sec 1534). */
 static int dan_pack_kept;
 /* Bob has written again (sec 1522). */
-static int bob_more; /* 2 before the key that opens it */
+static int bob_more; /* 2 before the key that opens it, 3 with one more and ID4 given up on */
 /* BOB RANG AGAIN, a third call in his history. */
 static int bob_call_more;
 /* THIS USER HAS REACTED TO GIL'S QUESTION. */
@@ -1048,6 +1048,15 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap,
 		                        "ok 0 2 0 " BOB ",bob," ID2 ",out,read,1700005960000,1700005960000,1,fzn:person/" DANS "%%20dan "
 		                        BOB ",bob," ID1 ",in,read,1700005900000,1700005900000,1,fzn:person/" GIL "%%20Gil%%20H\n");
+	if (!strcmp(line, "list message bob 0") && bob_more == 3)
+		return (size_t)snprintf(reply, cap,
+		                        "ok 0 6 0 " BOB ",bob," ID6 ",in,-,1700005980000,1700005980000,1,or%%20not "
+		                        BOB ",bob," ID5 ",in,-,1700005970000,1700005970000,1,are%%20you%%20there "
+		                        BOB ",bob," ID4 ",out,not-delivered,1700005960000,"
+		                        "1700005960000,1,ok " BOB ",bob," ID3 ",in,read,1700005900000,1700005900000,1,"
+		                        "see%%20you%%1b[2J " BOB ",bob," ID2 ",out,delivered,1700005800000,"
+		                        "1700005800000,1,on%%20my%%20way " BOB ",bob," ID1 ",in,read,"
+		                        "1699900000000,1699900000000,1,hello\n");
 	if (!strcmp(line, "list message bob 0") && bob_more)
 		return (size_t)snprintf(reply, cap,
 		                        "ok 0 5 0 " BOB ",bob," ID5 ",in,-,1700005970000,1700005970000,%s "
@@ -1621,6 +1630,17 @@ int main(int argc, char **argv)
 		bob_more = 1;
 		CHECK(v.watch_now() && v.lines().filter("bob: are you there").size() == 1,
 		      "a line opened after it came went on standing empty");
+		bob_more = 0;
+		(void)v.refresh();
+		/* SEVERAL AT ONCE are counted and the last of them read, and one of this user's that was
+		 * given up on is heard, once, sec 2450: its row alone said it. */
+		bob_more = 3;
+		fzn_test_heard().clear();
+		CHECK(v.refresh() && fzn_test_heard().size() == 1 && fzn_test_heard()[0].contains("ok (not delivered)")
+		              && fzn_test_heard()[0].contains("2 new lines. The last: ") && fzn_test_heard()[0].contains("or not")
+		              && !fzn_test_heard()[0].contains("are you there"),
+		      qPrintable("two lines that came and one that did not get there were heard as " + fzn_test_heard().join(" | ")));
+		CHECK(v.refresh() && fzn_test_heard().size() == 1, "and again at the next look");
 		bob_more = 0;
 		(void)v.refresh();
 		/* A CALL IS AMONG THE LINES, and the watch sees it (fuzzypickles'
@@ -6128,7 +6148,12 @@ int main(int argc, char **argv)
 					beside->setText(lines->currentItem()->text());
 					beside->setData(Qt::UserRole + 3, lines->currentItem()->data(Qt::UserRole + 3));
 					const int shown_block = block(at_row), other_block = block(at_row - 1);
+					/* AND THE KEYBOARD AT THE LINE FOUND, sec 2450: its field gone, it goes to what
+					 * Tab has next, which was whatever had been made next. */
+					f.activateWindow();
+					find->findChild<QLineEdit *>()->setFocus();
 					find->close_it();
+					CHECK(f.window()->focusWidget() == lines, "the search closed, the keyboard is not at the line it found");
 					const int closed_block = block(at_row);
 					beside->setText(text_was);
 					beside->setData(Qt::UserRole + 3, body_was);
@@ -6758,7 +6783,10 @@ int main(int argc, char **argv)
 		crew_on = 9;
 		CHECK(n.open("@crew") && !bar->choosing() && !box(0).isValid(), "lines had boxes with nobody choosing");
 		CHECK(n.line_act(0, "Choose several") && bar->choosing() && n.ticked() == QList<int>({ 0 }) && box(0) == Qt::Checked
-		              && box(1) == Qt::Unchecked && bar->said() == "1 line(s) chosen",
+		              && box(1) == Qt::Unchecked && bar->said() == "1 line(s) chosen"
+		              /* and read so, sec 2450: no row's box is told of but one it ticks itself */
+		              && shown->item(0)->data(Qt::AccessibleTextRole).toString().endsWith(", chosen")
+		              && !shown->item(1)->data(Qt::AccessibleTextRole).toString().endsWith(", chosen"),
 		      qPrintable("choosing several began with " + bar->said()));
 		QApplication::processEvents();
 		/* ONE OPENED ALL THE SAME waits for a press, so it is closed. */
@@ -6790,6 +6818,11 @@ int main(int argc, char **argv)
 				fzn_test_shot(&n, "conversation_view_several");
 		}
 		CHECK(n.refresh() && n.ticked().size() == 2 && box(1) == Qt::Checked, "what was chosen was forgotten as the lines were read again");
+		/* AND THE LINE SOMEBODY IS AT, by the keys, sec 2450. */
+		for (const int at : { 1, 0 }) {
+			shown->setCurrentRow(at);
+			CHECK(n.refresh() && shown->currentRow() == at, "who chooses several by the keys was put at another line by a look");
+		}
 		press("Copy");
 		CHECK(QApplication::clipboard()->text() == "23:46 anna: Bring *warm woollen mittens and many more* tomorrow\n"
 		                                           "23:51 You: so _just_ `make *all*` and ~no~ more"

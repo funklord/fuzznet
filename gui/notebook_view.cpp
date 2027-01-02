@@ -1382,8 +1382,6 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	 * text, and every field, list and chooser here by nothing at all
 	 * without these. */
 	m_trees->setAccessibleName(QStringLiteral("Whose notes"));
-	m_location->setAccessibleName(QStringLiteral("Folder"));
-	m_status->setAccessibleName(QStringLiteral("Status"));
 	m_item_said = fzn_plain_label(this);
 	m_item_said->setObjectName(QStringLiteral("item_said"));
 	m_item_said->setWordWrap(true);
@@ -1395,8 +1393,6 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_folder_name->setAccessibleName(QStringLiteral("Folder name"));
 	m_item_text->setAccessibleName(QStringLiteral("New item"));
 	m_share_to->setAccessibleName(QStringLiteral("Share with"));
-	m_shared_with->setAccessibleName(QStringLiteral("Shared with"));
-	m_warning->setAccessibleName(QStringLiteral("Before sharing"));
 	m_history_day->setAccessibleName(QStringLiteral("Day of an earlier version"));
 	m_history->setAccessibleName(QStringLiteral("Earlier version"));
 	m_backfill->setAccessibleName(QStringLiteral("What a later group member gets"));
@@ -2677,6 +2673,7 @@ void fzn_notebook_view::refresh_list()
 	}
 	m_location->setText(m_path_titles.isEmpty() ? QStringLiteral("/")
 	                                            : m_path_titles.join(QStringLiteral(" / ")));
+	m_location->setAccessibleName(tr("Folder: %1").arg(m_location->text()));
 	m_up->setEnabled(!m_path.isEmpty());
 }
 

@@ -13,6 +13,7 @@
 
 #include "plain_label.h"
 
+#include <qtkit/qtkit_announce.h>
 #include <qtkit/qtkit_flow_layout.h>
 
 #include <QLabel>
@@ -30,6 +31,7 @@ class fzn_several_bar : public QWidget {
 
 		row->setContentsMargins(0, 0, 0, 0); /* qtty-allow: none at all, in pixels or cells */
 		m_said = fzn_plain_label(this);
+		qtkit_announce_changes(m_said);
 		m_copy = new QPushButton(tr("Copy"), this);
 		m_forward = new QPushButton(tr("Forward"), this);
 		m_delete = new QPushButton(tr("Delete for me"), this);

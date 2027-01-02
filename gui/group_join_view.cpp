@@ -8,6 +8,7 @@
 #include "type_here.h"
 #include "own_way.h"
 
+#include <qtkit/qtkit_announce.h>
 #include <qtkit/qtkit_field.h>
 
 #include <QHBoxLayout>
@@ -43,6 +44,8 @@ fzn_group_join_view::fzn_group_join_view(fzn_notebook_view_ask_t ask, void *ask_
 	fzn_no_margins(m_asked_col);
 	m_status = fzn_plain_label(this);
 	m_status->setWordWrap(true);
+	/* HEARD TOO, sec 2450, by who cannot see it change. */
+	qtkit_announce_changes(m_status);
 
 	auto *col = new QVBoxLayout(this);
 	fzn_no_margins(col);

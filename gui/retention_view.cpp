@@ -9,6 +9,7 @@
 #include "combo.h"
 #include "size_words.h"
 #include "tab_as_read.h"
+#include <qtkit/qtkit_announce.h>
 #include <qtkit/qtkit_flow_layout.h>
 #include <qtkit/qtkit_list.h>
 
@@ -90,8 +91,11 @@ fzn_retention_view::fzn_retention_view(fzn_notebook_view_ask_t ask, void *ask_ct
 	m_remove_estate->setAccessibleName(QStringLiteral("Remove from the estate's rules"));
 	m_status = fzn_plain_label(this);
 	m_status->setWordWrap(true);
+	/* HEARD TOO, sec 2450, by who cannot see it change. */
+	qtkit_announce_changes(m_status);
 	m_estate_status = fzn_plain_label(this);
 	m_estate_status->setWordWrap(true);
+	qtkit_announce_changes(m_estate_status);
 	/* SAID BEFORE THE CLICK: an estate rule is not this host's alone. */
 	m_estate_note = fzn_plain_label(QStringLiteral("An estate rule applies on every host it reaches; "
 	                                          "setting one needs a root or an admin."),
@@ -197,7 +201,6 @@ fzn_retention_view::fzn_retention_view(fzn_notebook_view_ask_t ask, void *ask_ct
 	/* WHAT IT WEIGHS, sec 2069: under the line, read before the click. */
 	m_weigh = fzn_plain_label(this);
 	m_weigh->setWordWrap(true);
-	m_weigh->setAccessibleName(tr("What the rule would weigh"));
 	m_weigh->hide();
 	m_weigh_soon = new QTimer(this);
 	m_weigh_soon->setSingleShot(true);

@@ -117633,3 +117633,71 @@ Sabotage: `call-ring-group-unsaid`, `screen-over-and-more`, `ring-seconds-nought
 `visit-name-to-the-nought`, `group-in-and-why-not`, `clear-headless-twice`, `search-half-of-no-cursor`,
 `search-more-than-known`, `load-and-more`, `secret-steps-noughts`, `hours-past-a-week`, `person-name-and-more`,
 `group-part-and-more`, `media-thumbnail-past-the-end`.
+
+## 2450. The views walked unseen, and by the keys alone, 2027-01-02 {#walked-unseen}
+
+Status:  settled 2027-01-02
+Decides: tab-as-read, chooser-says-its-question, news-heard-once, keys-kept-at-a-poll
+
+Two people nobody had walked the newer pages as: one who has a screen reader and sees nothing, one who has a keyboard and no
+pointer. `gui/test/unseen.h` reads every view the tests show (158 of them) as both do -- its accessible tree, and the chain
+Tab goes -- and **is a rule from here on**: `fzn_test_shot` ends the test where a view breaks it. It refuses a control, a
+field or a list without a name in words; a name that stands over a label's own words; a chooser that says its answer and not
+of what; a row with a box no screen reader is told of; a part no key reaches; and Tab going back or up, but to the next
+column. With `FZN_UNSEEN_DIR` set it writes what is read of each view there, presses Tab for real, and has each view read
+again as a host does at its poll, with the keyboard in each part in turn.
+
+| What one of the two met                              | Why                                                                  |
+|------------------------------------------------------|----------------------------------------------------------------------|
+| who calls, and that anybody does: "The call"         | the line's name was read for its words, and no one announced it      |
+| "Exactly", "on", and not of what, 55 times           | Qt tells a chooser's `accessibleName` to nobody on Linux and Android |
+| "Status", "What the spare came to", twelve labels    | the same: a name read over the answer                                |
+| a line that was given up on                          | its row changed, and nothing said so                                 |
+| three lines that came at once                        | the last was read as though alone                                    |
+| who left a call of several, or came                  | only their tile did; and each tile was read twice                    |
+| which of several lines are ticked                    | Qt tells of a row's box only where the row ticks it itself           |
+| what an act came to in six views                     | their status line was never announced                                |
+| Tab from Send up to Find, off a row and back         | Qt goes in the order the parts were made, wrong in nearly all views  |
+| the keyboard off Answer, Remove, Mark done at a poll | the row is gone for a moment, its button goes off, Qt moves on       |
+| the first line again at each look, choosing several  | the row chosen was kept, not the one somebody is at                  |
+| nowhere in particular, a search closed               | its field was hidden, and the next part made was anything            |
+| which notice a Dismiss of the library puts away      | two said "Dismiss this notice"                                       |
+| a sticker in a narrow window                         | opened by a click or a screen reader's tap, and not by Return        |
+
+**What mends them stands in one place each.** `fzn_tab_as_read` (`gui/tab_as_read.h`) has Tab follow a view's layouts, and is
+called where a view is made and where it is laid out anew; `fzn_combo_box` has an accessible interface of its own, "How long
+the new code is good for: Good for a week", told anew as another is chosen while somebody is at it; `fzn_let_press`
+(`gui/let_press.h`) puts a button off once the page is done where the keyboard is on it, and not where the row is back by
+then. The call bar says each thing once while it stands: the seconds of a call, in the same line, would be said each second.
+The quality beside them is left out for the same reason, and what is wrong with the call is said.
+
+*Looked at and right:* the Menu key opens a list's menu at its current row (tried with Qt alone); a poll's options, a shared
+list's items, where a file is sent and what takes space are ticked with Space and said so; a voice message is a slider;
+what came in the open conversation was heard already, and the picture editor says where its corner is; the marks of sec 2370
+stand in no name, and "(checked)" is read as the word it is, after the name.
+
+*Rejected:*
+
+- **A `setTabOrder` list in each view**: some sixty lists that go stale with the next button; the layout is the order
+  somebody reads in.
+- **A label beside each chooser as its buddy**, as Qt would have it: where there is one the question is its words already, and
+  on a phone's width most have none.
+- **The state of every line announced** -- delivered, read: each line sent would be followed by two more. Only the one that
+  failed is news.
+- **Who is speaking in a call announced**: they are heard.
+- **The harness's poll and its real Tab presses as a rule too**: they take answers from the node a test has scripted, and the
+  test after them fails for that.
+
+*Left:*
+
+- **Nothing was tried with Orca or TalkBack themselves**: what Qt hands them was read, not what they make of it.
+- **Qt's own fault with choosers is every program's**: a `QComboBox` that is no `fzn_combo_box` has it, those of the programs
+  around these views among them. The place for it is qtkit, beside `qtkit_name_fields`.
+- **A line of a group whose key comes after it** is announced empty, and not again once it can be read.
+- **How far a long copy is** is announced wherever it stands still for 400 ms (library).
+- **A button that unfolds choices** is told as a tick box, on or off, not as folded.
+- **A machine's menu in the estate tree** has no button beside it: the Menu key, or a screen reader's tap held.
+
+**Tests:** every view test through `fzn_test_shot`; `call_bar_test`, `conversation_view_test`, `group_view_test`,
+`group_code_view_test`, `calendar_view_test`, `sticker_editor_view_test`, `hosts_view_test`, `contacts_view_test`,
+`qtty_render_test`. Sabotage: the entries that name this section.

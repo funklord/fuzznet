@@ -260,6 +260,10 @@ private:
 	QString m_refused;
 	uint32_t m_refused_at = 0;
 	QString up_words(const QString &id) const;
+	QString up_news(const QString &id) const;
+	void tell(const QStringList &news);
+	QStringList m_told; /* what a screen reader was told and still stands */
+	QString m_going_told, m_going_said;
 
 	struct fzn_gui_rpc *m_rpc;
 	fzn_call_audio *m_audio;

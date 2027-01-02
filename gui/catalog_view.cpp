@@ -375,6 +375,7 @@ fzn_catalog_view::fzn_catalog_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	m_find->setPlaceholderText(tr("Find a path"));
 	m_find->setAccessibleName(tr("Show only the paths holding these words"));
 	m_find->setClearButtonEnabled(true);
+	qtkit_name_clear_button(m_find);
 	m_find->hide();
 	m_rows = new QTableView(this);
 	table_ways(m_rows, tr("The files"));

@@ -3101,10 +3101,10 @@ bool fzn_conversation_view::refresh_lines()
 
 	/* THE LINES SHOWN ALREADY, in the conversation still open: one not
 	 * among them that came in has arrived, and is said. */
-	QSet<QByteArray> shown;
+	QHash<QByteArray, QString> shown; /* and how each stood */
 	const bool same = m_place_for == m_contact && m_lines->count() > 0;
 	for (int i = 0; same && i < m_lines->count(); i++)
-		shown.insert(m_lines->item(i)->data(ROLE_ID).toByteArray());
+		shown.insert(m_lines->item(i)->data(ROLE_ID).toByteArray(), m_lines->item(i)->data(ROLE_META).toString());
 	if (m_place_for != m_contact || m_lines->count() == 0) {
 		m_follow = true;
 		m_unseen = 0;
@@ -3137,17 +3137,32 @@ bool fzn_conversation_view::refresh_lines()
 	/* SAID TO A SCREEN READER, the newest that arrived while it was open:
 	 * a message arriving was silent to one (fuzzypickles' a11y walk). Its
 	 * words given, as a screen reader is told nothing of a row by its
-	 * index (sec 2045). */
+	 * index (sec 2045). Of several at once the last is said, and how many
+	 * they are; and one of this user's that was found not to have got there
+	 * (sec 2450), which was told by its row alone. */
+	QString last, lost;
+	int came = 0;
+	const QString failed = state_said(true, FZN_RPC_LINE_NOT_DELIVERED, 0);
 	for (int i = m_lines->count(); same && isVisible() && i-- > 0;) {
 		const QListWidgetItem *it = m_lines->item(i);
 		const QByteArray id = it->data(ROLE_ID).toByteArray();
 		const QString read = it->data(Qt::AccessibleTextRole).toString();
 
-		if (!it->data(ROLE_IN).toBool() || id.isEmpty() || shown.contains(id) || it->data(ROLE_BLOCKED).toBool())
+		if (id.isEmpty() || it->data(ROLE_BLOCKED).toBool())
 			continue;
-		qtkit_announce(m_lines, read.isEmpty() ? it->text() : read);
-		break;
+		if (!it->data(ROLE_IN).toBool()) {
+			if (lost.isEmpty() && shown.contains(id) && it->data(ROLE_META).toString().contains(failed)
+			    && !shown.value(id).contains(failed))
+				lost = read.isEmpty() ? it->text() : read;
+			continue;
+		}
+		if (!shown.contains(id) && !came++)
+			last = read.isEmpty() ? it->text() : read;
 	}
+	if (came > 1)
+		last = tr("%n new lines. The last: %1", nullptr, came).arg(last);
+	if (!lost.isEmpty() || came)
+		qtkit_announce(m_lines, (lost + QLatin1Char('\n') + last).trimmed());
 	if (at_end && m_follow) {
 		m_lines->scrollToBottom();
 		m_unseen = 0;
@@ -5076,6 +5091,11 @@ void fzn_conversation_view::show_ticks()
 			still.insert(key);
 			sendable += !item->data(ROLE_RAW).toByteArray().isEmpty();
 		}
+		/* AND HEARD, a row's box not being told of (sec 2450): Qt tells of one the row itself ticks. */
+		const QVariant read = on ? QVariant(tr("%1, chosen").arg(item->text())) : QVariant();
+
+		if (item->data(Qt::AccessibleTextRole) != read)
+			item->setData(Qt::AccessibleTextRole, read);
 		if (item->data(Qt::CheckStateRole) == box)
 			continue;
 		/* TICKED BY THE LINE, so not by its box as well, which would undo it. */

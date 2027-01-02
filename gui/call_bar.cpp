@@ -17,6 +17,7 @@
 #include "phone_layout.h"
 #include "own_way.h"
 #include "tab_as_read.h"
+#include <qtkit/qtkit_announce.h>
 
 #include <QByteArray>
 #include <QBoxLayout>
@@ -101,7 +102,6 @@ fzn_call_bar::fzn_call_bar(fzn_notebook_view_ask_t ask, void *ask_ctx, const QSt
 	m_said = fzn_plain_label(this);
 	m_said->setObjectName(QStringLiteral("call_bar_text"));
 	m_said->setWordWrap(true);
-	m_said->setAccessibleName(tr("The call"));
 	m_answer = new QPushButton(tr("Answer"), this);
 	m_decline = new QPushButton(tr("Decline"), this);
 	m_mute = new QPushButton(tr("Mute"), this);
@@ -570,6 +570,13 @@ bool fzn_call_bar::refresh()
 		m_ended.clear();
 		m_said->clear();
 	}
+	/* ONE THAT GOES ON, as it is first offered: how long it has is said with it, and grows. */
+	if (!chosen) {
+		if (m_going_told != m_going_id)
+			m_going_said = m_going_words;
+		m_going_told = m_going_id;
+		tell({ m_ended, fresh ? m_refused : QString(), m_going_id.isEmpty() ? QString() : m_going_said });
+	}
 	/* WHAT EACH STATE OFFERS: a call up keeps Mute and Hang up under one
 	 * ringing here, and Answer says it ends the one up. */
 	m_answer->setVisible(m_state == FZN_RPC_RINGING_IN);
@@ -711,14 +718,24 @@ QString fzn_call_bar::up_words(const QString &id) const
 		                              "camera are off; Hang up again to end it.")
 		                                   .arg(fzn_own_way(s.group), *hung);
 	const QString what = carries(s.kinds);
-	const QString trouble = !m_audio->trouble().isEmpty() ? m_audio->trouble()
-	                        : m_video                     ? m_video->trouble()
-	                                                      : QString();
 	QString line = s.group.isEmpty() ? tr("In a call with %1 (%2), %3.").arg(said_of(s.who, id), what, elapsed_words(now() - s.up_at))
 	                                 : tr("In a call in %1 (%2), %3.").arg(fzn_own_way(s.group), what, elapsed_words(now() - s.up_at));
 
 	if (!m_audio->quality().isEmpty())
 		line += QStringLiteral(" (%1)").arg(m_audio->quality());
+	return line + up_news(id);
+}
+
+/* WHAT IS WRONG WITH THE CALL `id` that is up, or has changed in it: nothing, as a rule. Each after a
+ * space. */
+QString fzn_call_bar::up_news(const QString &id) const
+{
+	const seen s = m_seen.value(id);
+	const QString trouble = !m_audio->trouble().isEmpty() ? m_audio->trouble()
+	                        : m_video                     ? m_video->trouble()
+	                                                      : QString();
+	QString line;
+
 	/* THE OTHER END'S SOUND TAKEN BY ITS PHONE, as it said (sec 2105): the
 	 * silence explained, not taken for a fault of this end's. */
 	if (m_audio->other_away())
@@ -745,35 +762,58 @@ void fzn_call_bar::say_shown()
 {
 	const QString what = carries(m_kinds);
 	const QString under = m_up_id.isEmpty() || m_up_id == m_id ? QString() : QStringLiteral(". ") + up_words(m_up_id);
+	QString words;
 
 	/* A GROUP'S CALL as the group's, sec 1984: rung as one person's, each
 	 * member heard somebody the bar did not name. */
 	if (m_state == FZN_RPC_RINGING_IN && !m_group.isEmpty())
-		m_said->setText(tr("%1 is calling everyone in %2 (%3)").arg(fzn_own_way(m_who), fzn_own_way(m_group), what) + under);
+		words = tr("%1 is calling everyone in %2 (%3)").arg(fzn_own_way(m_who), fzn_own_way(m_group), what);
 	/* AND WHO ELSE IT RINGS, sec 2054. */
 	else if (m_state == FZN_RPC_RINGING_IN && !m_others.isEmpty())
-		m_said->setText(tr("%1 is calling %2 (%3)").arg(fzn_own_way(m_who), fzn_own_way(m_others), what) + under);
+		words = tr("%1 is calling %2 (%3)").arg(fzn_own_way(m_who), fzn_own_way(m_others), what);
 	else if (m_state == FZN_RPC_RINGING_IN)
-		m_said->setText(tr("%1 is calling you (%2)").arg(said_of(m_who, m_id), what) + under);
+		words = tr("%1 is calling you (%2)").arg(said_of(m_who, m_id), what);
 	/* A RING NOT YET GOT THERE SAID SO, sec 1997: "Calling bo..." until "no
 	 * answer" read as though it rang where bo was away. */
 	else if (m_state == FZN_RPC_RINGING_OUT && !m_group.isEmpty() && !m_reached)
-		m_said->setText(tr("Calling everyone in %1 (%2): nobody reached yet...").arg(fzn_own_way(m_group), what));
+		words = tr("Calling everyone in %1 (%2): nobody reached yet...").arg(fzn_own_way(m_group), what);
 	else if (m_state == FZN_RPC_RINGING_OUT && !m_group.isEmpty())
-		m_said->setText(tr("Calling everyone in %1 (%2)...").arg(fzn_own_way(m_group), what));
+		words = tr("Calling everyone in %1 (%2)...").arg(fzn_own_way(m_group), what);
 	else if (m_state == FZN_RPC_RINGING_OUT && !m_reached)
-		m_said->setText(tr("Calling %1 (%2): not reached yet...").arg(said_of(m_who, m_id), what));
+		words = tr("Calling %1 (%2): not reached yet...").arg(said_of(m_who, m_id), what);
 	else if (m_state == FZN_RPC_RINGING_OUT && !m_others.isEmpty())
-		m_said->setText(tr("Calling %1 (%2)...").arg(m_others, what));
+		words = tr("Calling %1 (%2)...").arg(m_others, what);
 	else if (m_state == FZN_RPC_RINGING_OUT)
-		m_said->setText(tr("Calling %1 (%2)...").arg(said_of(m_who, m_id), what));
+		words = tr("Calling %1 (%2)...").arg(said_of(m_who, m_id), what);
 	else
-		m_said->setText(up_words(m_id));
+		words = up_words(m_id);
 	/* A REFUSAL SAID FOR A FEW SECONDS, sec 2028, before the call it was of. */
 	if (!m_refused.isEmpty() && now() - m_refused_at < FZN_CALL_BAR_ENDED_S)
-		m_said->setText(m_refused + QLatin1Char(' ') + m_said->text());
-	else
+		m_said->setText(m_refused + QLatin1Char(' ') + words + under);
+	else {
 		m_refused.clear();
+		m_said->setText(words + under);
+	}
+	/* AND HEARD, without how long. */
+	const bool up = m_state == FZN_RPC_UP && !m_hung.contains(m_id);
+
+	if (up)
+		words = m_group.isEmpty() ? tr("In a call with %1.").arg(said_of(m_who, m_id)) : tr("In a call in %1.").arg(fzn_own_way(m_group));
+	tell({ m_refused, words, m_up_id.isEmpty() || m_hung.contains(m_up_id) ? QString() : up_news(m_up_id).trimmed() });
+}
+
+/* WHAT THE BAR SAYS, SAID TO A SCREEN READER, sec 2450: each of `news` as it comes, and not again while
+ * it stands. Who called was told to nobody who cannot see it, and the line itself changes each second of
+ * a call. */
+void fzn_call_bar::tell(const QStringList &news)
+{
+	QStringList fresh;
+
+	for (const QString &n : news)
+		if (!n.isEmpty() && !m_told.contains(n))
+			fresh << n;
+	m_told = news;
+	qtkit_announce(m_said, fresh.join(QLatin1Char(' ')));
 }
 
 void fzn_call_bar::tick()

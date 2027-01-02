@@ -55,6 +55,7 @@ class fzn_send_on : public QWidget {
 		m_find->setPlaceholderText(tr("Find a conversation"));
 		m_find->setAccessibleName(tr("Find a conversation"));
 		m_find->setClearButtonEnabled(true);
+		qtkit_name_clear_button(m_find);
 		m_list = new QListWidget(this);
 		m_list->setAccessibleName(tr("Whom to send it on to"));
 		m_list->setWordWrap(true);

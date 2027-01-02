@@ -97,6 +97,11 @@ int main(int argc, char **argv)
 		v.findChild<QCalendarWidget *>()->setSelectedDate(QDate(2030, 1, 1));
 	CHECK(asks == 0 && v.rows() == QStringList({ "12:00–10:00  Conference", "09:00  Early" }),
 	      "choosing another day of the month asked again, or did not list what it holds");
+	/* THE ROW SOMEBODY IS AT, sec 2450, stays theirs as the day is read again. */
+	if (QListWidget *day = v.findChild<QListWidget *>()) {
+		day->setCurrentRow(1);
+		CHECK(v.refresh() && day->currentRow() == 1, "a look at the same day let go of the row chosen");
+	}
 	if (v.findChild<QCalendarWidget *>())
 		v.findChild<QCalendarWidget *>()->setSelectedDate(QDate(2030, 1, 20));
 	CHECK(v.rows() == QStringList({ "All day  Ada's birthday" }), "a birthday was not said as whose");

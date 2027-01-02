@@ -1043,7 +1043,7 @@ int main(int argc, char **argv)
 		{
 			QLabel *said = nullptr;
 			for (QLabel *l : v.findChildren<QLabel *>())
-				if (l->accessibleName() == "What the spare came to")
+				if (l->objectName() == "spare_said")
 					said = l;
 			CHECK(said && said->text() == v.status() && !said->isHidden(), "what Use it came to was not said under it");
 		}

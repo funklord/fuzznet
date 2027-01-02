@@ -350,6 +350,14 @@ static void phone_layout_moves_the_same_widgets()
 	const bool back_on_pack = !ed.showing_detail();
 	list->setCurrentRow(1);
 	CHECK(back_on_pack && !ed.showing_detail(), "Back did not return to the pack, or a selection drilled in");
+	/* BY RETURN TOO, sec 2450: nothing but a click or a screen reader's tap opened one. */
+	{
+		QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+
+		QApplication::sendEvent(list, &enter);
+		CHECK(ed.showing_detail(), "Return on a sticker opened nothing in a narrow window");
+		back->click();
+	}
 	ed.resize(900, 700);
 	QApplication::processEvents();
 	list->setCurrentRow(0);

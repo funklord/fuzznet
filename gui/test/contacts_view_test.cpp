@@ -330,7 +330,7 @@ int main(int argc, char **argv)
 		{
 			QLabel *why = nullptr;
 			for (QLabel *l : v.findChildren<QLabel *>())
-				if (l->accessibleName() == "Why Approve waits")
+				if (l->objectName() == "approve_why")
 					why = l;
 			const QString said = "Their request gives no name: type one in Name to approve them.";
 			CHECK(why && approve_button && why->text() == said && why->isVisibleTo(&v)

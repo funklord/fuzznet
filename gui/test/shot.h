@@ -15,6 +15,8 @@
 #include <qtkit/qtkit_focus.h>
 #include <qtkit/qtkit_style.h>
 
+#include "unseen.h"
+
 #include <QAbstractItemView>
 #include <QAccessible>
 #include <QApplication>
@@ -41,7 +43,7 @@
 
 /* THE MENDS OF THE WHOLE PROGRAM that a host's qtkit_start() puts on, and that
  * these views now leave to it (secs 2045, 2187): Tab out of a table, a line the
- * program fills showing its beginning, a calendar's parts named; and the style its
+ * program fills showing its beginning, a calendar's parts and a field's named; and the style its
  * windows are drawn with. Put on as each test's QApplication is
  * made, so a view is tried as fuzzypickles shows it. */
 static void fzn_test_mends(void)
@@ -53,6 +55,7 @@ static void fzn_test_mends(void)
 	qtkit_tab_out_of_tables(*app);
 	qtkit_show_beginnings(*app);
 	qtkit_name_calendars(*app);
+	qtkit_name_fields(*app);
 	(void)qtkit_style::install(*app);
 }
 Q_COREAPP_STARTUP_FUNCTION(fzn_test_mends)
@@ -278,7 +281,7 @@ static inline void fzn_test_walk(QWidget *view, const char *name)
 	QCoreApplication::processEvents();
 }
 
-static inline void fzn_test_shot(QWidget *view, const char *name)
+template <typename V> static inline void fzn_test_shot(V *view, const char *name)
 {
 	const char *dir = getenv("FZN_SHOT_DIR");
 
@@ -286,6 +289,7 @@ static inline void fzn_test_shot(QWidget *view, const char *name)
 		return;
 	fzn_test_walk(view, name);
 	fzn_test_compact(view, name);
+	fzn_test_unseen(view, name);
 	if (!dir || !*dir)
 		return;
 	const QSize was = view->size();

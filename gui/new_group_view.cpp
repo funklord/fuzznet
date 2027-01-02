@@ -106,7 +106,6 @@ fzn_new_group_view::fzn_new_group_view(fzn_notebook_view_ask_t ask, void *ask_ct
 		fzn_no_margins(col);
 		m_summary = fzn_plain_label(ready);
 		m_summary->setWordWrap(true);
-		m_summary->setAccessibleName(tr("The new group"));
 		auto *open_button = new QPushButton(tr("Open the group"), ready);
 		col->addWidget(m_summary);
 		col->addWidget(open_button);

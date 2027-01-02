@@ -302,10 +302,15 @@ int main(int argc, char **argv)
 	fzn_hush_add(&held, [&held]() { held++; });
 	CHECK(bar.refresh() && held == 0, "what plays was held for no call");
 	snprintf(live, sizeof live, "1 " IN ",ringing-in,3," BOB);
+	/* HEARD, sec 2450: who cannot see the bar was told of nobody calling. */
+	fzn_test_heard().clear();
 	CHECK(bar.refresh() && !bar.isHidden() && bar.said() == "bob is calling you (audio and video)"
 	              && bar.buttons() == QStringList({ "Decline", "Answer" }),
 	      "a call ringing here was not said with Answer and Decline");
 	CHECK(bar.who() == "bob" && bar.is_video(), "the call ringing was not said to be with bob, on video");
+	(void)bar.refresh();
+	CHECK(fzn_test_heard() == QStringList({ "bob is calling you (audio and video)" }),
+	      qPrintable("a call that rings was heard as " + fzn_test_heard().join(" | ")));
 
 	CHECK(held == 1 && bar.refresh() && held == 1, "what plays was not held, once, for a call that rings");
 	fzn_hush_remove(&held);
@@ -440,12 +445,17 @@ int main(int argc, char **argv)
 	/* AN END GONE, sec 1997: "ended -- ended" for a node killed mid-call. */
 	snprintf(live, sizeof live, "1 " IN ",up,1," BOB);
 	ended_in[0] = '\0';
+	fzn_test_heard().clear();
 	bar.refresh();
 	bar.set_now(NOW + 133u);
+	bar.refresh();
 	snprintf(live, sizeof live, "0");
 	snprintf(ended_in, sizeof ended_in, "gone");
 	CHECK(bar.refresh() && bar.said() == "Call with bob lost after 0:33: their end went away.",
 	      "a call whose other end went was not said so");
+	(void)bar.refresh();
+	CHECK(fzn_test_heard() == QStringList({ "In a call with bob.", "Call with bob lost after 0:33: their end went away." }),
+	      qPrintable("a call, its seconds growing, was heard as " + fzn_test_heard().join(" | ")));
 
 	/* FROM ONE KEPT QUIET, sec 2288: shown, and answered from the bar, with the host not told that
 	 * it rings and no screen taken; the group's own word asked for a group's call; and one that
@@ -1231,6 +1241,24 @@ int main(int argc, char **argv)
 		page.resize(320, 640);
 		page.show();
 		QCoreApplication::processEvents();
+		fzn_test_heard().clear();
+		who->show_people(ten, 3 * who->fontMetrics().height());
+		/* WHO LEAVES AND WHO COMES, heard; not who was in it as this user came. */
+		ten[2].how = FZN_RPC_HOW_LEFT;
+		who->show_people(ten, 3 * who->fontMetrics().height());
+		ten[2].how = FZN_RPC_HOW_IN;
+		who->show_people(ten, 3 * who->fontMetrics().height());
+		who->show_people(ten, 3 * who->fontMetrics().height());
+		CHECK(fzn_test_heard() == QStringList({ "cy: left.", "cy is in the call." }),
+		      qPrintable("one who left a call and came back was heard as " + fzn_test_heard().join(" | ")));
+		/* IN IT FROM ONE DEVICE, and no more from another: in it, and nothing to say at each look. */
+		ten << ten[2];
+		ten.last().how = FZN_RPC_HOW_LEFT;
+		fzn_test_heard().clear();
+		who->show_people(ten, 3 * who->fontMetrics().height());
+		who->show_people(ten, 3 * who->fontMetrics().height());
+		CHECK(fzn_test_heard().isEmpty(), qPrintable("one with two devices was heard as " + fzn_test_heard().join(" | ")));
+		ten.removeLast();
 		who->show_people(ten, 3 * who->fontMetrics().height());
 		CHECK(who->said().contains("ida: speaking") && who->said().last() == QStringLiteral("And %1 more in the call.").arg(10 - who->columns()),
 		      qPrintable("where a row fits, whoever speaks was not in it, or the rest not counted: " + who->said().join(" | ")));

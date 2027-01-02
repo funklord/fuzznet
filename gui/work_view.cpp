@@ -9,6 +9,7 @@
 #include "phone_layout.h"
 #include "plain_label.h"
 #include "own_way.h"
+#include <qtkit/qtkit_announce.h>
 #include <qtkit/qtkit_list.h>
 #include "rpc_ask.h"
 #include "tab_as_read.h"
@@ -47,6 +48,8 @@ fzn_work_view::fzn_work_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
 	m_status = fzn_plain_label(this);
 	m_status->setWordWrap(true);
+	/* HEARD TOO, sec 2450, by who cannot see it change. */
+	qtkit_announce_changes(m_status);
 	m_waits = new fzn_metered_line(&m_rpc->c, this, [this]() { (void)refresh(); });
 	m_tree = new QTreeWidget(this);
 	m_tree->setColumnCount(3);

@@ -132,7 +132,7 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_approve = new QPushButton(tr("Approve"), this);
 	m_approve_why = fzn_plain_label(this);
 	m_approve_why->setWordWrap(true);
-	m_approve_why->setAccessibleName(tr("Why Approve waits"));
+	m_approve_why->setObjectName(QStringLiteral("approve_why"));
 	m_approve_why->hide();
 	m_reject = new QPushButton(tr("Reject"), this);
 	m_block_request = new QPushButton(tr("Block"), this);
@@ -160,7 +160,6 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_add->setToolTip(tr("Ask to be a contact of whoever sent you their card"));
 	m_shared = fzn_plain_label(this);
 	m_shared->setWordWrap(true);
-	m_shared->setAccessibleName(tr("What the chosen contact may fetch"));
 	m_status = fzn_plain_label(this);
 	m_status->setWordWrap(true);
 

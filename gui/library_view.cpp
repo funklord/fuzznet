@@ -16,6 +16,7 @@
 #include "own_way.h"
 #include "menu_exec.h"
 #include "clock_words.h"
+#include <qtkit/qtkit_announce.h>
 #include <qtkit/qtkit_sheet.h>
 #include "combo.h"
 #include "size_words.h"
@@ -143,9 +144,10 @@ fzn_library_view::fzn_library_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	m_refresh = new QPushButton(tr("Refresh"), this);
 	m_status = fzn_plain_label(this);
 	m_status->setWordWrap(true);
+	/* HEARD TOO, sec 2450, by who cannot see it change. */
+	qtkit_announce_changes(m_status);
 	m_detail = fzn_plain_label(this);
 	m_detail->setWordWrap(true);
-	m_detail->setAccessibleName(tr("Where the chosen file is"));
 	m_confirm = new fzn_notice_line(this);
 	m_duplicates = new fzn_duplicates_page(m_rpc, this, m_confirm);
 	/* A PAGE OF THIS VIEW here, whose margin it has; a window's elsewhere. */
@@ -174,7 +176,6 @@ fzn_library_view::fzn_library_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 		ticks->addStretch(1);
 		m_keep_weigh = fzn_plain_label(m_keep_panel);
 		m_keep_weigh->setWordWrap(true);
-		m_keep_weigh->setAccessibleName(tr("What keeping copies would fetch"));
 		m_keep_weigh->hide();
 		both->addWidget(m_keep_weigh);
 	}

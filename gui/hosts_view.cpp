@@ -171,7 +171,6 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_apply = new QPushButton(tr("Apply"), this);
 	m_held = fzn_plain_label(this);
 	m_held->setWordWrap(true);
-	m_held->setAccessibleName(tr("What this host holds"));
 	m_granted = fzn_plain_label(this);
 	m_granted->setWordWrap(true);
 	m_status = fzn_plain_label(this);
@@ -293,7 +292,7 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	 * acts under More choices are all one row of the view's column. */
 	m_spare_said = fzn_plain_label(this);
 	m_spare_said->setWordWrap(true);
-	m_spare_said->setAccessibleName(tr("What the spare came to"));
+	m_spare_said->setObjectName(QStringLiteral("spare_said"));
 	m_spare_said->hide();
 	more->addWidget(m_spare_said);
 	more->addWidget(m_spare_away, 0, Qt::AlignLeft);
