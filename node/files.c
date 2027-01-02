@@ -1292,7 +1292,7 @@ absent:
 size_t fzn_node_files_answer(fzn_node_files_t *files, const uint8_t *request,
                              size_t request_len, uint8_t *reply, size_t reply_cap)
 {
-	static const uint8_t cookie[FZN_MSG_COOKIE_LEN];
+	static const uint8_t none[FZN_MSG_COOKIE_LEN];
 	fzn_msg_type_t type;
 	uint8_t root[FZN_BLOB_HASH_LEN];
 	uint64_t length = 0, leaves = 0;
@@ -1308,11 +1308,12 @@ size_t fzn_node_files_answer(fzn_node_files_t *files, const uint8_t *request,
 	    || fzn_node_files_held(files, root, &length) != FZN_NODE_FILES_OK
 	    || fzn_blob_geometry(length, &leaves, &last) != FZN_BLOB_OK)
 		return 0;
-	/* THE COOKIE CARRIES NOTHING: the remote hop authenticated the asker
-	 * under its session, as the shelf's does (`node/shelf.h`). */
+	/* THE COOKIE CARRIES NOTHING unless the daemon gave one: the remote hop authenticated the
+	 * asker under its session, as the shelf's does (`node/shelf.h`). Who they are is not where
+	 * they are, which a cookie given back shows (sec 2316). */
 	all.first = 0;
 	all.count = leaves;
-	if (fzn_msg_have_encode(root, leaves, cookie, &all, 1u, reply, reply_cap, &len)
+	if (fzn_msg_have_encode(root, leaves, files->cookie ? files->cookie : none, &all, 1u, reply, reply_cap, &len)
 	    != FZN_MSG_OK)
 		return 0;
 	return len;

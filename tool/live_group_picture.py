@@ -25,6 +25,7 @@ Exit 0 on a pass, 1 on a failure.
 """
 
 import os
+import random
 import re
 import socket
 import sys
@@ -231,6 +232,19 @@ def main(argv):
 			until("e: bob answered carol, no contact of his, as much as she asked for",
 			      lambda: "has been answered as much as such a one is for now" in started["bob"].log(), 60.0)
 			comes("e: past the room he had for her", again, ("carol",), 160.0)
+			# A FILE NEEDS NO ROOM, sec 2316: she gives back what bob's word that it is here carried,
+			# which shows that she is where she asks from. At 200 bytes a second it took an hour.
+			plan = os.path.join(scratch, "plan")
+			with open(plan, "wb") as f:
+				f.write(random.Random(11).randbytes(700000))
+			ref = does("bob", "put file " + plan).split()[1]
+			root = ref[:64]
+			does("bob", "add message @kin out %s attach %s plan.txt" % (os.urandom(16).hex(), root))
+			until("e: carol never had the line of it", lambda: root in said("carol", "list message @kin"), 60.0)
+			does("carol", "fetch file " + ref)
+			until("e: carol never had a file of bob's whole, past the room he had for her",
+			      lambda: said("carol", "get file %s check" % root).startswith("ok") and root in said("carol", "list file"), 60.0)
+			print("livecheck: e: a file past that room, to one who shows where they are")
 			third = again
 			up("phone")
 			comes("e", third, ("phone", "tablet"), 100.0)

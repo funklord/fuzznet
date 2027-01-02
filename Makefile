@@ -6955,7 +6955,7 @@ $(BUILD_DIR)/node/test/person_picture_test: $(BUILD_DIR)/node/test/person_pictur
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ -o $@
 
-$(BUILD_DIR)/node/test/asker_room_test: $(BUILD_DIR)/node/test/asker_room_test.o $(BUILD_DIR)/node/asker_room.o
+$(BUILD_DIR)/node/test/asker_room_test: $(BUILD_DIR)/node/test/asker_room_test.o $(BUILD_DIR)/node/asker_room.o $(BUILD_DIR)/constant_time/constant_time.o
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ -o $@
 

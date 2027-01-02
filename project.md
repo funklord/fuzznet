@@ -115176,6 +115176,7 @@ those let in, a group's members are the only ones this user never chose (secs 63
 person, whichever of their hosts asks, and for answers of more than a kilobyte. One who asks for more is told to ask again,
 as by a host that takes turns, and has the rest later. A group's log and a year of its lines come within that. **An answer
 kept and sent again** (secs 737, 1214) **counts as the first did**: the same asking sent over and over had it without end.
+Not a file's bytes, a group's lines or its log, which went past this until sec 2316.
 
 *Rejected:* an address believed only once something came back from it. It would take a round trip before the first long
 answer to every host, contacts and one's own too, for a fault that needs somebody in a group who means harm.
@@ -116034,3 +116035,33 @@ That errs on the side of asking.
 **Tests:** `live_claimed` a to e, `live_space` b, whose wait for the lines is gone, `messages_test`. Sabotage:
 `claims-line-after-the-file`, `claims-word-after-the-file`, `claims-put-in-the-library-again`, `claims-files-at-a-start-unseen`,
 `claims-a-word-for-a-holding`.
+
+## 2316. Whatever a group's stranger asks is counted, and a file is not slowed by it, 2027-01-02 {#asker-shows-where}
+
+Status:  settled 2027-01-02
+Decides: asker-shows-where
+
+**What a member who is no contact is answered was bounded in one place of several** (sec 2283): a group's picture, and whatever
+else the same hook answers. A file sent in the conversation, its lines and its log are answered further on, and were not counted:
+207 kB were seen served against a room of 60. A file is the worst of them, 64 leaves to an asking of some 170 bytes.
+
+- **Counted where every request is answered**, whatever it asks.
+- **That alone would have made files crawl**: 64 KB a second is a quarter of an hour for one of 50 MB, to everybody in a group
+  who is not one's contact, as most in a large one are. So somebody who shows that they are where they ask from is not counted.
+- **Shown by a cookie, which the file's protocol has carried since it was made** and no host filled in: the word that a file is
+  here brings 16 bytes, and each asking for its leaves gives them back. They are a hash, under a key of this run's, of who asks,
+  the address and the time, good for ten to twenty minutes, so nothing is kept for one who never gives them back. For 15 s after,
+  whatever is asked from there is answered in full, an answer sent again too.
+- **Whether a file is here is always answered**, being as short as the question, and the way to show it.
+
+**Older hosts give the cookie back already**, as they give back the zeros; an older host that serves sends zeros and counts nothing
+but pictures. No layout changes.
+
+*Rejected:* believing an address at the first datagram that comes back from it, of any kind: it needs a new word and a round trip
+before each first long answer (sec 2283). This one is there already, in the one exchange whose answers are long for long.
+
+*Left:* a group's lines and log are counted and not shown for, so a member new to a conversation of years has the first megabyte at
+once and the rest at 64 KB a second, unless they fetch a file of it meanwhile.
+
+**Tests:** `asker_room_test`, `pair_test`, `live_group_picture` e, where a file of 700 kB comes past a room of 4 kB. Sabotage:
+`asker-cookie-*`, `asker-proved-*`, `asker-short-question-refused`, `asker-room-not-asked`.

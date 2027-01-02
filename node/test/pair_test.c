@@ -562,9 +562,10 @@ static int handler_granted;
 static int again_asked;
 static size_t again_len;
 
-static int again_refused(void *ctx, const uint8_t *sender, size_t len)
+static int again_refused(void *ctx, const uint8_t *sender, const fzn_udp_addr_t *from, size_t len)
 {
 	(void)ctx;
+	(void)from;
 	(void)sender;
 	again_asked++;
 	again_len = len;

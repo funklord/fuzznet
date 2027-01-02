@@ -155,6 +155,9 @@ typedef struct fzn_node_files {
 	size_t n_busy;
 	/* Set when a file is wanted, for a caller that fetches on a timer to
 	 * fetch now instead; the caller clears it. sec 491. */
+	/* WHAT A WORD THAT A FILE IS HERE CARRIES, FZN_MSG_COOKIE_LEN bytes the asking for it gives
+	 * back; NULL for none. Set by whoever calls the answer, for that call. */
+	const uint8_t *cookie;
 	int fresh;
 	/* Moves as a file is wanted or let go, sec 2205: a list of the wanted is good until then. */
 	unsigned wants;

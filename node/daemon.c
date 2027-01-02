@@ -3139,6 +3139,98 @@ static int rule_counts_from(const fzn_node_admin_t *admin, fzn_node_remote_resul
 	       && !fzn_node_request_shared(&admin->state->config, req->capability);
 }
 
+/* WHAT A GROUP'S MEMBER WHO IS NOBODY'S CONTACT HERE IS ANSWERED, a megabyte at once and 64 KB a
+ * second after, sec 2283 (`node/asker_room.h`): theirs is the only asking of somebody this user
+ * never chose whose answer may be much longer than it, and where it goes is their word. WHATEVER
+ * THEY ASK, sec 2316, and not where they have shown that the address is theirs. */
+#define ASKER_ROOM_COUNTED 1024u
+#define ASKER_ROOM_KB FZN_TUNE("ASKER_ROOM_KB", 1024u, 1u << 20)
+static fzn_asker_room_t asker_room;
+static fzn_asker_proofs_t asker_proofs;
+static const uint8_t *asker_now; /* the host being answered, while it is */
+
+static int group_owner_of(const uint8_t *sender, uint8_t owner[FZN_PUBKEY_LEN], int *own);
+static int member_host_owner(const uint8_t *host, uint8_t owner[FZN_PUBKEY_LEN]);
+
+/* THE PERSON WHOSE ROOM AN ANSWER TO `sender` AT `from` TAKES: 0 where it takes nobody's. */
+static int asker_counted(const uint8_t *sender, const fzn_udp_addr_t *from, uint64_t now, uint8_t owner[FZN_PUBKEY_LEN])
+{
+	int own;
+
+	return !group_owner_of(sender, owner, &own) && member_host_owner(sender, owner)
+	       && !(from && fzn_asker_proved(&asker_proofs, sender, from->storage, from->len, now));
+}
+
+/* THE COOKIE OF A FILE'S ASKING, which came with the word that the file is here. 1 where the
+ * asking is for that word alone, which is short whoever asks and is how one shows it. */
+static int asker_shows(const fzn_opened_t *req, const fzn_udp_addr_t *from, uint64_t now)
+{
+	uint8_t root[FZN_BLOB_HASH_LEN], cookie[FZN_MSG_COOKIE_LEN], rule[FZN_RULE_ID_LEN];
+	const uint8_t *said = req->payload, *in = NULL;
+	size_t said_len = req->payload_len, in_len = 0;
+	uint64_t first = 0, count = 0;
+	uint32_t transfer = 0;
+	fzn_entry_name_t cause, origin;
+	fzn_msg_type_t type;
+	int ruled = 0, named = 0;
+
+	if (!from || !said)
+		return 0;
+	/* IN AN ENVELOPE that names what it was made for, as most are (sec 462). */
+	if (fzn_cause_open(said, said_len, rule, &ruled, &cause, &origin, &named, &in, &in_len) == FZN_CAUSE_OK) {
+		said = in;
+		said_len = in_len;
+	}
+	if (fzn_msg_peek(said, said_len, &type) != FZN_MSG_OK)
+		return 0;
+	if (type == FZN_MSG_WANT
+	    && fzn_msg_want_parse(said, said_len, &transfer, cookie, root, &first, &count) == FZN_MSG_OK)
+		(void)fzn_asker_cookie_back(&asker_proofs, req->sender, from->storage, from->len, now, cookie);
+	return type == FZN_MSG_HAVE_QUERY;
+}
+
+/* A REPLY SENT ONCE ALREADY, asked for again within the seconds it is kept: counted as the first was,
+ * or the same asking over and over would draw it without end. */
+static int answered_again(void *ctx, const uint8_t *sender, const fzn_udp_addr_t *from, size_t len)
+{
+	uint8_t owner[FZN_PUBKEY_LEN];
+	const uint64_t now = mono_ms();
+
+	(void)ctx;
+	if (len <= ASKER_ROOM_COUNTED || !asker_counted(sender, from, now, owner))
+		return 1;
+	if (!fzn_asker_room_has(&asker_room, owner, now))
+		return 0;
+	(void)fzn_asker_room_took(&asker_room, owner, len, now);
+	return 1;
+}
+
+static size_t answered_remote(fzn_node_admin_t *admin, const fzn_opened_t *req, uint8_t *reply, size_t reply_cap)
+{
+	const fzn_udp_addr_t *const from = admin->state ? admin->state->asking_from : NULL;
+	uint8_t owner[FZN_PUBKEY_LEN];
+	const uint64_t now = mono_ms();
+	size_t n;
+	int shows;
+
+	asker_room.burst = 1024u * (uint64_t)ASKER_ROOM_KB;
+	asker_room.a_second = FZN_TUNE("ASKER_ROOM_A_SECOND", 65536u, 1u << 30);
+	shows = asker_shows(req, from, now);
+	if (!shows && fzn_asker_room_any(&asker_room, now) && asker_counted(req->sender, from, now, owner)
+	    && !fzn_asker_room_has(&asker_room, owner, now)) {
+		say(FZN_ENTRY_DEBUG, "node/peer",
+		    "host %02x%02x%02x%02x of a group's member who is no contact has been answered as much as such a one is for now: asked to ask again",
+		    req->sender[0], req->sender[1], req->sender[2], req->sender[3]);
+		return fzn_status_write(reply, reply_cap, FZN_STATUS_BUSY, "asked for too much at once");
+	}
+	asker_now = req->sender;
+	n = fzn_node_admin_remote(admin, FZN_NODE_REMOTE_GRANTED, req, reply, reply_cap);
+	asker_now = NULL;
+	if (n > ASKER_ROOM_COUNTED && asker_counted(req->sender, from, now, owner))
+		(void)fzn_asker_room_took(&asker_room, owner, n, now);
+	return n;
+}
+
 /* ONE REQUEST ANSWERED, or let go or turned away for what the host can bear. */
 static size_t served_remote(void *ctx, fzn_node_remote_result_t result, const fzn_opened_t *req,
                             fzn_meter_family_t family, uint8_t *reply, size_t reply_cap)
@@ -3163,6 +3255,8 @@ static size_t served_remote(void *ctx, fzn_node_remote_result_t result, const fz
 	 * of the suspension yet, or one that runs here alone, stops here. */
 	else if (req && result == FZN_NODE_REMOTE_GRANTED && (n = suspended_refused(req, reply, reply_cap)) > 0)
 		;
+	else if (req && ctx && result == FZN_NODE_REMOTE_GRANTED)
+		n = answered_remote((fzn_node_admin_t *)ctx, req, reply, reply_cap);
 	else
 		n = fzn_node_admin_remote(ctx, result, req, reply, reply_cap);
 	return n;
@@ -73039,53 +73133,6 @@ static size_t asked_remote(void *ctx, const uint8_t *sender, const uint8_t *requ
 	return fzn_status_write(reply, reply_cap, FZN_STATUS_OK, NULL);
 }
 
-/* WHAT A GROUP'S MEMBER WHO IS NOBODY'S CONTACT HERE IS ANSWERED, a megabyte at once and 64 KB a
- * second after, sec 2283 (`node/asker_room.h`): theirs is the only asking of somebody this user
- * never chose whose answer may be much longer than it, and where it goes is their word. */
-#define ASKER_ROOM_COUNTED 1024u
-#define ASKER_ROOM_KB FZN_TUNE("ASKER_ROOM_KB", 1024u, 1u << 20)
-static fzn_asker_room_t asker_room;
-
-/* A REPLY SENT ONCE ALREADY, asked for again within the seconds it is kept: counted as the first was,
- * or the same asking over and over would draw it without end. */
-static int answered_again(void *ctx, const uint8_t *sender, size_t len)
-{
-	uint8_t owner[FZN_PUBKEY_LEN];
-	const uint64_t now = mono_ms();
-	int own;
-
-	(void)ctx;
-	if (len <= ASKER_ROOM_COUNTED || group_owner_of(sender, owner, &own) || !member_host_owner(sender, owner))
-		return 1;
-	if (!fzn_asker_room_has(&asker_room, owner, now))
-		return 0;
-	(void)fzn_asker_room_took(&asker_room, owner, len, now);
-	return 1;
-}
-
-static size_t answered_remote(void *ctx, const uint8_t *sender, const uint8_t *request, size_t request_len, uint8_t *reply,
-                              size_t reply_cap)
-{
-	uint8_t owner[FZN_PUBKEY_LEN];
-	const uint64_t now = mono_ms();
-	size_t n;
-	int own;
-
-	asker_room.burst = 1024u * (uint64_t)ASKER_ROOM_KB;
-	asker_room.a_second = FZN_TUNE("ASKER_ROOM_A_SECOND", 65536u, 1u << 30);
-	if (fzn_asker_room_any(&asker_room, now) && !group_owner_of(sender, owner, &own) && member_host_owner(sender, owner)
-	    && !fzn_asker_room_has(&asker_room, owner, now)) {
-		say(FZN_ENTRY_DEBUG, "node/peer",
-		    "host %02x%02x%02x%02x of a group's member who is no contact has been answered as much as such a one is for now: asked to ask again",
-		    sender[0], sender[1], sender[2], sender[3]);
-		return fzn_status_write(reply, reply_cap, FZN_STATUS_BUSY, "asked for too much at once");
-	}
-	n = asked_remote(ctx, sender, request, request_len, reply, reply_cap);
-	if (n > ASKER_ROOM_COUNTED && !group_owner_of(sender, owner, &own) && member_host_owner(sender, owner))
-		(void)fzn_asker_room_took(&asker_room, owner, n, now);
-	return n;
-}
-
 /* AN INTRODUCTION, sec 623, fuzzypickles' rendezvous among an estate's
  * own hosts. INTRODUCE, from a member, names a host
  * that said hello here: answered `ok HOST PORT`, where it said hello from,
@@ -78602,9 +78649,18 @@ static size_t files_shared(void *ctx, const uint8_t *sender, const uint8_t *requ
 	uint64_t first = 0, count = 0, now;
 	uint32_t transfer = 0;
 	fzn_msg_type_t type;
-	size_t n = fzn_node_files_answer_shared((fzn_node_files_t *)ctx, sender, request,
-	                                        request_len, reply, reply_cap);
+	fzn_node_files_t *const f = ctx;
+	const fzn_node_state_t *const st = running_admin ? running_admin->state : NULL;
+	uint8_t shown[FZN_ASKER_COOKIE_LEN];
+	size_t n;
 
+	/* WITH A COOKIE, sec 2316, which the asking for the file itself gives back. */
+	if (asker_now && st && st->asking_from) {
+		fzn_asker_cookie(&asker_proofs, asker_now, st->asking_from->storage, st->asking_from->len, mono_ms(), shown);
+		f->cookie = shown;
+	}
+	n = fzn_node_files_answer_shared(f, sender, request, request_len, reply, reply_cap);
+	f->cookie = NULL;
 	if (n || !sender || fzn_msg_peek(request, request_len, &type) != FZN_MSG_OK)
 		return n;
 	if (!(type == FZN_MSG_HAVE_QUERY
@@ -84115,7 +84171,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					    (unsigned)FZN_NODE_RELAY_SESSIONS_MAX / 2u);
 				}
 			}
-			admin.relay_remote = answered_remote;
+			admin.relay_remote = asked_remote;
 			relay_tables.on_saw = hello_noted;
 			state.relay = &relay_tables;
 			state.on_heard = frame_heard;
@@ -84599,6 +84655,9 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 		/* AND WHAT IS SAID FIRST WAITS FOR ITS KEYS, sec 2245. */
 		round_asks.hold = fresh_hold;
 		opening_hash = &hash_ops;
+		/* WITHOUT ITS KEY nobody proves anything, and everybody is counted. */
+		if (rng_ops.fill(rng_ops.ctx, asker_proofs.key, sizeof(asker_proofs.key)))
+			asker_proofs.hash = &hash_ops;
 		state.asks = &round_asks;
 		/* AND A REQUEST ASKED IN TURN ANSWERS PEERS WHILE IT WAITS, sec
 		 * 720: the node whole by now, as the loop is about to serve it. */
