@@ -6,6 +6,7 @@
  * told where; a text sent to a group; a refusal said, the words kept.
  */
 #include "../share_view.h"
+#include "../staged_bar.h"
 #include "find_keys.h"
 #include "shot.h"
 #include "../staged_file.h"
@@ -16,12 +17,17 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QImage>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMouseEvent>
 #include <QScrollBar>
+#include <QTemporaryDir>
 #include <QTemporaryFile>
+#include <QToolButton>
+
+#include <functional>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -50,6 +56,9 @@ static int checks, failures;
 
 static char last_put[512], last_add[1024];
 static int refuse_send;
+/* EVERY LINE SENT, in order, and who is not reached (sec 2320). */
+static QStringList adds;
+static QByteArray refuse_to;
 
 /* THE NODE'S QUEUE (sec 1709): on, an add held running, and whether its
  * put was cancelled. */
@@ -118,7 +127,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	}
 	if (!strncmp(line, "add ", 4)) {
 		snprintf(last_add, sizeof last_add, "%s", line);
-		if (refuse_send)
+		adds << QString::fromUtf8(line);
+		if (refuse_send || (!refuse_to.isEmpty() && strstr(line, refuse_to.constData())))
 			return (size_t)snprintf(reply, cap, "denied bob is not reachable\n");
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
@@ -284,10 +294,13 @@ int main(int argc, char **argv)
 		      "two files and words together were not said as such");
 		int puts = 0;
 		last_put[0] = last_add[0] = '\0';
+		adds.clear();
 		v.choose(0);
 		const bool sent = settled(v, v.send());
 		puts = strstr(last_put, QFile::encodeName(b.fileName()).constData()) ? 1 : 0;
-		CHECK(sent && puts && strstr(last_add, "look%20at%20these") && v.shared().isEmpty()
+		/* THE WORDS WITH THE FIRST, sec 2320, in one line with it. */
+		CHECK(sent && puts && adds.size() == 2 && adds[0].contains(" words look%20at%20these") && !adds[1].contains("look")
+		              && v.shared().isEmpty()
 		              && v.status().contains(QFileInfo(a.fileName()).fileName())
 		              && v.status().contains(QFileInfo(b.fileName()).fileName()),
 		      "two files and their words were not each sent and said");
@@ -440,6 +453,158 @@ int main(int argc, char **argv)
 	CHECK(v.set_file("media/test/fixture/photo.jpg") && settled(v, v.send()) && !strncmp(last_put, "put file ", 9)
 	              && !strstr(last_put, "photo.jpg") && strstr(last_add, "photo.jpg"),
 	      "a photograph shared in was sent itself, its place in it");
+
+	/* PREPARED IN ITS CONVERSATION, sec 2320: one ticked is given to the host and nothing goes
+	 * from here; several are sent to at once, the words with the first file of each. */
+	{
+		fzn_share_view w(node, nullptr);
+		QTemporaryDir dir;
+		const QString beach = dir.filePath("beach.jpg"), plan = dir.filePath("plan.txt"), lake = dir.filePath("lake.png");
+		QStringList given;
+		QString words, went;
+		bool opens = true;
+		{
+			QImage img(300, 200, QImage::Format_RGB32);
+			QFile text(plan);
+			img.fill(QColor(90, 140, 200));
+			CHECK(img.save(beach) && img.save(lake) && text.open(QIODevice::WriteOnly) && text.write("at ten") == 6, "fixture: three files");
+		}
+		const auto shots = [&w](const char *name) {
+			const QString to = qEnvironmentVariable("FZN_SHOT_DIR");
+
+			for (const QSize &size : { QSize(320, 560), QSize(360, 640), QSize(640, 360), QSize(800, 600) }) {
+				if (to.isEmpty())
+					return;
+				w.resize(size);
+				QCoreApplication::processEvents();
+				(void)w.grab().save(QStringLiteral("%1/%2-%3.png").arg(to, QLatin1String(name)).arg(size.width()));
+			}
+		};
+		const auto seen = [](const std::function<bool()> &so) {
+			QElapsedTimer t;
+			for (t.start(); !so() && t.elapsed() < 30000;)
+				QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+			return so();
+		};
+
+		w.on_sent([&went](const QString &to) { went = to; });
+		w.on_prepare([&](const QString &to, const QStringList &files, const QString &said) {
+			given = QStringList(to) + files;
+			words = said;
+			return opens;
+		});
+		w.resize(360, 640);
+		w.show();
+		QListWidget *const list = w.findChild<QListWidget *>();
+		CHECK(w.refresh() && w.set_files({ beach, plan }) && w.set_text("from the walk") && w.send_words() == "Next" && !w.send(),
+		      "a share with nobody chosen could be sent");
+		w.choose(0);
+		adds.clear();
+		CHECK(w.send_words() == "Next" && w.chosen() == "bob", "one chosen is sent to without being looked at");
+		opens = false;
+		CHECK(!w.send() && w.status() == "The conversation with bob could not be opened. Nothing was sent." && w.shared().contains("2 files"),
+		      "a conversation that did not open took what was shared with it");
+		opens = true;
+		CHECK(w.send() && given == QStringList({ "bob", beach, plan }) && words == "from the walk" && adds.isEmpty() && w.all_chosen().isEmpty()
+		              && went.isEmpty() && w.status().isEmpty() && w.shared().isEmpty() && !w.send(),
+		      "what was shared was not given to its conversation, or was sent as well");
+
+		/* SEVERAL, ticked by a press, by Space, and from the finder. */
+		CHECK(w.set_files({ beach, plan, lake }), "fixture: shared again");
+		QCoreApplication::processEvents();
+		/* NOT BY EVENTS MADE HERE, which hold no button down and are taken for a screen reader's. */
+		const auto press = [list](int row) { Q_EMIT list->itemClicked(list->item(row)); };
+		const auto by_reader = [list](int row) {
+			list->selectionModel()->setCurrentIndex(list->model()->index(row, 0), QItemSelectionModel::NoUpdate);
+			list->selectionModel()->select(list->model()->index(row, 0), QItemSelectionModel::ClearAndSelect);
+			QCoreApplication::processEvents();
+		};
+		by_reader(2);
+		CHECK(w.all_chosen() == QStringList({ "@family" }), "a screen reader's double tap chose nobody");
+		by_reader(2);
+		CHECK(w.all_chosen().isEmpty(), "a screen reader cannot take one back");
+		/* READ AGAIN with a row selected, as the arrows leave it. */
+		many_contacts(3, nullptr, -1);
+		(void)w.refresh();
+		list->setCurrentRow(1);
+		QCoreApplication::processEvents();
+		many_contacts(3, "aaron", -1);
+		(void)w.refresh();
+		CHECK(w.listed().value(2) == "p01" && list->currentRow() == 2, "contacts read again lost the keyboard's place");
+		QCoreApplication::processEvents();
+		many[0] = '\0';
+		(void)w.refresh();
+		QCoreApplication::processEvents();
+		CHECK(w.all_chosen().isEmpty(), "contacts read again chose somebody nobody chose");
+		press(0);
+		list->setCurrentRow(1);
+		CHECK(w.all_chosen() == QStringList({ "bob" }), "going past a row chose it");
+		fzn_test_press(list, Qt::Key_Space);
+		w.set_filter("fam");
+		fzn_test_press(fzn_test_finder(&w, QStringLiteral("Find a person or a group")), Qt::Key_Return);
+		w.set_filter("");
+		CHECK(w.all_chosen() == QStringList({ "bob", "dan", "@family" }) && w.send_words() == "Send to 3" && list->item(2)->checkState() == Qt::Checked
+		              && list->item(2)->data(Qt::AccessibleTextRole).toString() == "family (group), chosen" && adds.isEmpty(),
+		      "three were not ticked, or are not said to be");
+		press(1);
+		CHECK(w.all_chosen() == QStringList({ "bob", "@family" }) && w.send_words() == "Send to 2", "one pressed again is still sent to");
+		/* ONE TAKEN OUT, here as in the conversation. */
+		CHECK(seen([&]() { return !w.row()->picture(beach).isNull() && !w.row()->picture(lake).isNull(); }) && !w.row()->edit_button(beach) && w.row()->take_button(lake),
+		      "what was shared is not shown");
+		CHECK(w.set_text("us at the lake"), "fixture: words");
+		shots("share_several");
+		w.row()->take_button(lake)->click();
+		CHECK(w.shared().contains("2 files"), "one of several shared could not be taken out");
+
+		/* NOT REACHED: kept for the one it did not reach, and nobody has it twice. */
+		refuse_to = "family";
+		adds.clear();
+		CHECK(settled(w, w.send()) && adds.size() == 4 && adds[0].contains("message bob out") && adds[0].contains("beach.jpg words us%20at%20the%20lake")
+		              && adds[1].contains("family") && adds[2].contains("bob") && adds[2].contains("plan.txt") && !adds[2].contains("words"),
+		      "two files were not sent to each of two, the words with the first");
+		CHECK(w.status() == "Sent to bob. Not sent to family (group): bob is not reachable" && w.all_chosen() == QStringList({ "@family" })
+		              && w.shared().contains("2 files") && went.isEmpty() && w.send_words() == "Next",
+		      "what one of two was not reached by was not said, or let go of");
+		refuse_to.clear();
+		adds.clear();
+		press(0);
+		CHECK(settled(w, w.send()) && adds.size() == 2 && adds[0].contains("family") && adds[0].contains("beach.jpg words us%20at") && adds[1].contains("family")
+		              && went == "@family" && w.shared().isEmpty() && w.all_chosen().isEmpty() && w.status().startsWith("Sent beach.jpg, plan.txt to "),
+		      "sent again for one it did not reach, a file went twice to who had it");
+
+		/* WORDS PAST A FILE'S LINE go after it, and a name too long is shortened as elsewhere. */
+		const QString named = dir.filePath(QString(70, 'n') + ".txt");
+		CHECK(QFile::copy(plan, named) && w.set_files({ named }) && w.set_text(QString("long words ").repeated(30)), "fixture: long ones");
+		press(0);
+		press(1);
+		adds.clear();
+		CHECK(settled(w, w.send()) && adds.size() == 4 && adds[0].contains("nnn.txt") && !adds[0].contains("words") && adds[2].contains("long%20words"),
+		      "words too long to go with a file did not go after it, or a long name was refused");
+
+		/* A FINGER'S SIZES. */
+		{
+			fzn_test_touch finger;
+			fzn_share_view t(node, nullptr);
+			t.on_prepare([](const QString &, const QStringList &, const QString &) { return true; });
+			t.resize(320, 560);
+			t.show();
+			CHECK(t.refresh() && t.set_files({ beach, plan }) && t.set_text("for you"), "fixture: shared on a phone");
+			t.choose(0);
+			t.choose(1);
+			CHECK(seen([&]() { return !t.row()->picture(beach).isNull(); }), "fixture: shown");
+			QCoreApplication::processEvents();
+			if (const QString to = qEnvironmentVariable("FZN_SHOT_DIR"); !to.isEmpty())
+				for (const QSize &size : { QSize(320, 560), QSize(640, 360) }) {
+					t.resize(size);
+					QCoreApplication::processEvents();
+					(void)t.grab().save(QStringLiteral("%1/share_touch-%2.png").arg(to).arg(size.width()));
+				}
+			QListWidget *const rows = t.findChild<QListWidget *>();
+			CHECK(rows->visualItemRect(rows->item(0)).height() >= 48 && t.row()->take_button(plan)->width() >= 48 && t.row()->take_button(plan)->height() >= 48
+			              && t.minimumSizeHint().width() <= 320,
+			      "a finger has no room on what was shared");
+		}
+	}
 	CHECK(0, "deliberate");
 	failures--;
 	fzn_test_shot(&v, "share_view");

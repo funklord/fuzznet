@@ -13,8 +13,15 @@
 #include "notice_line.h"
 #include "rpc_ask.h"
 #include "size_words.h"
+#include "staged_bar.h"
 #include "staged_file.h"
 
+extern "C" {
+#include "../messages/attachment.h"
+}
+
+#include <qtkit/qtkit_announce.h>
+#include <qtkit/qtkit_style.h>
 /* A FINDER'S KEYS INTO ITS LIST, sec 1975. */
 #include <qtkit/qtkit_list.h>
 
@@ -24,6 +31,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QLocale>
 #include <QPushButton>
 #include <QVBoxLayout>
 
@@ -33,6 +41,13 @@
 
 static QString failed_words(const fzn_gui_rpc *r) { return QString::fromUtf8(fzn_gui_rpc_silent(r)); }
 
+static void show_tick(QListWidgetItem *item, bool on)
+{
+	item->setFlags(item->flags() & ~Qt::ItemIsUserCheckable);
+	item->setCheckState(on ? Qt::Checked : Qt::Unchecked);
+	item->setData(Qt::AccessibleTextRole, on ? fzn_share_view::tr("%1, chosen").arg(item->text()) : item->text());
+}
+
 fzn_share_view::fzn_share_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *parent)
     : QWidget(parent), m_rpc(new fzn_gui_rpc)
 {
@@ -40,6 +55,18 @@ fzn_share_view::fzn_share_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_work = new fzn_long_work(this);
 	m_what = fzn_plain_label(this);
 	m_what->setWordWrap(true);
+	/* WHAT GOES, SHOWN SMALL, sec 2320: one of several taken out again before it does. */
+	m_row = new fzn_staged_bar(this);
+	m_row->row_alone();
+	m_row->on_take_out([this](const QString &path) {
+		if (m_busy)
+			return;
+		m_files.removeAll(path);
+		say_shared();
+	});
+	m_to = fzn_plain_label(this);
+	m_to->setWordWrap(true);
+	m_to->hide();
 	m_text = new QLineEdit(this);
 	m_text->setAccessibleName(tr("The words to send"));
 	m_filter = new QLineEdit(this);
@@ -55,9 +82,11 @@ fzn_share_view::fzn_share_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 
 	auto *col = new QVBoxLayout(this);
 	col->addWidget(m_what);
+	col->addWidget(m_row);
 	col->addWidget(m_text);
 	col->addWidget(m_filter);
 	col->addWidget(m_list, 1);
+	col->addWidget(m_to);
 	col->addWidget(m_notice);
 	{
 		auto *acts = new QHBoxLayout;
@@ -67,17 +96,30 @@ fzn_share_view::fzn_share_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 		col->addLayout(acts);
 	}
 	connect(m_filter, &QLineEdit::textChanged, [this](const QString &w) { set_filter(w); });
-	connect(m_list, &QListWidget::currentRowChanged, [this](int r) { choose(r); });
+	connect(m_list, &QListWidget::currentRowChanged, [this]() { may_send(); });
 	/* A SCREEN READER CHOOSES TOO, sec 1423: its double tap only selects. */
-	qtkit_choose_by_screen_reader(m_list, nullptr);
-	connect(m_list, &QListWidget::itemActivated, [this](QListWidgetItem *) { (void)send(); });
+	qtkit_choose_by_screen_reader(m_list, [this](const QModelIndex &at) {
+		/* CHOSEN AGAIN by the same double tap: a row left selected would not say so. */
+		if (m_prepare) {
+			tick(m_list->item(at.row()));
+			m_list->clearSelection();
+		}
+	});
+	connect(m_list, &QListWidget::itemActivated, [this](QListWidgetItem *) {
+		if (!m_prepare)
+			(void)send();
+	});
 	qtkit_find_by_keys(m_filter, m_list, [this](const QModelIndex &at) {
+		if (m_prepare) {
+			tick(m_list->item(at.row()));
+			return;
+		}
 		m_list->setCurrentRow(at.row());
 		(void)send();
 	});
 	connect(m_send, &QPushButton::clicked, [this]() { (void)send(); });
 	connect(m_decline, &QPushButton::clicked, [this]() { decline(); });
-	connect(m_text, &QLineEdit::textChanged, [this]() { choose(m_list->currentRow()); });
+	connect(m_text, &QLineEdit::textChanged, [this]() { may_send(); });
 	m_text->hide();
 	m_send->setEnabled(false);
 	m_decline->setEnabled(false);
@@ -93,14 +135,15 @@ bool fzn_share_view::set_files(const QStringList &paths)
 	QStringList refused;
 
 	m_files.clear();
+	/* SHARED ANEW, it goes to whoever it is sent to, had they it before or not. */
+	if (!m_busy)
+		m_gone.clear();
 	for (const QString &path : paths) {
-		/* A PHONE'S PICKED FILE (sec 1566), a content:// URI: no QFileInfo
-		 * file, but one this app can open, and staged for the node at send. */
-		QFile probe(path);
-		const bool readable = fzn_picked_uri(path) ? fzn_open_picked(probe, QIODevice::ReadOnly) : QFileInfo(path).isFile();
 		if (path.isEmpty())
 			continue;
-		if (readable)
+		/* A PHONE'S PICKED FILE (sec 1566), a content:// URI: no QFileInfo
+		 * file, but one this app can open, and staged for the node at send. */
+		if (fzn_picked_readable(path))
 			m_files << path;
 		else
 			refused << path;
@@ -146,7 +189,9 @@ void fzn_share_view::say_shared()
 		                        .arg(m_files.size())
 		                        .arg(fzn_size_words(bytes)));
 	m_decline->setEnabled(holding());
-	choose(m_list->currentRow());
+	m_row->say(m_files);
+	fit_low();
+	may_send();
 }
 
 /* NOTHING HELD after: Send off, so a second press or activation sends
@@ -156,6 +201,11 @@ void fzn_share_view::let_go()
 	m_files.clear();
 	m_text->clear();
 	m_text->hide();
+	m_gone.clear();
+	m_ticked.clear();
+	if (m_prepare)
+		for (int i = 0; i < m_list->count(); i++)
+			show_tick(m_list->item(i), false);
 	say_shared();
 }
 
@@ -230,11 +280,17 @@ void fzn_share_view::fill()
 			m_refill->ask();
 			return;
 		}
+		/* NOT SELECTED AGAIN by the refill, which would be taken for a screen reader's double
+		 * tap, and somebody ticked whom nobody chose. */
+		if (m_prepare)
+			m_list->clearSelection();
 		qtkit_keep_place place(m_list, 0, Qt::UserRole);
 		m_list->clear();
 		for (const QString &to : rows) {
 			auto *item = new QListWidgetItem(fzn_conversation_name(to), m_list);
 			item->setData(Qt::UserRole, to);
+			if (m_prepare)
+				show_tick(item, m_ticked.contains(to));
 		}
 		place.restore();
 	}
@@ -243,7 +299,17 @@ void fzn_share_view::fill()
 	qtkit_say_when_empty(m_list, !m_read         ? QString()
 	                             : m_all.isEmpty() ? tr("No contacts or groups yet.")
 	                                               : tr("No contact or group has that in its name."));
-	choose(m_list->currentRow());
+	may_send();
+}
+
+/* A PHONE HELD SIDEWAYS has no room for the files over whom they go to: how many they are is said,
+ * and to one person they are seen where they go. */
+void fzn_share_view::fit_low() { m_row->setVisible(!m_files.isEmpty() && !(qtkit_finger() && width() > height())); }
+
+void fzn_share_view::resizeEvent(QResizeEvent *event)
+{
+	QWidget::resizeEvent(event);
+	fit_low();
 }
 
 void fzn_share_view::set_filter(const QString &words)
@@ -258,12 +324,99 @@ void fzn_share_view::choose(int row)
 {
 	if (row >= 0 && m_list->currentRow() != row && row < m_list->count())
 		m_list->setCurrentRow(row);
-	m_send->setEnabled(!chosen().isEmpty() && holding());
+	if (m_prepare && row >= 0)
+		tick(m_list->item(row));
+	may_send();
 }
+
+/* TICKED OR NOT, by the row wherever it is pressed, and said to a screen reader, which is not
+ * told of a box that is not pressed itself. */
+void fzn_share_view::tick(QListWidgetItem *item)
+{
+	if (!item || m_busy)
+		return;
+	const QString to = item->data(Qt::UserRole).toString();
+
+	if (!m_ticked.removeOne(to))
+		m_ticked << to;
+	show_tick(item, m_ticked.contains(to));
+	qtkit_announce(m_list, m_ticked.contains(to) ? tr("%1, chosen").arg(item->text()) : tr("%1, no longer chosen").arg(item->text()));
+	may_send();
+}
+
+void fzn_share_view::on_prepare(std::function<bool(const QString &, const QStringList &, const QString &)> prepare)
+{
+	const bool first = !m_prepare;
+
+	m_prepare = std::move(prepare);
+	if (!m_prepare || !first)
+		return;
+	/* THE WORDS UNDER THE LIST: they come with a second one ticked, and over it they would move
+	 * the next row from under the finger. */
+	auto *col = (QVBoxLayout *)layout();
+	col->removeWidget(m_text);
+	col->insertWidget(col->indexOf(m_to) + 1, m_text);
+	connect(m_list, &QListWidget::itemClicked, [this](QListWidgetItem *item) {
+		tick(item);
+		m_list->clearSelection();
+	});
+	qtkit_open_by_keys(m_list, [this](const QModelIndex &at) { tick(m_list->item(at.row())); });
+	m_list->setWordWrap(true);
+	m_list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	for (int i = 0; i < m_list->count(); i++)
+		show_tick(m_list->item(i), false);
+	say_shared();
+}
+
+/* WHAT THE BUTTON DOES NOW, and whether; and to whom, by name, for one ticked and then looked
+ * past is still among them. */
+void fzn_share_view::may_send()
+{
+	const QStringList to = all_chosen();
+	const bool several = to.size() > 1;
+
+	m_send->setEnabled(!to.isEmpty() && holding() && (!m_prepare || !m_busy));
+	if (!m_prepare)
+		return;
+	QStringList names;
+	for (const QString &t : to)
+		names << fzn_conversation_name(t);
+	m_send->setText(several ? tr("Send to %n", nullptr, (int)to.size()) : tr("Next"));
+	m_send->setAccessibleName(several     ? tr("Send to %1").arg(QLocale().createSeparatedList(names))
+	                          : to.size() ? tr("Look at it in the conversation with %1 before it is sent").arg(names[0])
+	                                      : QString());
+	m_to->setText(names.isEmpty() ? QString() : tr("To %1.").arg(QLocale().createSeparatedList(names)));
+	m_to->setVisible(!names.isEmpty());
+	/* WHAT GOES WITH IT is written in the conversation where it is one. */
+	m_text->setPlaceholderText(m_files.isEmpty() ? QString() : tr("Write something to go with it"));
+	m_text->setVisible(holding() && (several || !m_text->text().isEmpty()));
+}
+
+/* A FILE TO ONE CONVERSATION, or the words: what is kept of it having gone. */
+static QString gone_file(const QString &to, const QString &path) { return to + QLatin1Char('\n') + path; }
+static QString gone_words(const QString &to, const QString &words) { return to + QLatin1String("\n\n") + words; }
+
+/* WHAT GOES, AS IT STOOD WHEN SEND WAS PRESSED, and what came of it at each conversation. */
+struct fzn_share_view::sending {
+	struct place {
+		QString to;
+		QByteArray name;
+		bool group = false;
+		bool had = false;      /* a file went there, now or before */
+		bool words_in = false; /* the words went with it */
+		QStringList went;      /* names, of those sent now */
+	};
+	QVector<place> places;
+	QStringList files, failed;
+	QSet<QString> missed; /* conversations something did not reach */
+	QString words, why;
+	int file = 0, place_at = 0;
+	std::unique_ptr<fzn_file_add_steps> taking;
+};
 
 bool fzn_share_view::send()
 {
-	const QString to = chosen();
+	const QStringList to = all_chosen();
 
 	if (to.isEmpty() || !holding())
 		return false;
@@ -271,115 +424,225 @@ bool fzn_share_view::send()
 		m_notice->say(tr("Other work runs here; wait for it, or stop it."));
 		return false;
 	}
+	if (m_prepare && to.size() == 1) {
+		const QStringList files = m_files;
+		const QString words = m_text->text();
+
+		if (!m_prepare(to[0], files, words)) {
+			m_notice->say(tr("The conversation with %1 could not be opened. Nothing was sent.").arg(fzn_conversation_name(to[0])));
+			return false;
+		}
+		let_go();
+		m_notice->clear();
+		return true;
+	}
 	/* EACH FILE STORED HERE, PRIVATE, and sent as a line, which grants it
 	 * to the conversation -- the conversation's own Send a file -- taken a
 	 * step at a time while the person goes on (sec 1710); then the words. */
-	struct sending {
-		QString to;
-		QByteArray name;
-		bool group = false;
-		QStringList files, went, failed;
-		QString words; /* as they stood when Send was pressed */
-		QString why;
-		int at = 0;
-		std::unique_ptr<fzn_file_add_steps> taking;
-	};
 	auto st = std::make_shared<sending>();
-	st->to = to;
-	st->group = to.startsWith(QLatin1Char('@'));
-	st->name = (st->group ? to.mid(1) : to).toUtf8();
+	for (const QString &t : to) {
+		sending::place p;
+
+		p.to = t;
+		p.group = t.startsWith(QLatin1Char('@'));
+		p.name = (p.group ? t.mid(1) : t).toUtf8();
+		st->places << p;
+	}
 	st->files = m_files;
 	st->words = m_text->text();
+	m_busy = true;
 	m_send->setEnabled(false);
-	m_work->start(
-	        [this, st]() {
-		        if (st->at < st->files.size()) {
-			        if (!st->taking)
-				        st->taking.reset(new fzn_file_add_steps(&m_rpc->c, st->files[st->at], "share", true));
-			        const int next = st->taking->step();
-			        if (next != FZN_WORK_DONE) {
-				        if (!st->taking->said().isEmpty())
-					        m_notice->offer(st->taking->said(), tr("Stop sending"), [this]() { m_work->cancel(); });
-				        return next;
-			        }
-			        const QByteArray base = st->taking->name().toUtf8();
-			        if (!st->taking->ok()
-			            || fzn_rpc_message_attach(&m_rpc->c, st->name.constData(), (size_t)st->name.size(),
-			                                      st->group ? 1 : 0, st->taking->added().root, base.constData(),
-			                                      (size_t)base.size())
-			                       != FZN_RPC_OK) {
-				        st->failed << st->files[st->at];
-				        st->why = st->taking->ok() ? failed_words(m_rpc) : st->taking->why();
-			        } else {
-				        st->went << QString::fromUtf8(base);
-			        }
-			        st->taking.reset();
-			        st->at++;
-			        return (int)FZN_WORK_MORE;
-		        }
-		        sent(st->to, st->name, st->group, st->files, st->words, st->went, st->failed, st->why);
-		        return (int)FZN_WORK_DONE;
-	        },
-	        [this, st]() {
-		        if (st->taking)
-			        st->taking->cancel();
-		        st->taking.reset();
-		        m_send->setEnabled(!chosen().isEmpty() && holding());
-		        m_notice->say(st->went.isEmpty() ? tr("Stopped sending; nothing went.")
-		                                         : tr("Stopped sending; %1 went.").arg(st->went.join(QStringLiteral(", "))));
-	        });
+	m_list->setEnabled(!m_prepare);
+	m_work->start([this, st]() { return send_step(st.get()); },
+	              [this, st]() {
+		              if (st->taking)
+			              st->taking->cancel();
+		              st->taking.reset();
+		              m_busy = false;
+		              m_list->setEnabled(true);
+		              QStringList went, where;
+		              for (const sending::place &p : std::as_const(st->places)) {
+			              if (!p.went.isEmpty())
+				              where << fzn_conversation_name(p.to);
+			              went += p.went;
+		              }
+		              went.removeDuplicates();
+		              may_send();
+		              m_notice->say(went.isEmpty()             ? tr("Stopped sending; nothing went.")
+		                            : st->places.size() > 1 ? tr("Stopped sending; %1 had something already.").arg(QLocale().createSeparatedList(where))
+		                                                    : tr("Stopped sending; %1 went.").arg(went.join(QStringLiteral(", "))));
+	              });
 	return true;
 }
 
-/* THE FILES GONE, THE WORDS AFTER THEM, and what it came to said. */
-void fzn_share_view::sent(const QString &to, const QByteArray &name, bool group, const QStringList &files,
-                          const QString &words, const QStringList &went, const QStringList &failed, QString why)
+/* ONE FILE TAKEN IN ONCE, whoever it goes to, and then one line to one conversation a step, so
+ * that the window is never held. The words go with the first file that does (sec 2290). */
+int fzn_share_view::send_step(sending *st)
+{
+	if (st->file >= st->files.size()) {
+		sent(*st);
+		return FZN_WORK_DONE;
+	}
+	const QString path = st->files[st->file];
+	if (!st->taking) {
+		bool wanted = false;
+
+		for (sending::place &p : st->places) {
+			const bool has = m_gone.contains(gone_file(p.to, path));
+
+			p.had = p.had || has;
+			wanted = wanted || !has;
+		}
+		if (!wanted) {
+			st->file++;
+			return FZN_WORK_MORE;
+		}
+		st->taking.reset(new fzn_file_add_steps(&m_rpc->c, path, "share", true));
+		st->place_at = 0;
+		return FZN_WORK_MORE;
+	}
+	if (!st->place_at && !st->taking->ok()) {
+		const int next = st->taking->step();
+
+		if (next != FZN_WORK_DONE) {
+			if (!st->taking->said().isEmpty())
+				m_notice->offer(st->taking->said(), tr("Stop sending"), [this]() { m_work->cancel(); });
+			return next;
+		}
+		if (!st->taking->ok()) {
+			st->failed << path;
+			st->why = st->taking->why();
+			for (const sending::place &p : std::as_const(st->places))
+				st->missed.insert(p.to);
+			st->taking.reset();
+			st->file++;
+		}
+		return FZN_WORK_MORE;
+	}
+	sending::place &p = st->places[st->place_at];
+	if (!m_gone.contains(gone_file(p.to, path))) {
+		const QByteArray base = fzn_attachment_name(st->taking->name(), (int)FZN_ATTACHMENT_NAME_MAX).toUtf8();
+		const QByteArray words = st->words.trimmed().toUtf8();
+		/* TOO LONG FOR A FILE'S LINE, they go after it, in as many as they take. */
+		const bool with = !p.words_in && !words.isEmpty() && words.size() <= (int)FZN_ATTACHMENT_WORDS_MAX
+		                  && !m_gone.contains(gone_words(p.to, st->words));
+
+		if (fzn_rpc_message_attach_words(&m_rpc->c, p.name.constData(), (size_t)p.name.size(), p.group ? 1 : 0,
+		                                 st->taking->added().root, base.constData(), (size_t)base.size(),
+		                                 with ? words.constData() : nullptr, with ? (size_t)words.size() : 0u, nullptr)
+		    != FZN_RPC_OK) {
+			if (!st->failed.contains(path))
+				st->failed << path;
+			st->missed.insert(p.to);
+			st->why = failed_words(m_rpc);
+		} else {
+			p.had = true;
+			p.went << QString::fromUtf8(base);
+			m_gone.insert(gone_file(p.to, path));
+			if (with) {
+				p.words_in = true;
+				m_gone.insert(gone_words(p.to, st->words));
+			}
+		}
+	}
+	if (++st->place_at == st->places.size()) {
+		st->taking.reset();
+		st->file++;
+	}
+	return FZN_WORK_MORE;
+}
+
+/* THE FILES GONE, THE WORDS THAT DID NOT GO WITH THEM AFTER, and what it came to said. */
+void fzn_share_view::sent(const sending &st)
 {
 	/* WHAT CAME SINCE THE PRESS IS NOT WHAT WENT, sec 2202: words changed while a
 	 * file was taken in, or something else shared here meanwhile, was let go
 	 * unsent with the rest. */
-	const bool words_since = m_text->text() != words, files_since = m_files != files;
-	/* THE WORDS AFTER THE FILES, as a browser's link follows its picture. */
+	const bool words_since = m_text->text() != st.words, files_since = m_files != st.files;
+	const QList<QByteArray> pieces = fzn_line_pieces(st.words.toUtf8());
+	QSet<QString> missed = st.missed;
+	QString why = st.why, rest = st.words;
+	QStringList went;
 	bool words_went = true;
-	/* A PAGE'S WORTH SHARED goes as several lines, sec 1775. */
-	const QList<QByteArray> pieces = fzn_line_pieces(words.toUtf8());
-	for (int i = 0; i < pieces.size() && words_went; i++) {
-		const QByteArray &text = pieces[i];
-		if (i)
-			QThread::msleep(2); /* in order, by the millisecond */
-		if ((group ? fzn_rpc_group_send(&m_rpc->c, name.constData(), (size_t)name.size(), text.constData(),
-		                                (size_t)text.size())
-		           : fzn_rpc_message_send(&m_rpc->c, name.constData(), (size_t)name.size(), text.constData(),
-		                                  (size_t)text.size()))
-		    != FZN_RPC_OK) {
+
+	for (const sending::place &p : st.places) {
+		went += p.went;
+		if (pieces.isEmpty() || m_gone.contains(gone_words(p.to, st.words)))
+			continue;
+		/* WORDS ABOUT A PICTURE THAT DID NOT GO wait for it. */
+		if (!st.files.isEmpty() && !p.had) {
 			words_went = false;
-			why = failed_words(m_rpc);
-			if (!words_since)
-				m_text->setText(QString::fromUtf8(QByteArrayList(pieces.mid(i)).join("\n")));
+			continue;
 		}
+		/* A PAGE'S WORTH SHARED goes as several lines, sec 1775. */
+		bool all = true;
+		for (int i = 0; i < pieces.size() && all; i++) {
+			const QByteArray &text = pieces[i];
+			if (i)
+				QThread::msleep(2); /* in order, by the millisecond */
+			if ((p.group ? fzn_rpc_group_send(&m_rpc->c, p.name.constData(), (size_t)p.name.size(), text.constData(),
+			                                  (size_t)text.size())
+			             : fzn_rpc_message_send(&m_rpc->c, p.name.constData(), (size_t)p.name.size(), text.constData(),
+			                                    (size_t)text.size()))
+			    != FZN_RPC_OK) {
+				all = words_went = false;
+				missed.insert(p.to);
+				why = failed_words(m_rpc);
+				/* TO ONE, only what did not go is left. */
+				if (st.places.size() == 1)
+					rest = QString::fromUtf8(QByteArrayList(pieces.mid(i)).join("\n"));
+			}
+		}
+		if (all)
+			m_gone.insert(gone_words(p.to, st.words));
 	}
-	m_send->setEnabled(!chosen().isEmpty() && holding());
-	if (!failed.isEmpty() || !words_went) {
-		/* WHAT DID NOT GO IS KEPT, to send again; what went is not. */
-		m_files = files_since ? failed + m_files : failed;
-		if (words_went && !words_since) {
-			m_text->clear();
-			m_text->hide();
+	went.removeDuplicates();
+	m_busy = false;
+	m_list->setEnabled(true);
+	QStringList reached, not_reached;
+	bool some = false;
+	for (const sending::place &p : st.places) {
+		(missed.contains(p.to) ? not_reached : reached) << fzn_conversation_name(p.to);
+		some = some || (missed.contains(p.to) && !p.went.isEmpty());
+	}
+	const QString to = QLocale().createSeparatedList(reached);
+	if (!missed.isEmpty()) {
+		/* WHAT DID NOT GO IS KEPT, and whom it did not reach, to send again; what went is
+		 * not. */
+		m_files = files_since ? st.failed + m_files : st.failed;
+		if (!words_since) {
+			m_text->setText(words_went ? QString() : rest);
+			if (words_went)
+				m_text->hide();
+		}
+		if (m_prepare) {
+			m_ticked.clear();
+			for (const sending::place &p : st.places)
+				if (missed.contains(p.to))
+					m_ticked << p.to;
+			for (int i = 0; i < m_list->count(); i++)
+				show_tick(m_list->item(i), m_ticked.contains(m_list->item(i)->data(Qt::UserRole).toString()));
 		}
 		say_shared();
+		if (st.places.size() > 1) {
+			const QString not_to = QLocale().createSeparatedList(not_reached);
+
+			const QString not_said = some ? tr("Not all of it went to %1: %2").arg(not_to, why) : tr("Not sent to %1: %2").arg(not_to, why);
+			m_notice->say(reached.isEmpty() ? not_said : tr("Sent to %1. %2").arg(to, not_said));
+			return;
+		}
 		QStringList kept;
-		for (const QString &file : failed)
+		for (const QString &file : st.failed)
 			kept << qtkit_picked_name(file);
 		if (!words_went)
 			kept << tr("the words");
 		m_notice->say(went.isEmpty() ? why
 		                             : tr("Sent %1 to %2; %3 did not go: %4")
-		                                       .arg(went.join(QStringLiteral(", ")), fzn_conversation_name(to),
-		                                            kept.join(QStringLiteral(", ")), why));
+		                                       .arg(went.join(QStringLiteral(", ")), not_reached[0], kept.join(QStringLiteral(", ")),
+		                                            why));
 		return;
 	}
-	const QString said = went.isEmpty() ? tr("Sent to %1.").arg(fzn_conversation_name(to))
-	                                    : tr("Sent %1 to %2.").arg(went.join(QStringLiteral(", ")), fzn_conversation_name(to));
+	const QString said = went.isEmpty() ? tr("Sent to %1.").arg(to) : tr("Sent %1 to %2.").arg(went.join(QStringLiteral(", ")), to);
 	if (!files_since)
 		m_files.clear();
 	if (!words_since)
@@ -393,7 +656,7 @@ void fzn_share_view::sent(const QString &to, const QByteArray &name, bool group,
 	let_go();
 	m_notice->say(said);
 	if (m_sent)
-		m_sent(to);
+		m_sent(st.places[0].to);
 }
 
 bool fzn_share_view::working() const { return m_work->running(); }
@@ -417,7 +680,16 @@ QStringList fzn_share_view::listed() const
 
 QString fzn_share_view::chosen() const
 {
+	if (m_prepare)
+		return m_ticked.value(0);
 	return m_list->currentItem() ? m_list->currentItem()->data(Qt::UserRole).toString() : QString();
 }
+
+QStringList fzn_share_view::all_chosen() const
+{
+	return m_prepare ? m_ticked : chosen().isEmpty() ? QStringList() : QStringList(chosen());
+}
+
+QString fzn_share_view::send_words() const { return m_send->text(); }
 
 QString fzn_share_view::status() const { return m_notice->text(); }

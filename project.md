@@ -115431,8 +115431,8 @@ message's record: each reader of a line's text, twelve of them, would need a sec
 the file and never say that words are missing. Words of up to 512 bytes by leaving the line's limit for these: every store and
 frame that carries a line is sized by it.
 
-*Left:* a file shared from another app still goes as its own line beside
-the words (`gui/share_view.h`); a search result gives the file's name and its words as one run.
+*Left:* a search result gives the file's name and its words as one run. (A file shared from another app went as its own line beside
+the words until sec 2320.)
 
 **Tests:** `attachment_test`, `attachment_fuzz`, `names_test`, `reply_test`, `messages_test`, `rpc_test`, `conversation_view_test`,
 `conversations_view_test`. Sabotage: `caption-*`.
@@ -115799,8 +115799,7 @@ fault.
 quality and goes only by its blocks: up to 15 pixels of what was cut off would stay. A cover as a layer over the picture, which
 whoever gets it can lift. Drawing and words on a picture, which hide nothing, and are another thing to build.
 
-*Left:* one file of several cannot be taken out of the row by itself. What another app shares (`gui/share_view.h`) goes by its own
-page, without this. A photograph of more than 64 million pixels is not offered. The page does not zoom: what is small is cut to
+*Left:* (one file of several is taken out, and what another app shares is changed as well, since sec 2320). A photograph of more than 64 million pixels is not offered. The page does not zoom: what is small is cut to
 first.
 
 **Tests:** `picture_edit_test`, `conversation_view_test`. Sabotage: `picture-edit-*`.
@@ -116088,6 +116087,50 @@ two reports, both on the scripts it passed over:
 
 **Tests:** `live_named` d, in a build with faults, where the room is filled before the answer; `test_live_all`. Sabotage:
 `local-answer-not-ended`.
+
+## 2320. What another app shares is looked at where it goes, and one file of several is taken out, 2027-01-02 {#shared-in-staged}
+
+Status:  settled 2027-01-02
+Decides: shared-in-staged
+
+**What another app shared was sent from a page of its own**, the press that chose whom being the press that sent it. The picture
+was not shown, could not be cut or covered (sec 2302), and the words went as a line beside it. Of several files staged in a
+conversation (sec 2290) one chosen by mistake could only be let go of with all the others; and all of them were gone, unsaid, with
+the window.
+
+- **One person chosen, and it is put before you in that conversation**: the files in the row over the box, the words in the box
+  after what was being written there, and nothing sent until Send. The button says "Next". It is as Telegram does it; WhatsApp
+  and Signal show a page with the picture and a field, which here is the conversation itself, so that one sees whom it goes to.
+- **Several are ticked, and it goes to them from the page**, "Send to 3", with the words written there in one line with the first
+  file (sec 2290). Words past 244 bytes go after it, as before. Whom something did not reach stays ticked and is said; sent
+  again, nobody has a file twice. The page sent to one alone until now.
+- **A consumer calls two things**: `fzn_share_view::on_prepare`, which is given whom, the files and the words, shows that
+  conversation and hands them to `fzn_conversation_view::share_in`. That one takes a function called with each file once nothing
+  here needs it, for the copies a phone's share target makes. Without `on_prepare` the page chooses one and sends, as it did,
+  but for the words, which go with the file.
+- **Each of several files staged has a cross**, its picture or its name beside it; Delete does the same from the picture, the
+  keyboard goes on to the next, and a screen reader is told what was taken out and what is left. With a finger it is 48 pixels and leaves
+  the phone's keyboard as it is. "Remove" is "Remove all" then. On the share page too. On a phone held sideways the row stands
+  beside its words, as Send was off the screen else.
+- **Files chosen and not sent are there again after the window was closed**, as the words are (sec 1760), for the conversation
+  they were chosen in. The node keeps their paths with what is typed, at `files/` and the key (`gui/staged_kept.h`), and the list
+  of conversations says "Draft: 2 file(s)". A file that is there no more is named as the conversation is opened, once. So is a
+  picture pasted or changed, which goes with its window as sec 2302 decides, and a copy made for a share.
+- **A file with a name of more than 64 bytes** was refused by the share page; its name is shortened, as in a conversation.
+
+*Rejected:* keeping the pictures this program made past their window: a changed one may hold what somebody meant to send to one
+person and never did, and what would remove it is a sweep that cannot tell a second window's from a dead one's. The uncut original
+put back in a changed one's place, which would send what was covered. A box at the closing of the window, "2 files are not sent":
+it is asked at each close, and there is nothing to answer where they are kept. Sending at the press for one person with the words
+beside it: a slip of the finger has then sent a photograph.
+
+*Left:* the order cannot be changed, so the words go with the first one chosen. Sent to several, a picture cannot be changed first.
+Words on the share page that name a member of a group do not tell them (sec 2156). Where a program is killed and not closed, a
+picture it had made is found again and sent, and its file stays in the cache after. A file is listed no more once Send is pressed,
+so one on its way as the window closes is not offered again.
+
+**Tests:** `share_view_test`, `conversation_view_test`, `conversations_view_test`. Sabotage: `shared-in-*`, `staged-one-*`,
+`staged-row-*`, `staged-kept-*`, `share-several-*`.
 
 ## 2321. A voice message faster, moved within, and the next one after, 2027-01-02 {#voice-played}
 

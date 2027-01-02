@@ -7052,8 +7052,8 @@ SABOTAGES = [
 	(
 		"shared-picture-says-where",
 		"gui/share_view.cpp",
-		"st->files[st->at], \"share\", true)",
-		"st->files[st->at], \"share\")",
+		"path, \"share\", true)",
+		"path, \"share\")",
 		"one shared into it from another program does -- sec 1773",
 	),
 	(
@@ -8453,16 +8453,16 @@ SABOTAGES = [
 	(
 		"share-view-first-file-only",
 		"gui/share_view.cpp",
-		"\t\t\t        st->taking.reset();\n\t\t\t        st->at++;\n",
-		"\t\t\t        st->taking.reset();\n\t\t\t        st->at = (int)st->files.size();\n",
+		"\t\tst->taking.reset();\n\t\tst->file++;\n\t}\n\treturn FZN_WORK_MORE;\n",
+		"\t\tst->taking.reset();\n\t\tst->file = (int)st->files.size();\n\t}\n\treturn FZN_WORK_MORE;\n",
 		"several files shared are each sent -- sec 1573",
 	),
 	(
 		"share-view-words-dropped-with-files",
 		"gui/share_view.cpp",
-		"i < pieces.size() && words_went; i++) {",
-		"i < 0 && words_went; i++) {",
-		"words shared with files are sent after them -- sec 1573",
+		"const bool with = !p.words_in && !words.isEmpty() &&",
+		"const bool with = 0 && !p.words_in && !words.isEmpty() &&",
+		"words shared with files go with the first of them; share_view_test -- secs 1573, 2320",
 	),
 	(
 		"share-view-decline-untold",
@@ -39709,8 +39709,8 @@ SABOTAGES = [
 	(
 		"share-file-sent-as-words",
 		"gui/share_view.cpp",
-		"\t\t        if (st->at < st->files.size()) {\n",
-		"\t\t        if (0) {\n",
+		"\tif (st->file >= st->files.size()) {\n",
+		"\tif (1) {\n",
 		"a file shared is sent as empty words, never the file -- sec 1257",
 	),
 	(
@@ -40862,6 +40862,13 @@ SABOTAGES = [
 		"the picture pasted stays on the disk, uncut, after what was made of it was sent; conversation_view_test -- sec 2302",
 	),
 	(
+		"shared-in-sent-unseen",
+		"gui/share_view.cpp",
+		"\tif (m_prepare && to.size() == 1) {\n",
+		"\tif (0) {\n",
+		"what another app shares goes to the one chosen at the press, and is never looked at; share_view_test -- sec 2320",
+	),
+	(
 		"shared-in-draft-lost",
 		"gui/conversation_view.cpp",
 		"\tif (!words.trimmed().isEmpty())\n\t\tset_text(both_drafts(m_text->text(), words));\n",
@@ -40965,6 +40972,27 @@ SABOTAGES = [
 		"\t\t\tif (!drafts.contains(it.key()))\n",
 		"\t\t\tif (0)\n",
 		"the list of conversations does not say where a file waits to be sent; conversations_view_test -- sec 2320",
+	),
+	(
+		"share-several-twice",
+		"gui/share_view.cpp",
+		"\t\t\tm_gone.insert(gone_file(p.to, path));\n",
+		"",
+		"sent again for one it did not reach, a file goes twice to who had it; share_view_test -- sec 2320",
+	),
+	(
+		"share-several-nobody-chose",
+		"gui/share_view.cpp",
+		"\t\tif (m_prepare)\n\t\t\tm_list->clearSelection();\n\t\tqtkit_keep_place",
+		"\t\tqtkit_keep_place",
+		"contacts read again tick whoever the keyboard stands at, and what is shared goes to them; share_view_test -- sec 2320",
+	),
+	(
+		"share-several-unreached-unticked",
+		"gui/share_view.cpp",
+		"\t\t\t\tif (missed.contains(p.to))\n\t\t\t\t\tm_ticked << p.to;\n",
+		"\t\t\t\t(void)p;\n",
+		"whom a share did not reach is chosen no more; share_view_test -- sec 2320",
 	),
 	(
 		"picture-chosen-any-reader",
@@ -45667,7 +45695,7 @@ SABOTAGES = [
 	(
 		"share-finder-keys-dropped",
 		"gui/share_view.cpp",
-		"\tqtkit_find_by_keys(m_filter, m_list, [this](const QModelIndex &at) {\n\t\tm_list->setCurrentRow(at.row());\n\t\t(void)send();\n\t});\n",
+		"\tqtkit_find_by_keys(m_filter, m_list, [this](const QModelIndex &at) {\n\t\tif (m_prepare) {\n\t\t\ttick(m_list->item(at.row()));\n\t\t\treturn;\n\t\t}\n\t\tm_list->setCurrentRow(at.row());\n\t\t(void)send();\n\t});\n",
 		"",
 		"Down in the share's finder goes into the list and Return sends to the first found; caught by share_view_test -- sec 1975",
 	),
@@ -51970,21 +51998,21 @@ SABOTAGES = [
 	(
 		"gui-share-changed-words-let-go",
 		"gui/share_view.cpp",
-		"const bool words_since = m_text->text() != words,",
+		"const bool words_since = m_text->text() != st.words,",
 		"const bool words_since = false,",
 		"words changed while a file is taken in are let go unsent -- sec 2202",
 	),
 	(
 		"gui-share-changed-words-go",
 		"gui/share_view.cpp",
-		"fzn_line_pieces(words.toUtf8());",
-		"fzn_line_pieces(m_text->text().toUtf8());",
+		"const QByteArray words = st->words.trimmed().toUtf8();",
+		"const QByteArray words = m_text->text().trimmed().toUtf8();",
 		"words changed after the press go in the place of those that stood -- sec 2202",
 	),
 	(
 		"gui-share-later-file-let-go",
 		"gui/share_view.cpp",
-		"files_since = m_files != files;",
+		"files_since = m_files != st.files;",
 		"files_since = false;",
 		"a file shared while another is sent is let go unsent -- sec 2202",
 	),

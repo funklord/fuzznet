@@ -12,6 +12,11 @@
  * conversation's own Send a file does; a text as a line. The host is told
  * where it went, to open that conversation.
  *
+ * WHERE THE HOST CAN SHOW THE CONVERSATION (`on_prepare`, sec 2320) nothing goes
+ * from here to one person: what was shared is put before them in that
+ * conversation, to be looked at, cut, written to and sent there. Several are
+ * ticked instead, and it goes to them all from here.
+ *
  * Through the typed client on the host's ask callback (`rpc_ask.h`), as the
  * other views are. NO Q_OBJECT AND THEREFORE NO moc.
  */
@@ -20,6 +25,7 @@
 
 #include "notebook_view.h"
 
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QWidget>
@@ -51,12 +57,23 @@ public:
 	void decline();
 	void on_declined(std::function<void()> declined) { m_declined = std::move(declined); }
 
+	/* PREPARED IN ITS CONVERSATION, sec 2320: with one chosen the button is
+	 * "Next", and `prepare` is given whom, the files and the words. The host
+	 * shows that conversation and hands them to
+	 * fzn_conversation_view::share_in, with what removes its copies when they
+	 * are over; one taken out here is not among them, and is the host's to
+	 * remove. It may hide this view from in there, and not delete it. True,
+	 * and nothing is held here, and neither on_sent nor on_declined is called.
+	 * Set before the view is shown. Without it one is chosen and sent to, as before. */
+	void on_prepare(std::function<bool(const QString &to, const QStringList &files, const QString &words)> prepare);
+
 	/* Ask for this user's contacts and groups. Whether the node answered. */
 	bool refresh();
 
 	/* WHAT A PERSON DOES, public because a headless test cannot click: the
 	 * filter, a conversation chosen by its row as listed (groups as
-	 * `@NAME`), and Send. Whether it went. */
+	 * `@NAME`), and Send. Whether it went. With on_prepare a row chosen is
+	 * ticked beside the others, and chosen again no more. */
 	void set_filter(const QString &words);
 	void choose(int row);
 	/* SENT WHILE THE PERSON GOES ON (sec 1710): begun, each file taken a
@@ -67,33 +84,50 @@ public:
 	void stop();
 
 	/* WHERE IT WENT, a contact's name or `@GROUP`, once sent and nothing is
-	 * held here since (sec 2202). */
+	 * held here since (sec 2202). Of several, once, and the first of them. */
 	void on_sent(std::function<void(const QString &to)> told);
 
 	/* WHAT IS ON SCREEN: what is shared, the conversations listed, the
-	 * one chosen, and the notice. */
+	 * one chosen, or all of them, and the notice. */
 	QString shared() const;
 	QStringList listed() const;
 	QString chosen() const;
+	QStringList all_chosen() const;
+	QString send_words() const;
+	class fzn_staged_bar *row() const { return m_row; }
 	QString status() const;
 
+protected:
+	void resizeEvent(class QResizeEvent *event) override;
+
 private:
+	void fit_low();
 	class fzn_long_work *m_work = nullptr;
-	void sent(const QString &to, const QByteArray &name, bool group, const QStringList &files, const QString &words,
-	          const QStringList &went, const QStringList &failed, QString why);
+	struct sending;
+	int send_step(sending *st);
+	void sent(const sending &st);
+	void tick(class QListWidgetItem *item);
+	void may_send();
 	struct fzn_gui_rpc *m_rpc;
 	QStringList m_files;
 	QStringList m_all;
 	bool m_read = false; /* m_all is what the node said */
 	std::function<void(const QString &)> m_sent;
 	std::function<void()> m_declined;
+	std::function<bool(const QString &, const QStringList &, const QString &)> m_prepare;
+	/* TICKED, in the order they were; and what has gone where of what is held,
+	 * so that what is sent again reaches nobody twice. */
+	QStringList m_ticked;
+	bool m_busy = false;
+	QSet<QString> m_gone;
 	void fill();
 	/* What is held, said, and Send offered or not. */
 	void say_shared();
 	bool holding() const;
 	void let_go();
 
-	QLabel *m_what;
+	QLabel *m_what, *m_to;
+	class fzn_staged_bar *m_row;
 	QLineEdit *m_text;
 	QLineEdit *m_filter;
 	QListWidget *m_list;
