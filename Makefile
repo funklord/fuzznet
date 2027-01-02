@@ -360,7 +360,7 @@ SRCS      := constant_time/constant_time.c session/commitment.c \
              node/revoke.c node/roots.c node/trusted.c node/spare.c node/secret.c node/client.c node/rule.c node/contact_check.c node/power.c node/way.c node/call_link.c node/tcp_way.c node/roster.c node/succession.c node/notes.c \
              node/journal.c node/journal_place.c node/journal_lost.c node/message_keys.c node/opjournal.c node/apply.c node/settings.c node/siblings.c node/heard.c node/last_way.c node/person_picture.c node/person_name.c node/asker_room.c node/group_code.c node/contact_meet.c node/events.c node/routing.c node/contact_devices.c node/contact_card.c node/contact_request.c node/group_act.c node/group_log.c node/scratch.c node/group_line.c node/group_lines.c node/groups.c node/streams.c node/catalog.c node/catalog_search.c node/library_binary.c node/space.c node/library_log.c node/file_refs.c node/asks.c node/talk.c node/state_dir.c node/apart.c node/relay.c node/holdings.c node/buckets.c node/reconcile.c node/handover.c \
              messages/line.c messages/attachment.c messages/reply.c messages/names.c messages/messages.c node/messages.c node/search.c node/search_binary.c node/messages_binary.c node/contacts_binary.c node/groups_binary.c \
-             node/file_holds.c node/attachments.c node/records.c node/objects.c node/objects_binary.c node/task.c node/tasks.c node/tasks_binary.c node/hostup.c node/hostup_user.c node/machine_load.c node/nvidia_load.c node/load_watch.c node/ring.c node/wake.c node/login1.c node/netman.c node/metered.c node/alarms.c node/named.c node/rrpc_binary.c node/decisions.c node/decisions_binary.c node/invite.c node/visit.c node/offer.c node/presets.c node/votes.c local/client_config.c node/responsible.c \
+             node/file_holds.c node/attachments.c node/records.c node/objects.c node/objects_binary.c node/task.c node/tasks.c node/tasks_binary.c node/hostup.c node/hostup_user.c node/machine_load.c node/nvidia_load.c node/load_watch.c node/ring.c node/wake.c node/login1.c node/netman.c node/metered.c node/root_index.c node/alarms.c node/named.c node/rrpc_binary.c node/decisions.c node/decisions_binary.c node/invite.c node/visit.c node/offer.c node/presets.c node/votes.c local/client_config.c node/responsible.c \
              contact/contact.c \
              log/rules.c \
              node/received.c node/members.c \
@@ -467,7 +467,7 @@ HDRS      := constant_time/constant_time.h session/commitment.h \
              node/revoke.h node/roots.h node/trusted.h node/spare.h node/secret.h node/client.h node/rule.h node/contact_check.h node/power.h node/way.h node/call_link.h node/roster.h node/succession.h node/notes.h \
              node/journal.h node/journal_place.h node/journal_lost.h node/message_keys.h node/opjournal.h node/apply.h node/settings.h node/siblings.h node/heard.h node/last_way.h node/person_picture.h node/person_name.h node/asker_room.h node/group_code.h node/contact_meet.h node/events.h node/routing.h node/contact_devices.h node/contact_card.h node/contact_request.h node/group_act.h node/group_log.h node/scratch.h node/group_line.h node/group_lines.h node/groups.h node/streams.h node/catalog.h node/catalog_search.h node/library_binary.h node/space.h node/library_log.h node/file_refs.h node/asks.h node/talk.h node/state_dir.h node/apart.h node/relay.h node/holdings.h node/buckets.h node/reconcile.h node/handover.h \
              messages/line.h messages/attachment.h messages/reply.h messages/names.h messages/messages.h node/messages.h node/search.h node/search_binary.h node/messages_binary.h node/contacts_binary.h node/groups_binary.h node/asked.h node/round_parts.h \
-             node/file_holds.h node/attachments.h node/records.h node/duplicates.h node/objects.h node/objects_binary.h node/task.h node/tasks.h node/tasks_binary.h node/hostup.h node/hostup_user.h node/machine_load.h node/nvidia_load.h node/load_watch.h node/ring.h node/ring_held.h node/wake.h node/wake_words.h node/login1.h node/netman.h node/metered.h node/alarms.h node/named.h node/rrpc_binary.h node/decisions.h node/decisions_binary.h node/invite.h node/visit.h node/offer.h node/presets.h node/votes.h local/client_config.h node/responsible.h node/sibling_turn.h node/word.h \
+             node/file_holds.h node/attachments.h node/records.h node/duplicates.h node/objects.h node/objects_binary.h node/task.h node/tasks.h node/tasks_binary.h node/hostup.h node/hostup_user.h node/machine_load.h node/nvidia_load.h node/load_watch.h node/ring.h node/ring_held.h node/wake.h node/wake_words.h node/login1.h node/netman.h node/metered.h node/root_index.h node/alarms.h node/named.h node/rrpc_binary.h node/decisions.h node/decisions_binary.h node/invite.h node/visit.h node/offer.h node/presets.h node/votes.h local/client_config.h node/responsible.h node/sibling_turn.h node/word.h \
              contact/contact.h \
              log/rules.h \
              node/received.h node/members.h \
@@ -625,7 +625,7 @@ TEST_SRCS := chain/test/chain_test.c chain/test/revocation_test.c \
              session/test/random_test.c local/test/vocabulary_test.c \
              local/test/client_test.c local/test/escape_test.c \
              node/test/types_test.c node/test/meter_test.c node/test/rule_load_test.c node/test/opening_test.c node/test/rule_budget_test.c node/test/sync_load_test.c node/test/round_parts_test.c node/test/schema_test.c node/test/settings_registry_test.c location/test/location_test.c \
-             node/test/log_list_test.c node/test/clocks_test.c node/test/ages_test.c node/test/drafts_test.c node/test/visited_test.c node/test/login1_test.c node/test/netman_test.c node/test/metered_test.c node/test/hostup_user_test.c node/test/backup_file_test.c \
+             node/test/log_list_test.c node/test/clocks_test.c node/test/ages_test.c node/test/drafts_test.c node/test/visited_test.c node/test/login1_test.c node/test/netman_test.c node/test/metered_test.c node/test/root_index_test.c node/test/hostup_user_test.c node/test/backup_file_test.c \
              location/test/tpv_test.c location/test/gpsd_test.c \
              sticker/test/sticker_test.c messages/test/attachment_test.c messages/test/reply_test.c messages/test/names_test.c media/test/screen_test.c search/test/search_test.c search/test/remote_test.c \
              term/test/term_gfx_test.c \
@@ -786,6 +786,7 @@ TEST_BINS := $(BUILD_DIR)/chain/test/chain_test \
              $(BUILD_DIR)/node/test/login1_test \
              $(BUILD_DIR)/node/test/netman_test \
              $(BUILD_DIR)/node/test/metered_test \
+             $(BUILD_DIR)/node/test/root_index_test \
              $(BUILD_DIR)/node/test/hostup_user_test \
              $(BUILD_DIR)/node/test/backup_file_test \
              $(BUILD_DIR)/node/test/schema_test \
@@ -7343,7 +7344,7 @@ FUZZNETD_LINK = $(BUILD_DIR)/node/daemon.o $(BUILD_DIR)/node/call_link.o $(BUILD
               $(BUILD_DIR)/node/search_binary.o $(BUILD_DIR)/wire/generated/search_local.o \
               $(BUILD_DIR)/messages/line.o $(BUILD_DIR)/wire/generated/line_record.o $(BUILD_DIR)/messages/attachment.o $(BUILD_DIR)/log/retain.o \
               $(BUILD_DIR)/node/file_holds.o $(BUILD_DIR)/node/attachments.o \
-              $(BUILD_DIR)/node/records.o $(BUILD_DIR)/node/objects.o $(BUILD_DIR)/node/objects_binary.o $(BUILD_DIR)/node/task.o $(BUILD_DIR)/node/tasks.o $(BUILD_DIR)/node/tasks_binary.o $(BUILD_DIR)/wire/generated/tasks_local.o $(BUILD_DIR)/node/hostup.o $(BUILD_DIR)/node/hostup_user.o $(BUILD_DIR)/node/wake.o $(BUILD_DIR)/node/login1.o $(BUILD_DIR)/node/netman.o $(BUILD_DIR)/node/metered.o $(BUILD_DIR)/wire/generated/login1_reply.o $(BUILD_DIR)/node/alarms.o $(BUILD_DIR)/node/named.o $(BUILD_DIR)/node/rrpc_binary.o $(BUILD_DIR)/wire/generated/rrpc_local.o $(BUILD_DIR)/node/rate.o $(BUILD_DIR)/node/decisions.o $(BUILD_DIR)/node/decisions_binary.o $(BUILD_DIR)/node/invite.o $(BUILD_DIR)/node/presets.o $(BUILD_DIR)/node/votes.o $(BUILD_DIR)/node/responsible.o \
+              $(BUILD_DIR)/node/records.o $(BUILD_DIR)/node/objects.o $(BUILD_DIR)/node/objects_binary.o $(BUILD_DIR)/node/task.o $(BUILD_DIR)/node/tasks.o $(BUILD_DIR)/node/tasks_binary.o $(BUILD_DIR)/wire/generated/tasks_local.o $(BUILD_DIR)/node/hostup.o $(BUILD_DIR)/node/hostup_user.o $(BUILD_DIR)/node/wake.o $(BUILD_DIR)/node/login1.o $(BUILD_DIR)/node/netman.o $(BUILD_DIR)/node/metered.o $(BUILD_DIR)/node/root_index.o $(BUILD_DIR)/wire/generated/login1_reply.o $(BUILD_DIR)/node/alarms.o $(BUILD_DIR)/node/named.o $(BUILD_DIR)/node/rrpc_binary.o $(BUILD_DIR)/wire/generated/rrpc_local.o $(BUILD_DIR)/node/rate.o $(BUILD_DIR)/node/decisions.o $(BUILD_DIR)/node/decisions_binary.o $(BUILD_DIR)/node/invite.o $(BUILD_DIR)/node/presets.o $(BUILD_DIR)/node/votes.o $(BUILD_DIR)/node/responsible.o \
               $(BUILD_DIR)/log/entry.o $(BUILD_DIR)/wire/generated/entry_record.o $(BUILD_DIR)/log/capture.o $(BUILD_DIR)/log/cause.o $(BUILD_DIR)/wire/generated/cause_wire.o \
               $(BUILD_DIR)/node/meter.o $(BUILD_DIR)/node/meter_binary.o $(BUILD_DIR)/node/sync_load.o $(BUILD_DIR)/fault/fault.o \
               $(BUILD_DIR)/node/rule_load.o $(BUILD_DIR)/wire/generated/rule_load_row.o $(BUILD_DIR)/node/rule_budget.o \
@@ -7874,6 +7875,9 @@ $(BUILD_DIR)/node/test/login1_test: $(BUILD_DIR)/node/test/login1_test.o $(BUILD
 # What NetworkManager says of the connection, and what waits for it, sec 2400.
 $(BUILD_DIR)/node/test/netman_test: $(BUILD_DIR)/node/test/netman_test.o $(BUILD_DIR)/node/netman.o \
                                     $(BUILD_DIR)/wire/generated/login1_reply.o $(BUILD_DIR)/wire/generated/situ.o
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $^ -o $@
+$(BUILD_DIR)/node/test/root_index_test: $(BUILD_DIR)/node/test/root_index_test.o $(BUILD_DIR)/node/root_index.o
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ -o $@
 $(BUILD_DIR)/node/test/metered_test: $(BUILD_DIR)/node/test/metered_test.o $(BUILD_DIR)/node/metered.o \
@@ -10244,7 +10248,7 @@ else
 	@# WHAT TAKES SPACE, and files let go of on one device alone, sec 2301.
 	@TMPDIR=/dev/shm timeout 300 python3 tool/live_space.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# A CONNECTION PAID BY AMOUNT: what nobody asked for in person waits, sec 2400.
-	@TMPDIR=/dev/shm timeout 600 python3 tool/live_metered.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
+	@TMPDIR=/dev/shm timeout 900 python3 tool/live_metered.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# A FILE ON A DEVICE SAID TO BE THERE, whatever came first, sec 2315.
 	@TMPDIR=/dev/shm timeout 400 python3 tool/live_claimed.py $(BUILD_DIR)/faults/fuzznetd
 	@# A NOTE'S TEXT AFTER ITS RECORD: its alarm rings, its list is joined, sec 2340.

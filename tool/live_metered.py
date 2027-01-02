@@ -24,6 +24,16 @@ which a network manager says whether its connection is metered.
     h  a program's word, as a phone's: over the manager's, kept across a start
     i  a file catalog's pull waits on either side, before its first ask and
        among its pieces, and goes on by itself
+    j  150 files waiting for A, more than are tried in a pass: each is said to
+       wait, six a person asks for meanwhile come at once, and all come as A
+       is free
+    k  nothing metered, 400 files that nobody has, more than are tried in a
+       pass: one a person asks for comes at once
+    l  a file a person asked for stays theirs where a file named for a path
+       turns out to be the same one: B metered, it comes, and one that is
+       only named waits
+    m  one of a person's that nobody has, and 150 others that nobody has: each
+       of them is tried, 64 a pass
 
 Needs the faults build, `make fuzznetd-faults`: phase g shortens how long a
 host on such a connection is let be (FZN_TUNE_METERED_THERE_MS).
@@ -51,7 +61,7 @@ from live_rejoin import ROUND_DONE_RE, command, daemon, expect, free_slot  # noq
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 580.0
+live_trim.DEADLINE = time.monotonic() + 880.0
 LARGE, SMALL = 5 << 20, 100000
 
 
@@ -161,6 +171,9 @@ def main(argv):
 				if time.monotonic() > end:
 					raise failed("%s: not within %.0f s; B: %s A: %s" % (what, within, said("b"), said("a")))
 				time.sleep(0.25)
+
+		def put_all(count, size, kind):
+			return [put(size, kind) for _ in range(count)]
 
 		def put(size, kind="video/webm"):
 			"""A file of its own at A, in the library."""
@@ -405,6 +418,87 @@ def main(argv):
 			if "its source is on a connection paid by amount" not in out:
 				raise failed("i: the pull was over before its source was metered: %r" % out[-400:])
 			print("livecheck: i: a catalog's pull waited for either side's connection, and went on by itself")
+
+			# j: more files waiting than are tried in a pass.
+			for who in port:
+				expect(socks[who], "j", "set setting host net/metered-size 10000", "ok")
+			until(lambda: all(" limit=10000 " in said(who) for who in port), "j: the size", 10)
+			expect(socks["a"], "j", "set metered system yes", "ok")
+			until(lambda: said("a").startswith("ok metered "), "j: A metered", 10)
+			many = put_all(150, 20000, "video/webm")
+			until(lambda: waiting("b", "there") == (150, 150 * 20000), "j: all of them said to wait", 120)
+			mine = put_all(6, 20000, "application/zip")
+			until(lambda: all(known(r) for r in mine), "j: the references", 90)
+			for r in mine:
+				expect(socks["b"], "j", "fetch file " + r, "ok")
+			began = time.monotonic()
+			until(lambda: all(whole("b", r) for r in mine), "j: six asked for in person while 150 wait", 10)
+			took = time.monotonic() - began
+			if waiting("b", "there")[0] != 150 or any(whole("b", r) for r in many[:20]):
+				raise failed("j: what waits came too: %r" % said("b"))
+			expect(socks["a"], "j", "set metered system no", "ok")
+			until(lambda: all(whole("b", r) for r in many), "j: the 150 once A is free", 60)
+			if waiting("b", "there") != (0, 0):
+				raise failed("j: they came and wait still: %r" % said("b"))
+			print("livecheck: j: 150 files waited for a device, six asked for in person came meanwhile in %.1f s, and all "
+			      "150 as it was free" % took)
+
+			# k: and where nothing is metered, of files nobody has.
+			wanted = put(20000, "application/zip")
+			until(lambda: known(wanted), "k: the reference", 90)
+			absent = [os.urandom(64).hex() + "%016x" % 20000 for _ in range(400)]
+			for ref in absent:
+				expect(socks["b"], "k", "fetch file %s itself" % ref, "ok")
+			time.sleep(3.0)
+			expect(socks["b"], "k", "fetch file " + wanted, "ok")
+			until(lambda: whole("b", wanted), "k: one asked for in person among 400 nobody has", 10)
+			print("livecheck: k: of 400 files that nobody has none held up the one a person asked for")
+			for ref in absent:
+				expect(socks["b"], "k", "remove file " + ref[:64], "ok")
+
+			# l: asked for in person, and then named for a path.
+			path = os.path.join(scratch, "named")
+			for name, size in (("other", 31000), ("thing", 30000)):
+				with open(path, "wb") as fh:
+					fh.write(os.urandom(size))
+				if not ask(socks["a"], "add named %s %s" % (name, path)).startswith("ok "):
+					raise failed("l: the file was not named")
+				until(lambda: " %s," % name in ask(socks["b"], "list named"), "l: the name", 90)
+			rows, total = [], 1
+			while len(rows) < total:
+				page = ask(socks["a"], "list file %d" % len(rows)).split()
+				if len(page) < 4:
+					raise failed("l: the files of A end at %d of %d" % (len(rows), total))
+				rows, total = rows + page[3:], int(page[1])
+			root, other = (next(r.split(",")[0] for r in rows if size in r) for size in (",30000", ",31000"))
+			ref = ask(socks["a"], "get reference " + root).split()[1]
+			bus["b"].change(1)
+			until(lambda: said("b").startswith("ok metered "), "l: B metered", 10)
+			nobodys, size = waiting("b")
+			started.pop("a").stop()
+			expect(socks["b"], "l", "fetch file " + ref, "ok")
+			expect(socks["b"], "l", "set setting host named/thing " + os.path.join(scratch, "landed"), "ok")
+			expect(socks["b"], "l", "set setting host named/other " + os.path.join(scratch, "landed-other"), "ok")
+			for name in ("thing", "other"):
+				until(lambda: "fetching %s," % name in started["b"].log(), "l: wanted for its name", 30)
+			if waiting("b") != (nobodys + 1, size + 31000):
+				raise failed("l: of a file asked for and one only named, this waits: %r" % said("b"))
+			turn("a", "a-l")
+			until(lambda: whole("b", root), "l: the file a person asked for and a name wants", 60)
+			still(other, "l: one that only a name wants")
+			print("livecheck: l: a file asked for in person stayed so when a name wanted it, and another named waited")
+
+			# m: what nobody has is tried in turn, a person's own among it.
+			bus["b"].change(2)
+			until(lambda: said("b").startswith("ok free "), "m: B free", 10)
+			absent = [os.urandom(64).hex() + "%016x" % 20000 for _ in range(151)]
+			for i, ref in enumerate(absent):
+				expect(socks["b"], "m", "fetch file " + ref + (" itself" if i else ""), "ok")
+			def tried():
+				log = started["b"].log()
+				return sum("file %s: nothing placed" % ref[:8] in log for ref in absent)
+			until(lambda: tried() == len(absent), "m: each that nobody has tried", 300)
+			print("livecheck: m: of 151 files that nobody has each was tried in its turn")
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			for who, d in started.items():

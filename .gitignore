@@ -484,6 +484,7 @@ __pycache__/
 /node/test/login1_test
 /node/test/netman_test
 /node/test/metered_test
+/node/test/root_index_test
 /node/test/hostup_user_test
 /node/test/backup_file_test
 /file_catalog/test/file_catalog_test

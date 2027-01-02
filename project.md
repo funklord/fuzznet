@@ -117316,6 +117316,29 @@ command; `catalog-pull` says why it stands still.
 when its siblings have been refused, and after three days the line says it there, with *Copy them now*. Which files they are
 the library says already (sec 2215).
 
+**Which file is fetched next.** One a person asked for, and of theirs first one that nobody was asked for yet; then the
+others in turn; last those known to wait for another device, where somebody else is reached who may have got one since.
+Where nobody is, those are set aside together and not asked for one by one. A file of a person's that had its turn and is
+not whole gives the next to another, and each kind keeps its own place in the list: with one place for both, a single file
+of a person's that nobody had began every pass of the others at itself, and of 200 that nobody had 94 were ever tried. A
+rule that wants a file which a person asked for before leaves it theirs, and a rule's own asking begins no pass anew. As
+first built, each that waited was tried in its turn and counted to the 64 a pass tries: the 64th ended the pass and began
+the next at the same place, so with 150 waiting for a phone anything else came at one a minute. The same held with nothing
+metered at all: a file a person asked for stood behind 400 that nobody had.
+
+**Ten thousand waiting.** Each root's rule, its asker and the device it waits for were looked through one by one, and each
+file's length read from the disk, at every look. They are found through an index now (`node/root_index.h`), a length is kept
+as read, and `asked-by` gains a line for each that comes or goes rather than being written anew. Measured on the ml350:
+
+| waiting        | asking for them all         | the last of them, each | `get metered`, median |
+|----------------|-----------------------------|------------------------|-----------------------|
+| 5 000, before  | 449 s                       | 266 ms                 | 117 ms                |
+| 10 000, before | stopped at 5 900 in 11 min  | 250 to 600 ms          | not reached           |
+| 10 000, now    | 67 s                        | 14 ms                  | 2.4 ms                |
+
+What is left of each ask is the directory read anew and, where nobody at all is reached, each file looked at for one that is
+here in all its pieces (sec 2171): 120 ms for 10 000, in proportion as before.
+
 *Rejected:*
 
 - **A record of each host's connection in the journal**: signed, kept sixty days and sent to everybody at each step out of
@@ -117343,11 +117366,14 @@ the library says already (sec 2215).
   that asks without naming a rule, from before sec 2068, is served.
 - Messages' texts from the shelf and the logs are not held to any size.
 
-**Tests:** `metered_test`, `netman_test` (against a bus of its own), `metered_wire_vectors`, `login1_reply_vectors`, `rpc_test`,
-`work_view_test`, `leg_view_test`, `conversation_view_test`, and `live_metered` (two daemons, each with a network manager of
-the script's own): a small comes and a large waits, b in person, c for a window and across starts, d free again, e the setting
-and Now, f the other end metered, g its word forgotten, h a program's word, i a catalog's pull from either side. Looked at:
-320 by 560, 640 by 360 and a desktop's, light and dark. Sabotage: `metered-*`.
+**Tests:** `metered_test`, `root_index_test`, `netman_test` (against a bus of its own), `metered_wire_vectors`,
+`login1_reply_vectors`, `catalog_sync_test`, `files_test`, `rpc_test`, `work_view_test`, `leg_view_test`,
+`library_view_test`, `conversation_view_test`, and `live_metered` (two daemons, each with a network manager of the script's
+own): a small comes and a large waits, b in person, c for a window and across starts, d free again, e the setting and Now, f
+the other end metered, g its word forgotten, h a program's word, i a catalog's pull from either side, j 150 waiting for the
+other end, k 400 that nobody has, l one asked for and then named, m each that nobody has tried in its turn. Looked at: 320
+by 560, 640 by 360 and a desktop's, light and dark. Sabotage: `metered-*`, `netman-*`, `fetch-person-in-the-row`,
+`fetch-one-place-for-both`, `root-index-*`.
 
 ## 2410. Checked on a phone, in person, and seen where it matters, 2027-01-02 {#checked-where-it-matters}
 
@@ -117448,12 +117474,6 @@ members by the window, which cannot tell two of one name apart either.
 **Tests:** `messages_test`, `rpc_test`, `conversation_view_test`, `live_group_writers`, with a node of before where one is
 given. Sabotage: `writer-row-*`, `writers-*`, `line-of-another-of-the-name`, `two-of-a-name-shown-alike`,
 `block-asks-who-a-known-key-is`.
-**Tests:** `metered_test`, `netman_test` (against a bus of its own), `metered_wire_vectors`, `login1_reply_vectors`,
-`catalog_sync_test`, `rpc_test`, `work_view_test`, `leg_view_test`, `library_view_test`, `conversation_view_test`, and
-`live_metered` (two daemons, each with a network manager of the script's own): a small comes and a large waits, b in person, c
-for a window and across starts, d free again, e the setting and Now, f the other end metered, g its word forgotten, h a
-program's word, i a catalog's pull from either side. Looked at: 320 by 560, 640 by 360 and a desktop's, light and dark.
-Sabotage: `metered-*`, `netman-*`.
 
 ## 2420. One refusal that ended work over many, and whole values from old copies, 2027-01-02 {#many-and-stale-hunt}
 

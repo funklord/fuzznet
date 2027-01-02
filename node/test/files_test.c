@@ -3071,6 +3071,14 @@ int main(void)
 		              && memcmp(want_roots[0], big.root, FZN_BLOB_HASH_LEN) == 0
 		              && want_lengths[0] == big.length,
 		      "the want is not its length on disk");
+		/* WANTED AT ANOTHER LENGTH after it was listed, sec 2400: a length is kept once read. */
+		CHECK(fzn_node_files_want(&B, big.root, big.length + 1u) == FZN_NODE_FILES_OK
+		              && fzn_node_files_wanted(&B, want_roots, want_lengths, 4u) == 1u && want_lengths[0] == big.length + 1u
+		              && fzn_node_files_remove(&B, big.root) == FZN_NODE_FILES_OK
+		              && fzn_node_files_wanted(&B, want_roots, want_lengths, 4u) == 0u
+		              && fzn_node_files_want(&B, big.root, big.length) == FZN_NODE_FILES_OK
+		              && fzn_node_files_wanted(&B, want_roots, want_lengths, 4u) == 1u && want_lengths[0] == big.length,
+		      "a length wanted anew, or a want let go, was listed as it was before");
 
 		/* A PEER CHANGING A LEAF: nothing placed. */
 		a_peer.lie = 1;

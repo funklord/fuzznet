@@ -888,9 +888,6 @@ static int by_root(const void *a, const void *b)
 struct fzn_node_files_roots {
 	uint8_t (*roots)[FZN_BLOB_HASH_LEN];
 	size_t n, cap;
-	/* AND THOSE WANTED: a `.len` with no whole blob beside it. */
-	uint8_t (*wanted)[FZN_BLOB_HASH_LEN];
-	size_t n_wanted, cap_wanted;
 	int held;
 	struct timespec dir_time, read_at;
 	/* EACH WHOLE ONE'S SIDECAR AND LENGTH, sec 2205, by root: a sidecar is replaced and
@@ -902,6 +899,11 @@ struct fzn_node_files_roots {
 		ino_t sidecar;
 	} *whole, *before;
 	size_t n_whole, cap_whole, cap_before;
+	/* AND THOSE WANTED, the same way: a `.len` with no whole blob beside it, its number in
+	 * `sidecar`, and the length 0 until it is read. Ten thousand read at every look were most of
+	 * what asking how many wait cost (sec 2400). */
+	struct whole_one *wanted, *wanted_before;
+	size_t n_wanted, cap_wanted, cap_wanted_before;
 };
 
 static const struct whole_one *whole_at(const struct whole_one *of, size_t n, const uint8_t root[FZN_BLOB_HASH_LEN])
@@ -921,22 +923,47 @@ static void whole_doubted(fzn_node_files_t *files, const uint8_t root[FZN_BLOB_H
 		w->sidecar = 0;
 }
 
-static int whole_into(struct fzn_node_files_roots *x, const uint8_t root[FZN_BLOB_HASH_LEN], uint64_t length,
-                      ino_t sidecar)
+/* `root`'S LENGTH IS ANOTHER, or none, from now. */
+static void wanted_doubted(fzn_node_files_t *files, const uint8_t root[FZN_BLOB_HASH_LEN])
 {
-	if (x->n_whole == x->cap_whole) {
-		const size_t cap = x->cap_whole ? x->cap_whole * 2u : 256u;
-		struct whole_one *more = realloc(x->whole, cap * sizeof(*more));
+	struct whole_one *w = files->roots ? (struct whole_one *)(uintptr_t)whole_at(files->roots->wanted,
+	                                                                           files->roots->n_wanted, root)
+	                                   : NULL;
+
+	if (w)
+		w->length = w->sidecar = 0;
+}
+
+static int whole_into(struct whole_one **of, size_t *n, size_t *cap, const uint8_t root[FZN_BLOB_HASH_LEN],
+                      uint64_t length, ino_t sidecar)
+{
+	if (*n == *cap) {
+		const size_t more_cap = *cap ? *cap * 2u : 256u;
+		struct whole_one *more = realloc(*of, more_cap * sizeof(*more));
 
 		if (!more)
 			return 0;
-		x->whole = more;
-		x->cap_whole = cap;
+		*of = more;
+		*cap = more_cap;
 	}
-	memcpy(x->whole[x->n_whole].root, root, FZN_BLOB_HASH_LEN);
-	x->whole[x->n_whole].length = length;
-	x->whole[x->n_whole++].sidecar = sidecar;
+	memcpy((*of)[*n].root, root, FZN_BLOB_HASH_LEN);
+	(*of)[*n].length = length;
+	(*of)[(*n)++].sidecar = sidecar;
 	return 1;
+}
+
+/* THE LAST READ'S kept in root order beside what the next one makes: how many it was. */
+static size_t whole_set_by(struct whole_one **of, size_t *n, size_t *cap, struct whole_one **before, size_t *cap_before)
+{
+	struct whole_one *const swap = *before;
+	const size_t swap_cap = *cap_before, was = *n;
+
+	*before = *of;
+	*cap_before = *cap;
+	*of = swap;
+	*cap = swap_cap;
+	*n = 0;
+	return was;
 }
 
 fzn_node_files_err_t fzn_node_files_remove(fzn_node_files_t *files,
@@ -959,6 +986,7 @@ fzn_node_files_err_t fzn_node_files_remove(fzn_node_files_t *files,
 		return FZN_NODE_FILES_ERR_MALFORMED;
 	files->wants++;
 	whole_doubted(files, root);
+	wanted_doubted(files, root);
 	if (remove(path) == 0)
 		gone++;
 	else if (errno != ENOENT)
@@ -1009,7 +1037,7 @@ static int held_roots(const fzn_node_files_t *files, const uint8_t (**roots)[FZN
 	struct stat st;
 	struct timespec now;
 	struct dirent *e;
-	size_t n_before;
+	size_t n_before, n_wanted_before;
 	DIR *d;
 
 	if (!x) {
@@ -1031,22 +1059,11 @@ static int held_roots(const fzn_node_files_t *files, const uint8_t (**roots)[FZN
 	}
 	x->held = 0;
 	x->n = 0;
-	x->n_wanted = 0;
 	d = opendir(files->dir);
 	if (!d)
 		return 0;
-	/* THE LAST READ'S, in root order, beside what this one makes. */
-	{
-		struct whole_one *const swap = x->before;
-		const size_t cap = x->cap_before;
-
-		x->before = x->whole;
-		x->cap_before = x->cap_whole;
-		n_before = x->n_whole;
-		x->whole = swap;
-		x->cap_whole = cap;
-		x->n_whole = 0;
-	}
+	n_before = whole_set_by(&x->whole, &x->n_whole, &x->cap_whole, &x->before, &x->cap_before);
+	n_wanted_before = whole_set_by(&x->wanted, &x->n_wanted, &x->cap_wanted, &x->wanted_before, &x->cap_wanted_before);
 	/* A NAME OF THE STORE'S OWN SHAPE, `<64 hex>.bits`, and only those
 	 * whole: a blob part way through a transfer is not listed. Each
 	 * `<64 hex>.len` too, the wanted among them sorted out after. */
@@ -1057,9 +1074,12 @@ static int held_roots(const fzn_node_files_t *files, const uint8_t (**roots)[FZN
 
 		if (name == ROOT_HEX + 4u && strcmp(e->d_name + ROOT_HEX, ".len") == 0
 		    && from_hex((const uint8_t *)e->d_name, ROOT_HEX, root, FZN_BLOB_HASH_LEN)) {
-			if (!root_into(&x->wanted, &x->n_wanted, &x->cap_wanted, root)) {
+			const struct whole_one *was = whole_at(x->wanted_before, n_wanted_before, root);
+
+			if (!whole_into(&x->wanted, &x->n_wanted, &x->cap_wanted, root,
+			                was && was->sidecar == e->d_ino ? was->length : 0u, e->d_ino)) {
 				(void)closedir(d);
-				x->n_whole = 0;
+				x->n_whole = x->n_wanted = 0; /* not in root order */
 				return 0;
 			}
 			continue;
@@ -1075,9 +1095,10 @@ static int held_roots(const fzn_node_files_t *files, const uint8_t (**roots)[FZN
 			else if (fzn_node_files_held(files, root, &length) != FZN_NODE_FILES_OK)
 				continue;
 		}
-		if (!root_into(&x->roots, &x->n, &x->cap, root) || !whole_into(x, root, length, e->d_ino)) {
+		if (!root_into(&x->roots, &x->n, &x->cap, root)
+		    || !whole_into(&x->whole, &x->n_whole, &x->cap_whole, root, length, e->d_ino)) {
 			(void)closedir(d);
-			x->n_whole = 0; /* not in root order */
+			x->n_whole = x->n_wanted = 0; /* not in root order */
 			return 0;
 		}
 	}
@@ -1091,9 +1112,11 @@ static int held_roots(const fzn_node_files_t *files, const uint8_t (**roots)[FZN
 		size_t i, kept = 0;
 
 		for (i = 0; i < x->n_wanted; i++)
-			if (!x->n || !bsearch(x->wanted[i], x->roots, x->n, sizeof(x->roots[0]), by_root))
-				memmove(x->wanted[kept++], x->wanted[i], FZN_BLOB_HASH_LEN);
+			if (!x->n || !bsearch(x->wanted[i].root, x->roots, x->n, sizeof(x->roots[0]), by_root))
+				x->wanted[kept++] = x->wanted[i];
 		x->n_wanted = kept;
+		if (kept)
+			qsort(x->wanted, kept, sizeof(x->wanted[0]), by_root);
 	}
 	x->dir_time = st.st_mtim;
 	x->read_at = now;
@@ -1345,6 +1368,7 @@ fzn_node_files_err_t fzn_node_files_want(fzn_node_files_t *files,
 		return FZN_NODE_FILES_ERR_FULL;
 #endif
 	files->wants++;
+	wanted_doubted(files, root);
 	return write_length(files, root, length) ? FZN_NODE_FILES_OK : FZN_NODE_FILES_ERR_STORE;
 }
 
@@ -1361,17 +1385,16 @@ size_t fzn_node_files_wanted(const fzn_node_files_t *files, uint8_t (*roots)[FZN
 	if (!held_roots(files, &whole, &n_whole))
 		return 0;
 	for (i = 0; i < files->roots->n_wanted; i++) {
-		const uint8_t *root = files->roots->wanted[i];
+		struct whole_one *w = &files->roots->wanted[i];
 		char len_path[FZN_SPOOL_FILE_PATH_MAX];
-		uint64_t length = 0;
 
 		/* NOT WHOLE: the read sorted those out, and a blob made whole is
 		 * named into the directory, which moves its time. */
-		if (!path_of(files, root, ".len", len_path) || !read_length(len_path, &length))
+		if (!w->length && (!path_of(files, w->root, ".len", len_path) || !read_length(len_path, &w->length)))
 			continue;
 		if (roots && n < cap) {
-			memcpy(roots[n], root, FZN_BLOB_HASH_LEN);
-			lengths[n] = length;
+			memcpy(roots[n], w->root, FZN_BLOB_HASH_LEN);
+			lengths[n] = w->length;
 		}
 		n++;
 	}
@@ -3182,6 +3205,7 @@ void fzn_node_files_release(fzn_node_files_t *files)
 	if (files->roots) {
 		free(files->roots->roots);
 		free(files->roots->wanted);
+		free(files->roots->wanted_before);
 		free(files->roots->whole);
 		free(files->roots->before);
 		free(files->roots);

@@ -5860,8 +5860,8 @@ SABOTAGES = [
 	(
 		'fetch-dried-by-place',
 		'node/daemon.c',
-		'\t\t\tif (fetch_is_dried(wanted_roots[(fetch_cursor + i) % n]))\n\t\t\t\tcontinue;\n',
-		'\t\t\tif (fetch_n_dried > n)\n\t\t\t\tbreak;\n',
+		'\t\tif (fetch_dried_at(wanted_roots[at]) != SIZE_MAX)\n\t\t\tcontinue;\n',
+		'\t\tif (fetch_n_dried > n)\n\t\t\tbreak;\n',
 		'files nobody has are asked for again and again as others land, and one there to be had waits a minute; live_keep_many a, in most runs -- sec 2205',
 	),
 	(
@@ -18108,7 +18108,7 @@ SABOTAGES = [
 	(
 		"files-wanted-ends-when-whole",
 		"node/files.c",
-		"\t\t\tif (!x->n || !bsearch(x->wanted[i], x->roots, x->n, sizeof(x->roots[0]), by_root))\n",
+		"\t\t\tif (!x->n || !bsearch(x->wanted[i].root, x->roots, x->n, sizeof(x->roots[0]), by_root))\n",
 		"\t\t\tif (1)\n",
 		"a file fetched whole is still wanted, and asked for again every round for ever -- sec 491",
 	),
@@ -34837,8 +34837,8 @@ SABOTAGES = [
 	(
 		"daemon-fetch-past-budget",
 		"node/daemon.c",
-		"\t\t\t\tif (leg_over_budget(leg)) {\n",
-		"\t\t\t\tif (0) {\n",
+		"\t\tif (leg_over_budget(leg)) {\n\t\t\tif (leg_budget_say(leg))\n\t\t\t\tsay(FZN_ENTRY_INFO, \"files\",",
+		"\t\tif (0) {\n\t\t\tif (leg_budget_say(leg))\n\t\t\t\tsay(FZN_ENTRY_INFO, \"files\",",
 		"a file is fetched over a leg past its budget; live_catalog phase d0 only -- sec 1210",
 	),
 	(
@@ -39201,6 +39201,62 @@ SABOTAGES = [
 		"\tif (blocked_is(h->is.whom)) {\n\t\tsay(FZN_ENTRY_INFO, \"node/call\", \"%02x%02x%02x%02x, whose user is blocked, asks for keys",
 		"\tif (0 && blocked_is(h->is.whom)) {\n\t\tsay(FZN_ENTRY_INFO, \"node/call\", \"%02x%02x%02x%02x, whose user is blocked, asks for keys",
 		"somebody blocked has keys with who blocked them, by a call; live_call_carried n -- sec 2391",
+	),
+	(
+		"fetch-person-in-the-row",
+		"node/daemon.c",
+		"\t\tif (fr && !fr->ruled) {\n\t\t\tconst size_t far",
+		"\t\tif (fr && fr->cls == 255) {\n\t\t\tconst size_t far",
+		"a file a person asks for waits behind hundreds that nobody has; live_metered k -- sec 2400",
+	),
+	(
+		"fetch-one-place-for-both",
+		"node/daemon.c",
+		"\tfetch_turn = theirs < n ? &fetch_cursor_theirs : &fetch_cursor;\n",
+		"\tfetch_turn = &fetch_cursor;\n",
+		"a file of a person's that nobody has keeps most others from being tried; live_metered m -- sec 2400",
+	),
+	(
+		"metered-there-tried-each",
+		"node/daemon.c",
+		"\tif (metered_there.count)\n\t\tfor (t = 0, others = 0;",
+		"\tif (0)\n\t\tfor (t = 0, others = 0;",
+		"past sixty-three files waiting for a phone nothing else is fetched; live_metered j -- sec 2400",
+	),
+	(
+		"metered-name-takes-a-persons",
+		"node/daemon.c",
+		"\tif (f && !f->ruled && file_rule_stands(root))\n",
+		"\tif (0 && f && !f->ruled && file_rule_stands(root))\n",
+		"a file a person asked for waits since it has a name too; live_metered l -- sec 2400",
+	),
+	(
+		"metered-rule-asks-as-a-person",
+		"node/daemon.c",
+		"request->parsed == FZN_VERB_FETCH && !asking_for_rule) {",
+		"request->parsed == FZN_VERB_FETCH) {",
+		"a file fetched for its name comes over mobile data; live_metered l -- sec 2400",
+	),
+	(
+		"metered-asked-by-not-written",
+		"node/daemon.c",
+		"\t\tasked_by_line(root, person ? 'p' : 'i');\n",
+		"\t\tasked_by_lines += 0;\n",
+		"who asked is forgotten at a start; live_metered c -- sec 2400",
+	),
+	(
+		"root-index-hole-left",
+		"node/root_index.c",
+		"\t\t\tif (((next - fell) & all) < ((next - hole) & all))\n",
+		"\t\t\tif (fell <= all)\n",
+		"a file is not found where another that went stood before it; root_index_test -- sec 2400",
+	),
+	(
+		"root-index-last-not-moved",
+		"node/root_index.c",
+		"\tif (at != n - 1u)\n\t\tx->slots[s] = (uint32_t)at + 1u;\n",
+		"\t(void)s;\n",
+		"the last file is not found as another goes; root_index_test -- sec 2400",
 	),
 	(
 		"asker-cookie-not-sent",

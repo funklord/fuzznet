@@ -194,6 +194,7 @@
 #include <fuzznet/node/nvidia_load.h>
 #include <fuzznet/node/login1.h>
 #include <fuzznet/node/metered.h>
+#include <fuzznet/node/root_index.h>
 #include <fuzznet/node/netman.h>
 #include <fuzznet/node/wake.h>
 #include <fuzznet/node/wake_words.h>
