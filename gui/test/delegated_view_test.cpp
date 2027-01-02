@@ -677,6 +677,42 @@ int main(int argc, char **argv)
 	              == "do=backup needs=disk>=100 best=most:disk wake=5m until=never next=1m alive=5m longest=6h twice=harmful "
 	                 "with=/home/my%20files every=1d",
 	      "work opened to change and not changed was stated in other words");
+	/* STATED ANEW ELSEWHERE, sec 2420: the form, opened and left, says what the work says now;
+	 * and where it was typed in, what it would undo is said first. */
+	{
+		const std::string was = tasks.back().text;
+		const auto moved = [&was](const char *longest) {
+			std::string now = was;
+			const size_t at = now.find("longest=6h");
+
+			if (at != std::string::npos)
+				now.replace(at, 10, longest);
+			return now;
+		};
+
+		button(&v, "Change...")->click();
+		v.close_form();
+		tasks.back().text = moved("longest=7h");
+		CHECK(tasks.back().text != was && v.refresh(), "fixture: stated anew elsewhere");
+		v.select(row_of("nightly"));
+		button(&v, "Change...")->click();
+		stated_text.clear();
+		state->click();
+		CHECK(stated_text.find("longest=7h") != std::string::npos, "a form opened before stated what the work said then");
+		v.select(row_of("nightly"));
+		button(&v, "Change...")->click();
+		length(&v, ALIVE, "9", "minutes");
+		tasks.back().text = moved("longest=8h");
+		stated_text.clear();
+		state->click();
+		CHECK(stated_text.empty() && v.status().startsWith("nightly was changed elsewhere since you began."),
+		      qPrintable("work changed meanwhile was written over unsaid: " + v.status()));
+		state->click();
+		CHECK(stated_text.find("alive=9m") != std::string::npos && stated_text.find("longest=7h") != std::string::npos,
+		      "said twice, it was not stated");
+		tasks.back().text = was;
+		(void)v.refresh();
+	}
 	/* A TIME TO THE MILLISECOND, as a program states it, is not rounded by being looked at. */
 	tasks.push_back({ "timed", PLAIN " from=1900000012345", FZN_RPC_TASK_WAITING, 1900000012345u, 1900000012345u, 0, 1, 0, "", "", 0 });
 	(void)v.refresh();

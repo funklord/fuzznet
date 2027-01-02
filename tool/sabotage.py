@@ -38839,6 +38839,20 @@ SABOTAGES = [
 		'a line begun in one window goes as a letter is typed in another; conversation_view_test -- sec 2420',
 	),
 	(
+		'work-form-keeps-what-it-said',
+		'gui/delegated_view.cpp',
+		' || (m_form->was != w->text && m_form->untouched()))',
+		')',
+		'a form opened once states what the work said then over what was said of it since; delegated_view_test -- sec 2420',
+	),
+	(
+		'work-changed-elsewhere-unsaid',
+		'gui/delegated_view.cpp',
+		'&& named(name)->text != m_form->was && ',
+		'&& 0 && ',
+		'work changed on another device while the form was open is written over with nothing said; delegated_view_test -- sec 2420',
+	),
+	(
 		"asker-cookie-not-sent",
 		"node/daemon.c",
 		"\t\tf->cookie = shown;\n",

@@ -1006,6 +1006,10 @@ public:
 	}
 	/* WHETHER ANYTHING IS TYPED that another filling would take away. */
 	bool typed() const { return !name().isEmpty() || !text().isEmpty(); }
+	/* WHETHER IT SAYS WHAT IT WAS FILLED WITH, and no more. */
+	bool untouched() const { return name() == changes && text() == m_filled; }
+	/* THE WORK'S WORDS as the form was filled from them. */
+	QString was;
 
 	/* EMPTY, or the words of work there is to change. */
 	void fill(const QString &named, const QString &words)
@@ -1017,6 +1021,7 @@ public:
 		const QDateTime at = QDateTime::fromMSecsSinceEpoch(from.isEmpty() ? (now / hour + 1) * hour : moment_of(said));
 
 		changes = named;
+		was = words;
 		m_name->setText(named);
 		m_does->setCurrentIndex(-1);
 		m_does->setEditText(one("do"));
@@ -1046,6 +1051,7 @@ public:
 		m_scroll->verticalScrollBar()->setValue(0);
 		m_settled->stop();
 		mark();
+		m_filled = text();
 	}
 
 	/* THE OTHER WORK there is, to come after. */
@@ -1282,7 +1288,7 @@ private:
 	QList<field> m_fields;
 	QMap<QString, QStringList> m_offers;
 	bool m_known = false;
-	QString m_from;
+	QString m_from, m_filled;
 	qint64 m_from_ms = 0;
 	QLabel *m_title, *m_note, *m_offered, *m_said, *m_plan;
 	QScrollArea *m_scroll, *m_beside;
@@ -1443,6 +1449,13 @@ fzn_delegated_view::fzn_delegated_view(fzn_notebook_view_ask_t ask, void *ask_ct
 		if (m_form->changes != name && named(name) && m_form->check() && !m_state_again.confirmed(name))
 			m_status->setText(tr("There is work called %1 already. Press State it again to put this in its place, or give this "
 			                     "another name.")
+			                          .arg(name));
+		/* CHANGED SINCE THE FORM WAS FILLED, sec 2420, from another window or device: what it
+		 * says now goes only where the person says so. */
+		else if (!name.isEmpty() && m_form->changes == name && m_form->check() && refresh() && named(name)
+		         && named(name)->text != m_form->was && !m_state_again.confirmed(name))
+			m_status->setText(tr("%1 was changed elsewhere since you began. Press State it again to put this in its place, or "
+			                     "go back to the list to see what it says now.")
 			                          .arg(name));
 		else
 			state();
@@ -1785,7 +1798,9 @@ void fzn_delegated_view::open_change()
 
 	if (!w)
 		return;
-	if (m_form->changes != w->name)
+	/* AND AS IT SAYS NOW, sec 2420, where nothing was typed: opened once and left, the form
+	 * held what the work said then, and stated that over what was said of it since. */
+	if (m_form->changes != w->name || (m_form->was != w->text && m_form->untouched()))
 		m_form->fill(w->name, w->text);
 	open_form();
 	(void)m_form->check();
