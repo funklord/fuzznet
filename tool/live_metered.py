@@ -22,7 +22,8 @@ which a network manager says whether its connection is metered.
     g  A started again with its word owed and forgotten: B asks again after a
        while
     h  a program's word, as a phone's: over the manager's, kept across a start
-    i  a file catalog's pull waits on either side and goes on by itself
+    i  a file catalog's pull waits on either side, before its first ask and
+       among its pieces, and goes on by itself
 
 Needs the faults build, `make fuzznetd-faults`: phase g shortens how long a
 host on such a connection is let be (FZN_TUNE_METERED_THERE_MS).
@@ -50,7 +51,7 @@ from live_rejoin import ROUND_DONE_RE, command, daemon, expect, free_slot  # noq
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 560.0
+live_trim.DEADLINE = time.monotonic() + 580.0
 LARGE, SMALL = 5 << 20, 100000
 
 
@@ -382,6 +383,27 @@ def main(argv):
 				raise failed("i: the pull did not say why it waited: %r" % out[-400:])
 			pulled(os.path.join(scratch, "into-2"), lambda: expect(socks["a"], "i", "set metered system yes", "ok"),
 			       lambda: expect(socks["a"], "i", "set metered system no", "ok"))
+
+			# AMONG ITS PIECES, as many asks out as there ever are, each refused.
+			with open(os.path.join(src, "t3"), "wb") as fh:
+				fh.write(os.urandom(48 << 20))
+			done = cli("a", "catalog-scan", "--store", store, src)
+			if done.returncode:
+				raise failed("i: the second scan: %r" % done.stderr[-300:])
+			into = os.path.join(scratch, "into-3")
+
+			def size():
+				return sum(os.path.getsize(os.path.join(d, n)) for d, _, names in os.walk(into) for n in names)
+
+			def leave():
+				"""A goes out of the door as soon as some of the catalog is at B."""
+				until(lambda: size() > 4 << 20, "i: some pieces", 30)
+				expect(socks["a"], "i", "set metered system yes", "ok")
+
+			out = pulled(into, lambda: threading.Thread(target=leave, daemon=True).start(),
+			             lambda: expect(socks["a"], "i", "set metered system no", "ok"))
+			if "its source is on a connection paid by amount" not in out:
+				raise failed("i: the pull was over before its source was metered: %r" % out[-400:])
 			print("livecheck: i: a catalog's pull waited for either side's connection, and went on by itself")
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)

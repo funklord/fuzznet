@@ -117207,15 +117207,16 @@ status of its own, `metered` (7). That it is by itself is the rule each such req
 none is a person's. Contacts are never refused: what they were sent is theirs to have. The one refused passes that host over
 for large files it makes copies of, and for nothing else, tries any other that has the file, and is told by a word of two
 bytes (`node/metered_wire.situ`, `again`) as the connection is another or its person chose not to wait. Where that word is
-lost, or the host forgot over a start whom it owes one, it asks again after five minutes.
+lost, or the host forgot over a start whom it owes one, it asks again after five minutes. A catalog's pull has some eight asks
+out, all refused at once: none counts as the silence that ends a pull.
 
 **A person's Now** is for one file -- it is fetched as asked for -- or for all: `set metered now` holds until the connection
 is one that is not paid for, and is not remembered for the next.
 
-**Said where files and work are:** the estate's work lists each that waits ("holiday.mp4 waits for Wi-Fi", "boat.mp4 waits for the
-Wi-Fi of the device that has it"), not counted as work, with *Get it now*; a line over it and over the library says how many
-and how large, with *Get them now*; a conversation says once that large pictures wait, and of the one chosen that it does.
-Under the legs stand what the system says, *Always* and *Never*. `metered-show`, `metered-set` and `metered-now` in the
+**Said where files and work are:** the estate's work lists each that waits ("holiday.mp4 waits for Wi-Fi", "boat.mp4 waits for
+the Wi-Fi of the device that has it"), not counted as work, with *Get it now*; a line over it and over the library says how
+many and how large, with *Get them now*; a conversation says once that large pictures wait, and of the one chosen that it
+does. Under the legs stand what the system says, *Always* and *Never*. `metered-show`, `metered-set` and `metered-now` in the
 command; `catalog-pull` says why it stands still.
 
 **A file that is on the phone alone** waits with it, and a phone that is never on Wi-Fi is never copied. A host keeps since
@@ -117243,9 +117244,10 @@ the library says already (sec 2215).
   the node; a face makes one beside its first window, and its manifest wants ACCESS_NETWORK_STATE. It compiles for Android
   (Qt 6.12, NDK 27) and has not run on a phone.
 - **A sibling on the same hotspot** costs nothing to reach and is treated as though it did.
-- **A peer from before** cannot read status 7: for a file it goes to another holder or waits for its next look, and a
-  catalog's pull fails there and is begun again at its next time. One that asks without naming a rule, from before sec 2068,
-  is served.
+- **A peer from before** cannot read status 7: for a file it goes to another holder or waits for its next look (of
+  2027-01-01's build, run against this one: the large copy waited, came 60 s after the connection was free, and one asked
+  for in person came in 2 s), and a catalog's pull fails there and is begun again at its next time, which was not run. One
+  that asks without naming a rule, from before sec 2068, is served.
 - Messages' texts from the shelf and the logs are not held to any size.
 
 **Tests:** `metered_test`, `netman_test` (against a bus of its own), `metered_wire_vectors`, `login1_reply_vectors`, `rpc_test`,
@@ -117353,3 +117355,9 @@ members by the window, which cannot tell two of one name apart either.
 **Tests:** `messages_test`, `rpc_test`, `conversation_view_test`, `live_group_writers`, with a node of before where one is
 given. Sabotage: `writer-row-*`, `writers-*`, `line-of-another-of-the-name`, `two-of-a-name-shown-alike`,
 `block-asks-who-a-known-key-is`.
+**Tests:** `metered_test`, `netman_test` (against a bus of its own), `metered_wire_vectors`, `login1_reply_vectors`,
+`catalog_sync_test`, `rpc_test`, `work_view_test`, `leg_view_test`, `library_view_test`, `conversation_view_test`, and
+`live_metered` (two daemons, each with a network manager of the script's own): a small comes and a large waits, b in person, c
+for a window and across starts, d free again, e the setting and Now, f the other end metered, g its word forgotten, h a
+program's word, i a catalog's pull from either side. Looked at: 320 by 560, 640 by 360 and a desktop's, light and dark.
+Sabotage: `metered-*`, `netman-*`.

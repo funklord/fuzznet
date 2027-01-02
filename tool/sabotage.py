@@ -38654,7 +38654,21 @@ SABOTAGES = [
 		"file_catalog/sync.c",
 		"\t\tif (code != FZN_STATUS_BUSY && code != FZN_STATUS_SHEDDING && code != FZN_STATUS_METERED) {",
 		"\t\tif (code != FZN_STATUS_BUSY && code != FZN_STATUS_SHEDDING) {",
-		"a pull fails as its source goes on mobile data, rather than waits; live_metered i -- sec 2400",
+		"a pull fails as its source goes on mobile data, rather than waits; catalog_sync_test -- sec 2400",
+	),
+	(
+		"metered-pull-counts-as-silence",
+		"file_catalog/sync.c",
+		"\tif (code == FZN_STATUS_METERED && !reply)\n",
+		"\tif (0 && code == FZN_STATUS_METERED && !reply)\n",
+		"a pull fails as its source goes on mobile data among the pieces; catalog_sync_test -- sec 2400",
+	),
+	(
+		"metered-pull-fails-at-its-version",
+		"file_catalog/sync.c",
+		"\t\tif (code == FZN_STATUS_BUSY || code == FZN_STATUS_SHEDDING || code == FZN_STATUS_METERED) {",
+		"\t\tif (code == FZN_STATUS_BUSY || code == FZN_STATUS_SHEDDING) {",
+		"a pull from a phone on mobile data fails at once, rather than waits; catalog_sync_test -- sec 2400",
 	),
 	(
 		"metered-row-has-no-now",

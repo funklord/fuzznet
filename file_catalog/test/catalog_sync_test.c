@@ -227,6 +227,9 @@ typedef struct run {
 	/* A SOURCE BEFORE SEC 2104: an ask naming the version held is no
 	 * request it reads, and is answered as such. */
 	int old_source;
+	/* A SOURCE ON A CONNECTION PAID BY AMOUNT, sec 2400: this many asks for
+	 * the version, and then for pieces, refused as such before it is free. */
+	unsigned metered_versions, metered_pieces;
 } run_t;
 
 #define OUT_MAX 256u
@@ -257,6 +260,14 @@ static void drive(fzn_file_catalog_pull_t *p, fzn_file_catalog_serve_t *s, const
 			                   : fzn_file_catalog_serve_answer(s, g, r->sender ? r->sender : PULLER, request, len,
 			                                                   reply, sizeof(reply));
 
+			{
+				unsigned *left = kind == FZN_FILE_CATALOG_PULL_ASK_BLOB ? &r->metered_pieces : &r->metered_versions;
+
+				if (*left) {
+					--*left;
+					n = fzn_status_write(reply, sizeof(reply), FZN_STATUS_METERED, "paid by amount");
+				}
+			}
 			if (kind == FZN_FILE_CATALOG_PULL_ASK_BLOB) {
 				r->blob_answers++;
 				r->blob_bytes += n;
@@ -609,6 +620,31 @@ static void test_cancel(void)
 	CHECK(p.stage == FZN_FILE_CATALOG_PULL_DONE, "a pull done was said stopped by a late stop");
 	fzn_file_catalog_pull_end(&p);
 	CHECK(same_versions("source", v2, "into-stopped", v2), "the version pulled after a stop is not the source's");
+}
+
+/* A SOURCE THAT SAYS IT IS ON A CONNECTION PAID BY AMOUNT, sec 2400, asked for the version or
+ * among its pieces, is asked again rather than taken to refuse. */
+static void test_metered(void)
+{
+	static fzn_file_catalog_pull_t p;
+	run_t r;
+	char root[512];
+
+	(void)snprintf(root, sizeof(root), "%s", at("src"));
+	memset(&r, 0, sizeof(r));
+	r.metered_versions = 2u;
+	CHECK(pull_of(&p, "into-metered", root, 0) == FZN_FILE_CATALOG_OK, "fixture: a pull from a metered source");
+	drive(&p, &serve, &grants, &r);
+	CHECK(p.stage == FZN_FILE_CATALOG_PULL_DONE && !r.metered_versions && p.fetched > 0u,
+	      p.why[0] ? p.why : "a pull whose version was not to be had yet did not go on");
+	fzn_file_catalog_pull_end(&p);
+	memset(&r, 0, sizeof(r));
+	r.metered_pieces = 24u;
+	CHECK(pull_of(&p, "into-metered-pieces", root, 0) == FZN_FILE_CATALOG_OK, "fixture: a second such pull");
+	drive(&p, &serve, &grants, &r);
+	CHECK(p.stage == FZN_FILE_CATALOG_PULL_DONE && !r.metered_pieces && p.fetched == p.n_pieces,
+	      p.why[0] ? p.why : "a pull whose source went on mobile data among the pieces did not go on");
+	fzn_file_catalog_pull_end(&p);
 }
 
 static void test_part(void)
@@ -1345,6 +1381,7 @@ int main(void)
 	test_whole_pull();
 	test_resume();
 	test_cancel();
+	test_metered();
 	test_part();
 	test_refusals();
 	test_slices();

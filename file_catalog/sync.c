@@ -1973,7 +1973,7 @@ void fzn_file_catalog_pull_take(fzn_file_catalog_pull_t *p, int kind, uint32_t t
                                 size_t reply_len, uint64_t now_ms)
 {
 	fzn_file_catalog_pull_slot_t *s;
-	fzn_status_t code;
+	fzn_status_t code = FZN_STATUS_OK;
 	const uint8_t *why = NULL;
 	size_t why_len = 0, at;
 	uint32_t inner;
@@ -2007,7 +2007,12 @@ void fzn_file_catalog_pull_take(fzn_file_catalog_pull_t *p, int kind, uint32_t t
 		reply_len = 0;
 	}
 	before = pace_in(p, s);
-	fzn_node_files_fetching_take(&s->fetching, inner, reply, reply_len, now_ms);
+	/* ON A CONNECTION PAID BY AMOUNT, sec 2400, each ask out at once is refused, as many as would
+	 * give a silent source up: none of them counts as that. */
+	if (code == FZN_STATUS_METERED && !reply)
+		fzn_node_files_fetching_back(&s->fetching, inner);
+	else
+		fzn_node_files_fetching_take(&s->fetching, inner, reply, reply_len, now_ms);
 	pace_back(p, s, before);
 }
 

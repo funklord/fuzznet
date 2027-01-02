@@ -2072,6 +2072,22 @@ size_t fzn_node_files_fetching_peer(const fzn_node_files_fetching_t *f, uint32_t
 	                                                                                      : SIZE_MAX;
 }
 
+void fzn_node_files_fetching_back(fzn_node_files_fetching_t *f, uint32_t tag)
+{
+	const size_t k = fzn_node_files_fetching_peer(f, tag), slot = tag & 0xffu;
+
+	if (k == SIZE_MAX)
+		return;
+	if (tag & FZN_NODE_FILES_TAG_HOLDS) {
+		if (f->phase == 0 && f->asked[k] == 1)
+			f->asked[k] = 0;
+		return;
+	}
+	if (still_assigned(f, slot))
+		(void)fzn_transfer_failed(&f->transfer, (uint32_t)k, f->out[slot].range.first, f->out[slot].range.count);
+	drop_out(f, slot);
+}
+
 void fzn_node_files_fetching_take(fzn_node_files_fetching_t *f, uint32_t tag,
                                   const uint8_t *reply, size_t reply_len, uint64_t now_ms)
 {

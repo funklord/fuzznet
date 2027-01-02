@@ -799,6 +799,11 @@ void fzn_node_files_fetching_take(fzn_node_files_fetching_t *f, uint32_t tag,
 /* WHICH OF THE FETCH'S PEERS `tag` asked: SIZE_MAX for a question no longer out. */
 size_t fzn_node_files_fetching_peer(const fzn_node_files_fetching_t *f, uint32_t tag);
 
+/* `tag`'S PEER ANSWERED THAT IT WILL LATER, sec 2400: what was asked is to be asked anew, and the
+ * peer is not charged as one that is silent is. Until when is the caller's, who asks nothing
+ * meanwhile. */
+void fzn_node_files_fetching_back(fzn_node_files_fetching_t *f, uint32_t tag);
+
 int fzn_node_files_fetching_over(const fzn_node_files_fetching_t *f);
 
 /* ONCE IT IS OVER, its tree a step of `budget` leaves on, sec 2171: 1 while
