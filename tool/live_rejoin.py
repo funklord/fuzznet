@@ -71,6 +71,7 @@ said, not silent.
 """
 
 import datetime
+import fcntl
 import os
 import re
 import shutil
@@ -127,6 +128,36 @@ def port_free(port):
 		s.close()
 
 
+PORTS_KEPT = []
+
+
+def port_keep(ports):
+	"""Whether `ports` are this script's own until it ends, by a lock on a file
+	named for each: two scripts started together found the same slot free
+	and one's daemon could not bind, in some twelve of 237 under load; and
+	a host a script had stopped found its port taken when it came back.
+	A lock goes with its process, so nothing is left held."""
+	where = "/tmp/fzn-live-ports-%d" % os.getuid()
+	os.makedirs(where, mode=0o700, exist_ok=True)
+	mine = []
+	for p in ports:
+		f = open(os.path.join(where, str(p)), "a")
+		mine.append(f)
+		try:
+			fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+		except OSError:
+			for g in mine:
+				g.close()
+			return False
+	# LOOKED AT ONCE MORE, now that nobody else may begin there.
+	if not all(port_free(p) for p in ports):
+		for g in mine:
+			g.close()
+		return False
+	PORTS_KEPT.extend(mine)
+	return True
+
+
 def free_slot(start, width, slots, n):
 	"""The first port of a slot of `width` in `slots` from `start`, from the
 	pid's on, whose first `n` ports all bind now: a block inside the
@@ -135,7 +166,7 @@ def free_slot(start, width, slots, n):
 	32768 having no block left (sec 743). Failed when none is free."""
 	for t in range(slots):
 		at = start + ((os.getpid() + t) % slots) * width
-		if all(port_free(at + i) for i in range(n)):
+		if all(port_free(at + i) for i in range(n)) and port_keep(range(at, at + n)):
 			return at
 	raise failed("no slot of %d free port(s) in %d-%d" % (n, start, start + slots * width - 1))
 
