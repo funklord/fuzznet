@@ -3676,6 +3676,31 @@ int fzn_contact_disown_get(const fzn_persist_ops_t *store, const fzn_hash_ops_t 
 	return 1;
 }
 
+int fzn_contact_disown_next(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash, const uint8_t contact[FZN_PUBKEY_LEN],
+                            size_t *place, size_t *at, size_t sent, size_t most, fzn_contact_disown_t *out)
+{
+	int began;
+
+	if (!place || !at)
+		return 0;
+	if (*at == FZN_CONTACT_DISOWN_START)
+		*at = *place;
+	if (sent < most) {
+		if (fzn_contact_disown_get(store, hash, contact, *at, out))
+			return 1;
+		/* THE END, or a list grown shorter than where this talk began: the
+		 * next from the first, and this one too if it has asked nothing. */
+		began = *at == *place && *place;
+		*place = 0;
+		if (sent || !began)
+			return 0;
+		*at = 0;
+		return fzn_contact_disown_get(store, hash, contact, 0, out);
+	}
+	*place = *at;
+	return 0;
+}
+
 /* WHERE `group`/`id` IS KEPT among `contact`'s, and how many there are: 1 found, 0 not, -1
  * for pieces that will not read. */
 static int disown_find(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash, const uint8_t contact[FZN_PUBKEY_LEN],

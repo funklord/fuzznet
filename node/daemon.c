@@ -36190,6 +36190,27 @@ static int group_line_sender_contact(const uint8_t sender[FZN_PUBKEY_LEN]);
  * next round. */
 #define FZND_DISOWN_ASK_MAX 32u
 
+/* WHERE THE NEXT TALK WITH A HOST GOES ON ASKING, sec 2440: a row for each host, made where there
+ * is none, NULL for no memory. Forgotten with the process, which then begins at the first. */
+static size_t *disown_place_of(const uint8_t host[FZN_PUBKEY_LEN])
+{
+	static struct disown_place {
+		uint8_t host[FZN_PUBKEY_LEN];
+		size_t at;
+	} *places;
+	static size_t n, room;
+	size_t i;
+
+	for (i = 0; i < n; i++)
+		if (memcmp(places[i].host, host, FZN_PUBKEY_LEN) == 0)
+			return &places[i].at;
+	if (!heap_room((void **)&places, &room, n + 1u, sizeof(*places)))
+		return NULL;
+	memset(&places[n], 0, sizeof(*places));
+	memcpy(places[n].host, host, FZN_PUBKEY_LEN);
+	return &places[n++].at;
+}
+
 /* A LINE THIS USER SAYS WAS NOT THEIRS, sec 2062 (`set message WHO disown ID`): its contact
  * asked to mark it so, or in a group each member who is a contact of this user's, each at its
  * next talk with this host. How many are asked, -1 where the asking was not kept. */
@@ -36636,8 +36657,12 @@ static int contact_next(struct contact_talk *ct, uint8_t *request, size_t cap, s
 	/* THE LINES THIS USER ASKED THEM TO MARK AS NOT THEIRS, sec 2062, each until answered. Not
 	 * of a host taken on its card's word, which is told nothing of this user's. */
 	while (ct->phase == CONTACT_DISOWN) {
-		if (ct->disown_sent >= FZND_DISOWN_ASK_MAX || worded_target(ct->hosts[ct->at]) || !node_apply.store
-		    || !fzn_contact_disown_get(node_apply.store, contact_hash_ops, ct->contact, ct->disown_at, &ct->disown)) {
+		size_t from_first = 0;
+		size_t *const place = disown_place_of(ct->hosts[ct->at]->pairing.node);
+
+		if (worded_target(ct->hosts[ct->at]) || !node_apply.store
+		    || !fzn_contact_disown_next(node_apply.store, contact_hash_ops, ct->contact, place ? place : &from_first,
+		                                &ct->disown_at, ct->disown_sent, FZND_DISOWN_ASK_MAX, &ct->disown)) {
 			ct->phase = CONTACT_OFFER;
 			break;
 		}
@@ -37061,7 +37086,7 @@ static int contact_talk_begin(struct contact_talk *ct)
 		ct->lines_on = 0;
 		ct->lines_sent = 0;
 		ct->group_lines_on = 0;
-		ct->disown_at = 0;
+		ct->disown_at = FZN_CONTACT_DISOWN_START;
 		ct->disown_sent = 0;
 		ct->lines_refused = 0;
 		ct->group_lines_refused = 0;

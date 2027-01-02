@@ -2300,6 +2300,35 @@ static void test_group_lines_and_disowns(void)
 		CHECK(gone_first && gone_odd && still && count == 68u,
 		      "a disown answered is not let go, another moves away with it, or one never kept is not gone");
 	}
+	/* EVERY ONE REFUSED, sec 2440: a talk asks 32, and the next goes on after them, so each is
+	 * asked before any is asked again. */
+	{
+		static uint8_t asked[256];
+		size_t place = 0, talk, at, sent, held = 0, first = 0, again = 0;
+
+		memset(asked, 0, sizeof(asked));
+		while (fzn_contact_disown_get(&STORE, &HASH, owner, held, &d))
+			held++;
+		for (talk = 0; talk * 32u < held; talk++)
+			for (at = FZN_CONTACT_DISOWN_START, sent = 0;
+			     fzn_contact_disown_next(&STORE, &HASH, owner, &place, &at, sent, 32u, &d); sent++, at++) {
+				again += asked[d.id[0]] != 0u;
+				first += !asked[d.id[0]]++;
+			}
+		CHECK(held > 64u && first == held && again == 0u && place == 0u,
+		      "the first 32 refused kept the others from being asked");
+		/* ONE THAT WOULD NOT GO INTO A REQUEST, every one of them, ends the talk too; and a
+		 * place past a list grown shorter begins at the first. */
+		place = 40u;
+		for (at = FZN_CONTACT_DISOWN_START, talk = 0;
+		     talk < 400u && fzn_contact_disown_next(&STORE, &HASH, owner, &place, &at, 0u, 32u, &d); talk++)
+			at++;
+		CHECK(talk == held - 40u, "a talk whose lines go into no request did not end");
+		place = held + 9u;
+		at = FZN_CONTACT_DISOWN_START;
+		CHECK(fzn_contact_disown_next(&STORE, &HASH, owner, &place, &at, 0u, 32u, &d) && at == 0u && place == 0u,
+		      "a list grown shorter than the place was not begun at its first");
+	}
 	while (fzn_contact_disown_get(&STORE, &HASH, owner, 0u, &d))
 		if (!fzn_contact_disown_drop(&STORE, &HASH, owner, memcmp(d.group, group, 32u) ? NULL : group, d.id))
 			break;

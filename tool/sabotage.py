@@ -39560,6 +39560,20 @@ SABOTAGES = [
 		'one roster record that will not read and this host has no roster -- sec 2440',
 	),
 	(
+		'disowns-always-from-the-first',
+		'node/contact_devices.c',
+		'\t*place = *at;\n\treturn 0;',
+		'\treturn 0;',
+		'the first 32 lines refused keep the others from being asked -- sec 2440',
+	),
+	(
+		'disown-place-never-from-the-first',
+		'node/contact_devices.c',
+		'\t\tbegan = *at == *place && *place;\n\t\t*place = 0;',
+		'\t\tbegan = *at == *place && *place;',
+		'askings are gone through once and never again -- sec 2440',
+	),
+	(
 		"asker-cookie-not-sent",
 		"node/daemon.c",
 		"\t\tf->cookie = shown;\n",

@@ -1093,6 +1093,14 @@ int fzn_contact_disown_add(const fzn_persist_ops_t *store, const fzn_hash_ops_t 
 /* THE ENTRY AT `at`, from 0: 1 with it, 0 past the last. */
 int fzn_contact_disown_get(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash, const uint8_t contact[FZN_PUBKEY_LEN],
                            size_t at, fzn_contact_disown_t *out);
+/* THE NEXT TO ASK OF ONE HOST IN ONE TALK, which asks `most` and has asked `sent`: `*at` is
+ * FZN_CONTACT_DISOWN_START as the talk begins and is moved on by the caller past each one not let
+ * go. `*place`, the caller's for that host, is where the next talk goes on, from the first again
+ * after the last, sec 2440: every talk began at the first, and the first `most` refused kept the
+ * others from ever being asked. 1 with `out`, 0 where this talk asks no more. */
+#define FZN_CONTACT_DISOWN_START SIZE_MAX
+int fzn_contact_disown_next(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash, const uint8_t contact[FZN_PUBKEY_LEN],
+                            size_t *place, size_t *at, size_t sent, size_t most, fzn_contact_disown_t *out);
 /* ANSWERED, and let go: the last entry moves into its place. 1 gone, or never kept. */
 int fzn_contact_disown_drop(const fzn_persist_ops_t *store, const fzn_hash_ops_t *hash, const uint8_t contact[FZN_PUBKEY_LEN],
                             const uint8_t *group, const uint8_t id[16]);
