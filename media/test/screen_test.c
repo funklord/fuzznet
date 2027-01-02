@@ -215,6 +215,9 @@ int main(void)
 	              && fzn_screen_in_take(&l[0].in, &w, 0, now) == FZN_SCREEN_TOOK_OVER
 	              && !fzn_screen_in_live(&l[0].in, now),
 	      "a showing ended goes on");
+	/* AND NOTHING AFTER IT, sec 2430. */
+	out[2] = 0;
+	CHECK(fzn_screen_read(out, 2u, &w) && !fzn_screen_read(out, 3u, &w), "the end of a showing with a byte after it is read");
 	w.kind = FZN_SCREEN_TILE;
 	w.width = 800;
 	w.height = 600;

@@ -80,7 +80,8 @@ int fzn_screen_read(const uint8_t *bytes, size_t len, fzn_screen_word_t *out)
 		out->missing_n = fzn_screen_wire_seen_missing_len(b) / 2u;
 		return fzn_screen_wire_seen_missing_len(b) % 2u == 0u && out->missing_n <= FZN_SCREEN_TILES_MAX;
 	case FZN_SCREEN_OVER:
-		return 1;
+		/* AND NOTHING AFTER IT, which the layout cannot say. */
+		return len == FZN_SCREEN_WIRE_MESSAGE_SIZE_MIN;
 	default:
 		return 0;
 	}

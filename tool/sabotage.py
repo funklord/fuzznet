@@ -38860,6 +38860,27 @@ SABOTAGES = [
 		'a password set anew for a login typed by name takes its network and its groups away; logins_view_test -- sec 2420',
 	),
 	(
+		"call-ring-group-unsaid",
+		"node/live.c",
+		"\treturn has || memcmp(at, none, sizeof(none)) == 0;",
+		"\t(void)none;\n\treturn 1;",
+		"a ring of no group with a group's id in it is read as one of none; live_test, call_fuzz -- sec 2430",
+	),
+	(
+		"screen-over-and-more",
+		"media/screen.c",
+		"\t\treturn len == FZN_SCREEN_WIRE_MESSAGE_SIZE_MIN;",
+		"\t\treturn 1;",
+		"the end of a showing with any bytes after it is read as one; media screen_test, call_fuzz -- sec 2430",
+	),
+	(
+		"ring-seconds-noughts",
+		"node/ring.c",
+		" || args[head + 1u] == '0')",
+		")",
+		"one ask to ring a device is read in several spellings; ring_test, call_fuzz -- sec 2430",
+	),
+	(
 		"asker-cookie-not-sent",
 		"node/daemon.c",
 		"\t\tf->cookie = shown;\n",
@@ -47382,8 +47403,8 @@ SABOTAGES = [
 	(
 		"live-ring-group-not-read",
 		"node/live.c",
-		"\t\tout->group = fzn_call_ring_has_group_get(b) ? fzn_call_ring_group_ptr(b) : NULL;\n",
-		"\t\tout->group = NULL;\n",
+		"\t*group = has ? at : NULL;\n",
+		"\t*group = NULL;\n",
 		"a ring naming its group is read as a call of its own, each member rung told it is the caller's alone; caught by live_test, and make livecheck's live_group_call g -- sec 1984",
 	),
 	(

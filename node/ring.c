@@ -675,7 +675,8 @@ int fzn_ring_ask_read(const uint8_t *args, size_t len, char id[FZN_RING_ID_HEX +
 	id[FZN_RING_ID_HEX] = '\0';
 	if (memcmp(args, "stop ", 5u) == 0)
 		return len == head ? 2 : 0;
-	if (memcmp(args, "ring ", 5u) != 0 || len < head + 2u || len > head + 5u || args[head] != ' ')
+	/* FOR HOW LONG, as it is written: no noughts before it. */
+	if (memcmp(args, "ring ", 5u) != 0 || len < head + 2u || len > head + 5u || args[head] != ' ' || args[head + 1u] == '0')
 		return 0;
 	for (i = head + 1u; i < len; i++) {
 		if (args[i] < '0' || args[i] > '9')

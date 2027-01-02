@@ -36,6 +36,16 @@ static size_t fixed_body(fzn_live_kind_t kind)
 	}
 }
 
+/* A WORD'S GROUP, or NULL for a call of none into `*group`: 0 where it says that
+ * there is none and names one beside it, which no host writes (sec 2430). */
+static int group_read(uint8_t has, const uint8_t *at, const uint8_t **group)
+{
+	static const uint8_t none[FZN_LIVE_GROUP_LEN];
+
+	*group = has ? at : NULL;
+	return has || memcmp(at, none, sizeof(none)) == 0;
+}
+
 /* READ BY THE READER node/call.situ GENERATES, sec 1068: its view and its
  * validation say what the bytes are, where this file once counted offsets by
  * hand. What the schema cannot say yet stays here: a piece within its pieces,
@@ -79,8 +89,7 @@ int fzn_live_read(const uint8_t *bytes, size_t len, fzn_live_word_t *out)
 			return 0;
 		out->kinds = fzn_call_ring_kinds_get(b);
 		out->whom = fzn_call_ring_whom_ptr(b);
-		out->group = fzn_call_ring_has_group_get(b) ? fzn_call_ring_group_ptr(b) : NULL;
-		return 1;
+		return group_read(fzn_call_ring_has_group_get(b), fzn_call_ring_group_ptr(b), &out->group);
 	case FZN_LIVE_ANSWER:
 	case FZN_LIVE_DECLINE:
 	case FZN_LIVE_HANGUP:
@@ -121,7 +130,8 @@ int fzn_live_read(const uint8_t *bytes, size_t len, fzn_live_word_t *out)
 		if (fzn_call_message_body_going_view(v, &b) != SITU_OK)
 			return 0;
 		out->kinds = fzn_call_going_kinds_get(b);
-		out->group = fzn_call_going_has_group_get(b) ? fzn_call_going_group_ptr(b) : NULL;
+		if (!group_read(fzn_call_going_has_group_get(b), fzn_call_going_group_ptr(b), &out->group))
+			return 0;
 		out->up_s = fzn_call_going_up_s_get(b);
 		out->people_total = fzn_call_going_total_get(b);
 		out->people_first = fzn_call_going_first_get(b);

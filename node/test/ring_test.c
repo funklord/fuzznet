@@ -448,6 +448,7 @@ static void the_words(void)
 		"ring 0123456789abcdef",
 		"ring 0123456789abcdef ",
 		"ring 0123456789abcdef 0",
+		"ring 0123456789abcdef 0120",
 		"ring 0123456789abcdef 12x",
 		"ring 0123456789abcdef 12345",
 		"ring 0123456789ABCDEF 120",

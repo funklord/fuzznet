@@ -58,6 +58,9 @@ static void test_words(void)
 		memset(with + FZN_LIVE_HEAD_LEN + 1u + FZN_PUBKEY_LEN, 0, 1u + FZN_LIVE_GROUP_LEN);
 		CHECK(fzn_live_read(with, FZN_LIVE_RING_LEN, &r) && !r.group && memcmp(r.whom, whom, sizeof(whom)) == 0,
 		      "a long ring of no group was not read");
+		/* AND ONE THAT SAYS SO and names one beside it, sec 2430. */
+		with[FZN_LIVE_RING_LEN - 1u] = 1u;
+		CHECK(!fzn_live_read(with, FZN_LIVE_RING_LEN, &r), "a ring of no group, with a group in it, was read");
 	}
 	/* THE SHORT RING READ IN PLACE, sec 2021: WHOM points into the bytes read,
 	 * not a copy gone when the reader returns. */
@@ -245,6 +248,8 @@ static void test_going(void)
 	      "a state past those said between hosts was not read as being out of the call");
 	CHECK(!fzn_live_read(word, n - 1u, &r) && !fzn_live_read(word, FZN_LIVE_HEAD_LEN + FZN_LIVE_GOING_HEAD_LEN, &r),
 	      "a word of people cut short was read");
+	word[FZN_LIVE_HEAD_LEN + 2u] = 0;
+	CHECK(!fzn_live_read(word, n, &r), "who is in a call of no group, with a group in it, was read");
 	w.people_first = 5u;
 	CHECK(!fzn_live_write(&w, word, sizeof(word)), "people past how many there are were written");
 }
