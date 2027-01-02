@@ -40625,6 +40625,21 @@ static size_t group_file(const fzn_group_t *g, const fzn_contact_device_t *own)
 				 * stands at here, tell a secret not yet come from a group
 				 * log behind the writer's. */
 				line_wait_said(g, me, heads[i].host, s, line.epoch, 0);
+				/* OF AN EPOCH THE GROUP HAS NOT COME TO, for as long as a line is tried,
+				 * sec 2420: anybody in the group can number one for another's host, and its
+				 * own lines waited behind it for good. Let go and asked for again, which
+				 * costs nothing where it was this host that lagged. */
+				if (line.epoch > g->epoch && !line_try_again(g->id, heads[i].host, s)) {
+					size_t dropped = 0;
+
+					(void)fzn_group_lines_ask_again(&group_lines, g->id, heads[i].host, s, &dropped);
+					say(FZN_ENTRY_WARNING, "node/groups",
+					    "%zu line(s) of group %02x%02x%02x%02x from host %02x%02x%02x%02x let go and asked for "
+					    "again, its %lu on: of epoch %u, which the group, at %u, has not come to", dropped,
+					    g->id[0], g->id[1], g->id[2], g->id[3], heads[i].host[0], heads[i].host[1],
+					    heads[i].host[2], heads[i].host[3], (unsigned long)s, (unsigned)line.epoch,
+					    (unsigned)g->epoch);
+				}
 				break;
 			}
 			{

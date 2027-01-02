@@ -1128,6 +1128,9 @@ static void test_lines_are_held_in_order(void)
 /* A TRIM, sec 664: lines up to a point gone and the base moved past them;
  * a host's first line given past its head taken from there, every later
  * one in order; a version 1 head read as base 0. */
+static int held_is(const fzn_group_lines_t *l, const uint8_t *group, const uint8_t *host, uint32_t have, uint32_t base,
+                   uint32_t filed);
+
 /* GONE BEFORE 400, and ahead from 1000 on. */
 static int old_or_ahead(void *ctx, uint64_t stime)
 {
@@ -1135,7 +1138,7 @@ static int old_or_ahead(void *ctx, uint64_t stime)
 	return stime < 400u ? 1 : stime >= 1000u ? -1 : 0;
 }
 
-/* A LINE STAMPED AHEAD, sec 2420. */
+/* A LINE STAMPED AHEAD, and one of an epoch that is not, sec 2420. */
 static void test_a_line_that_holds_the_rest(void)
 {
 	static const uint64_t AT[] = { 100u, 5000u, 200u, 300u, 400u, 6000u };
@@ -1145,7 +1148,7 @@ static void test_a_line_that_holds_the_rest(void)
 	uint8_t group[32], host[32], secret[FZN_GROUP_SECRET_LEN];
 	fzn_group_lines_t l;
 	fzn_group_line_head_t h;
-	size_t lens[6], k;
+	size_t lens[6], k, dropped = 9u;
 
 	user_up(a, 0x21u);
 	l.store = &a->ops;
@@ -1171,6 +1174,14 @@ static void test_a_line_that_holds_the_rest(void)
 	      "a line of a clock that ran ahead kept those after it, or one to be kept went");
 	h.have = 2u;
 	CHECK(fzn_group_lines_gone_to(&l, &h, old_or_ahead, NULL) == 1u, "a line stamped ahead went with nothing after it gone");
+	/* THE SECOND LET GO, with all behind it, and its host's own taken there. */
+	CHECK(fzn_group_lines_ask_again(&l, group, host, 2u, &dropped) == FZN_GROUP_LINES_OK && dropped == 5u
+	              && held_is(&l, group, host, 1u, 0u, 1u)
+	              && fzn_group_lines_put(&l, 2u, sealed[3], lens[3]) == FZN_GROUP_LINES_OK && held_is(&l, group, host, 2u, 0u, 1u),
+	      "a line somebody numbered for another's host could not be replaced by its own");
+	CHECK(fzn_group_lines_ask_again(&l, group, host, 3u, &dropped) == FZN_GROUP_LINES_OK && dropped == 0u
+	              && held_is(&l, group, host, 2u, 0u, 1u),
+	      "asked again from past the last, something was let go");
 }
 
 static void test_lines_trimmed_from_a_base(void)

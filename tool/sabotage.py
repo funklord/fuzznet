@@ -38783,6 +38783,13 @@ SABOTAGES = [
 		'a line stamped ahead goes with nothing after it gone; groups_test -- sec 2420',
 	),
 	(
+		'group-ask-again-keeps-the-line',
+		'node/group_lines.c',
+		'\treturn drop_past(l, &h, n - 1u, dropped);\n',
+		'\treturn drop_past(l, &h, n, dropped);\n',
+		"a line somebody numbered for another's host stays, and the host's own never come; groups_test -- sec 2420",
+	),
+	(
 		"asker-cookie-not-sent",
 		"node/daemon.c",
 		"\t\tf->cookie = shown;\n",

@@ -382,6 +382,43 @@ static uint32_t numbered_to(const fzn_group_lines_t *l, const uint8_t *group, co
 	               : FZN_GROUP_LINES_UNSAID_MAX;
 }
 
+/* EVERY LINE OF `h`'s PAST `to` LET GO. */
+static fzn_group_lines_err_t drop_past(const fzn_group_lines_t *l, fzn_group_line_head_t *h, uint32_t to, size_t *dropped)
+{
+	uint8_t subject[FZN_PUBKEY_LEN];
+	const uint32_t had = h->have;
+	uint32_t s = h->base > to ? h->base : to;
+	fzn_group_lines_err_t err;
+
+	h->have = to;
+	h->filed = h->filed < to ? h->filed : to;
+	h->base = h->base <= to ? h->base : to;
+	/* THE HEAD FIRST: a stop here leaves lines no head names, which the true ones replace. */
+	err = head_save(l, h);
+	for (s++; err == FZN_GROUP_LINES_OK && s <= had; s++) {
+		if (!subject_of(l->hash, 'l', h->group, h->host, s, subject)
+		    || !l->store->remove(l->store->ctx, FZN_PERSIST_GROUP_LINE, subject))
+			return FZN_GROUP_LINES_ERR_BACKEND;
+		(*dropped)++;
+	}
+	return err;
+}
+
+fzn_group_lines_err_t fzn_group_lines_ask_again(const fzn_group_lines_t *l, const uint8_t group[FZN_GROUP_ID_LEN],
+                                                const uint8_t host[FZN_PUBKEY_LEN], uint32_t n, size_t *dropped)
+{
+	fzn_group_line_head_t h;
+	fzn_group_lines_err_t err;
+
+	if (!usable(l) || !l->store->remove || !group || !host || !dropped || !n)
+		return FZN_GROUP_LINES_ERR_MALFORMED;
+	*dropped = 0;
+	err = fzn_group_lines_head(l, group, host, &h);
+	if (err != FZN_GROUP_LINES_OK || n > h.have || n <= h.base)
+		return err;
+	return drop_past(l, &h, n - 1u, dropped);
+}
+
 uint32_t fzn_group_lines_gone_to(const fzn_group_lines_t *l, const fzn_group_line_head_t *head,
                                  int (*gone)(void *ctx, uint64_t stime), void *ctx)
 {
@@ -410,10 +447,9 @@ static fzn_group_lines_err_t claimed_drop(const fzn_group_lines_t *l, const fzn_
 {
 	static uint8_t bytes[FZN_GROUP_LINE_MAX];
 	static fzn_group_line_t line;
-	uint8_t subject[FZN_PUBKEY_LEN];
 	fzn_group_line_head_t h;
 	fzn_group_lines_err_t err = fzn_group_lines_head(l, said->group, said->host, &h);
-	uint32_t to = said->last, had, s;
+	uint32_t to = said->last;
 	size_t len = 0;
 
 	if (err != FZN_GROUP_LINES_OK || h.have <= said->last)
@@ -426,20 +462,7 @@ static fzn_group_lines_err_t claimed_drop(const fzn_group_lines_t *l, const fzn_
 	                 == FZN_GROUP_LINES_OK
 	         && fzn_group_line_peek(bytes, len, &line) == FZN_GROUP_LINE_OK && line.stime > said->at)
 		return FZN_GROUP_LINES_OK;
-	had = h.have;
-	s = h.base > to ? h.base : to;
-	h.have = to;
-	h.filed = h.filed < to ? h.filed : to;
-	h.base = h.base <= to ? h.base : to;
-	/* THE HEAD FIRST: a stop here leaves lines no head names, which the true ones replace. */
-	err = head_save(l, &h);
-	for (s++; err == FZN_GROUP_LINES_OK && s <= had; s++) {
-		if (!subject_of(l->hash, 'l', said->group, said->host, s, subject)
-		    || !l->store->remove(l->store->ctx, FZN_PERSIST_GROUP_LINE, subject))
-			return FZN_GROUP_LINES_ERR_BACKEND;
-		(*dropped)++;
-	}
-	return err;
+	return drop_past(l, &h, to, dropped);
 }
 
 fzn_group_lines_err_t fzn_group_lines_last_take(const fzn_group_lines_t *l, const uint8_t *bytes, size_t len,

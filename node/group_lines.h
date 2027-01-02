@@ -105,6 +105,12 @@ fzn_group_lines_err_t fzn_group_lines_trim(const fzn_group_lines_t *l,
 uint32_t fzn_group_lines_gone_to(const fzn_group_lines_t *l, const fzn_group_line_head_t *head,
                                  int (*gone)(void *ctx, uint64_t stime), void *ctx);
 
+/* THE LINES OF `host`'s FROM `n` ON LET GO, sec 2420, `*dropped` of them, to be asked for
+ * again: one there that the group knows nothing of may have been numbered for the host by
+ * somebody else, and the host's own comes in its place. */
+fzn_group_lines_err_t fzn_group_lines_ask_again(const fzn_group_lines_t *l, const uint8_t group[FZN_GROUP_ID_LEN],
+                                                const uint8_t host[FZN_PUBKEY_LEN], uint32_t n, size_t *dropped);
+
 /* PUT the line at `n`, taking the lines before it as trimmed at their
  * sender when it starts past this head -- for the first line of a host an
  * answer gives, which starts past what was asked only when the sender
