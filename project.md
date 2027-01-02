@@ -117719,6 +117719,12 @@ What `#many-and-stale-hunt` left, each met in a test first, and the same two sha
 (`node/roots.c`) and the log's retention rules (`log/rules.c`). To go on without one of these gives somebody what was taken
 from them, or keeps nothing that a rule keeps.
 
+*The contacts' roster goes on, and names nobody it was not sure of.* A record of it that will not read may be a removal, and
+by the others that person is a contact still. Somebody removed has no name here any more, and was given one at the next
+start, as one who arrived from another device is: a contact again, for good on a host with no other to ask. So after a load
+that lacked a record, whoever it gave without a name here gets none; one who comes later does. Another device's copy of the
+record is taken at the next round, and the next start is whole.
+
 **Whole values from an old copy:**
 
 - **A checklist saved whole** by the typed call is saved over the version it was made from and no other, else BUSY. Not

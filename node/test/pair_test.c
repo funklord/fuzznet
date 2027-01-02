@@ -4672,6 +4672,48 @@ static void test_a_device_rekeyed(const fzn_cap_id_t *cap)
 	r_roots.logged = NULL;
 }
 
+/* SOMEBODY REMOVED, and the record of it damaged, sec 2440: they are not named here anew at the
+ * next start, as one who arrived from another device is. */
+static void test_a_removal_that_will_not_read(const fzn_cap_id_t *cap)
+{
+	static struct node r, x, y;
+	static fzn_node_roster_t ro, again;
+	static fzn_revocation_t e[4];
+	fzn_revocation_store_t revs;
+	fzn_contact_t c;
+	size_t i, count = 0, named = 9u, hit = 0;
+
+	CHECK(node_up(&r) && node_up(&x) && node_up(&y) && fzn_revocation_store_init(&revs, e, 4) == FZN_CHAIN_OK
+	              && fzn_node_roster_init(&ro, r.id.pubkey, cap, &r.sign, NULL, &hash_ops) == FZN_NODE_ROSTER_OK
+	              && fzn_node_roster_write(&ro, &r.ops, &r.id, NULL, &rng_ops, x.id.pubkey, 1, &revs, 1u) == FZN_NODE_ROSTER_OK,
+	      "fixture: R has X on its roster");
+	for (i = 0; i < sizeof(r.store.e) / sizeof(r.store.e[0]); i++)
+		if (r.store.e[i].used && r.store.e[i].slot == FZN_PERSIST_ROSTER)
+			r.store.e[i].slot = FZN_PERSIST_VOTE; /* put aside, to tell the removal by */
+	CHECK(fzn_node_roster_write(&ro, &r.ops, &r.id, NULL, &rng_ops, x.id.pubkey, 0, &revs, 1u) == FZN_NODE_ROSTER_OK,
+	      "fixture: and removes them");
+	for (i = 0; i < sizeof(r.store.e) / sizeof(r.store.e[0]); i++) {
+		if (!r.store.e[i].used)
+			continue;
+		if (r.store.e[i].slot == FZN_PERSIST_ROSTER) {
+			r.store.e[i].len -= 3u;
+			hit++;
+		} else if (r.store.e[i].slot == FZN_PERSIST_VOTE) {
+			r.store.e[i].slot = FZN_PERSIST_ROSTER;
+		}
+	}
+	CHECK(hit == 1u && fzn_node_roster_init(&again, r.id.pubkey, cap, &r.sign, NULL, &hash_ops) == FZN_NODE_ROSTER_OK
+	              && fzn_node_roster_load(&again, &r.ops, &count) == FZN_NODE_ROSTER_OK && count == 1u && again.unread == 1u,
+	      "fixture: the removal alone will not read");
+	CHECK(fzn_node_roster_name_arrivals(&again, &r.ops, &revs, 1u, NULL, NULL, 2000u, &named) == FZN_NODE_ROSTER_OK
+	              && named == 0u && fzn_contact_get(&r.ops, x.id.pubkey, &c) == FZN_CONTACT_ERR_ABSENT,
+	      "somebody removed is a contact again, as the record of it is damaged");
+	CHECK(fzn_node_roster_write(&again, &r.ops, &r.id, NULL, &rng_ops, y.id.pubkey, 1, &revs, 1u) == FZN_NODE_ROSTER_OK
+	              && fzn_node_roster_name_arrivals(&again, &r.ops, &revs, 1u, NULL, NULL, 2000u, &named) == FZN_NODE_ROSTER_OK
+	              && named == 1u && fzn_contact_get(&r.ops, y.id.pubkey, &c) == FZN_CONTACT_OK,
+	      "one who came since is not named");
+}
+
 static void test_contacts_travel(const fzn_cap_id_t *cap)
 {
 	static struct node r, n, m, u, x, stranger;
@@ -5637,6 +5679,7 @@ int main(void)
 	test_the_estates_k_travels();
 	test_an_admin_sets_retention(&cap);
 	test_contacts_travel(&cap);
+	test_a_removal_that_will_not_read(&cap);
 	test_a_roster_of_thousands(&cap);
 	test_revocations_of_thousands(&cap);
 	test_successions_of_hundreds();

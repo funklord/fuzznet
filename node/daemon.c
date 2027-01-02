@@ -89818,7 +89818,8 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				 * skipped. */
 				if (node_roster.unread)
 					say(FZN_ENTRY_WARNING, "contact/roster", "%zu roster record(s) in %s cannot be read: the "
-					    "others stand, and no contact is carried onto the roster", node_roster.unread, store_dir);
+					    "others stand, no contact is carried onto the roster, and whoever it holds with no name here is "
+					    "not named", node_roster.unread, store_dir);
 				if (rerr == FZN_NODE_ROSTER_OK && !node_roster.unread) {
 					size_t more = 0;
 

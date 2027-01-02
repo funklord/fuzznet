@@ -94,6 +94,9 @@ typedef struct fzn_node_roster {
 	/* RECORDS THE LAST LOAD COULD NOT READ, sec 2440: passed by, but the
 	 * roster is not whole, and what it lacks is not to be written anew. */
 	size_t unread;
+	/* AND THEN HOW MANY ENTRIES THAT LOAD GAVE, 0 where it read them all: one of them may
+	 * be removed by what was not read, and is no arrival to be named. */
+	size_t doubted;
 	uint8_t root[FZN_PUBKEY_LEN];
 	fzn_cap_id_t capability;
 	fzn_roster_authority_t authority;

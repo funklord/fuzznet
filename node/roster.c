@@ -214,9 +214,10 @@ fzn_node_roster_err_t fzn_node_roster_load(fzn_node_roster_t *nr,
 	w.store = store;
 	w.count = count;
 	w.err = FZN_NODE_ROSTER_OK;
-	nr->unread = 0;
+	nr->unread = nr->doubted = 0;
 	if (!fzn_persist_each(store, FZN_PERSIST_ROSTER, roster_walked, &w))
 		return FZN_NODE_ROSTER_STORE;
+	nr->doubted = nr->unread ? nr->roster.used : 0u;
 	return w.err;
 }
 
@@ -521,8 +522,10 @@ fzn_node_roster_err_t fzn_node_roster_name_arrivals(const fzn_node_roster_t *nr,
 		return FZN_NODE_ROSTER_MALFORMED;
 	*named = 0;
 	/* EVERY INCARNATION'S SUBJECT, sec 704, with no table of its own: one met
-	 * twice is a contact by the second time, and passed over. */
-	for (i = 0; i < nr->roster.used; i++) {
+	 * twice is a contact by the second time, and passed over. NOT ONE OF A
+	 * LOAD THAT LACKED A RECORD, sec 2440: with no name here it is as likely
+	 * somebody removed, by the very record that will not read. */
+	for (i = nr->doubted; i < nr->roster.used; i++) {
 		const uint8_t *subject = nr->roster.entries[i].subject;
 		fzn_contact_t c;
 		fzn_contact_err_t cerr;

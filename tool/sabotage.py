@@ -39924,6 +39924,13 @@ SABOTAGES = [
 		"a call by a machine of another estate this host is paired to is cut each five seconds; live_hub_relay a -- sec 2460",
 	),
 	(
+		"roster-names-one-removed",
+		"node/roster.c",
+		"\tfor (i = nr->doubted; i < nr->roster.used; i++) {\n",
+		"\tfor (i = 0; i < nr->roster.used; i++) {\n",
+		"somebody removed is a contact again once the record of it is damaged; pair_test -- sec 2440",
+	),
+	(
 		"asker-cookie-not-sent",
 		"node/daemon.c",
 		"\t\tf->cookie = shown;\n",
