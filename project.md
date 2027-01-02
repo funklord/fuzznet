@@ -113483,8 +113483,8 @@ of `vote/` and `decided/` since 2027-01-01: a program that may note a reading ca
 
 **Left:** a time said twice (`since=`) is read by the times the acts carry, so acts a thief dates back are kept by a
 second press as by a first (sec 1831). A host that never knew a contact's device as theirs, one that joined after they
-took it back, still lets it in by a grant to its key. Read and not tried: a record dated at the end of time by a member
-decides its list for good.
+took it back, still let it in by a grant to its key: tried, true, and mended in sec 2331. Read and not tried: a record
+dated at the end of time by a member decides its list for good.
 
 ## 2224. What a pack, a mail and a peer's lists cost and lose, 2026-12-31 {#parsers-read-whole}
 
@@ -116328,6 +116328,68 @@ by another authority's hand, and the device may be put back.
 
 **Tests:** `live_taken_back`, at the host that took it back, at one that joined since and at one restored. Sabotage:
 `auth-own-device-out-as-itself`.
+
+## 2331. Taken back before a host was there to hear of it, 2027-01-02 {#taken-back-before-it-was-there}
+
+Status:  settled 2027-01-02
+Decides: taken-back-before-it-was-there
+
+**Bob took his stolen phone back; Alice's laptop, which joined her estate after, let it in by a grant to its key, for
+good.** Sec 2223 had left it read and not tried. Tried: her older phone refused it, and the laptop let it in 0.11 s after it
+had joined and 45 s on. The laptop had Bob's revocations within its first round, as each member is told them. What it did
+not have is whose the key was: Bob's word takes back a key of his and not any key (sec 2223), and that the phone had been
+Bob's stood only with the host that dropped it, in the entry it keeps to hear of it (sec 2032).
+
+**Members now tell each other those as well**, in the same talk, after the records and the devices that stand (`whose` 2 in
+QUERY and QUERY_IN). One is taken where this host's own records of that contact take it out, and by nobody's word alone: a
+device told of falsely would be locked out, and by the rule that puts one back it would be taken for a contact's. So
+whatever the older devices know of a contact's devices a new one knows, and hands on when the older ones are gone.
+
+**And until it has heard, such a host lets in no key and serves no contact** (`node/unheard.h`): there are seconds between
+joining and hearing. It answers "this device has not heard yet which devices were taken back: ask again in a moment", which
+other deciders count as no answer, and to contacts and to members of a group BUSY. A file `.unheard` in the state's core
+says it over the start that a join is. Passwords are decided as ever.
+
+- **Joined**: over once another device of this person's told all of it in a pass begun level with the journal. Measured 3.2
+  to 11.2 s.
+- **Put back from a backup**, which had forgotten all that was taken back since: two rounds at least, 130 s, for keys. Found
+  by the test: the first to answer was the device stolen since, by that backup one of Alice's, and by its word nobody had
+  been taken back. No answer proves itself there, so every device that is about gets its turn. Contacts are served as soon
+  as one answers, since the same pass asks their own hosts; what it holds then is the backup's, which the thief had too.
+- **Nobody answers**: after two rounds contacts are served, by what their own hosts say. A joined host goes on letting no
+  key in; a restored one ends its wait once it has caught up, as the others may be gone for good.
+
+An older member refuses the question and has then said all it can; the wait ends, and a contact's device taken back before
+the join is let in there as before, until the member is a build that tells. A member that has yet to hear itself says so,
+and ends nobody's wait.
+
+**The siblings of the shape**, each tried or read:
+
+- *A thief's line, 1:1 or in a group, a request by a card, what this person writes*: tried against the joined host for over
+  two rounds. Nothing either way: each needs the device among its person's or a session, and it is in neither.
+- *A group's new member, and a new device of an old one*: that a host was taken out of the group is an act in its log (sec
+  2052), which whoever comes later reads. Tried with a member added after.
+- *A contact's device replaced* is a new key and the old one revoked, so this. Read.
+- *Known to one of Alice's devices alone, which is then removed*: Bob's own hosts tell his revocations each round. Read.
+
+*Rejected:* refusing whatever key a contact revoked, whosever it was: a contact could lock out anybody. Telling the heard
+entries as devices that stand, which an older host would pair with. Ending a restored host's wait at the first who answers,
+as first written.
+
+*Left:* **a device that joined after a backup was made is never heard by the host that backup is put back on**, found here
+and older than this. It is a stranger there: its frames are dropped unsaid and its rounds wait out their time, for as long
+as no third device known to both is about. So a revocation only such a device holds does not reach the restored host, and
+after the two rounds the stolen device is let in there. What is wanted is a way for a member to show its chain to a host of
+its own estate that does not know it.
+
+A contact's device known here to one host alone, which is lost before another has asked it, is known to none: a grant to its
+key stands. That an unheard member answers BUSY, and that an entry the records do not take out is not kept, no live run
+breaks.
+
+**Tests:** `unheard_test`, `contact_devices_test`, `auth_test`, `live_taken_back`. Sabotage:
+`taken-out-never-asked-of-members`, `unheard-first-answer-is-enough`, `unheard-taken-for-level`,
+`unheard-forgotten-by-a-start`, `auth-key-let-in-unheard`, `auth-unheard-ends-question`, `taken-out-told-as-kept`,
+`taken-out-older-over-newer`.
 
 ## 2332. A group's log reads on past this person's own device taken out since, 2027-01-02 {#own-device-out-since}
 

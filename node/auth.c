@@ -749,6 +749,11 @@ static void decide_kept(const fzn_node_auth_t *auth, const fzn_node_auth_questio
 			refuse(v, "that key is nobody's now");
 			return;
 		}
+		/* NOT HEARD YET, sec 2331: a key let in here now may be a stolen phone's. */
+		if (auth->unheard && auth->unheard(auth->ctx)) {
+			refuse(v, FZN_AUTH_WHY_UNHEARD);
+			return;
+		}
 		/* THE CAPABILITY GRAPH FIRST: a key granted the audience's login
 		 * capability, by a chain that verifies now, is admitted by it. */
 		{
@@ -1097,8 +1102,8 @@ static void relaying_admit(const fzn_node_auth_t *auth, struct relaying *r, cons
 /* ONE DECIDER'S VERDICT COUNTED, this host's own or one relayed. */
 static void relaying_count(const fzn_node_auth_t *auth, struct relaying *r, const fzn_node_auth_verdict_t *got)
 {
-	/* IT CANNOT SAY YET, sec 1756: as though it had not answered. */
-	if (!got->admit && strcmp(got->why, FZN_AUTH_WHY_UNSEALED) == 0)
+	/* IT CANNOT SAY YET, secs 1756 and 2331: as though it had not answered. */
+	if (!got->admit && (strcmp(got->why, FZN_AUTH_WHY_UNSEALED) == 0 || strcmp(got->why, FZN_AUTH_WHY_UNHEARD) == 0))
 		return;
 	if (got->busy) {
 		if (!r->first_busy.busy || got->busy < r->first_busy.busy)

@@ -593,7 +593,7 @@ static inline void fzn_contact_devices_wire_fzn_contact_devices_query_from_set(s
 	(situ_base(view))[2u] = (uint8_t)value;
 }
 
-#define FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_DEVICES_QUERY_WHOSE_VALUE_MAX 1u
+#define FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_DEVICES_QUERY_WHOSE_VALUE_MAX 2u
 
 /** fzn_contact_devices_query.whose : u8  at AbsoluteStatic(0x03)
  * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
@@ -2645,7 +2645,7 @@ static inline void fzn_contact_devices_wire_fzn_contact_devices_query_in_type_se
 	(situ_base(view))[1u] = (uint8_t)value;
 }
 
-#define FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_DEVICES_QUERY_IN_WHOSE_VALUE_MAX 1u
+#define FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_DEVICES_QUERY_IN_WHOSE_VALUE_MAX 2u
 
 /** fzn_contact_devices_query_in.whose : u8  at AbsoluteStatic(0x02)
  * size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed

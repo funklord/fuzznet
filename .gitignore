@@ -531,6 +531,7 @@ __pycache__/
 /node/test/challenge_mschap_test
 /node/test/metric_test
 /node/test/guard_test
+/node/test/unheard_test
 /wire/test/call_vectors
 /wire/test/status_vectors
 /wire/test/status_test

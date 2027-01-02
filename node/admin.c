@@ -3108,6 +3108,13 @@ size_t fzn_node_admin_remote(void *ctx, fzn_node_remote_result_t result,
 		return wrote;
 	}
 
+	/* NOT HEARD YET, sec 2331: one that asks as a contact's, or a member's of a group, may
+	 * have been taken back by its person while this host was not here to be told. Before all
+	 * that is served to them, a frame passed on among it. */
+	if (fzn_node_request_shared(&admin->state->config, req->capability) && admin->contacts_wait
+	    && admin->contacts_wait(admin->contacts_wait_ctx))
+		return fzn_status_write(reply, reply_cap, FZN_STATUS_BUSY, "has yet to hear which devices were taken back");
+
 	/* A FRAME TO RELAY, sec 622: asked of member and contact alike, so
 	 * here, before the two part. */
 	if (admin->relay_remote && req->payload) {

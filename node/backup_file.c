@@ -22,6 +22,7 @@
 #include "mend.h"
 #include "../wire/generated/backup_file.h"
 #include "../wire/generated/backup_file_build.h"
+#include "unheard.h"
 
 #define DEPTH_MAX 8u
 #define PLACE_MAX 4096u
@@ -252,7 +253,7 @@ static int put_file(struct making *m, int fd, const struct stat *st, int apart, 
 static int not_ours(const char *name)
 {
 	return !strcmp(name, UNPACKING) || !strcmp(name, UNPACKED) || !strcmp(name, DROPPED) || !strcmp(name, MOVING)
-	       || !strcmp(name, FRESH) || !strcmp(name, MADE) || !strcmp(name, OF) || !strcmp(name, WENT) || !strcmp(name, CLAIM)
+	       || !strcmp(name, FRESH) || !strcmp(name, FZN_NODE_UNHEARD_FILE) || !strcmp(name, MADE) || !strcmp(name, OF) || !strcmp(name, WENT) || !strcmp(name, CLAIM)
 	       || !strncmp(name, FZN_MEND_NOTES, sizeof(FZN_MEND_NOTES) - 1u);
 }
 

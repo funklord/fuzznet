@@ -208,12 +208,12 @@ struct fzn_contact_devices_query size=4
   @0x0000   1         u8         version  must_eq=11
   @0x0001   1         u8         type  must_eq=31
   @0x0002   1         u8         from
-  @0x0003   1         u8         whose  max=1
+  @0x0003   1         u8         whose  max=2
 
 struct fzn_contact_devices_query_in size=25..2057
   @0x0000   1         u8         version  must_eq=11
   @0x0001   1         u8         type  must_eq=82
-  @0x0002   1         u8         whose  max=1
+  @0x0002   1         u8         whose  max=2
   @0x0003   4         u32        from  big
   @0x0007   2         u16        buckets  big min=1 max=128
   @0x0009   16..2048  fzn_contact_devices_sum sums  big sized-by=buckets

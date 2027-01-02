@@ -121,6 +121,11 @@ typedef struct fzn_node_admin {
 	 * none was. */
 	int (*contact_first_gone)(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN]);
 	void *contact_first_gone_ctx;
+	/* WHETHER THIS HOST IS YET TO HEAR which devices were taken back, sec 2331
+	 * (`node/unheard.h`): whoever asks as a contact, or as a member of a group, is told to
+	 * ask again. NULL, and it has. */
+	int (*contacts_wait)(void *ctx);
+	void *contacts_wait_ctx;
 	/* A LIST KEPT WHILE NOTHING MOVES, sec 927: a page costs a sort of every contact,
 	 * so 20000 contacts cost 1430 sorts. The hook answers a number that moves with
 	 * any contact written; NULL lists afresh each page. */

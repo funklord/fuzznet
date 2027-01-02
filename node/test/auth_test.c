@@ -130,6 +130,15 @@ static int whose(void *ctx, const uint8_t key[32], uint8_t root[32])
 	return 1;
 }
 
+/* WHETHER THIS HOST HAS YET TO HEAR who was taken back, sec 2331. */
+static int not_heard;
+
+static int unheard(void *ctx)
+{
+	(void)ctx;
+	return not_heard;
+}
+
 static int login_capability(void *ctx, const char *audience, size_t len, fzn_cap_id_t *out)
 {
 	(void)ctx;
@@ -340,7 +349,7 @@ static int relay(void *ctx, const uint8_t host[32], const fzn_node_auth_question
 	if (!memcmp(host, host_d, 32))
 		return 0; /* never answers */
 	if (unsealed_at_a && !memcmp(host, host_a, 32)) {
-		(void)snprintf(v->why, sizeof(v->why), FZN_AUTH_WHY_UNSEALED);
+		(void)snprintf(v->why, sizeof(v->why), "%s", unsealed_at_a == 2 ? FZN_AUTH_WHY_UNHEARD : FZN_AUTH_WHY_UNSEALED);
 		return 1;
 	}
 	if (a_refuses && !memcmp(host, host_a, 32)) {
@@ -603,6 +612,20 @@ int main(void)
 	(void)snprintf(want, sizeof(want), "ok refuse that%%20key%%20is%%20nobody's%%20now %s\n", self_hex);
 	CHECK(said(line, want), "a key that is nobody's now was let in by the grant to it");
 	device_nobody = 0;
+	/* NOT HEARD YET, sec 2331: no key is let in, however it is granted, and a password is as
+	 * ever; asked again once it has heard. */
+	not_heard = 1;
+	auth.unheard = unheard;
+	CHECK(said(line, "ok refuse this%20device%20has%20not%20heard%20yet%20which%20devices%20were%20taken%20back:%20"
+	                 "ask%20again%20in%20a%20moment "
+	                 "1111111111111111111111111111111111111111111111111111111111111111\n"),
+	      "a key was decided about before this host had heard which were taken back");
+	CHECK(said("ask login network password login:alice wrong",
+	           "ok refuse wrong%20password 1111111111111111111111111111111111111111111111111111111111111111\n"),
+	      "a password waits for what is heard of devices");
+	not_heard = 0;
+	(void)snprintf(want, sizeof(want), "ok admit fuzznet:%s kept %s vlan=10\n", person_hex, self_hex);
+	CHECK(said(line, want), "a key is refused still, this host having heard");
 	/* REVOKED, the chain no longer verifies: the kept row still admits,
 	 * said as kept; without it, nothing would. */
 	device_granted = 0;
@@ -938,6 +961,11 @@ int main(void)
 			(void)snprintf(want, sizeof(want), "ok admit login:frank kept %s -\n", hb_hex());
 			CHECK(said("ask login network password login:frank fr4nk", want),
 			      "an authority not sealed a password yet ended the question");
+			/* THE SAME of one that has yet to hear which devices were taken back, sec 2331. */
+			unsealed_at_a = 2;
+			CHECK(said("ask login network password login:frank fr4nk", want),
+			      "a decider that has just joined ended the question");
+			unsealed_at_a = 1;
 			/* NOR IS IT A REFUSAL where both must agree. */
 			CHECK(put(NULL, "auth/offline", 12u, 1, (const uint8_t *)"0s", 2u) == NULL, "fixture: never offline");
 			(void)snprintf(decide_value, sizeof(decide_value), "%s %s k=2", ha, hb_hex());
@@ -946,6 +974,9 @@ int main(void)
 			               self_hex);
 			CHECK(said("ask login network password login:frank fr4nk", want),
 			      "an authority not sealed a password yet was heard as refusing it");
+			unsealed_at_a = 2;
+			CHECK(said("ask login network password login:frank fr4nk", want),
+			      "a decider that has just joined was heard as refusing");
 			unsealed_at_a = 0;
 			on_its_way = 0;
 			auth.elsewhere = NULL;

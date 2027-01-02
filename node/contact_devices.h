@@ -169,6 +169,10 @@ fzn_contact_device_err_t fzn_contact_device_remove(const fzn_persist_ops_t *stor
  * and kept again where the estate's own outcome puts it back -- else the records by which
  * the person won are heard by nobody here. The list as `fzn_contact_device_list`'s. */
 fzn_contact_device_err_t fzn_contact_heard_keep(const fzn_persist_ops_t *store, const fzn_contact_device_t *d);
+/* KEPT AS ANOTHER DEVICE OF THIS PERSON'S HAS IT, sec 2331: STALE where the one held here is
+ * of a newer record, or of the same and stands by its bytes, so that two hosts that differ
+ * come to hold the same one and hand it over no more. */
+fzn_contact_device_err_t fzn_contact_heard_take(const fzn_persist_ops_t *store, const fzn_contact_device_t *d);
 fzn_contact_device_err_t fzn_contact_heard_get(const fzn_persist_ops_t *store, const uint8_t key[FZN_PUBKEY_LEN],
                                                fzn_contact_device_t *out);
 fzn_contact_device_err_t fzn_contact_heard_list(const fzn_persist_ops_t *store, fzn_contact_device_t *out, size_t cap,
@@ -221,6 +225,12 @@ fzn_contact_device_err_t fzn_contact_heard_remove(const fzn_persist_ops_t *store
 #define FZN_CONTACT_DEVICES_MET 91u
 #define FZN_CONTACT_DEVICES_HOSTS 0u
 #define FZN_CONTACT_DEVICES_KEPT 1u
+/* THE CONTACTS' DEVICES A MEMBER DROPPED AS TAKEN OUT, sec 2331, asked by a member. Their
+ * estate's records say that a key is revoked; whose it was is in the entry alone, and a
+ * contact may sign a revocation of any key there is (sec 2223). So a host let in since held
+ * the records, and let the stolen phone in by a grant to its key. A host from before this
+ * refuses the question. */
+#define FZN_CONTACT_DEVICES_TAKEN_OUT 2u
 #define FZN_CONTACT_DEVICES_QUERY_LEN 4u
 #define FZN_CONTACT_DEVICES_LIST_HEAD_LEN 5u
 #define FZN_CONTACT_DEVICES_TAKEN_LEN 3u
@@ -280,7 +290,10 @@ size_t fzn_contact_devices_offer_answer(const uint8_t *request, size_t request_l
                                         int (*take)(void *ctx, const fzn_contact_device_t *d),
                                         void *ctx, uint8_t *reply, size_t reply_cap);
 
-/* ASK FOR `whose` (HOSTS or KEPT) through `ask`, page by page, handing each
+/* WHOSE DEVICES `request` ASKS FOR, in either form, or -1 where it is no such question. */
+int fzn_contact_devices_query_whose(const uint8_t *request, size_t request_len);
+
+/* ASK FOR `whose` (HOSTS, KEPT or TAKEN OUT) through `ask`, page by page, handing each
  * entry decoded to `take` -- unverified, its to do. How many were handed
  * over, in `*count`; 0 when an answer did not come or did not read. */
 int fzn_contact_devices_query(int whose, fzn_contact_devices_ask_t ask, void *ctx,
@@ -357,6 +370,8 @@ size_t fzn_contact_devices_query_answer(const uint8_t *request, size_t request_l
                                                         fzn_contact_device_t *out),
                                         int (*kept_at)(void *ctx, size_t i,
                                                        fzn_contact_device_t *out),
+                                        int (*out_at)(void *ctx, size_t i,
+                                                      fzn_contact_device_t *out),
                                         void *ctx, uint8_t *reply, size_t reply_cap);
 
 /* ---- a contact's revocations, sec 776 -----------------------------------

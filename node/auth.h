@@ -226,6 +226,9 @@ typedef struct fzn_node_auth_verdict {
 /* NO VERDICT, sec 1756: this authority was not sealed the password yet, where
  * another was. Not checked, not counted, and the next authority is asked. */
 #define FZN_AUTH_WHY_UNSEALED "the password has not reached this host yet"
+/* NOR THIS, sec 2331: this host has just joined, or was put back from a backup, and has yet to
+ * hear which devices were taken back. */
+#define FZN_AUTH_WHY_UNHEARD "this device has not heard yet which devices were taken back: ask again in a moment"
 #define FZN_AUTH_WHY_ANEW "their password was set before it could be used so: set it again"
 
 /* THE QUESTION, as the outside seam receives it. */
@@ -354,6 +357,9 @@ typedef struct fzn_node_auth {
 	 * nobody's login, and let in by no grant to the key itself either (sec
 	 * 2223). NULL: a key is its own root only. */
 	int (*whose)(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], uint8_t root[FZN_PUBKEY_LEN]);
+	/* WHETHER THIS HOST IS YET TO HEAR which devices were taken back, sec 2331
+	 * (`node/unheard.h`): it decides about no key until it has. NULL: it has. */
+	int (*unheard)(void *ctx);
 	/* WHETHER `key` HOLDS `capability` -- fzn_node_auth_login_capability's
 	 * -- by a chain that verifies now. NULL: no chain admits. */
 	int (*holds)(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], const fzn_cap_id_t *capability);

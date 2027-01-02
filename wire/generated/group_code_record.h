@@ -775,7 +775,7 @@ static inline void fzn_group_code_record_fzn_contact_devices_query_from_set(situ
 	(situ_base(view))[2u] = (uint8_t)value;
 }
 
-#define FZN_GROUP_CODE_RECORD_FZN_CONTACT_DEVICES_QUERY_WHOSE_VALUE_MAX 1u
+#define FZN_GROUP_CODE_RECORD_FZN_CONTACT_DEVICES_QUERY_WHOSE_VALUE_MAX 2u
 
 /** fzn_contact_devices_query.whose : u8  at AbsoluteStatic(0x03)
  * size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
@@ -845,8 +845,8 @@ static inline situ_err_t fzn_group_code_record_fzn_contact_devices_query_check(s
 		*which = FZN_GROUP_CODE_RECORD_FZN_CONTACT_DEVICES_QUERY_TYPE_CHECK;
 		return SITU_ERR_CONSTRAINT;
 	}
-	/* fzn_contact_devices_query.whose [max = 1] */
-	if (fzn_group_code_record_fzn_contact_devices_query_whose_get(view) > 1) {
+	/* fzn_contact_devices_query.whose [max = 2] */
+	if (fzn_group_code_record_fzn_contact_devices_query_whose_get(view) > 2) {
 		*which = FZN_GROUP_CODE_RECORD_FZN_CONTACT_DEVICES_QUERY_WHOSE_CHECK;
 		return SITU_ERR_CONSTRAINT;
 	}
@@ -3359,7 +3359,7 @@ static inline void fzn_group_code_record_fzn_contact_devices_query_in_type_set(s
 	(situ_base(view))[1u] = (uint8_t)value;
 }
 
-#define FZN_GROUP_CODE_RECORD_FZN_CONTACT_DEVICES_QUERY_IN_WHOSE_VALUE_MAX 1u
+#define FZN_GROUP_CODE_RECORD_FZN_CONTACT_DEVICES_QUERY_IN_WHOSE_VALUE_MAX 2u
 
 /** fzn_contact_devices_query_in.whose : u8  at AbsoluteStatic(0x02)
  * size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
@@ -3511,8 +3511,8 @@ static inline situ_err_t fzn_group_code_record_fzn_contact_devices_query_in_chec
 		*which = FZN_GROUP_CODE_RECORD_FZN_CONTACT_DEVICES_QUERY_IN_TYPE_CHECK;
 		return SITU_ERR_CONSTRAINT;
 	}
-	/* fzn_contact_devices_query_in.whose [max = 1] */
-	if (fzn_group_code_record_fzn_contact_devices_query_in_whose_get(view) > 1) {
+	/* fzn_contact_devices_query_in.whose [max = 2] */
+	if (fzn_group_code_record_fzn_contact_devices_query_in_whose_get(view) > 2) {
 		*which = FZN_GROUP_CODE_RECORD_FZN_CONTACT_DEVICES_QUERY_IN_WHOSE_CHECK;
 		return SITU_ERR_CONSTRAINT;
 	}

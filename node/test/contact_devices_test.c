@@ -325,7 +325,7 @@ static int link(void *ctx, const uint8_t *request, size_t request_len, uint8_t *
 	n = fzn_contact_devices_offer_answer(request, request_len, take_offer, NULL, reply,
 	                                     reply_cap);
 	if (!n)
-		n = fzn_contact_devices_query_answer(request, request_len, hosts_at, NULL, NULL,
+		n = fzn_contact_devices_query_answer(request, request_len, hosts_at, NULL, NULL, NULL,
 		                                     reply, reply_cap);
 	if (!n)
 		return 0;
@@ -542,13 +542,13 @@ static const fzn_hash_ops_t HASH = { mix_hash, NULL };
 static fzn_contact_device_t many[MANY], few[MANY + 40u];
 static uint8_t many_sums[MANY][16], few_sums[MANY + 40u][16];
 static size_t many_n, in_asks, in_bytes, plain_asks;
-static int older;
+static int older, asked_whose = FZN_CONTACT_DEVICES_HOSTS;
 
 static int many_set(void *ctx, int whose, int first, fzn_contact_devices_set_t *out)
 {
 	(void)ctx;
 	(void)first;
-	if (whose != FZN_CONTACT_DEVICES_HOSTS)
+	if (whose != asked_whose)
 		return 0;
 	out->at = many;
 	out->sums = (const uint8_t(*)[16])many_sums;
@@ -599,12 +599,13 @@ static int asked_by_sums(void)
 	held.at = few;
 	held.sums = (const uint8_t(*)[16])few_sums;
 	held.n = few_n;
-	ok = fzn_contact_devices_query_in_begin(&q, FZN_CONTACT_DEVICES_HOSTS, &held, owner, take_few, NULL, req, sizeof(req),
+	ok = fzn_contact_devices_query_in_begin(&q, asked_whose, &held, owner, take_few, NULL, req, sizeof(req),
 	                                        &req_len);
 	while (ok && !done && in_asks < 2000u) {
 		in_asks++;
 		len = older ? 0u : fzn_contact_devices_query_in_answer(req, req_len, many_set, NULL, page, sizeof(page));
-		if (!len && (len = fzn_contact_devices_query_answer(req, req_len, many_at, NULL, NULL, page, sizeof(page))) != 0u)
+		if (!len && (len = fzn_contact_devices_query_answer(req, req_len, asked_whose == FZN_CONTACT_DEVICES_HOSTS ? many_at : NULL, NULL,
+		                                                    asked_whose == FZN_CONTACT_DEVICES_HOSTS ? NULL : many_at, NULL, page, sizeof(page))) != 0u)
 			plain_asks++;
 		/* ANYTHING ELSE IS REFUSED IN WORDS, as a host from before the sums refuses it. */
 		if (!len) {
@@ -658,6 +659,58 @@ static void test_a_listing_by_sums(void)
 	older = 1;
 	CHECK(asked_by_sums() && few_n == 20u && plain_asks, "a host that answers the sums in words was not asked plainly");
 	older = 0;
+}
+
+/* THOSE TAKEN OUT, sec 2331: asked for in both forms, and no other listing; and of two hosts
+ * that hold a device's entry differently, one keeps its own and the other takes it. */
+static void test_taken_out_told(void)
+{
+	static fzn_contact_device_t d, e, got;
+	fzn_contact_devices_querying_t q;
+	uint8_t req[FZN_CONTACT_DEVICES_QUERY_IN_MAX], page[FZN_CONTACT_DEVICES_LIST_IN_MAX];
+	size_t req_len = 0;
+	fzn_contact_device_err_t there, back;
+
+	asked_whose = FZN_CONTACT_DEVICES_TAKEN_OUT;
+	many_n = 30u;
+	few_n = 0;
+	older = 0;
+	CHECK(asked_by_sums() && few_n == 30u, "the devices taken out were not told by sums");
+	few_n = 0;
+	older = 1;
+	CHECK(asked_by_sums() && few_n == 30u && plain_asks, "the devices taken out were not told plainly");
+	older = 0;
+	asked_whose = FZN_CONTACT_DEVICES_HOSTS;
+	CHECK(fzn_contact_devices_query_begin(&q, FZN_CONTACT_DEVICES_TAKEN_OUT, take, NULL, req, sizeof(req), &req_len)
+	              && fzn_contact_devices_query_whose(req, req_len) == (int)FZN_CONTACT_DEVICES_TAKEN_OUT
+	              && !fzn_contact_devices_query_answer(req, req_len, many_at, many_at, NULL, NULL, page, sizeof(page)),
+	      "the devices taken out are asked as others, or answered with others");
+	CHECK(!fzn_contact_devices_query_begin(&q, 3, take, NULL, req, sizeof(req), &req_len)
+	              && fzn_contact_devices_query_whose(req, 1u) == -1 && fzn_contact_devices_query_whose(NULL, 0u) == -1,
+	      "a listing there is none of is asked for, or a piece of a question read as one");
+
+	memset(rows, 0, sizeof(rows));
+	device(&d, phone, 1000u);
+	granted(&d, phone, &member);
+	e = d;
+	e.port = 47002u;
+	memcpy(e.address, "10.0.0.3", 9u);
+	e.address_len = 8u;
+	CHECK(fzn_contact_heard_take(&STORE, &d) == FZN_CONTACT_DEVICE_OK
+	              && fzn_contact_heard_take(&STORE, &d) == FZN_CONTACT_DEVICE_ERR_STALE,
+	      "a device taken out is not kept as told, or kept again each round");
+	there = fzn_contact_heard_take(&STORE, &e);
+	(void)fzn_contact_heard_keep(&STORE, &e);
+	back = fzn_contact_heard_take(&STORE, &d);
+	CHECK((there == FZN_CONTACT_DEVICE_OK) != (back == FZN_CONTACT_DEVICE_OK),
+	      "two hosts that hold an entry differently both take the other's, or neither does");
+	device(&e, phone, 2000u);
+	granted(&e, phone, &member);
+	CHECK(fzn_contact_heard_take(&STORE, &e) == FZN_CONTACT_DEVICE_OK
+	              && fzn_contact_heard_take(&STORE, &d) == FZN_CONTACT_DEVICE_ERR_STALE
+	              && fzn_contact_heard_get(&STORE, phone, &got) == FZN_CONTACT_DEVICE_OK && !memcmp(&got, &e, sizeof(e)),
+	      "an older entry of a device taken out was kept over a newer");
+	memset(rows, 0, sizeof(rows));
 }
 
 /* `issuer` revokes `grantee` of `cap`, its line at `cut` (NULL none). */
@@ -2337,6 +2390,7 @@ int main(void)
 	test_a_root_setting_of_k();
 	test_every_cut_key_listed();
 	test_heard_and_told();
+	test_taken_out_told();
 	test_lines_told_back();
 	test_group_lines_and_disowns();
 	test_the_level_messages();

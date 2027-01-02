@@ -46,12 +46,14 @@ struct fzn_contact_devices_taken {
 	u8   taken [max = 1];
 }
 
-// QUERY: a page of what `whose` names, from the `from`th entry.
+// QUERY: a page of what `whose` names, from the `from`th entry. 2, sec 2331, is
+// the contacts' devices a member dropped as taken out, asked by a member, so that
+// one let in since knows whose each was; a host from before it refuses it.
 struct fzn_contact_devices_query {
 	u8   version [must_eq = 11];
 	u8   type [must_eq = 31];
 	u8   from;
-	u8   whose [max = 1];                   // 0 this estate's hosts, 1 kept
+	u8   whose [max = 2];                   // 0 this estate's hosts, 1 kept, 2 taken out
 }
 
 // NEWS, sec 1856: the sender's estate took a device back, so its contact asks
@@ -194,7 +196,7 @@ struct fzn_contact_devices_sum {
 struct fzn_contact_devices_query_in {
 	u8   version [must_eq = 11];
 	u8   type [must_eq = 82];
-	u8   whose [max = 1];                   // 0 this estate's hosts, 1 kept
+	u8   whose [max = 2];                   // 0 this estate's hosts, 1 kept, 2 taken out
 	u32  from;
 	u16  buckets [min = 1, max = 128];
 	fzn_contact_devices_sum sums[buckets];

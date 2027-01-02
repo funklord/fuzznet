@@ -80,6 +80,7 @@
 #include "rule.h"
 #include "schema_files.h"
 #include "tcp_way.h"
+#include "unheard.h"
 #include "visit.h"
 #include "visited.h"
 #include "votes.h"
@@ -1236,6 +1237,11 @@ static void away_back_lasts(const uint8_t contact[FZN_PUBKEY_LEN]);
 static size_t typing_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 /* RESTORED FROM A BACKUP and not caught up, as this start found it, sec 1761. */
 static int restored_fresh;
+/* WHICH DEVICES WERE TAKEN BACK, NOT HEARD YET, sec 2331 (`node/unheard.h`): this host has
+ * just joined, or was put back from a backup. */
+static fzn_node_unheard_t taken_unheard;
+static int taken_back_unheard(void *ctx);
+static int contacts_wait(void *ctx);
 static size_t backup_file_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t spare_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 static size_t client_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
@@ -6619,6 +6625,19 @@ static int journal_for(const char *store_dir, fzn_node_roots_t *roots, const fzn
 		node_journal.file.dir_may_lack = access(records_dir, F_OK) != 0;
 		journal_on = 1;
 		node_journal.catching_up = restored_fresh;
+		{
+			int noted = 1;
+
+			fzn_node_unheard_begin(&taken_unheard, store_dir, restored_fresh, &noted);
+			if (!noted)
+				say(FZN_ENTRY_WARNING, "contact/devices",
+				    "that this host has yet to hear which devices were taken back could not be noted: started again "
+				    "before it has, it would not wait");
+			if (taken_unheard.why != FZN_NODE_UNHEARD_NONE)
+				say(FZN_ENTRY_NOTE, "contact/devices",
+				    "this host %s: it lets no key in, and serves no contact yet, until it has heard which devices were taken back",
+				    restored_fresh ? "was put back from a backup" : "has just joined, or been put back");
+		}
 		places_on(store_dir, sign, hash);
 	}
 	/* THE SPINE AND THE BASES IN THE NODE'S STORE, secs 546 and 547, so an
@@ -8046,6 +8065,45 @@ static int lost_here(const uint8_t key[FZN_PUBKEY_LEN])
 static int contact_first_gone(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN]);
 static int contact_device_gone(const uint8_t key[FZN_PUBKEY_LEN]);
 static int host_out(const uint8_t host[FZN_PUBKEY_LEN]);
+
+/* NOT HEARD YET, sec 2331, asked wherever a key is decided about or a contact served. */
+static int taken_back_unheard(void *ctx)
+{
+	(void)ctx;
+	return taken_unheard.why != FZN_NODE_UNHEARD_NONE;
+}
+
+/* LONG ENOUGH FOR EVERY OTHER DEVICE THAT IS ABOUT TO HAVE ANSWERED, since this was first asked
+ * as it started: two rounds. */
+#define FZND_UNHEARD_ROUNDS_S 130u
+static int unheard_two_rounds(void)
+{
+	static uint64_t since;
+
+	if (!since)
+		since = mono_ms();
+	return mono_ms() - since >= FZN_TUNE("UNHEARD_ROUNDS_S", FZND_UNHEARD_ROUNDS_S, 3600u) * 1000u;
+}
+
+/* AND NO CONTACT IS SERVED MEANWHILE, for those two rounds at most: a contact's own hosts say
+ * at each what that person took back, and a host whose others are all off would be closed to
+ * everybody for as long. What they cannot say is whose a key was that somebody let in by
+ * itself, so such a key waits on. */
+static int contacts_wait(void *ctx)
+{
+	static int said;
+
+	if (!taken_back_unheard(ctx) || taken_unheard.told)
+		return 0;
+	if (!unheard_two_rounds())
+		return 1;
+	if (!said)
+		say(FZN_ENTRY_NOTE, "contact/devices",
+		    "no other device of this user's has told which devices were taken back: contacts are served from here, by what "
+		    "their own hosts say, and no key is let in until one has");
+	said = 1;
+	return 0;
+}
 
 /* A HOST THAT IS ITS MACHINE'S OWN, sec 1900, as the estate says of it: a member, and
  * nobody's device. */
@@ -20103,7 +20161,7 @@ struct devices_page {
 	int listed, summed;
 	uint64_t made_ms, revocations, stamps[8];
 };
-static struct devices_page hosts_page, kept_page;
+static struct devices_page hosts_page, kept_page, out_page;
 #define DEVICES_LIST_AGAIN_MS 60000u
 
 /* 1 where `p` is as it was listed from `slots`, its stamps now taken either way. */
@@ -20161,18 +20219,48 @@ static void kept_page_list(void)
 		kept_page.n = 0;
 }
 
+/* THE CONTACTS' DEVICES DROPPED HERE AS TAKEN OUT, sec 2331, of those who stand: a contact
+ * removed since is asked about by nobody, and a member let in since refuses theirs. */
+static void out_page_list(void)
+{
+	static const fzn_persist_slot_t from[] = { FZN_PERSIST_CONTACT_HEARD, FZN_PERSIST_CONTACT, FZN_PERSIST_ROSTER };
+	fzn_contact_device_err_t err;
+	size_t i, n = 0;
+
+	if (devices_page_stands(&out_page, from, sizeof(from) / sizeof(from[0])))
+		return;
+	if (!node_apply.store || !running_admin || !devices_grow(&out_page.room, FZN_CONTACT_DEVICES_MAX))
+		return;
+	err = fzn_contact_heard_list(node_apply.store, out_page.room.at, out_page.room.cap, &n);
+	if (err == FZN_CONTACT_DEVICE_ERR_ROOM && devices_grow(&out_page.room, n))
+		err = fzn_contact_heard_list(node_apply.store, out_page.room.at, out_page.room.cap, &n);
+	if (err != FZN_CONTACT_DEVICE_OK) {
+		say(FZN_ENTRY_WARNING, "contact/devices",
+		    "the devices dropped as taken out did not list (%s): this person's other devices are not told whose they were",
+		    fzn_contact_device_err_str(err));
+		return;
+	}
+	for (i = 0; i < n; i++)
+		if (fzn_node_admin_contact_stands(running_admin, out_page.room.at[i].owner))
+			out_page.room.at[out_page.n++] = out_page.room.at[i];
+}
+
 /* `whose` DEVICES AND THEIR SUMS, for a listing by sums (sec 2140): 0 where they
  * could not be summed, and the plain listing serves. */
 static int devices_set(void *ctx, int whose, int first, fzn_contact_devices_set_t *out)
 {
-	struct devices_page *p = whose == FZN_CONTACT_DEVICES_HOSTS ? &hosts_page : &kept_page;
+	struct devices_page *p = whose == FZN_CONTACT_DEVICES_HOSTS  ? &hosts_page
+	                         : whose == FZN_CONTACT_DEVICES_KEPT ? &kept_page
+	                                                             : &out_page;
 
 	(void)ctx;
 	if (first || !p->listed) {
 		if (whose == FZN_CONTACT_DEVICES_HOSTS)
 			hosts_page_list();
-		else
+		else if (whose == FZN_CONTACT_DEVICES_KEPT)
 			kept_page_list();
+		else
+			out_page_list();
 	}
 	if (!p->summed) {
 		if (p->n > p->sums_cap) {
@@ -20198,10 +20286,11 @@ static int devices_set(void *ctx, int whose, int first, fzn_contact_devices_set_
 	return 1;
 }
 
-/* A MEMBER ASKS FOR THE KEPT ALONE, and a contact for the hosts. */
+/* A MEMBER ASKS FOR THE KEPT and the taken out, and a contact for the hosts. */
 static int kept_set(void *ctx, int whose, int first, fzn_contact_devices_set_t *out)
 {
-	return whose == FZN_CONTACT_DEVICES_KEPT && devices_set(ctx, whose, first, out);
+	return (whose == FZN_CONTACT_DEVICES_KEPT || whose == FZN_CONTACT_DEVICES_TAKEN_OUT)
+	       && devices_set(ctx, whose, first, out);
 }
 
 static int hosts_set(void *ctx, int whose, int first, fzn_contact_devices_set_t *out)
@@ -20217,7 +20306,7 @@ static int devices_query_begin(fzn_contact_devices_querying_t *q, int whose, con
 {
 	fzn_contact_devices_set_t held;
 
-	return (devices_set(NULL, FZN_CONTACT_DEVICES_KEPT, 1, &held)
+	return (devices_set(NULL, whose == FZN_CONTACT_DEVICES_TAKEN_OUT ? whose : (int)FZN_CONTACT_DEVICES_KEPT, 1, &held)
 	        && fzn_contact_devices_query_in_begin(q, whose, &held, owner, take, take_ctx, request, cap, len))
 	       || fzn_contact_devices_query_begin(q, whose, take, take_ctx, request, cap, len);
 }
@@ -20241,6 +20330,17 @@ static int kept_at(void *ctx, size_t i, fzn_contact_device_t *out)
 	if (i >= kept_page.n)
 		return 0;
 	*out = kept_page.room.at[i];
+	return 1;
+}
+
+static int out_at(void *ctx, size_t i, fzn_contact_device_t *out)
+{
+	(void)ctx;
+	if (i == 0)
+		out_page_list();
+	if (i >= out_page.n)
+		return 0;
+	*out = out_page.room.at[i];
 	return 1;
 }
 
@@ -20274,6 +20374,15 @@ static int keep_device(const uint8_t owner[FZN_PUBKEY_LEN], const fzn_contact_de
 	char hex[2u * FZN_PUBKEY_LEN + 1u];
 	int moved;
 
+	/* NOT ON ITS OWN WORD BEFORE THIS HOST HAS HEARD, sec 2331: by what is known here
+	 * nobody was taken back, and the one that says so may have been. Asked again later. */
+	if (by_itself && contacts_wait(NULL)) {
+		say(FZN_ENTRY_DEBUG, "contact/devices",
+		    "%.2x%.2x%.2x%.2x offers itself as a contact's device before this host has heard which were taken back: not now",
+		    fzn_contact_device_key(d)[0], fzn_contact_device_key(d)[1], fzn_contact_device_key(d)[2],
+		    fzn_contact_device_key(d)[3]);
+		return 0;
+	}
 	if (!running_admin || memcmp(d->owner, owner, FZN_PUBKEY_LEN) != 0
 	    || !node_apply.capability || !contact_id
 	    || memcmp(fzn_contact_device_key(d), contact_id->pubkey, FZN_PUBKEY_LEN) == 0
@@ -21725,6 +21834,11 @@ static size_t contact_devices_remote(void *ctx, const uint8_t *owner, const uint
 		n = running_admin && running_admin->contact_devices_member
 		            ? pass_remote(running_admin->contact_devices_member, request, request_len, reply, reply_cap)
 		            : 0u;
+		/* NOT WHO WAS TAKEN OUT BEFORE THIS HOST HAS HEARD ITSELF, sec 2331: an answer would
+		 * end the asker's wait, and say nothing. */
+		if (!n && taken_back_unheard(NULL)
+		    && fzn_contact_devices_query_whose(request, request_len) == (int)FZN_CONTACT_DEVICES_TAKEN_OUT)
+			return fzn_status_write(reply, reply_cap, FZN_STATUS_BUSY, "has yet to hear which devices were taken back");
 		if (!n)
 			n = fzn_contact_revoked_answer(request, request_len, kept_revocation_at, NULL, reply, reply_cap);
 		if (!n)
@@ -21733,7 +21847,7 @@ static size_t contact_devices_remote(void *ctx, const uint8_t *owner, const uint
 		if (!n)
 			n = fzn_contact_devices_query_in_answer(request, request_len, kept_set, NULL, reply, reply_cap);
 		return n ? n
-		         : fzn_contact_devices_query_answer(request, request_len, NULL, kept_at, NULL,
+		         : fzn_contact_devices_query_answer(request, request_len, NULL, kept_at, out_at, NULL,
 		                                            reply, reply_cap);
 	}
 	n = fzn_contact_devices_offer_answer(request, request_len, take_offered, (void *)owner, reply,
@@ -21800,7 +21914,7 @@ static size_t contact_devices_remote(void *ctx, const uint8_t *owner, const uint
 	if (!n)
 		n = fzn_contact_devices_query_in_answer(request, request_len, hosts_set, NULL, reply, reply_cap);
 	return n ? n
-	         : fzn_contact_devices_query_answer(request, request_len, hosts_at, NULL, NULL,
+	         : fzn_contact_devices_query_answer(request, request_len, hosts_at, NULL, NULL, NULL,
 	                                            reply, reply_cap);
 }
 
@@ -21841,6 +21955,52 @@ static void take_kept(void *ctx, const fzn_contact_device_t *d)
 	if (running_admin && fzn_node_admin_contact_stands(running_admin, d->owner)
 	    && keep_device(d->owner, d, 0))
 		(*kept)++;
+}
+
+/* A CONTACT'S DEVICE A MEMBER DROPPED AS TAKEN OUT, sec 2331: kept as dropped here, so that its
+ * key is known for theirs and let in by no grant to it, where THIS HOST'S OWN RECORDS of that
+ * contact take it out. By the member's word alone it would be theirs again by the same
+ * rule that puts one back (`load_heard_targets`). Not one known here as somebody's now, and its
+ * entry whole: a chain of the contact's, or one that reads, as the device that granted it may
+ * be in charge no more. */
+static void take_out(void *ctx, const fzn_contact_device_t *d)
+{
+	size_t *kept = (size_t *)ctx;
+	const uint8_t *key = fzn_contact_device_key(d);
+	fzn_contact_device_t held;
+	char hex[2u * FZN_PUBKEY_LEN + 1u];
+
+	if (!running_admin || !node_apply.store || !node_apply.capability || !contact_id
+	    || !fzn_node_admin_contact_stands(running_admin, d->owner) || ours(key)
+	    || fzn_node_admin_contact_stands(running_admin, key)
+	    || fzn_contact_device_get(node_apply.store, key, &held) == FZN_CONTACT_DEVICE_OK)
+		return;
+	hex_of(key, FZN_PUBKEY_LEN, hex);
+	if (!contact_device_revoked(d)) {
+		say(FZN_ENTRY_DEBUG, "contact/devices",
+		    "%.16s was taken out by %.2x%.2x%.2x%.2x as another device of this user's has it, and not by the records here",
+		    hex, d->owner[0], d->owner[1], d->owner[2], d->owner[3]);
+		return;
+	}
+	if (fzn_contact_estate_device_verify(estate_of(d->owner), d, contact_id->sign, node_apply.capability, wall_clock())
+	            != FZN_CONTACT_DEVICE_OK
+	    && fzn_contact_device_verify_worded(d, contact_id->sign, node_apply.capability, wall_clock()) != FZN_CONTACT_DEVICE_OK) {
+		say(FZN_ENTRY_INFO, "contact/devices", "%.16s, told of as taken out by its person, is no whole entry: not kept", hex);
+		return;
+	}
+	switch (fzn_contact_heard_take(node_apply.store, d)) {
+	case FZN_CONTACT_DEVICE_OK:
+		(*kept)++;
+		say(FZN_ENTRY_INFO, "contact/devices",
+		    "%.16s is a device %.2x%.2x%.2x%.2x took out, as another of this user's devices knew it: let in by no grant to its key",
+		    hex, d->owner[0], d->owner[1], d->owner[2], d->owner[3]);
+		break;
+	case FZN_CONTACT_DEVICE_ERR_STALE:
+		break;
+	default:
+		say(FZN_ENTRY_WARNING, "contact/devices", "that %.16s was taken out by its person could not be kept", hex);
+		break;
+	}
 }
 
 /* A PAIRING TO A CONTACT'S DEVICE `key`, sec 698: the one kept, or one
@@ -32605,6 +32765,11 @@ static size_t join_card(const uint8_t *card, size_t card_len, const uint8_t *w_h
 	if (perr != FZN_NODE_PAIR_OK)
 		return (size_t)snprintf(reply, cap, "error not joined: %s\n",
 		                        fzn_node_pair_err_str(perr));
+	/* KNOWS NOTHING YET of who was taken back, sec 2331, said before it starts again as one of
+	 * the estate. */
+	if (!state_core_dir || !fzn_node_unheard_mark(state_core_dir, FZN_NODE_UNHEARD_JOINED))
+		say(FZN_ENTRY_WARNING, "contact/devices",
+		    "that this host has yet to hear which devices were taken back could not be noted: it will not wait to have heard");
 	/* WHERE THE ROOT IS, kept under its key: what a start with no
 	 * `--root-at` pulls from. */
 	k = snprintf(where, sizeof(where), "%.*s %lu", (int)n_host, (const char *)w_host, port);
@@ -34705,13 +34870,25 @@ struct devices_talk {
 	fzn_node_talk_t talk;
 	struct meter m;
 	uint8_t request[FZN_CONTACT_DEVICES_QUERY_IN_MAX]; /* the longest of the three it asks */
-	int revoked, rows, level, picture;
+	int revoked, rows, out, level, picture;
 	fzn_contact_revoked_querying_t rq;
 	fzn_contact_rows_querying_t wq;
 	fzn_contact_devices_querying_t q;
 };
 static struct devices_talk devices_talks[FZND_ROUND_TARGETS_MAX];
 static size_t n_devices_talks, contacts_asked, contacts_kept;
+/* THE DEVICES TAKEN OUT learned from members, this run, and how many of those told in a pass of
+ * all they know, or that they have yet to hear it themselves, sec 2331. */
+static size_t contacts_out, members_heard, members_unheard;
+
+static int reply_busy(const uint8_t *reply, size_t len)
+{
+	fzn_status_t code;
+	const uint8_t *why;
+	size_t why_len;
+
+	return fzn_status_read(reply, len, &code, &why, &why_len) && code == FZN_STATUS_BUSY;
+}
 static size_t contact_records_taken, contact_acts_taken;
 /* REVOCATIONS TAKEN FROM A CONTACT'S OWN HOSTS, asked of them (sec 1005):
  * from 2026-11-03 every such question was answered as a refused CALL,
@@ -34829,9 +35006,23 @@ static int devices_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, 
 	}
 	ok = fzn_contact_devices_query_step(&dt->q, reply, reply_len, request, cap, request_len,
 	                                    &done);
-	if (!ok)
+	/* THOSE TAKEN OUT, sec 2331, after the records they are judged by and the devices that
+	 * stand. A member from before this refuses the question, and has then said all it can. */
+	if (ok && done && !dt->out) {
+		dt->out = 1;
+		if (devices_query_begin(&dt->q, FZN_CONTACT_DEVICES_TAKEN_OUT, NULL, take_out, &contacts_out, request, cap,
+		                        request_len)) {
+			meter_asked(&dt->m, *request_len);
+			return 1;
+		}
+	}
+	if (!ok && (!dt->out || !reply))
 		return 0;
-	if (done) {
+	if (done || !ok) {
+		if (!ok && reply_busy(reply, reply_len))
+			members_unheard++;
+		else
+			members_heard++;
 		/* ONE THAT HAS SET NO LEVEL, sec 2167, is asked it: its setting may only not have come
 		 * yet, and a build from before levels refuses the question. */
 		if (level_set_by(dt->m.pt->pairing.node) < 0 && level_ask(dt->m.pt->pairing.node, request, cap, request_len))
@@ -36230,11 +36421,15 @@ static void contact_round(struct pull_target *pulls, size_t npulls, uint64_t now
 	contacts_kept = 0;
 	contact_records_taken = contact_records_direct = 0;
 	contact_acts_taken = 0;
+	members_heard = members_unheard = 0;
 	estate_builds = 0;
 	estate_judged = 0;
 	n_contact_talks = 0;
 	n_met = 0;
 	n_devices_talks = 0;
+#ifdef FZN_RECORD_STORE_FILE_ON
+	fzn_node_unheard_round(&taken_unheard, node_journal.catching_up);
+#endif
 	if (!running_admin || !contact_id || !node_apply.store)
 		return;
 	/* THE HOSTS KEPT SO FAR, so a member's first round asks the contact
@@ -36317,7 +36512,7 @@ static void contact_round(struct pull_target *pulls, size_t npulls, uint64_t now
 		size_t len = 0;
 
 		dt->revoked = 1;
-		dt->rows = 0;
+		dt->rows = dt->out = 0;
 		dt->level = dt->picture = 0;
 		if (silent_peer(&pulls[i]) || !peer_in_estate(&pulls[i])
 		    || !fzn_contact_revoked_query_begin(&dt->rq, take_member_revoked, NULL, dt->request,
@@ -36411,6 +36606,34 @@ static void picture_news_told(void)
 		say(FZN_ENTRY_INFO, "contact/picture", "%zu host(s) of contacts told that this person has another picture, or none", sent);
 }
 
+/* WHETHER THIS HOST HAS HEARD BY NOW which devices were taken back, sec 2331, as a contact
+ * pass ends: asked again soon where it has not, and not at the next timed round. */
+#define FZND_UNHEARD_HURRIES 20u
+static void taken_unheard_settle(void)
+{
+#ifdef FZN_RECORD_STORE_FILE_ON
+	static struct key_room room;
+	uint8_t (*hosts)[FZN_PUBKEY_LEN] = NULL;
+	static unsigned hurried;
+	size_t n = 0, i, others = 0;
+
+	if (!taken_back_unheard(NULL))
+		return;
+	if (siblings_list(&room, &hosts, &n, 0u) != FZN_NODE_SIBLINGS_OK)
+		others = 1;
+	for (i = 0; hosts && i < n; i++)
+		others += memcmp(hosts[i], contact_id->pubkey, FZN_PUBKEY_LEN) != 0;
+	if (fzn_node_unheard_settled(&taken_unheard, state_core_dir, others != 0u, members_heard, members_unheard,
+	                             unheard_two_rounds()))
+		say(FZN_ENTRY_NOTE, "contact/devices",
+		    "heard which devices were taken back, %s (%zu of contacts' among them): keys are let in and contacts served from here",
+		    members_heard ? "from another device of this user's" : "as far as there is anybody to ask", contacts_out);
+	/* A FEW TIMES, and only with one that answers: the others may be off for days. */
+	else if (!taken_unheard.told && taken_unheard.pulls && hurried < FZND_UNHEARD_HURRIES && ++hurried)
+		round_soon("devices taken back not heard of yet");
+#endif
+}
+
 /* THE CONTACT PASS'S END: the devices their owners revoked dropped, those
  * the members keep paired, and said. */
 static void contact_settle(void)
@@ -36422,6 +36645,8 @@ static void contact_settle(void)
 	/* DROPPED BEFORE PAIRING, sec 776, so a device revoked is not paired
 	 * again in the pass that learned it. */
 	dropped = drop_revoked_devices();
+	/* AND BEFORE ANY IS SERVED, sec 2331. */
+	taken_unheard_settle();
 	paired = pair_contact_devices();
 	contact_pair_due = 0;
 	load_contact_targets();
@@ -76468,7 +76693,9 @@ static void deliver_start(uint64_t now)
 	int settle;
 
 	n_deliver_talks = 0;
-	if (!messages_on || messages_look_pending())
+	/* NOR BEFORE THIS HOST HAS HEARD which devices were taken back, sec 2331: one of those
+	 * kept may be a thief's, and the line is theirs to read. */
+	if (!messages_on || messages_look_pending() || contacts_wait(NULL))
 		return;
 	settle = settle_due(now);
 	order = hosts_ordered(&n_order);
@@ -84715,6 +84942,9 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			return 1;
 		}
 		if (join) {
+			/* AS `add join` DOES, sec 2331. */
+			if (!fzn_node_unheard_mark(store_dir, FZN_NODE_UNHEARD_JOINED))
+				fprintf(stderr, "fuzznetd: that it has yet to hear which devices were taken back could not be noted\n");
 			fprintf(stderr, "fuzznetd: joined the estate rooted at ");
 			print_hex(stderr, fzn_trust_root(&trust), FZN_PUBKEY_LEN);
 			fprintf(stderr, " through ");
@@ -85418,6 +85648,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			peers_admin = &admin;
 			admin.contacts_room = contacts_room;
 			admin.contact_first_gone = contact_first_gone;
+			admin.contacts_wait = contacts_wait;
 			admin.contacts_stamp = contacts_stamp;
 			contacts_admin = &admin;
 			fzn_contact_stands_by(contact_not_taken_back, NULL);
@@ -85671,6 +85902,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				node_auth.leaving = auth_leaving;
 				node_auth.each = auth_each;
 				node_auth.whose = auth_whose;
+				node_auth.unheard = taken_back_unheard;
 				node_auth.holds = auth_holds;
 				node_auth.login_capability = auth_login_capability;
 				node_auth.verifier_make = auth_verifier_make;
@@ -86634,6 +86866,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 								forked |= journal_talks[t].teaches;
 							}
 						catch_up_round(answered, lacked, forked);
+						fzn_node_unheard_pulled(&taken_unheard, answered, lacked);
 					}
 					/* WHAT A WRITE'S OR A PASSING-ON'S EXCHANGE BROUGHT is read as a push
 					 * is, sec 1918: only a round read what it pulled, up to a minute

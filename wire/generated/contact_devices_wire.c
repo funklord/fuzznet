@@ -228,8 +228,8 @@ situ_err_t fzn_contact_devices_wire_fzn_contact_devices_query_check(situ_view_t 
 		*which = FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_DEVICES_QUERY_TYPE_CHECK;
 		return SITU_ERR_CONSTRAINT;
 	}
-	/* fzn_contact_devices_query.whose [max = 1] */
-	if (fzn_contact_devices_wire_fzn_contact_devices_query_whose_get(view) > 1) {
+	/* fzn_contact_devices_query.whose [max = 2] */
+	if (fzn_contact_devices_wire_fzn_contact_devices_query_whose_get(view) > 2) {
 		*which = FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_DEVICES_QUERY_WHOSE_CHECK;
 		return SITU_ERR_CONSTRAINT;
 	}
@@ -893,8 +893,8 @@ situ_err_t fzn_contact_devices_wire_fzn_contact_devices_query_in_check(situ_view
 		*which = FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_DEVICES_QUERY_IN_TYPE_CHECK;
 		return SITU_ERR_CONSTRAINT;
 	}
-	/* fzn_contact_devices_query_in.whose [max = 1] */
-	if (fzn_contact_devices_wire_fzn_contact_devices_query_in_whose_get(view) > 1) {
+	/* fzn_contact_devices_query_in.whose [max = 2] */
+	if (fzn_contact_devices_wire_fzn_contact_devices_query_in_whose_get(view) > 2) {
 		*which = FZN_CONTACT_DEVICES_WIRE_FZN_CONTACT_DEVICES_QUERY_IN_WHOSE_CHECK;
 		return SITU_ERR_CONSTRAINT;
 	}

@@ -327,6 +327,28 @@ fzn_contact_device_err_t fzn_contact_heard_keep(const fzn_persist_ops_t *store, 
 	               : FZN_CONTACT_DEVICE_ERR_BACKEND;
 }
 
+fzn_contact_device_err_t fzn_contact_heard_take(const fzn_persist_ops_t *store, const fzn_contact_device_t *d)
+{
+	static FZN_PER_THREAD uint8_t mine[FZN_CONTACT_DEVICE_MAX], its[FZN_CONTACT_DEVICE_MAX];
+	static FZN_PER_THREAD fzn_contact_device_t held;
+	size_t m = 0, n = 0;
+	int order;
+
+	if (!d)
+		return FZN_CONTACT_DEVICE_ERR_MALFORMED;
+	if (fzn_contact_heard_get(store, fzn_contact_device_key(d), &held) == FZN_CONTACT_DEVICE_OK) {
+		if (fzn_contact_device_encode(d, its, sizeof(its), &n) != FZN_CONTACT_DEVICE_OK)
+			return FZN_CONTACT_DEVICE_ERR_MALFORMED;
+		if (fzn_contact_device_encode(&held, mine, sizeof(mine), &m) == FZN_CONTACT_DEVICE_OK) {
+			order = memcmp(its, mine, n < m ? n : m);
+			if (created_at(held.record) > created_at(d->record)
+			    || (created_at(held.record) == created_at(d->record) && (order < 0 || (!order && n <= m))))
+				return FZN_CONTACT_DEVICE_ERR_STALE;
+		}
+	}
+	return fzn_contact_heard_keep(store, d);
+}
+
 fzn_contact_device_err_t fzn_contact_heard_get(const fzn_persist_ops_t *store, const uint8_t key[FZN_PUBKEY_LEN],
                                                fzn_contact_device_t *out)
 {
@@ -461,7 +483,8 @@ int fzn_contact_devices_query_begin(fzn_contact_devices_querying_t *q, int whose
                                     size_t *request_len)
 {
 	if (!q || !take || !request || cap < FZN_CONTACT_DEVICES_QUERY_LEN || !request_len
-	    || (whose != FZN_CONTACT_DEVICES_HOSTS && whose != FZN_CONTACT_DEVICES_KEPT))
+	    || (whose != FZN_CONTACT_DEVICES_HOSTS && whose != FZN_CONTACT_DEVICES_KEPT
+	        && whose != FZN_CONTACT_DEVICES_TAKEN_OUT))
 		return 0;
 	q->whose = whose;
 	q->take = take;
@@ -729,11 +752,31 @@ int fzn_contact_devices_query(int whose, fzn_contact_devices_ask_t ask, void *ct
 	return ok;
 }
 
+int fzn_contact_devices_query_whose(const uint8_t *request, size_t request_len)
+{
+	situ_msg_t m;
+	situ_view_t v;
+
+	if (!request)
+		return -1;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)request, (uint32_t)request_len);
+	if (request_len == FZN_CONTACT_DEVICES_QUERY_LEN
+	    && fzn_contact_devices_wire_fzn_contact_devices_query_view(&m, 0u, &v) == SITU_OK
+	    && fzn_contact_devices_wire_fzn_contact_devices_query_validate(v) == SITU_OK)
+		return fzn_contact_devices_wire_fzn_contact_devices_query_whose_get(v);
+	if (fzn_contact_devices_wire_fzn_contact_devices_query_in_view(&m, 0u, (uint32_t)request_len, &v) == SITU_OK
+	    && fzn_contact_devices_wire_fzn_contact_devices_query_in_validate(v) == SITU_OK)
+		return fzn_contact_devices_wire_fzn_contact_devices_query_in_whose_get(v);
+	return -1;
+}
+
 size_t fzn_contact_devices_query_answer(const uint8_t *request, size_t request_len,
                                         int (*hosts_at)(void *ctx, size_t i,
                                                         fzn_contact_device_t *out),
                                         int (*kept_at)(void *ctx, size_t i,
                                                        fzn_contact_device_t *out),
+                                        int (*out_at)(void *ctx, size_t i,
+                                                      fzn_contact_device_t *out),
                                         void *ctx, uint8_t *reply, size_t reply_cap)
 {
 	static FZN_PER_THREAD fzn_contact_device_t d;
@@ -743,16 +786,24 @@ size_t fzn_contact_devices_query_answer(const uint8_t *request, size_t request_l
 	situ_view_t v;
 
 	/* THE QUERY READ AS THE SCHEMA SAYS, sec 1386: version, type and
-	 * `whose` 0 or 1 the generated validate's. */
+	 * `whose` 0 to 2 the generated validate's. */
 	if (!request || !reply || request_len != FZN_CONTACT_DEVICES_QUERY_LEN)
 		return 0;
 	situ_msg_init(&m, (uint8_t *)(uintptr_t)request, (uint32_t)request_len);
 	if (fzn_contact_devices_wire_fzn_contact_devices_query_view(&m, 0u, &v) != SITU_OK
 	    || fzn_contact_devices_wire_fzn_contact_devices_query_validate(v) != SITU_OK)
 		return 0;
-	entry_at = fzn_contact_devices_wire_fzn_contact_devices_query_whose_get(v) == FZN_CONTACT_DEVICES_HOSTS
-	                   ? hosts_at
-	                   : kept_at;
+	switch (fzn_contact_devices_wire_fzn_contact_devices_query_whose_get(v)) {
+	case FZN_CONTACT_DEVICES_HOSTS:
+		entry_at = hosts_at;
+		break;
+	case FZN_CONTACT_DEVICES_KEPT:
+		entry_at = kept_at;
+		break;
+	default:
+		entry_at = out_at;
+		break;
+	}
 	if (!entry_at || reply_cap < FZN_CONTACT_DEVICES_LIST_HEAD_LEN)
 		return 0;
 	if (reply_cap > FZN_CONTACT_DEVICES_REPLY_MAX)

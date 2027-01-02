@@ -332,7 +332,7 @@ static void state_gone(const char *core, const char *apart)
 {
 	static const char *const IN[] = { "", "/.restore-new", "/.restore-old", "/.restored", "/.restoring" };
 	static const char *const F[] = { "identity", "rows/a", "rows/b", "rows", "line", "only-was", "only-new", "only-older",
-		                         ".backup-made", ".restored-fresh" };
+		                         ".backup-made", ".restored-fresh", ".unheard" };
 	char rel[160];
 	size_t i, k;
 
