@@ -2418,8 +2418,12 @@ bool fzn_conversation_view::refresh()
 	/* TAKEN BACK, DELETED OR FADED while it plays: what is gone from here is not heard on. */
 	if (r && (m_voice->playing() || m_voice->paused())) {
 		const int on = voice_row();
+		/* ON A PAGE FURTHER BACK than what is listed now, it is not known to be gone: opened
+		 * anew, as at a turn of the phone, a conversation lists its newest page alone. */
+		const bool further = on < 0 && m_held->more && m_lines->count()
+		                     && m_lines->item(0)->data(ROLE_AT).toULongLong() >= m_playing_at;
 
-		if (on < 0 || m_lines->item(on)->data(ROLE_FILE).toByteArray().isEmpty()) {
+		if (!further && (on < 0 || m_lines->item(on)->data(ROLE_FILE).toByteArray().isEmpty())) {
 			m_voice->stop();
 			m_playing_line.clear();
 			m_notice->say_briefly(tr("The voice message that was played is gone from this conversation."));
@@ -7128,6 +7132,7 @@ bool fzn_conversation_view::begin_voice(int row, bool asked)
 	const QListWidgetItem *item = row >= 0 ? m_lines->item(row) : nullptr;
 	const QByteArray ref = item ? item->data(ROLE_FILE).toByteArray() : QByteArray();
 	const QByteArray line = item ? item->data(ROLE_ID).toByteArray() : QByteArray();
+	const qulonglong written = item ? item->data(ROLE_AT).toULongLong() : 0u;
 	const int seconds = fzn_voice_named(QString::fromUtf8(ref.mid(72)));
 	const unsigned hushed = fzn_hushed();
 
@@ -7136,7 +7141,7 @@ bool fzn_conversation_view::begin_voice(int row, bool asked)
 		return false;
 	return m_pictures->voice.start(
 	        m_rpc, ref.left(32), FZN_PICTURE_BYTES_MAX, [](const QByteArray &first) { return first.startsWith("OggS"); },
-	        [this, ref, line, hushed, asked](const QByteArray &file) {
+	        [this, ref, line, written, hushed, asked](const QByteArray &file) {
 		        /* SOMETHING ELSE TO BE HEARD began while this was read. */
 		        if (m_voice->recording() || hushed != fzn_hushed())
 			        return;
@@ -7148,6 +7153,7 @@ bool fzn_conversation_view::begin_voice(int row, bool asked)
 			        return;
 		        }
 		        m_playing_line = line;
+		        m_playing_at = written;
 		        m_heard_lines.insert(line);
 		        /* ITS OFFER TO PLAY, answered. */
 		        if (asked && m_notice->offering() && !working())

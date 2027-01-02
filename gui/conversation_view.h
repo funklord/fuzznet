@@ -624,6 +624,7 @@ private:
 	void play_next();
 	class fzn_voice_strip *m_strip = nullptr;
 	QByteArray m_playing_line;       /* whose message plays or is held */
+	qulonglong m_playing_at = 0;     /* and when that was written */
 	QSet<QByteArray> m_heard_lines;  /* played in this window */
 	int m_tapped_row = -1;
 	std::function<void(std::function<void(const QString &)>)> m_take_photo;

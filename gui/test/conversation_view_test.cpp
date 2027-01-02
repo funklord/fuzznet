@@ -499,6 +499,7 @@ static bool pictures_until(const std::function<bool()> &so, int within_ms = 3000
  * page as the node lists them, newest first, each FROM asked kept. */
 #define DEB_LINES 450
 static QStringList deb_asked;
+static int deb_voice; /* whether the hundred and second line is a voice message */
 
 static size_t deb_node(const char *line, char *reply, size_t cap)
 {
@@ -513,6 +514,14 @@ static size_t deb_node(const char *line, char *reply, size_t cap)
 	for (unsigned i = 0; i < shown && at < cap; i++) {
 		const unsigned k = DEB_LINES - 1u - from - i;
 
+		if (deb_voice && k == 101u) {
+			at += (size_t)snprintf(reply + at, cap - at,
+			                       " " BOB ",deb,%032x,in,read,%llu,%llu,1,fzn:file/" PIC("eeeeeeee") "/" PIC("eeeeeeee")
+			                       "/%lld%%20voice-12s.opus",
+			                       k + 1u, 1700000000000ull + (unsigned long long)k * 1000ull, 1700000000000ull + (unsigned long long)k * 1000ull,
+			                       (long long)voice_put.size());
+			continue;
+		}
 		at += (size_t)snprintf(reply + at, cap - at, " " BOB ",deb,%032x,%s,read,%llu,%llu,1,deb%%20line%%20%u", k + 1u,
 		                       k % 2u ? "in" : "out", 1700000000000ull + (unsigned long long)k * 1000ull,
 		                       1700000000000ull + (unsigned long long)k * 1000ull, k);
@@ -4325,6 +4334,26 @@ int main(int argc, char **argv)
 				for (int i = 0; i < 600; i++)
 					made.tick();
 				voice_put = made.finish();
+			}
+			/* ON AN OLDER PAGE, which goes as the conversation is opened anew: it plays on. */
+			{
+				fzn_conversation_view y(node, nullptr);
+				int row = -1;
+
+				y.voice()->set_test_io([](int16_t *, size_t) { return (size_t)0; }, [](const int16_t *, size_t) {});
+				deb_voice = voice_fetched = 1;
+				y.show();
+				(void)y.open("deb");
+				(void)y.show_older();
+				(void)y.refresh();
+				for (int i = 0; i < y.lines().size(); i++)
+					if (y.line_actions(i).contains("Play"))
+						row = i;
+				CHECK(row >= 0 && y.play_voice(row) && pictures_until([&]() { return y.voice()->playing(); }), "one on an older page did not play");
+				CHECK(y.open("deb") && y.voice()->playing() && !y.status().contains("is gone"),
+				      "a conversation opened anew stopped what played on its older page, or said that it is gone");
+				y.voice()->stop();
+				deb_voice = voice_fetched = 0;
 			}
 			fzn_conversation_view v(node, nullptr), other(node, nullptr);
 			long got = 0, rises = 0;
