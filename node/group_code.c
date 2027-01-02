@@ -282,7 +282,7 @@ int fzn_group_answer_read(const uint8_t *bytes, size_t len, const fzn_sign_ops_t
 		return 0;
 	n = fzn_group_code_record_fzn_group_answer_why_len_get(v);
 	refused = fzn_group_code_record_fzn_group_answer_verdict_get(v) == FZN_GROUP_CODE_RECORD_GROUP_VERDICT_REFUSED;
-	if (!why_whole(fzn_group_code_record_fzn_group_answer_why_ptr(v), n) || (refused && !n))
+	if (!why_whole(fzn_group_code_record_fzn_group_answer_why_ptr(v), n) || refused != (n != 0u))
 		return 0;
 	memcpy(why, fzn_group_code_record_fzn_group_answer_why_ptr(v), n);
 	why[n] = '\0';

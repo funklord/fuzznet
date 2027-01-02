@@ -38895,6 +38895,20 @@ SABOTAGES = [
 		"a name with a nought in it is tried as the name before it; visit_test, stranger_fuzz -- sec 2430",
 	),
 	(
+		"group-in-and-why-not",
+		"node/group_code.c",
+		" || refused != (n != 0u))",
+		" || (refused && !n))",
+		"an answer lets in and says why not; group_code_test -- sec 2430",
+	),
+	(
+		"clear-headless-twice",
+		"messages/line.c",
+		"\treturn headed;\n",
+		"\treturn headed || 1;\n",
+		"a clear with no head is read in the second layout too, and is two items; messages_test, device_said_fuzz -- sec 2430",
+	),
+	(
 		"asker-cookie-not-sent",
 		"node/daemon.c",
 		"\t\tf->cookie = shown;\n",

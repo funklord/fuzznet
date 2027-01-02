@@ -500,7 +500,9 @@ static int clear_first_read(const uint8_t *body, size_t len, uint32_t *epoch, fz
 int fzn_message_clear_read(const uint8_t *body, size_t len, uint32_t *epoch,
                            fzn_message_place_t places[FZN_MESSAGE_CLEAR_PLACES_MAX], size_t *n)
 {
+	static const uint8_t none[FZN_MESSAGE_PLACE_KEY_LEN];
 	uint32_t need = 0;
+	int headed = 0;
 	situ_view_t v, p;
 	situ_msg_t m;
 	size_t i;
@@ -528,8 +530,10 @@ int fzn_message_clear_read(const uint8_t *body, size_t len, uint32_t *epoch,
 		memcpy(places[i].key, fzn_line_record_fzn_message_place_key_ptr(p), FZN_MESSAGE_PLACE_KEY_LEN);
 		places[i].upto = fzn_line_record_fzn_message_place_upto_get(p);
 		memcpy(places[i].head, fzn_line_record_fzn_message_place_head_ptr(p), FZN_MESSAGE_PLACE_KEY_LEN);
+		headed = headed || memcmp(places[i].head, none, sizeof(none)) != 0;
 	}
-	return 1;
+	/* WITH NO HEAD AT ALL it is written as the first version, and is no other item in this. */
+	return headed;
 }
 
 /* ---- words kept apart from their conversation, sec 2185 ------------------- */

@@ -5228,6 +5228,14 @@ static void test_a_clear_as_first_written(void)
 	                             &epoch, out, &n)
 	              && n == FZN_MESSAGE_CLEAR_HEADED_MAX && out[3].head[0] == 1u && !out[4].head[0] && body[0] == 2u,
 	      "one with a head does not come back, or says it is of the first");
+	/* THE SECOND'S LAYOUT WITH NO HEAD IN IT, sec 2430: what the first says, as another item. */
+	in[3].head[0] = 0xa7u;
+	n = fzn_message_clear_write(3u, in, 4u, body, sizeof(body));
+	for (i = 0; i < n && body[i] != 0xa7u; i++)
+		;
+	CHECK(i < n && body[0] == 2u, "the head is not in what was written, so nothing was tried");
+	body[i] = 0;
+	CHECK(!fzn_message_clear_read(body, n, &epoch, out, &i), "a clear of the second layout with no head is read");
 }
 
 static void test_a_conversation_cleared(void)

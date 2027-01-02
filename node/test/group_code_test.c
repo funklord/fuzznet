@@ -308,6 +308,19 @@ static void test_the_answer(void)
 	n = fzn_group_answer_make(&a, "no more", &SIGN, bytes, sizeof(bytes));
 	CHECK(n && fzn_group_answer_read(bytes, n, &SIGN, here, self, group, a.nonce, why) == 2 && strcmp(why, "no more") == 0,
 	      "turned away, and not told why");
+	{
+		/* LET IN, WITH A WHY, sec 2430: signed as it stands, and none that is written. */
+		uint8_t in[FZN_GROUP_ANSWER_MAX];
+		const size_t verdict = 2u + sizeof(self) + sizeof(group) + sizeof(nonce);
+
+		CHECK(fzn_group_answer_make(&a, NULL, &SIGN, in, sizeof(in)) && in[verdict] != bytes[verdict], "no verdict where it is");
+		in[0] = bytes[verdict];
+		bytes[verdict] = in[verdict];
+		mac(bytes + n - FZN_SIG_LEN, signing_as, bytes, n - FZN_SIG_LEN);
+		CHECK(!fzn_group_answer_read(bytes, n, &SIGN, here, self, group, a.nonce, why), "let in, and told why not");
+		bytes[verdict] = in[0];
+		mac(bytes + n - FZN_SIG_LEN, signing_as, bytes, n - FZN_SIG_LEN);
+	}
 	memset(nonce, 0x22, sizeof(nonce));
 	CHECK(!fzn_group_answer_read(bytes, n, &SIGN, here, self, group, nonce, why), "the answer to an ask before is this one's");
 	signing_as = 0x62;
