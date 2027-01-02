@@ -33,6 +33,7 @@
 #include <QVector>
 
 #include <memory>
+#include <utility>
 #include <vector>
 
 #define FZN_APART_FROM QChar(0x2068)
@@ -59,6 +60,43 @@ inline Qt::LayoutDirection fzn_way_of(const QString &text)
 	return QGuiApplication::layoutDirection();
 }
 
+/* WITHOUT WHAT TURNS THE WORDS AFTER IT: an override or an embedding somebody typed, and an isolate
+ * ended or begun alone, a space of no width in place of each, so that no place in the text moves. In
+ * a line of theirs they turned the program's own words beside it, "(delivered)" and the time, or made
+ * "exe.pdf" of "fdp.exe". Isolates in pairs stay, and the marks an Arabic or Hebrew keyboard has. */
+inline QString fzn_turned_by_nothing(QString text)
+{
+	static const QChar nothing(0x200b);
+	QVector<int> open;
+
+	for (int i = 0; i < text.size(); i++) {
+		const QChar::Direction d = text.at(i).direction();
+
+		if (d == QChar::DirLRE || d == QChar::DirRLE || d == QChar::DirLRO || d == QChar::DirRLO || d == QChar::DirPDF)
+			text[i] = nothing;
+		else if (d == QChar::DirLRI || d == QChar::DirRLI || d == QChar::DirFSI)
+			open << i;
+		else if (d == QChar::DirPDI && open.isEmpty())
+			text[i] = nothing;
+		else if (d == QChar::DirPDI)
+			open.removeLast();
+		else if (text.at(i) == QLatin1Char('\n')) { /* each line is a paragraph, and ends what it began */
+			for (const int at : std::as_const(open))
+				text[at] = nothing;
+			open.clear();
+		}
+	}
+	for (const int at : std::as_const(open))
+		text[at] = nothing;
+	return text;
+}
+
+/* AS IT WAS, without what it was set apart by: for what is copied from a row, or goes to a log. */
+inline QString fzn_not_apart(QString text)
+{
+	return text.remove(FZN_APART_FROM).remove(FZN_APART_TO);
+}
+
 /* WHETHER IT HAS TO BE SET APART: anything in it that runs to the left, in a program that runs to the
  * right; and any letter or number in one that runs to the left, whose sentences are not all in its own
  * language, and would run as the name they begin with does. */
@@ -77,8 +115,10 @@ inline bool fzn_runs_against(const QString &text)
 
 /* SOMEBODY'S WORDS AS THEY ARE PUT AMONG THE PROGRAM'S. Of several lines each is apart, after the
  * spaces it is set in by. `at`, where given, is a place in the text and is moved to where it is now. */
-inline QString fzn_own_way(const QString &text, int *at = nullptr)
+inline QString fzn_own_way(const QString &said, int *at = nullptr)
 {
+	const QString text = fzn_turned_by_nothing(said);
+
 	if (!fzn_runs_against(text))
 		return text;
 	QStringList lines = text.split(QLatin1Char('\n'));

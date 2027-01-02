@@ -7295,6 +7295,17 @@ int main(int argc, char **argv)
 		      "words that run against the program were not set apart, or others were, or a place in them was lost");
 		CHECK(fzn_way_of("5: " + noa) == Qt::RightToLeft && fzn_way_of(apart + ": ok?") == Qt::LeftToRight && fzn_way_of("5?") == Qt::LeftToRight,
 		      "a paragraph does not run as its own first letter does");
+		/* WHAT SOMEBODY TYPED TO TURN THE WORDS AFTER IT turns none, and the letters keep their places:
+		 * an override, an isolate begun or ended alone. A pair of isolates stays as it is. */
+		{
+			const QString rlo(QChar(0x202e)), fsi(QChar(0x2068)), pdi(QChar(0x2069)), none(QChar(0x200b));
+
+			CHECK(fzn_own_way("ok" + rlo + "fdp.exe") == "ok" + none + "fdp.exe" && fzn_own_way("ok" + pdi) == "ok" + none
+			              && fzn_own_way("ok" + fsi) == "ok" + none && fzn_own_way(fsi + "ok" + pdi) == fsi + "ok" + pdi
+			              && fzn_own_way(fsi + "a\nb" + pdi) == none + "a\nb" + none && fzn_own_way(noa + pdi) == fsi + noa + none + pdi,
+			      "a line that turns the words beside it was put among them as it was");
+			CHECK(fzn_not_apart(apart + ": ok") == noa + ": ok", "what a name was set apart by stayed");
+		}
 		/* DRAWN AS A LINE THAT RUNS TO THE LEFT IS, its mark at the left end of it, and beginning at the
 		 * right of what stands over it; English as ever. */
 		const QFont font = v.font();
@@ -7380,6 +7391,11 @@ int main(int argc, char **argv)
 			w.set_touch(0);
 			CHECK(w.lines().value(0).contains(apart + ": ") && w.lines().value(0).endsWith(QChar(0x2068) + QString::fromUtf8("שלום! מה שלומך?") + QChar(0x2069)),
 			      qPrintable("her name and her words are not apart in a row: " + w.lines().value(0)));
+			/* COPIED WITHOUT WHAT IT IS SHOWN BY. */
+			w.choose_several(0);
+			CHECK(w.several_words() == "2023-11-14 23:01 " + noa + ": " + QString::fromUtf8("שלום! מה שלומך?"),
+			      qPrintable("a line chosen with others was copied with the marks of its row: " + w.several_words()));
+			w.choose_no_more();
 			fzn_voice_place place(&w);
 			CHECK(!place.isRightToLeft(), "how far a voice message has played runs to the left");
 		}

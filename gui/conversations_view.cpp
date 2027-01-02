@@ -643,7 +643,9 @@ void fzn_conversations_view::show_menu(QTreeWidgetItem *item, const QPoint &at)
 				}
 		}
 		/* A `&` IN A MEMBER'S NAME SHOWN, not read as a key's mark (sec 2037). */
-		const QString words = a.mid(words_at).replace(QLatin1Char('&'), QStringLiteral("&&"));
+		/* SET APART WHERE IT IS DRAWN and not in what is done: the name went out with its marks, and no
+		 * member is called that. sec 2370 */
+		const QString words = fzn_own_way(a.mid(words_at)).replace(QLatin1Char('&'), QStringLiteral("&&"));
 		QAction *offered = in->addAction(words);
 		offered->setData(a);
 		/* OFFERED DISABLED, SAYING WHY, rather than refused when chosen. */
@@ -1902,8 +1904,8 @@ void fzn_conversations_view::members_menu(const QString &group, QStringList *out
 				continue;
 			in.insert(who);
 			m_members.insert(who, m_members.contains(who) ? QByteArray() : QByteArray((const char *)m->root_pubkey, 32));
-			*out << (m->admin ? tr("Stop being an admin: %1").arg(fzn_own_way(who)) : tr("Make an admin: %1").arg(fzn_own_way(who)))
-			     << tr("Remove: %1").arg(fzn_own_way(who));
+			*out << (m->admin ? tr("Stop being an admin: %1").arg(who) : tr("Make an admin: %1").arg(who))
+			     << tr("Remove: %1").arg(who);
 		}
 		/* ONLY A CONTACT WHO STANDS JOINS, as group_view offers (sec 1118). */
 		if (fzn_rpc_peer_list(&m_rpc->c, &peers) == FZN_RPC_OK)
@@ -1912,14 +1914,14 @@ void fzn_conversations_view::members_menu(const QString &group, QStringList *out
 				static const uint8_t no_root[32] = { 0 };
 				if (peers.entries[i].state != FZN_RPC_CONTACT_ACTIVE || in.contains(who))
 					continue;
-				*out << tr("Add a member: %1").arg(fzn_own_way(who));
+				*out << tr("Add a member: %1").arg(who);
 				m_members.insert(who, m_members.contains(who) ? QByteArray()
 				                                              : QByteArray((const char *)peers.entries[i].root_pubkey, 32));
 				/* ADDED FROM A PREKEY, sec 1502: no root key yet, and a group
 				 * names its members by root key -- offered disabled saying
 				 * so, as fuzzypickles' list does. */
 				if (!memcmp(peers.entries[i].root_pubkey, no_root, 32))
-					m_refused.insert(tr("Add a member: %1").arg(fzn_own_way(who)),
+					m_refused.insert(tr("Add a member: %1").arg(who),
 					                 tr("added from a prekey; no verified identity"));
 			}
 	}
@@ -2005,16 +2007,17 @@ bool fzn_conversations_view::member_act(const QString &by, const QString &group,
 	 * the first choice says what it will do. */
 	if (what == tr("Remove") || what == tr("Make an admin") || what == tr("Stop being an admin")) {
 		const qint64 now = QDateTime::currentSecsSinceEpoch();
+		const QString again = what + QStringLiteral(": ") + fzn_own_way(who);
 		const QString chosen = by + QLatin1Char('\x1f') + action + QLatin1Char('\x1f') + QString::fromUtf8(peer);
 		if (m_armed != chosen || now > m_armed_at + FZN_CONVERSATIONS_CONFIRM_S) {
 			m_armed = chosen;
 			m_armed_at = now;
 			say(what == tr("Remove")
-			                          ? tr("Choose \"%1\" again to take %2 out of %3.").arg(action, fzn_own_way(who), fzn_own_way(group))
+			                          ? tr("Choose \"%1\" again to take %2 out of %3.").arg(again, fzn_own_way(who), fzn_own_way(group))
 			                  : what == tr("Make an admin")
-			                          ? tr("Choose \"%1\" again to make %2 an admin of %3.").arg(action, fzn_own_way(who), fzn_own_way(group))
+			                          ? tr("Choose \"%1\" again to make %2 an admin of %3.").arg(again, fzn_own_way(who), fzn_own_way(group))
 			                          : tr("Choose \"%1\" again to stop %2 being an admin of %3.")
-			                                    .arg(action, fzn_own_way(who), fzn_own_way(group)));
+			                                    .arg(again, fzn_own_way(who), fzn_own_way(group)));
 			return true;
 		}
 		m_armed.clear();

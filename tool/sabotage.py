@@ -37427,8 +37427,8 @@ SABOTAGES = [
 	(
 		"gui-several-copied-state",
 		"gui/conversation_view.cpp",
-		"item->text().left(item->data(ROLE_ROW_SAYS).toInt()));",
-		"item->text());",
+		"item->text().left(item->data(ROLE_ROW_SAYS).toInt())));",
+		"item->text()));",
 		"a copied line has where it got to in it; conversation_view_test -- sec 2274",
 	),
 	(
@@ -38424,6 +38424,27 @@ SABOTAGES = [
 		"\t\t                                      : fzn_own_way(p.is_group ? who.mid(1) : who).toUtf8();\n",
 		"\t\t                                      : (p.is_group ? who.mid(1) : who).toUtf8();\n",
 		"how long a call with somebody called in Hebrew took is read before who it was with; call_view_test -- sec 2370",
+	),
+	(
+		"member-act-by-shown-name",
+		"gui/conversations_view.cpp",
+		"<< tr(\"Remove: %1\").arg(who);",
+		"<< tr(\"Remove: %1\").arg(fzn_own_way(who));",
+		"a member called in Hebrew cannot be taken out of a group from its menu: they are asked for by their name as shown; conversations_view_test -- sec 2370",
+	),
+	(
+		"copy-takes-the-row-s-marks",
+		"gui/conversation_view.cpp",
+		"fzn_not_apart(item->text().left(from.toInt())) + words",
+		"item->text().left(from.toInt()) + words",
+		"several lines copied carry a mark never ended, which turns what they are put before; conversation_view_test -- sec 2370",
+	),
+	(
+		"typed-override-turns-the-row",
+		"gui/own_way.h",
+		"\tconst QString text = fzn_turned_by_nothing(said);\n",
+		"\tconst QString text = said;\n",
+		"a line with an override in it turns the program's words beside it; conversation_view_test -- sec 2370",
 	),
 	(
 		"asker-cookie-not-sent",

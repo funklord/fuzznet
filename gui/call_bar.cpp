@@ -410,7 +410,7 @@ bool fzn_call_bar::refresh()
 
 			hushed = rc == FZN_RPC_OK && q.why != FZN_RPC_QUIET_HEARD;
 			if (hushed && m_log_told)
-				m_log_told(tr("The call from %1 does not ring: do not disturb.").arg(fzn_own_way(who)));
+				m_log_told(tr("The call from %1 does not ring: do not disturb.").arg(who));
 		}
 		m_seen.insert(id, { who, e->state, up_at, e->kinds, group, others, hushed });
 		/* ONE THAT RINGS ALOUD before one kept quiet. */
@@ -837,7 +837,7 @@ void fzn_call_bar::ask_carrier()
 	for (const fzn_rpc_call_person_t &p : m_people)
 		if (p.mine && memcmp(p.user, c.before, 32) == 0)
 			return;
-	m_moved = tr("%1's device went off: the call goes on.").arg(name_of(before));
+	m_moved = tr("%1's device went off: the call goes on.").arg(fzn_own_way(name_of(before)));
 	m_moved_at = now() - c.seconds;
 	log(m_moved);
 }
@@ -1208,7 +1208,7 @@ void fzn_call_bar::show_pictures()
 void fzn_call_bar::log(const QString &line)
 {
 	if (m_log_told)
-		m_log_told(line);
+		m_log_told(fzn_not_apart(line));
 }
 
 bool fzn_call_bar::ring(const QString &who, unsigned kinds)

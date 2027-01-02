@@ -5020,8 +5020,10 @@ QString fzn_conversation_view::several_words() const
 		const QVariant from = item->data(ROLE_ROW_WORDS);
 		const QString words = line_words(row);
 
-		out << (from.isValid() && !words.isEmpty() ? item->text().left(from.toInt()) + words
-		                                           : item->text().left(item->data(ROLE_ROW_SAYS).toInt()));
+		/* WHAT THE ROW HOLDS FOR SHOWING is not copied: one of its marks, never ended, turned whatever
+		 * it was put down before. */
+		out << (from.isValid() && !words.isEmpty() ? fzn_not_apart(item->text().left(from.toInt())) + words
+		                                           : fzn_not_apart(item->text().left(item->data(ROLE_ROW_SAYS).toInt())));
 	}
 	return out.join(QLatin1Char('\n'));
 }

@@ -2144,6 +2144,50 @@ int main(int argc, char **argv)
 		app.setFont(was);
 		app.processEvents(); /* the other views here are laid out for it again */
 	}
+	/* A MEMBER WHOSE NAME RUNS TO THE LEFT, changed from the menu: asked for as they are called, and
+	 * set apart only where it is shown. */
+	{
+		static QByteArray heard;
+		fzn_conversations_view w(
+		        [](void *, const char *line, char *reply, size_t cap) {
+			        if (!strncmp(line, "remove member ", 14)) {
+				        heard = line;
+				        return (size_t)snprintf(reply, cap, "ok\n");
+			        }
+			        return hebrew_node(line, reply, cap);
+		        },
+		        nullptr);
+		const QString noa = QString::fromUtf8(HEB_NOA), apart = QChar(0x2068) + noa + QChar(0x2069), out = "Remove: " + noa;
+		QTreeWidget *const tree = w.findChild<QTreeWidget *>();
+		int at = -1;
+
+		w.show();
+		CHECK(w.refresh() && tree, "fixture: the conversations are listed");
+		for (int i = 0; tree && i < tree->topLevelItemCount(); i++)
+			for (int k = 0; k < tree->topLevelItem(i)->childCount() || !k; k++)
+				if (at < 0 && w.act(i, k, out))
+					at = i * 100 + k;
+		CHECK(at >= 0 && heard.isEmpty() && w.status().contains("Choose \"Remove: " + apart + "\" again to take " + apart + " out of "),
+		      qPrintable("a member with a Hebrew name was not asked about: " + w.status()));
+		CHECK(at >= 0 && w.act(at / 100, at % 100, out) && heard == "remove member " HEB_KEY_GROUP " " HEB_KEY_NOA,
+		      qPrintable("a member was asked for by what their name is shown as: " + heard));
+		/* AND FROM THE MENU ITSELF: what is shown is not what is done. */
+		static QString offered, shown_as;
+		offered.clear();
+		tree->setCurrentItem(at >= 0 ? tree->topLevelItem(at / 100)->child(at % 100) ? tree->topLevelItem(at / 100)->child(at % 100) : tree->topLevelItem(at / 100) : nullptr);
+		fzn_menu_set_exec([](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
+			for (QAction *a : menu->findChildren<QAction *>())
+				if (a->data().toString().startsWith("Remove: ") && a->data().toString().contains(QString::fromUtf8(HEB_NOA))) {
+					offered = a->data().toString();
+					shown_as = a->text();
+				}
+			return nullptr;
+		});
+		w.show_chosen_menu(QPoint(0, 0));
+		fzn_menu_set_exec(nullptr);
+		CHECK(offered == out && shown_as.contains(apart),
+		      qPrintable("the menu offers \"" + offered + "\" and shows \"" + shown_as + "\""));
+	}
 	CHECK(0, "deliberate");
 	failures--;
 	fzn_test_shot(&v, "conversations_view");

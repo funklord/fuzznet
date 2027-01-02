@@ -116933,6 +116933,14 @@ heading, `fzn_field_row` for a field and its name, and a flow for a row of butto
 own where beside the choice of where it would have less than twelve letters. In the list of conversations when is shown
 whole or not at all: *23...* says nothing, and took the room of the line.
 
+**What somebody types to turn the words beside it turns none**: an override, an embedding, or an isolate begun or ended
+alone is shown as a space of no width (`fzn_turned_by_nothing`), as a line could draw *(delivered)* backwards or make
+*exe.pdf* of *fdp.exe*. Isolates in pairs, and the marks an Arabic or a Hebrew keyboard has, stay.
+
+A review found the marks where they were not for showing: a member with a name in Hebrew could be neither taken out, made an
+admin nor added from a group's menu, as the act was asked of the name with its marks; and several lines copied had one never
+ended.
+
 *Rejected:* marks of direction put into what is sent, which the other end would keep and compare. Every name set apart
 always, which changes the text of every row for everybody, and of every test. A page that scrolls sideways, as it is the far
 button that is not found. Letters made smaller where they do not fit, for the one person who asked for them large.
@@ -116961,7 +116969,8 @@ one of them that takes a picture take it at the three sizes, three sizes of lett
 Sabotage: `own-way-*`, `bubble-sides-not-mirrored`, `label-begins-as-its-words-do`, `voice-place-mirrored`,
 `cells-not-set-apart`, `item-box-at-the-left-alone`, `search-words-squeezed`, `group-box-one-line`,
 `words-button-one-line`, `field-row-never-under`, `sentence-one-line`, `setting-where-one-line`,
-`found-row-turned-round`, `call-name-not-apart`, `list-name-not-set-apart`, `list-when-cut`, `empty-trash-squeezed`.
+`found-row-turned-round`, `call-name-not-apart`, `list-name-not-set-apart`, `list-when-cut`, `empty-trash-squeezed`,
+`member-act-by-shown-name`, `copy-takes-the-row-s-marks`, `typed-override-turns-the-row`.
 
 ## 2380. A device that joined after the backup shows who it is, 2027-01-02 {#restored-hears-the-new}
 
