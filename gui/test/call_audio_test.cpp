@@ -462,11 +462,10 @@ int main(int argc, char **argv)
 		QStringList told;
 		int at[2] = { 0, 0 };
 		uint64_t t = 90000;
-		const int rate =
 #ifdef FZN_OPUS_ON
-			48000;
+		const int rate = 48000;
 #else
-			8000;
+		const int rate = 8000;
 #endif
 		auto tone = [&at, rate](int who, double hz) {
 			return [&at, rate, who, hz](int16_t *pcm, size_t cap) {
