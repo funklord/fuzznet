@@ -22548,8 +22548,8 @@ SABOTAGES = [
 	(
 		"apply-grant-row-is-its-hop",
 		"node/apply.c",
-		"\t    || len != FZN_HOP_LEN || !grant_row(w->ap, hop, again)\n\t    || memcmp(again, row, FZN_PUBKEY_LEN) != 0) {",
-		"\t    || len != FZN_HOP_LEN) {",
+		'if (len != FZN_HOP_LEN || !grant_row(w->ap, hop, again) || memcmp(again, row, FZN_PUBKEY_LEN) != 0) {',
+		'if (len != FZN_HOP_LEN) {',
 		"a hop filed under another's place is loaded as a grant -- sec 545",
 	),
 	(
@@ -28269,8 +28269,8 @@ SABOTAGES = [
 	(
 		"successions-load-says-room",
 		"node/succession.c",
-		"\t\tw->err = cerr == FZN_CHAIN_ERR_STORE_FULL ? FZN_PERSIST_ERR_ROOM : FZN_PERSIST_ERR_SHAPE;\n",
-		"\t\tw->err = FZN_PERSIST_ERR_SHAPE;\n",
+		'\tif (cerr == FZN_CHAIN_ERR_STORE_FULL) {\n\t\tw->err = FZN_PERSIST_ERR_ROOM;\n',
+		'\tif (cerr == FZN_CHAIN_ERR_STORE_FULL) {\n\t\tw->err = FZN_PERSIST_ERR_SHAPE;\n',
 		"a store of more re-keys than the set holds reads as a changed store, and the node serves on old keys -- sec 704",
 	),
 	(
@@ -39537,6 +39537,27 @@ SABOTAGES = [
 		'\tif (!passed++)\n\t\tmemcpy(passed_first',
 		'\tif (0)\n\t\tmemcpy(passed_first',
 		'a stored peer passed by is counted nowhere -- sec 2440',
+	),
+	(
+		'grants-end-at-one-unread',
+		'node/apply.c',
+		'memcmp(again, row, FZN_PUBKEY_LEN) != 0) {\n\t\tw->ap->grants_passed++;\n\t\treturn 1;',
+		'memcmp(again, row, FZN_PUBKEY_LEN) != 0) {\n\t\tw->failed = 1;\n\t\treturn 0;',
+		'one grant that will not read costs every chain its grants -- sec 2440',
+	),
+	(
+		'successions-none-for-one-unread',
+		'node/succession.c',
+		'\t\tw->ns->passed++;\n\t\treturn 1;\n\t}\n\tcerr',
+		'\t\tw->err = FZN_PERSIST_ERR_SHAPE;\n\t\treturn 0;\n\t}\n\tcerr',
+		'one succession that will not read and no device re-keyed is known by its new key -- sec 2440',
+	),
+	(
+		'roster-none-for-one-unread',
+		'node/roster.c',
+		'\t\tw->nr->unread++;\n\t\treturn 1;',
+		'\t\tw->err = FZN_NODE_ROSTER_STORE;\n\t\treturn 0;',
+		'one roster record that will not read and this host has no roster -- sec 2440',
 	),
 	(
 		"asker-cookie-not-sent",

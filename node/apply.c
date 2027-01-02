@@ -471,11 +471,19 @@ static int grant_walked(void *arg, const uint8_t row[FZN_PUBKEY_LEN])
 	size_t len = 0;
 	int added;
 
-	if (!w->ap->store->load(w->ap->store->ctx, FZN_PERSIST_GRANT, row, hop, sizeof(hop), &len)
-	    || len != FZN_HOP_LEN || !grant_row(w->ap, hop, again)
-	    || memcmp(again, row, FZN_PUBKEY_LEN) != 0) {
-		w->failed = 1;
-		return 0;
+	/* ONE THAT IS NO GRANT costs its own chain, and is counted, sec 2440: it
+	 * ended the load, and every grant after it with it. */
+	if (!w->ap->store->load(w->ap->store->ctx, FZN_PERSIST_GRANT, row, hop, sizeof(hop), &len)) {
+		if (len == FZN_PERSIST_LOAD_FAILED) {
+			w->failed = 1;
+			return 0;
+		}
+		w->ap->grants_passed++;
+		return 1;
+	}
+	if (len != FZN_HOP_LEN || !grant_row(w->ap, hop, again) || memcmp(again, row, FZN_PUBKEY_LEN) != 0) {
+		w->ap->grants_passed++;
+		return 1;
 	}
 	added = index_add(w->ap, hop, len);
 	if (added < 0) {
@@ -499,6 +507,7 @@ int fzn_node_apply_load_grants(fzn_node_apply_t *ap, size_t *loaded)
 	w.ap = ap;
 	w.loaded = loaded;
 	w.failed = 0;
+	ap->grants_passed = 0;
 	return fzn_persist_each(ap->store, FZN_PERSIST_GRANT, grant_walked, &w) && !w.failed;
 }
 

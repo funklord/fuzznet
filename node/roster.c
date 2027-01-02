@@ -189,8 +189,8 @@ static int roster_walked(void *arg, const uint8_t id[FZN_PUBKEY_LEN])
 	fzn_node_roster_err_t err;
 
 	if (!fzn_node_roster_get(w->store, id, record, hops, &n)) {
-		w->err = FZN_NODE_ROSTER_STORE;
-		return 0;
+		w->nr->unread++;
+		return 1;
 	}
 	err = admit(w->nr, record, sizeof(record), (const uint8_t (*)[FZN_HOP_LEN])hops, n);
 	if (err == FZN_NODE_ROSTER_FULL) {
@@ -214,6 +214,7 @@ fzn_node_roster_err_t fzn_node_roster_load(fzn_node_roster_t *nr,
 	w.store = store;
 	w.count = count;
 	w.err = FZN_NODE_ROSTER_OK;
+	nr->unread = 0;
 	if (!fzn_persist_each(store, FZN_PERSIST_ROSTER, roster_walked, &w))
 		return FZN_NODE_ROSTER_STORE;
 	return w.err;

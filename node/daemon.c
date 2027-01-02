@@ -89377,7 +89377,10 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				 * incarnation. A table filled by the carrying is grown and the
 				 * carrying taken up again; what was carried is held, and
 				 * skipped. */
-				if (rerr == FZN_NODE_ROSTER_OK) {
+				if (node_roster.unread)
+					say(FZN_ENTRY_WARNING, "contact/roster", "%zu roster record(s) in %s cannot be read: the "
+					    "others stand, and no contact is carried onto the roster", node_roster.unread, store_dir);
+				if (rerr == FZN_NODE_ROSTER_OK && !node_roster.unread) {
 					size_t more = 0;
 
 					do {
@@ -89420,6 +89423,9 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				if (serr == FZN_PERSIST_OK) {
 					admin.successions = &node_successions;
 					successions_on = 1;
+					if (node_successions.passed)
+						say(FZN_ENTRY_WARNING, "votes", "%zu stored succession(s) cannot be read or no longer "
+						    "stand: a device re-keyed by one is not known by its new key", node_successions.passed);
 				} else {
 					say(FZN_ENTRY_WARNING, "votes", "the successions: %s",
 					    fzn_persist_err_str(serr));
@@ -89687,6 +89693,9 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					 * again over a grown index adds only what the first
 					 * could not hold. */
 					grants = node_apply.grants_used;
+					if (node_apply.grants_passed)
+						say(FZN_ENTRY_WARNING, "journal", "%zu stored grant(s) in %s cannot be read: what each "
+						    "gave is not in force until it comes again", node_apply.grants_passed, store_dir);
 					if (!got)
 						say(FZN_ENTRY_WARNING, "journal",
 						    "the grants kept in %s would not load; chains rebuild from "

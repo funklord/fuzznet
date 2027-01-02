@@ -35,6 +35,7 @@
 typedef struct fzn_node_successions {
 	fzn_succession_set_t set;
 	fzn_succession_t entries[FZN_NODE_SUCCESSIONS_MAX];
+	size_t passed; /* rows the last load passed by, sec 2440 */
 } fzn_node_successions_t;
 
 struct fzn_node_roots;
@@ -45,8 +46,11 @@ fzn_node_revoke_err_t fzn_node_successions_init(fzn_node_successions_t *ns,
                                                 const fzn_hash_ops_t *hash);
 
 /* At start: admit every succession in slot 30 into `ns`, its issuer's chain
- * into `revocations`. One that will not read or admit FAILS the load, as a
- * vote does (sec 380). `count` is how many were admitted. WALKED, sec 704:
+ * into `revocations`. One that will not read or admit is passed by and
+ * counted in `passed`, sec 2440: a vote not read could leave somebody in who
+ * was put out, and fails its load (sec 380), where a succession not read only
+ * leaves one device's old name unfollowed -- and failing cost every other
+ * re-keyed device its own. `count` is how many were admitted. WALKED, sec 704:
  * FZN_PERSIST_ERR_ROOM when the set is too small, which
  * `fzn_node_successions_rows` sizes. */
 fzn_persist_err_t fzn_node_successions_load(fzn_node_successions_t *ns,

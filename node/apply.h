@@ -129,6 +129,7 @@ typedef struct fzn_node_apply {
 	 * when a grant found it full, 0 otherwise. */
 	fzn_node_grant_t *grants;
 	size_t grants_cap, grants_used, grants_wanted;
+	size_t grants_passed; /* rows the last load passed by, sec 2440 */
 	/* WHAT THE INDEX WAS BUILT OVER, sec 969: read only while these are
 	 * the table's, else every grant is scanned as before. */
 	const fzn_node_grant_t *indexed_grants;
@@ -193,8 +194,11 @@ fzn_node_apply_outcome_t fzn_node_apply_object(fzn_node_apply_t *ap, const uint8
  * FZN_PERSIST_GRANT added to the index, so chains are rebuilt without
  * replaying a journal that may have been cut. Called before the first
  * round. 1 with `*loaded` counting the grants added; 0 when the store
- * cannot walk, a row is not a grant, or the index is full -- `grants_wanted`
- * then set, and the load taken again once it is given room.
+ * cannot walk or read now, or the index is full -- `grants_wanted` then set,
+ * and the load taken again once it is given room. A row that is no grant, or
+ * is filed under another's place, is passed by and counted in
+ * `grants_passed`, sec 2440: what it granted is not in force until the grant
+ * comes again.
  */
 int fzn_node_apply_load_grants(fzn_node_apply_t *ap, size_t *loaded);
 

@@ -91,6 +91,9 @@ typedef struct fzn_node_roster {
 	fzn_roster_writer_t writers[FZN_NODE_ROSTER_WRITERS];
 	/* A TABLE FOUND FULL: how large each must be. 0 where none was. */
 	size_t entries_wanted, writers_wanted;
+	/* RECORDS THE LAST LOAD COULD NOT READ, sec 2440: passed by, but the
+	 * roster is not whole, and what it lacks is not to be written anew. */
+	size_t unread;
 	uint8_t root[FZN_PUBKEY_LEN];
 	fzn_cap_id_t capability;
 	fzn_roster_authority_t authority;
@@ -130,7 +133,8 @@ int fzn_node_roster_wants(const fzn_node_roster_t *nr, size_t *entries, size_t *
 /* At start: every record slot 28 holds, admitted with its chain. A record
  * that will not admit is skipped and not counted -- one written under a root
  * this node has since left, say -- since refusing to start over it would
- * cost every contact this node has; `*count` is what admitted. */
+ * cost every contact this node has; `*count` is what admitted. One that will
+ * not read is passed by the same way and counted in `unread`. */
 fzn_node_roster_err_t fzn_node_roster_load(fzn_node_roster_t *nr,
                                            const fzn_persist_ops_t *store, size_t *count);
 

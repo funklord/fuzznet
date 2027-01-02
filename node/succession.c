@@ -123,16 +123,19 @@ static int succession_walked(void *arg, const uint8_t subject[FZN_PUBKEY_LEN])
 	size_t n = 0;
 
 	if (!fzn_node_succession_get(w->store, subject, record, hops, &n)) {
-		w->err = FZN_PERSIST_ERR_SHAPE;
-		return 0;
+		w->ns->passed++;
+		return 1;
 	}
 	cerr = admit(w->ns, w->revocations, w->root, w->sign, record,
 	             (const uint8_t (*)[FZN_HOP_LEN])hops, n);
-	if (cerr != FZN_CHAIN_OK) {
-		w->err = cerr == FZN_CHAIN_ERR_STORE_FULL ? FZN_PERSIST_ERR_ROOM : FZN_PERSIST_ERR_SHAPE;
+	if (cerr == FZN_CHAIN_ERR_STORE_FULL) {
+		w->err = FZN_PERSIST_ERR_ROOM;
 		return 0;
 	}
-	(*w->count)++;
+	if (cerr != FZN_CHAIN_OK)
+		w->ns->passed++;
+	else
+		(*w->count)++;
 	return 1;
 }
 
@@ -156,6 +159,7 @@ fzn_persist_err_t fzn_node_successions_load(fzn_node_successions_t *ns,
 	w.sign = sign;
 	w.count = count;
 	w.err = FZN_PERSIST_OK;
+	ns->passed = 0;
 	if (!fzn_persist_each(store, FZN_PERSIST_SUCCESSION, succession_walked, &w))
 		return FZN_PERSIST_ERR_BACKEND;
 	return w.err;

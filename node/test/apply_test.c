@@ -321,16 +321,27 @@ static void test_the_journal_applied(void)
 		              && fzn_node_apply_load_grants(&fresh, &loaded) && loaded == 0u,
 		      "a fresh context did not rebuild M's chain from the kept grants, or loaded "
 		      "one twice");
-		/* A HOP UNDER ANOTHER'S PLACE is refused, not loaded. */
+		/* A HOP UNDER ANOTHER'S PLACE is passed by, and costs no other: M's
+		 * chain is there, sec 2440. */
 		{
 			uint8_t wrong[FZN_PUBKEY_LEN];
 
 			memset(wrong, 0x5c, sizeof(wrong));
 			fresh.grants_used = 0;
 			CHECK(mem_save(NULL, FZN_PERSIST_GRANT, wrong, hop, FZN_HOP_LEN)
-			              && !fzn_node_apply_load_grants(&fresh, &loaded),
-			      "a grant row filed under another hop's place was loaded");
+			              && fzn_node_apply_load_grants(&fresh, &loaded) && loaded == 1u
+			              && fresh.grants_used == 1u && fresh.grants_passed == 1u
+			              && fzn_node_apply_chain(&fresh, m, &cap, hops, &n),
+			      "a grant row filed under another hop's place was loaded, or cost the "
+			      "grant that is whole, or was not counted");
+			fresh.grants_used = 0;
+			CHECK(mem_save(NULL, FZN_PERSIST_GRANT, wrong, hop, 7u)
+			              && fzn_node_apply_load_grants(&fresh, &loaded) && loaded == 1u
+			              && fresh.grants_passed == 1u,
+			      "a grant row cut short cost the grant that is whole");
 			mem_remove_row(FZN_PERSIST_GRANT, wrong);
+			CHECK(fzn_node_apply_load_grants(&fresh, &loaded) && fresh.grants_passed == 0u,
+			      "a row passed by was still counted once it was gone");
 		}
 	}
 

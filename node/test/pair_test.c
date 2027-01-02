@@ -3589,6 +3589,7 @@ static int roots_sync(struct node *from, fzn_node_roots_t *into, struct node *in
  * with no cut, which drops it. M's key reloads as the same key, a second key
  * is refused, and a root whose log has forked will not extend it. */
 static size_t rows_in(struct node *n, fzn_persist_slot_t slot);
+static int damaged_rows(struct node *n, fzn_persist_slot_t slot, int put);
 
 static void test_a_node_acts_as_a_root(void)
 {
@@ -3889,6 +3890,30 @@ static void test_a_stolen_root_marked_by_hand(void)
 }
 
 /* ---- a card that proves its root, sec 410 ----------------------------- */
+
+/* One row in `slot` that will not read, put there before every other, so that a
+ * walk meets it first, or, for `put` 0, taken out again. sec 2440. */
+static int damaged_rows(struct node *n, fzn_persist_slot_t slot, int put)
+{
+	static struct mem_entry held;
+	uint8_t key[FZN_PUBKEY_LEN];
+	struct mem_entry *x;
+	size_t i;
+
+	memset(key, 0x11, sizeof(key));
+	if (!put)
+		return mem_remove(&n->store, slot, key);
+	if (!mem_save(&n->store, slot, key, (const uint8_t *)"cut short", 9u) || !(x = find(&n->store, slot, key, 0)))
+		return 0;
+	for (i = 0; &n->store.e[i] < x; i++)
+		if (n->store.e[i].used && n->store.e[i].slot == slot) {
+			held = n->store.e[i];
+			n->store.e[i] = *x;
+			*x = held;
+			break;
+		}
+	return 1;
+}
 
 static size_t rows_in(struct node *n, fzn_persist_slot_t slot)
 {
@@ -4621,6 +4646,13 @@ static void test_a_device_rekeyed(const fzn_cap_id_t *cap)
 	                                              now_key)
 	              && memcmp(now_key, d2.id.pubkey, FZN_PUBKEY_LEN) == 0,
 	      "M's succession did not come back from its store");
+	/* BESIDE A ROW THAT WILL NOT READ, sec 2440. */
+	CHECK(damaged_rows(&m, FZN_PERSIST_SUCCESSION, 1)
+	              && fzn_node_successions_init(&again, &hash_ops) == FZN_NODE_REVOKE_OK
+	              && fzn_node_successions_load(&again, &m.ops, &m_revs, r.id.pubkey, &m.sign,
+	                                           &loaded) == FZN_PERSIST_OK
+	              && loaded == 1u && again.passed == 1u && damaged_rows(&m, FZN_PERSIST_SUCCESSION, 0),
+	      "a succession that will not read cost M the one that is whole");
 
 	/* A FORK: R also re-keys D to D3, and D reads through to nobody. */
 	CHECK(fzn_node_succession_issue(&r_ns, &r_roots, &r.ops, &r.id, NULL, &r_revs, r.id.pubkey,
@@ -4807,6 +4839,12 @@ static void test_contacts_travel(const fzn_cap_id_t *cap)
 	              && fzn_node_roster_standing(&again, x.id.pubkey, &m_revs, 2u)
 	                         == FZN_ROSTER_ACTIVE,
 	      "M's roster did not come back from its store whole");
+	CHECK(damaged_rows(&m, FZN_PERSIST_ROSTER, 1)
+	              && fzn_node_roster_init(&again, r.id.pubkey, cap, &m.sign, NULL, &hash_ops)
+	                         == FZN_NODE_ROSTER_OK
+	              && fzn_node_roster_load(&again, &m.ops, &count) == FZN_NODE_ROSTER_OK
+	              && count == 4u && again.unread == 1u && damaged_rows(&m, FZN_PERSIST_ROSTER, 0),
+	      "a roster record that will not read cost M the others, or was not counted");
 
 	/* ADDED ON BOTH, APART, sec 2192: M has X again, and N, which has not
 	 * heard of it, adds X itself. Removed at M, X is gone at both, not back
