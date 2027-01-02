@@ -53185,6 +53185,13 @@ SABOTAGES = [
 		"a host put back takes the stolen device, the one its backup knows, at its word that nobody was taken back; unheard_test -- sec 2331",
 	),
 	(
+		"unheard-nobody-known-is-nobody",
+		"node/unheard.c",
+		"\t\tover |= others == FZN_NODE_UNHEARD_OTHERS_OUT;\n",
+		"\t\tover |= others != FZN_NODE_UNHEARD_OTHERS_THERE;\n",
+		"a host whose only acquaintance went off as it joined takes it that it has none, and lets a stolen device's key in; unheard_test, live_taken_back d -- sec 2331",
+	),
+	(
 		"unheard-taken-for-level",
 		"node/unheard.c",
 		"\tu->level |= !lacked || u->pulls >= 2u;\n",
@@ -53530,7 +53537,7 @@ SABOTAGES = [
 	(
 		"trims-wait-for-ever",
 		"node/daemon.c",
-		"\t\t\twait = heard && (now < heard || now - heard < most) && !host_out(hosts[i])\n",
+		"\t\t\twait = heard && (now < heard ? heard - now : now - heard) < most && !host_out(hosts[i])\n",
 		"\t\t\twait = heard && !host_out(hosts[i])\n",
 		"A device whose owner's other one is gone for good never lets anything go by a rule again (live_trim_unheard d).",
 	),

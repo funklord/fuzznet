@@ -16,7 +16,9 @@ they held, and A1 hears it.
        into the group. In over two rounds no device of Alice's files the thief's, and B2
        has neither of A2's, which B1 has
     c  Carol, put into the group now, files what Bob writes to it from B1 and nothing of B2's
-    d  A1 is lost, and its backup of before restored onto another machine: asked from its
+    d  Another joins through A1, which goes off at once: knowing of nobody yet, it lets
+       neither key in while A1 is away, nor once A1 is back
+    e  A1 is lost, and its backup of before restored onto another machine: asked from its
        first answer on, for four minutes, that lets in neither key: the stolen A0 is one
        of Alice's devices by that backup, and may answer it before A3 does. What Bob writes
        from B1 meanwhile reaches it
@@ -41,7 +43,7 @@ from live_rejoin import command, daemon, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 1400.0
+live_trim.DEADLINE = time.monotonic() + 1600.0
 WHO = ("a1", "a0", "a2", "b1", "b2", "c", "a3", "again")
 # PAST WHAT A JOIN OR A RESTORE STILL DOES, and past two rounds of 60 s.
 WATCHED, QUIET = 60.0, 130.0
@@ -276,20 +278,56 @@ def main(argv):
 			print("livecheck: b: what the thief wrote reached nobody, and nothing written since reached it")
 			print("livecheck: c: nor to one put into the group since")
 
+			port["a4"], dirs["a4"], socks["a4"] = port["again"], os.path.join(scratch, "a4"), os.path.join(sock_dir, "a4")
+			start("a4")
+			asked_in("a4", "a1")
+			# THE MOMENT IT HAS JOINED, which it notes before the start that a join is.
+			noted, end = os.path.join(dirs["a4"], ".unheard"), time.monotonic() + 30.0
+			while not os.path.exists(noted):
+				if time.monotonic() > end:
+					raise failed("d: a4 never joined a1")
+				time.sleep(0.002)
+			started["a1"].stop()
+
+			def refused_still(seconds, until_heard):
+				end, waited = time.monotonic() + seconds, False
+				while time.monotonic() < end:
+					for name, which in (("B2", b2), ("A0", a0)):
+						try:
+							got = login("a4", which)
+						except OSError:
+							continue
+						if got.startswith("ok admit"):
+							raise failed("d: A4, whose A1 went off as it joined, let in %s: %r" % (name, got[:120]))
+						waited = waited or NOT_HEARD in got
+						if until_heard and "nobody's" in login("a4", b2) and "nobody's" in login("a4", a0):
+							return True
+					time.sleep(0.05)
+				return waited
+
+			# PAST SEVERAL CONTACT PASSES, each of which could end the wait.
+			if not refused_still(25.0, False) or NOT_HEARD not in login("a4", b2):
+				raise failed("d: A4 does not say that it has not heard: %r" % login("a4", b2)[:120])
+			start("a1")
+			if not refused_still(150.0, True) or "nobody's" not in login("a4", b2):
+				raise failed("d: with A1 back, A4 has not heard after 150 s: %r" % login("a4", b2)[:120])
+			print("livecheck: d: nor does one whose only acquaintance went off as it joined")
+			started["a4"].stop()
+
 			started["a1"].stop()
 			port["again"] = port["a1"]
 			start("again")
-			until("d: the other machine never answered", lambda: said("again", "get identity").startswith("ok"), 60.0)
-			until("d: A3 never heard of what was taken back",
+			until("e: the other machine never answered", lambda: said("again", "get identity").startswith("ok"), 60.0)
+			until("e: A3 never heard of what was taken back",
 			      lambda: "nobody's" in login("a3", b2) and "nobody's" in login("a3", a0), 90.0)
 			writes("b1", "alice", "to_the_restored")
 			does("again", "put restore %s correct%%20horse" % backup)
-			took = watched("d", "again", alice, 215.0, 230.0)
+			took = watched("e", "again", alice, 215.0, 230.0)
 			if took < 100.0:
-				raise failed("d: put back, it took the first to answer at its word after %.1f s" % took)
+				raise failed("e: put back, it took the first to answer at its word after %.1f s" % took)
 			if not has("again", "bob", "to_the_restored"):
-				raise failed("d: what Bob wrote never reached the one put back")
-			print("livecheck: d: nor does one put back from a backup of before, which had heard after %.1f s" % took)
+				raise failed("e: what Bob wrote never reached the one put back")
+			print("livecheck: e: nor does one put back from a backup of before, which had heard after %.1f s" % took)
 			print("livecheck: a device taken back, and who was not there to hear it: passed")
 			return 0
 		finally:

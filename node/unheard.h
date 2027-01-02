@@ -12,9 +12,11 @@
  *
  * OVER, as a contact pass ends:
  *   joined     another device of this person's answered the whole of it, in a pass begun once
- *              the journal was level with one; or there is no other. Never for the wait's
- *              length: whoever let it in was there, and whatever it is asked, there is one to
- *              ask.
+ *              the journal was level with one; or each other it knew of has been taken out since.
+ *              NOT FOR KNOWING OF NONE: whoever let it in was there, and it knows of that one only
+ *              once the journal has brought it, so a join whose other went off at once ended its
+ *              wait having heard nobody, and let a stolen device's key in. Nor for the wait's
+ *              length, whatever it is asked.
  *   restored   two rounds past the start, and then the same; or, its catching up being over
  *              and nobody having answered, or only such as have yet to hear themselves, a pass
  *              that asked the contacts themselves: the others may be gone for good, or put back
@@ -62,11 +64,18 @@ void fzn_node_unheard_pulled(fzn_node_unheard_t *u, int answered, size_t lacked)
 /* A CONTACT PASS BEGINS, `catching_up` whether this host still is (sec 1761). */
 void fzn_node_unheard_round(fzn_node_unheard_t *u, int catching_up);
 
-/* AND ENDS: `others` whether this person has another device, `members` how many of them
+/* THE OTHER DEVICES of this person's, as far as this host knows. */
+typedef enum fzn_node_unheard_others {
+	FZN_NODE_UNHEARD_OTHERS_UNKNOWN = 0, /* none has been known here */
+	FZN_NODE_UNHEARD_OTHERS_THERE = 1,
+	FZN_NODE_UNHEARD_OTHERS_OUT = 2 /* each that was known is taken out */
+} fzn_node_unheard_others_t;
+
+/* AND ENDS: `others` of this person's devices, `members` how many of them
  * answered the whole of it, `unheard` how many that they have yet to hear it, `two_rounds`
  * whether that long has passed since the start. 1 where the wait ends by this, and `core` no
  * longer says it. */
-int fzn_node_unheard_settled(fzn_node_unheard_t *u, const char *core, int others, size_t members,
+int fzn_node_unheard_settled(fzn_node_unheard_t *u, const char *core, fzn_node_unheard_others_t others, size_t members,
                              size_t unheard, int two_rounds);
 
 #endif /* FZN_NODE_UNHEARD_H */

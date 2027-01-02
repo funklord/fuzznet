@@ -116393,7 +116393,10 @@ says it over the start that a join is. Passwords are decided as ever.
   been taken back. No answer proves itself there, so every device that is about gets its turn. Contacts are served as soon
   as one answers, since the same pass asks their own hosts; what it holds then is the backup's, which the thief had too.
 - **Nobody answers**: after two rounds contacts are served, by what their own hosts say. A joined host goes on letting no
-  key in; a restored one ends its wait once it has caught up, as the others may be gone for good.
+  key in, and says to turn another device on, until one answers or each it knew of has been taken out. *Knowing of no other*
+  is no end: whoever let it in comes to be known by its journal, so a join through a phone that went off at once ended the
+  wait in 3 s having heard nobody, and when the phone came back the grant came before the word that took the key back
+  (found by review, measured: let in for 0.13 s, or for good where the phone went off again); a restored one ends its wait once it has caught up, as the others may be gone for good.
 
 An older member refuses the question and has then said all it can; the wait ends, and a contact's device taken back before
 the join is let in there as before, until the member is a build that tells. A member that has yet to hear itself says so,
@@ -116422,7 +116425,7 @@ A contact's device known here to one host alone, which is lost before another ha
 key stands. That an unheard member answers BUSY, and that an entry the records do not take out is not kept, no live run
 breaks.
 
-**Tests:** `unheard_test`, `contact_devices_test`, `auth_test`, `live_taken_back`. Sabotage:
+**Tests:** `unheard_test`, `contact_devices_test`, `auth_test`, `live_taken_back`. Sabotage: `unheard-nobody-known-is-nobody`,
 `taken-out-never-asked-of-members`, `unheard-first-answer-is-enough`, `unheard-taken-for-level`,
 `unheard-forgotten-by-a-start`, `auth-key-let-in-unheard`, `auth-unheard-ends-question`, `taken-out-told-as-kept`,
 `taken-out-older-over-newer`.
@@ -116480,6 +116483,9 @@ refusal is: what a stranger wrote would be kept and carried by every host of the
 
 *Measured* over loopback: on the tablet within 4 s; let in on the tablet with the phone off, and whoever asked told in 12 to 18 s; on
 a device that was off as it came, 12 s after it is back, with the phone off by then.
+
+Who was refused on another device is read in one walk of the settings while the held requests are judged: a walk to each, 0.7 ms with a
+hundred settings, was 45 ms at each thing a stranger sent, and grew with the estate (found by review, mended 2027-01-02).
 
 *Left:* who asks is told of nothing else than before: they wait as they did. That each request goes to a device once, that a
 device passes it to 16 at most, and that the later of two stands are read in the code and not pinned by a test.

@@ -72,7 +72,7 @@ void fzn_node_unheard_round(fzn_node_unheard_t *u, int catching_up)
 	u->caught_then = !catching_up;
 }
 
-int fzn_node_unheard_settled(fzn_node_unheard_t *u, const char *core, int others, size_t members,
+int fzn_node_unheard_settled(fzn_node_unheard_t *u, const char *core, fzn_node_unheard_others_t others, size_t members,
                              size_t unheard, int two_rounds)
 {
 	char path[4200];
@@ -82,9 +82,9 @@ int fzn_node_unheard_settled(fzn_node_unheard_t *u, const char *core, int others
 		return 0;
 	over = u->level_then && members;
 	if (u->why == FZN_NODE_UNHEARD_RESTORED)
-		over |= u->caught_then && (!others || (!members && (!u->pulls || unheard)));
+		over |= u->caught_then && (others != FZN_NODE_UNHEARD_OTHERS_THERE || (!members && (!u->pulls || unheard)));
 	else
-		over |= !others;
+		over |= others == FZN_NODE_UNHEARD_OTHERS_OUT;
 	u->told |= over;
 	if (!over || (u->why == FZN_NODE_UNHEARD_RESTORED && !two_rounds))
 		return 0;

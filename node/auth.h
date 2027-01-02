@@ -228,7 +228,8 @@ typedef struct fzn_node_auth_verdict {
 #define FZN_AUTH_WHY_UNSEALED "the password has not reached this host yet"
 /* NOR THIS, sec 2331: this host has just joined, or was put back from a backup, and has yet to
  * hear which devices were taken back. */
-#define FZN_AUTH_WHY_UNHEARD "this device has not heard yet which devices were taken back: ask again in a moment"
+#define FZN_AUTH_WHY_UNHEARD \
+	"this device has not heard yet which devices were taken back: turn another of yours on, or wait"
 #define FZN_AUTH_WHY_ANEW "their password was set before it could be used so: set it again"
 
 /* THE QUESTION, as the outside seam receives it. */

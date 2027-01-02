@@ -10669,7 +10669,7 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@# A PERSON'S FIRST HOST TAKEN BACK, as their contacts see it, sec 1864.
 	@timeout 1020 python3 tool/live_first_host.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# TAKEN BACK BEFORE A HOST WAS THERE TO HEAR IT: one joined since, and one put back from a backup, sec 2331.
-	@TMPDIR=/dev/shm timeout 1460 python3 tool/live_taken_back.py $(BUILD_DIR)/faults/fuzznetd
+	@TMPDIR=/dev/shm timeout 1660 python3 tool/live_taken_back.py $(BUILD_DIR)/faults/fuzznetd
 	@# A CARD WITH NO CHAIN FROM THE FIRST KEY, taken by a stranger on its word, sec 1995.
 	@TMPDIR=/dev/shm timeout 600 python3 tool/live_far_card.py $(BUILD_DIR)/faults/fuzznetd
 	@# AND AS THE GROUPS THEY ARE IN SEE IT, sec 1977.

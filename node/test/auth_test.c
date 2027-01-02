@@ -617,7 +617,7 @@ int main(void)
 	not_heard = 1;
 	auth.unheard = unheard;
 	CHECK(said(line, "ok refuse this%20device%20has%20not%20heard%20yet%20which%20devices%20were%20taken%20back:%20"
-	                 "ask%20again%20in%20a%20moment "
+	                 "turn%20another%20of%20yours%20on%2c%20or%20wait "
 	                 "1111111111111111111111111111111111111111111111111111111111111111\n"),
 	      "a key was decided about before this host had heard which were taken back");
 	CHECK(said("ask login network password login:alice wrong",

@@ -21363,7 +21363,8 @@ static int others_there(void)
  * rule until the records of another device of this user's have been had since this one started or
  * woke. Only of one HEARD WITHIN A WEEK: a phone that is gone for good would hold every rule off,
  * and counted from the start instead, a machine on for an hour a day would wait for ever. One that
- * answers and never gets as far as its records is waited for an hour. */
+ * answers and never gets as far as its records is waited for an hour. And one heard at a time far ahead,
+ * by a clock put right since, is not waited for until that day comes. */
 #define FZND_TRIM_UNHEARD_S 604800u
 #define FZND_TRIM_RECORDS_MS 3600000u
 static int trims_wait(void)
@@ -21382,7 +21383,7 @@ static int trims_wait(void)
 		for (i = 0; i < n && !wait; i++) {
 			const uint64_t heard = memcmp(hosts[i], contact_id->pubkey, FZN_PUBKEY_LEN) != 0 ? peer_heard_ms(hosts[i]) : 0u;
 
-			wait = heard && (now < heard || now - heard < most) && !host_out(hosts[i])
+			wait = heard && (now < heard ? heard - now : now - heard) < most && !host_out(hosts[i])
 			       && !fzn_node_siblings_unlinked(node_apply.store, hosts[i], NULL);
 		}
 	if (wait != told)
@@ -24362,6 +24363,8 @@ static struct passing {
 static size_t n_passed_on;
 
 static int request_over(const fzn_contact_request_t *r);
+static void refusals_hold(void);
+static void refusals_let(void);
 
 /* BROUGHT HERE BY A CONTACT, sec 2284, and not asked by a card. Not told by whom it is signed
  * for, this user's root: the device that made the estate is its root, and its card asks for that. */
@@ -24420,8 +24423,10 @@ static void passing_read(uint64_t now)
 	n_passed_on = 0;
 	if (!loop_pulls || !loop_npulls || !*loop_npulls)
 		return;
+	refusals_hold();
 	if (fzn_contact_request_each(node_apply.store, passing_one, &w) != FZN_CONTACT_REQUEST_OK)
 		say(FZN_ENTRY_WARNING, "contact/request", "the contact requests held would not read: this user's other devices are told of none");
+	refusals_let();
 	/* ANSWERED ON ANOTHER DEVICE, and nobody has listed them here since: forgotten as the list does. */
 	for (i = 0; i < w.n_over; i++)
 		(void)fzn_contact_request_refuse(node_apply.store, w.over[i]);
@@ -24914,10 +24919,68 @@ static void refused_walked(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t
 	              && fzn_node_refused_covers(s->value, s->value_len, l->r->expires_at, l->r->knows);
 }
 
+/* ALL OF THEM AT ONCE, while many requests are judged: a walk of every setting of the estate for
+ * each held request held the loop for as long as a stranger sent them. */
+static struct refusal {
+	char who[48];
+	uint64_t until;
+	int said;
+} *refusals;
+static size_t n_refusals, refusals_cap;
+static int refusals_held; /* as they are now, between `refusals_hold` and `refusals_let` */
+
+static void refusal_walked(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t rank)
+{
+	struct refusal *r;
+	uint64_t until = 0;
+	int said;
+
+	(void)rank;
+	if (s->scope != FZN_SCOPE_HOST || s->key_len != REFUSED_KEY_LEN || memcmp(s->key, REFUSED_PREFIX, sizeof(REFUSED_PREFIX) - 1u) != 0
+	    || !(said = fzn_node_refused_read(s->value, s->value_len, &until)))
+		return;
+	if (n_refusals == refusals_cap) {
+		const size_t cap = refusals_cap ? refusals_cap * 2u + ROOM_SPARE(16u) : ROOM_FIRST(16u);
+		struct refusal *grown = realloc(refusals, cap * sizeof(*grown));
+
+		if (!grown) {
+			*(int *)ctx = 0;
+			return;
+		}
+		refusals = grown;
+		refusals_cap = cap;
+	}
+	r = &refusals[n_refusals++];
+	memcpy(r->who, s->key + sizeof(REFUSED_PREFIX) - 1u, sizeof(r->who));
+	r->until = until;
+	r->said = said;
+}
+
+static void refusals_hold(void)
+{
+	int whole = 1;
+
+	n_refusals = 0;
+	refusals_held = fzn_node_settings_each(&node_settings, refusal_walked, &whole) == FZN_NODE_SETTINGS_OK && whole;
+}
+
+static void refusals_let(void)
+{
+	refusals_held = 0;
+}
+
 static int refused_elsewhere(const fzn_contact_request_t *r)
 {
 	struct refused_look l = { "", r, 0 };
+	size_t i;
 
+	if (refusals_held) {
+		hex_of(r->card.host.owner, FZN_PUBKEY_LEN, l.key);
+		for (i = 0; i < n_refusals && !l.refused; i++)
+			l.refused = memcmp(refusals[i].who, l.key, sizeof(refusals[i].who)) == 0
+			            && (r->knows ? refusals[i].said == 2 : r->expires_at <= refusals[i].until);
+		return l.refused;
+	}
 	memcpy(l.key, REFUSED_PREFIX, sizeof(REFUSED_PREFIX) - 1u);
 	hex_of(r->card.host.owner, FZN_PUBKEY_LEN, l.key + sizeof(REFUSED_PREFIX) - 1u);
 	(void)fzn_node_settings_each(&node_settings, refused_walked, &l);
@@ -25455,6 +25518,7 @@ static int requests_list(size_t *n)
 	/* ONE LET IN ON ANOTHER DEVICE of this user's, sec 2266, asks here no more: each of a
 	 * member's devices is asked, and the contact came by the estate. Forgotten as an answered
 	 * one is, or the asker's rounds would put it here again were the contact removed. */
+	refusals_hold();
 	for (i = 0, kept = 0; i < *n; i++) {
 		if (request_over(&requests_held[i].request)) {
 			(void)fzn_contact_request_refuse(node_apply.store, requests_held[i].request.card.host.owner);
@@ -25464,6 +25528,7 @@ static int requests_list(size_t *n)
 			requests_held[kept] = requests_held[i];
 		kept++;
 	}
+	refusals_let();
 	*n = kept;
 	return 1;
 }
@@ -36619,15 +36684,18 @@ static void taken_unheard_settle(void)
 	static struct key_room room;
 	uint8_t (*hosts)[FZN_PUBKEY_LEN] = NULL;
 	static unsigned hurried;
-	size_t n = 0, i, others = 0;
+	fzn_node_unheard_others_t others = FZN_NODE_UNHEARD_OTHERS_UNKNOWN;
+	size_t n = 0, i;
 
 	if (!taken_back_unheard(NULL))
 		return;
 	if (siblings_list(&room, &hosts, &n, 0u) != FZN_NODE_SIBLINGS_OK)
-		others = 1;
-	for (i = 0; hosts && i < n; i++)
-		others += memcmp(hosts[i], contact_id->pubkey, FZN_PUBKEY_LEN) != 0;
-	if (fzn_node_unheard_settled(&taken_unheard, state_core_dir, others != 0u, members_heard, members_unheard,
+		others = FZN_NODE_UNHEARD_OTHERS_THERE;
+	for (i = 0; hosts && i < n && others != FZN_NODE_UNHEARD_OTHERS_THERE; i++)
+		if (memcmp(hosts[i], contact_id->pubkey, FZN_PUBKEY_LEN) != 0)
+			others = host_out(hosts[i]) || fzn_node_siblings_unlinked(node_apply.store, hosts[i], NULL)
+			                 ? FZN_NODE_UNHEARD_OTHERS_OUT : FZN_NODE_UNHEARD_OTHERS_THERE;
+	if (fzn_node_unheard_settled(&taken_unheard, state_core_dir, others, members_heard, members_unheard,
 	                             unheard_two_rounds()))
 		say(FZN_ENTRY_NOTE, "contact/devices",
 		    "heard which devices were taken back, %s (%zu of contacts' among them): keys are let in and contacts served from here",

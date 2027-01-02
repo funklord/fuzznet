@@ -40,7 +40,7 @@ static int round_of(fzn_node_unheard_t *u, int answered, size_t lacked, int catc
 {
 	fzn_node_unheard_pulled(u, answered, lacked);
 	fzn_node_unheard_round(u, catching_up);
-	return fzn_node_unheard_settled(u, core, 1, heard, unheard, late);
+	return fzn_node_unheard_settled(u, core, FZN_NODE_UNHEARD_OTHERS_THERE, heard, unheard, late);
 }
 
 static void test_joined(void)
@@ -65,8 +65,10 @@ static void test_joined(void)
 	u = begun(0);
 	fzn_node_unheard_round(&u, 0);
 	fzn_node_unheard_pulled(&u, 1, 0u);
-	CHECK(!fzn_node_unheard_settled(&u, core, 1, 1u, 0u, 0), "a pass begun before the journal was level ended the wait");
-	CHECK(fzn_node_unheard_settled(&u, core, 0, 0u, 0u, 1), "a host with no other device to ask waits for one");
+	CHECK(!fzn_node_unheard_settled(&u, core, FZN_NODE_UNHEARD_OTHERS_THERE, 1u, 0u, 0), "a pass begun before the journal was level ended the wait");
+	CHECK(!fzn_node_unheard_settled(&u, core, FZN_NODE_UNHEARD_OTHERS_UNKNOWN, 0u, 0u, 1) && begun(0).why == FZN_NODE_UNHEARD_JOINED,
+	      "a joined host that has not been brought the one it joined takes it that there is none");
+	CHECK(fzn_node_unheard_settled(&u, core, FZN_NODE_UNHEARD_OTHERS_OUT, 0u, 0u, 1), "a host whose every other device was taken out waits for one");
 }
 
 static void test_put_back(void)
@@ -75,9 +77,13 @@ static void test_put_back(void)
 
 	CHECK(u.why == FZN_NODE_UNHEARD_RESTORED && begun(0).why == FZN_NODE_UNHEARD_RESTORED,
 	      "a host put back does not wait, or its next start does not");
-	CHECK(!round_of(&u, 0, 0u, 1, 0u, 0u) && !fzn_node_unheard_settled(&u, core, 0, 0u, 0u, 1),
+	CHECK(!round_of(&u, 0, 0u, 1, 0u, 0u) && !fzn_node_unheard_settled(&u, core, FZN_NODE_UNHEARD_OTHERS_UNKNOWN, 0u, 0u, 1),
 	      "a host put back ended its wait while it catches up");
 	CHECK(round_of(&u, 0, 0u, 0, 0u, 0u), "a host put back whose others are gone waits for good");
+
+	u = begun(1);
+	fzn_node_unheard_round(&u, 0);
+	CHECK(fzn_node_unheard_settled(&u, core, FZN_NODE_UNHEARD_OTHERS_UNKNOWN, 0u, 0u, 1), "a host put back that never had another waits for one");
 
 	u = begun(1);
 	CHECK(!round_of(&u, 1, 5u, 1, 0u, 1u) && !round_of(&u, 1, 0u, 0, 0u, 0u),
