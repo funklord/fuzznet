@@ -81350,6 +81350,14 @@ static void apart_ending_tick(void)
 	say(FZN_ENTRY_NOTE, "node/apart", "what this machine held of its person's is let go: %zu file(s)", apart_gone);
 }
 
+/* A JOIN THAT WILL NEVER BE, struck out. */
+static void apart_join_over(const char *why)
+{
+	say(FZN_ENTRY_WARNING, "node/apart", "this host did not join the machines it had a code of, and stays in an estate of its "
+	    "own: %s. `add join CODE` with a new one joins them", why);
+	(void)fzn_apart_carry_done(state_core_dir);
+}
+
 /* WHAT THE NEW HOST IS TOLD, a line at a time, as its own person would. */
 static void apart_carry_tick(int between)
 {
@@ -81360,9 +81368,12 @@ static void apart_carry_tick(int between)
 		const char *word;
 		fzn_verb_t verb;
 	} VERBS[] = { { "set ", FZN_VERB_SET }, { "add ", FZN_VERB_ADD } };
+	static int asked;
 	size_t i, n;
 
-	if (!left || !between || mono_ms() < again_ms || fzn_apart_state(state_core_dir) == FZN_APART_NONE)
+	/* HEARD AT ONCE how the join asked for ended, and not at its next asking. */
+	if (!left || !between || (mono_ms() < again_ms && !(asked && join_ended.how != JOIN_ENDED_NOT))
+	    || fzn_apart_state(state_core_dir) == FZN_APART_NONE)
 		return;
 	if (!(left = (int)fzn_apart_carry_next(state_core_dir, line, sizeof(line))))
 		return;
@@ -81372,7 +81383,24 @@ static void apart_carry_tick(int between)
 			(void)fzn_apart_carry_done(state_core_dir);
 			return;
 		}
+		/* NOT JOINED, sec 2440: the host's own name, address and rules are told
+		 * all the same, and the join is come to again after them. It stood in
+		 * front of them, asked each minute, and by a code used or past its time
+		 * that was for good: the host had no name and was reached nowhere. */
+		if (asked && join_ended.how != JOIN_ENDED_NOT) {
+			const int final = join_ended.how == JOIN_ENDED_REFUSED && fzn_invite_why_final(join_ended.why);
+
+			asked = 0;
+			if (final)
+				apart_join_over(join_ended.why);
+			else if (left > 1 && fzn_apart_carry_later(state_core_dir))
+				say(FZN_ENTRY_NOTE, "node/apart", "not joined to the machines this host has a code of yet (%s): what else it is "
+				    "to be told comes first", join_ended.how == JOIN_ENDED_REFUSED ? join_ended.why : "no answer");
+			fzn_wipe(line, sizeof(line));
+			return;
+		}
 		again_ms = mono_ms() + 60000u;
+		asked = 1;
 	} else if (memcmp(estate_owner(), contact_id->pubkey, FZN_PUBKEY_LEN) != 0 && !node_idle.caught_up) {
 		/* A MEMBER TELLS its estate nothing before it has heard from it. */
 		return;
@@ -81393,8 +81421,16 @@ static void apart_carry_tick(int between)
 			shown++;
 		say(FZN_ENTRY_WARNING, "node/apart", "not taken over from the host this one was: %.*s: %s", (int)shown, line, reply);
 	}
-	if (strncmp(line, "add join ", 9u) != 0)
+	if (strncmp(line, "add join ", 9u) != 0) {
 		(void)fzn_apart_carry_done(state_core_dir);
+	} else if (!gov_ok(reply, n)) {
+		/* NOT EVEN ASKED: one that is no code never will be. */
+		asked = 0;
+		if (!strncmp(reply, "malformed ", 10u))
+			apart_join_over("it is no code");
+		else if (left > 1)
+			(void)fzn_apart_carry_later(state_core_dir);
+	}
 	fzn_wipe(line, sizeof(line));
 }
 

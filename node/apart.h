@@ -94,4 +94,8 @@ size_t fzn_apart_carry_next(const char *core, char *line, size_t cap);
  * the file goes, and the card beside it. */
 int fzn_apart_carry_done(const char *core);
 
+/* THAT ONE MOVED TO THE LAST, sec 2440, to be come to again after the others: 1, or
+ * 0 where it is the only one or the disk would not. */
+int fzn_apart_carry_later(const char *core);
+
 #endif /* FZN_NODE_APART_H */

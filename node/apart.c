@@ -380,6 +380,33 @@ size_t fzn_apart_carry_next(const char *core, char *line, size_t cap)
 	}
 }
 
+int fzn_apart_carry_later(const char *core)
+{
+	size_t len, first;
+	char *bytes = carried(core, &len), *turned;
+	int ok = 0;
+
+	if (!bytes)
+		return 0;
+	first = strcspn(bytes, "\n");
+	/* WRITTEN WHOLE IN ITS PLACE, as a line struck out is: a stop between
+	 * leaves the one order or the other, and every line. */
+	if (first + 1u < len && (turned = malloc(len + 1u)) != NULL) {
+		size_t rest = len - first - 1u;
+
+		memcpy(turned, bytes + first + 1u, rest);
+		if (turned[rest - 1u] != '\n')
+			turned[rest++] = '\n';
+		memcpy(turned + rest, bytes, first);
+		rest += first;
+		turned[rest++] = '\n';
+		ok = written(core, FZN_APART_CARRY, turned, rest);
+		free(turned);
+	}
+	free(bytes);
+	return ok;
+}
+
 int fzn_apart_carry_done(const char *core)
 {
 	char path[PATH_ROOM];

@@ -39679,6 +39679,20 @@ SABOTAGES = [
 		'a group line whose secret came late is sent to nobody; live_held_up d -- sec 2440',
 	),
 	(
+		'apart-join-never-put-off',
+		'node/apart.c',
+		'\tif (first + 1u < len && (turned = malloc(len + 1u)) != NULL) {',
+		'\tif (0 && (turned = malloc(len + 1u)) != NULL) {',
+		'what a host is told stands behind a join refused -- sec 2440',
+	),
+	(
+		'apart-join-in-front-for-good',
+		'node/daemon.c',
+		'\t\tif (asked && join_ended.how != JOIN_ENDED_NOT) {\n',
+		'\t\tif (0) {\n',
+		'a code already used keeps a host set apart from its name and address; live_held_up c -- sec 2440',
+	),
+	(
 		"asker-cookie-not-sent",
 		"node/daemon.c",
 		"\t\tf->cookie = shown;\n",

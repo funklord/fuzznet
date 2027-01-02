@@ -183,6 +183,14 @@ static void test_carry(void)
 	CHECK(there(core, "carry-card"), "the card kept until the last");
 	CHECK(fzn_apart_carry_done(core) && !there(core, "carry") && !there(core, "carry-card"), "and both gone");
 	CHECK(!fzn_apart_carry_done(core), "with none to strike out");
+	/* ONE THAT CANNOT BE DONE YET goes after the others, sec 2440. */
+	put(core, "carry", "one\ntwo\nthree\n");
+	CHECK(fzn_apart_carry_later(core) && holds(core, "carry", "two\nthree\none\n"), "the first moved to the last");
+	put(core, "carry", "one\ntwo");
+	CHECK(fzn_apart_carry_later(core) && holds(core, "carry", "two\none\n"), "past a last line cut short");
+	CHECK(fzn_apart_carry_done(core) && !fzn_apart_carry_later(core) && holds(core, "carry", "one\n"),
+	      "the only one stays");
+	CHECK(fzn_apart_carry_done(core) && !fzn_apart_carry_later(core), "and none has nothing after it");
 }
 
 int main(void)
