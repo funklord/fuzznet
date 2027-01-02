@@ -1,5 +1,6 @@
 /* This user's other hosts, as a widget: gui/hosts_view.h, sec 1124. */
 #include "hosts_view.h"
+#include "words_button.h"
 #include "compact.h"
 #include "count_words.h"
 #include "fill_table.h"
@@ -11,9 +12,11 @@
 #include "plain_label.h"
 #include "power_view.h"
 #include "phone_layout.h"
+#include <qtkit/qtkit_flow_layout.h>
 #include <qtkit/qtkit_field.h>
 #include "ring_words.h"
 #include <qtkit/qtkit_sheet.h>
+#include <qtkit/qtkit_wrapping_check.h>
 #include "keep_place.h"
 #include "qr_view.h"
 #include "staged_file.h"
@@ -101,9 +104,9 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_restore_beside = fzn_plain_label(this);
 	m_restore_beside->setWordWrap(true);
 	m_restore_beside->hide();
-	m_join_instead = new QPushButton(tr("Join this device instead"), this);
+	m_join_instead = new fzn_words_button(tr("Join this device instead"), this);
 	m_join_instead->hide();
-	m_hand_over = new QPushButton(tr("Hand over to the host chosen"), this);
+	m_hand_over = new fzn_words_button(tr("Hand over to the host chosen"), this);
 	m_hand_over->setAccessibleName(tr("Hand everything of yours on this device to the host chosen, before this one is taken out"));
 	m_hand_timer = new QTimer(this);
 	m_hand_timer->setInterval(3000);
@@ -130,7 +133,7 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_spare_away = new QPushButton(tr("Put the spare away"), this);
 	m_spare_away->hide();
 	/* A SPARE NOBODY SAW, taken out, sec 2028. */
-	m_spare_drop = new QPushButton(tr("Take out the spare nobody saw"), this);
+	m_spare_drop = new fzn_words_button(tr("Take out the spare nobody saw"), this);
 	m_spare_drop->hide();
 	/* RESET, sec 1215: the button stays off until this host's name is
 	 * typed in full, so no slip of a finger reaches it. */
@@ -155,7 +158,7 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_backup_stops = new fzn_ask_aside(this, ask, ask_ctx);
 	m_ring_timer = new QTimer(this);
 	m_ring_timer->setInterval(1500);
-	m_machine_own = new QCheckBox(tr("It is its machine's own"), this);
+	m_machine_own = new qtkit_wrapping_check(tr("It is its machine's own"), this);
 	m_machine_own->setAccessibleName(tr("The host chosen is its machine's own, and no device of mine"));
 	m_given = new QLineEdit(this);
 	m_given->setReadOnly(true);
@@ -196,9 +199,8 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	again->addStretch(1);
 	auto *col = new QVBoxLayout(this);
 	auto *name = new QHBoxLayout;
-	name->addWidget(fzn_plain_label(tr("This device is called"), this));
-	name->addWidget(m_name, 1);
-	name->addWidget(m_rename);
+	name->addLayout(fzn_field_row(fzn_plain_sentence(tr("This device is called"), this), m_name), 1);
+	name->addWidget(m_rename, 0, Qt::AlignBottom);
 	col->addLayout(name);
 	m_power = new fzn_power_view(ask, ask_ctx, this);
 	m_power->hide();
@@ -223,14 +225,14 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	 * the host chosen -- as a desktop keeps recovery behind its settings
 	 * rather than beside the device list. A chain set by the host, as a
 	 * scanned code, opens them. */
-	m_more = new QCheckBox(tr("More choices"), this);
+	m_more = new qtkit_wrapping_check(tr("More choices"), this);
 	m_choices = new QWidget(this);
 	auto *parts = new QVBoxLayout(m_choices);
 	fzn_no_margins(parts);
 	/* A PART: its name, always there, and what is under it, there while it is
 	 * the one open. */
 	const auto part_of = [this, parts](const QString &name) {
-		auto *button = new QPushButton(m_choices);
+		auto *button = new fzn_words_button(QString(), m_choices);
 		auto *body = new QWidget(m_choices);
 		auto *in = new QVBoxLayout(body);
 		const int at = m_parts.size();
@@ -251,7 +253,7 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	backup->addWidget(m_backup_pass, 1);
 	backup->addWidget(m_backup_again, 1);
 	more->addLayout(backup);
-	auto *backup_acts = new QHBoxLayout;
+	auto *backup_acts = new qtkit_flow_layout(nullptr, 0, -1, -1);
 	backup_acts->addWidget(m_back_up);
 	backup_acts->addWidget(m_restore);
 	m_backup_stop = new QPushButton(tr("Stop"), this);
@@ -262,7 +264,6 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_backup_timer->setInterval(1000);
 	connect(m_backup_timer, &QTimer::timeout, [this]() { look_at_backup(); });
 	connect(m_backup_stop, &QPushButton::clicked, [this]() { stop_backup(); });
-	backup_acts->addStretch(1);
 	more->addLayout(backup_acts);
 	more->addWidget(m_restore_beside);
 	/* EACH ON A LINE OF ITS OWN: side by side they passed a cover screen's 320 px. */
@@ -386,7 +387,7 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_two_note->setWordWrap(true);
 	m_two_note->hide();
 	more->addWidget(m_two_note);
-	m_two = new QCheckBox(tr("Take two devices"), this);
+	m_two = new qtkit_wrapping_check(tr("Take two devices"), this);
 	m_two->hide();
 	more->addWidget(m_two);
 	connect(m_two, &QCheckBox::clicked, [this](bool on) { (void)set_two(on); });
@@ -406,7 +407,7 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_fallback_note->setWordWrap(true);
 	m_fallback_note->hide();
 	more->addWidget(m_fallback_note);
-	m_fallback = new QCheckBox(tr("Let it stand in"), this);
+	m_fallback = new qtkit_wrapping_check(tr("Let it stand in"), this);
 	m_fallback->setAccessibleName(tr("Let the host chosen stand in if my devices are all lost"));
 	m_fallback->hide();
 	more->addWidget(m_fallback);
@@ -431,8 +432,10 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	leave->addWidget(m_leave);
 	more->addLayout(leave);
 	auto *grant = new QHBoxLayout;
-	grant->addWidget(m_unlink);
-	grant->addWidget(m_make_admin);
+	auto *grants = new qtkit_flow_layout(nullptr, 0, -1, -1);
+	grants->addWidget(m_unlink);
+	grants->addWidget(m_make_admin);
+	grant->addLayout(grants);
 	grant->addWidget(m_given, 1);
 	col->addLayout(grant);
 	/* THE CHAIN AS A CODE TOO (sec 1554), as fuzzypickles' window shows it:

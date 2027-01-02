@@ -1218,7 +1218,9 @@ void fzn_conversations_view::fit_columns()
 		for (QTreeWidgetItemIterator it(m_tree); *it; ++it)
 			if (!(*it)->text(c).isEmpty() && (!(*it)->parent() || (*it)->parent()->isExpanded()))
 				want = std::max(want, QFontMetrics((*it)->font(c)).horizontalAdvance((*it)->text(c)) + margin);
-		const int w = std::max(0, std::min(want, rest));
+		/* WHEN, WHOLE OR NOT AT ALL, sec 2370: with large letters it was cut to "23...", which
+		 * says nothing and takes the room of the line beside it. */
+		const int w = c == 2 && want > rest ? 0 : std::max(0, std::min(want, rest));
 		m_tree->header()->resizeSection(c, w);
 		rest -= w;
 	}

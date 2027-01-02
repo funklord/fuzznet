@@ -29,6 +29,7 @@
 
 /* A FINDER'S KEYS INTO ITS LIST, sec 1975. */
 #include <qtkit/qtkit_list.h>
+#include <qtkit/qtkit_wrapping_check.h>
 
 extern "C" {
 #include "../local/rpc_encoding.h"
@@ -149,7 +150,7 @@ fzn_library_view::fzn_library_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	m_all = new QPushButton(tr("All shown..."), this);
 	m_all->setToolTip(tr("Get, share or remove every file shown at once"));
 	connect(m_all, &QPushButton::clicked, [this]() { choose_all(); });
-	m_keeps = new QCheckBox(tr("This device keeps copies"), this);
+	m_keeps = new qtkit_wrapping_check(tr("This device keeps copies"), this);
 	m_keeps->setToolTip(tr("Which of the library's files this device fetches and keeps a copy of by itself"));
 	m_keep_panel = new QWidget(this);
 	{
@@ -161,7 +162,7 @@ fzn_library_view::fzn_library_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 		both->addLayout(ticks);
 
 		for (int k = 0; k < 4; k++) {
-			m_keep[k] = new QCheckBox(tr(words[k]), m_keep_panel);
+			m_keep[k] = new qtkit_wrapping_check(tr(words[k]), m_keep_panel);
 			ticks->addWidget(m_keep[k]);
 			connect(m_keep[k], &QCheckBox::toggled, [this](bool) { write_keep(); });
 		}

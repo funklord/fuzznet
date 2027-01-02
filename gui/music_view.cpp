@@ -2,6 +2,7 @@
 #include "music_view.h"
 #include "type_here.h"
 #include <qtkit/qtkit_field.h>
+#include <qtkit/qtkit_flow_layout.h>
 #include <qtkit/qtkit_announce.h>
 #include "compact.h"
 #include "count_words.h"
@@ -16,6 +17,7 @@
 
 /* A FINDER'S KEYS INTO ITS LIST, sec 1975. */
 #include <qtkit/qtkit_list.h>
+#include <qtkit/qtkit_wrapping_check.h>
 
 extern "C" {
 #include "../local/rpc_encoding.h"
@@ -210,22 +212,19 @@ fzn_music_view::fzn_music_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	qtkit_announce_changes(m_status);
 	m_status->setWordWrap(true);
 
-	auto *row = new QHBoxLayout;
+	auto *row = new qtkit_flow_layout(nullptr, 0, -1, -1);
 	row->addWidget(m_play_button);
 	row->addWidget(m_fetch);
 	row->addWidget(m_video);
-	row->addStretch(1);
 	/* THE DETAILS AND REFRESH, then what reads the whole library, a row
 	 * each: a phone's 320 px holds three buttons a row, not four (sec
 	 * 1715). */
-	auto *again = new QHBoxLayout;
+	auto *again = new qtkit_flow_layout(nullptr, 0, -1, -1);
 	again->addWidget(m_details);
 	again->addWidget(m_refresh);
-	again->addStretch(1);
-	auto *more = new QHBoxLayout;
+	auto *more = new qtkit_flow_layout(nullptr, 0, -1, -1);
 	more->addWidget(m_read);
 	more->addWidget(m_hear);
-	more->addStretch(1);
 	auto *top = new QHBoxLayout;
 	top->addWidget(m_find, 1);
 	top->addWidget(m_order);
@@ -244,7 +243,7 @@ fzn_music_view::fzn_music_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 		auto *box = new QVBoxLayout(m_edit);
 		fzn_no_margins(box);
 		auto *form = new QFormLayout;
-		auto *acts = new QHBoxLayout;
+		auto *acts = new qtkit_flow_layout(nullptr, 0, -1, -1);
 		auto *save = new QPushButton(tr("Save"), m_edit);
 		auto *own = new QPushButton(tr("Use the file's own"), m_edit);
 		auto *close = new QPushButton(tr("Close"), m_edit);
@@ -267,7 +266,6 @@ fzn_music_view::fzn_music_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 		acts->addWidget(save);
 		acts->addWidget(own);
 		acts->addWidget(close);
-		acts->addStretch(1);
 		box->addLayout(acts);
 		connect(save, &QPushButton::clicked, [this]() { (void)save_details(); });
 		connect(own, &QPushButton::clicked, [this]() { (void)use_files_own(); });
@@ -281,7 +279,7 @@ fzn_music_view::fzn_music_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	col->addWidget(m_status);
 	/* MORE CHOICES: naming recordings by AcoustID, with what it is sent
 	 * said before a key is given (secs 1459, 1464). */
-	m_more = new QCheckBox(tr("More choices"), this);
+	m_more = new qtkit_wrapping_check(tr("More choices"), this);
 	m_choices = new QWidget(this);
 	{
 		auto *what = fzn_plain_label(tr("Name recordings with AcoustID: with your own key, free at acoustid.org, "

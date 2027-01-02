@@ -10,6 +10,7 @@
  */
 #include "../new_group_view.h"
 #include "../group_join_view.h"
+#include "font_scale.h"
 #include "shot.h"
 
 #include <QApplication>
@@ -87,6 +88,7 @@ int main(int argc, char **argv)
 		              && v.title() == "gardeners",
 		      "the group was not made by its name, or the members not offered next");
 		fzn_test_shot(&v, "new_group_view");
+		CHECK(fzn_test_past_phone(&v).isEmpty(), qPrintable("making a group is wider than a phone with large letters: " + fzn_test_past_phone(&v)));
 		/* WHO IS OFFERED: active contacts; a prekey one shown, not tickable. */
 		CHECK(v.contacts() == QStringList({ "bob", "carol", "eve" }) && v.tickable("bob") && !v.tickable("eve"),
 		      "the contacts offered were not the active ones, a prekey contact untickable");

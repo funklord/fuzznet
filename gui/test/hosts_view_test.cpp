@@ -13,6 +13,7 @@
 #include "../staged_file.h"
 #include "../count_words.h"
 #include "many_hosts.h"
+#include "font_scale.h"
 #include "shot.h"
 
 #include <QStyledItemDelegate>
@@ -1343,6 +1344,7 @@ int main(int argc, char **argv)
 	CHECK(0, "deliberate");
 	failures--;
 	fzn_test_shot(&v, "hosts_view");
+	CHECK(fzn_test_past_phone(&v).isEmpty(), qPrintable("the devices is wider than a phone with large letters: " + fzn_test_past_phone(&v)));
 	if (failures) {
 		fprintf(stderr, "gui hosts_view_test: %d of %d checks failed\n", failures, checks);
 		return 1;

@@ -1,5 +1,6 @@
 /* One group's members, as a widget: gui/group_view.h, sec 1143. */
 #include "group_view.h"
+#include "words_button.h"
 #include "group_code_view.h"
 #include "type_here.h"
 
@@ -20,6 +21,7 @@
 #include <qtkit/qtkit_refill.h>
 #include "keep_place.h"
 #include <qtkit/qtkit_list.h>
+#include <qtkit/qtkit_wrapping_check.h>
 
 #include "rpc_ask.h"
 
@@ -76,7 +78,7 @@ fzn_group_view::fzn_group_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_remove = new QPushButton(tr("Remove"), this);
 	m_make_admin = new QPushButton(tr("Make admin"), this);
 	m_unmake_admin = new QPushButton(tr("No longer admin"), this);
-	m_earlier = new QCheckBox(tr("Members added later get the earlier lines"), this);
+	m_earlier = new qtkit_wrapping_check(tr("Members added later get the earlier lines"), this);
 	m_leave = new QPushButton(tr("Leave group"), this);
 	/* THE NAME, sec 2142, ASKED INLINE as a new group's is (sec 1496). */
 	m_name_ask = new QPushButton(tr("Rename group..."), this);
@@ -96,7 +98,7 @@ fzn_group_view::fzn_group_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	});
 	connect(m_picture_clear, &QPushButton::clicked, [this]() { (void)clear_picture(); });
 	/* PEOPLE LET IN BY A CODE, sec 2270. */
-	m_code_ask = new QPushButton(tr("Let people join by a code..."), this);
+	m_code_ask = new fzn_words_button(tr("Let people join by a code..."), this);
 	m_code = new fzn_group_code_view(ask, ask_ctx, this);
 	m_code->hide();
 	m_code_ask->hide();
@@ -150,7 +152,7 @@ fzn_group_view::fzn_group_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 		/* EACH SAYS WHOSE NAME IT IS: filled in, its placeholder says nothing (sec 2337). */
 		asking->addWidget(fzn_plain_label(tr("What you call them"), m_contact_row));
 		asking->addWidget(m_contact_name);
-		asking->addWidget(fzn_plain_label(tr("Your name, as they will read it"), m_contact_row));
+		asking->addWidget(fzn_plain_sentence(tr("Your name, as they will read it"), m_contact_row));
 		asking->addWidget(m_contact_self);
 		buttons->addWidget(contact_send);
 		buttons->addWidget(contact_leave);
@@ -172,11 +174,15 @@ fzn_group_view::fzn_group_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	auto *name_give = new QPushButton(tr("Rename"), m_name_row);
 	auto *name_leave = new QPushButton(tr("Cancel"), m_name_row);
 	{
-		auto *naming = new QHBoxLayout(m_name_row);
+		/* THE BUTTONS UNDER THE NAME, sec 2370: beside it they left four letters of it in
+		 * sight with large letters on a phone, and the page was wider than the screen. */
+		auto *naming = new QVBoxLayout(m_name_row);
+		auto *buttons = new qtkit_flow_layout(nullptr, 0, -1, -1);
 		fzn_no_margins(naming);
-		naming->addWidget(m_name, 1);
-		naming->addWidget(name_give);
-		naming->addWidget(name_leave);
+		naming->addWidget(m_name);
+		buttons->addWidget(name_give);
+		buttons->addWidget(name_leave);
+		naming->addLayout(buttons);
 	}
 	m_name_row->hide();
 	qtkit_enter_key(m_name, Qt::EnterKeyDone);

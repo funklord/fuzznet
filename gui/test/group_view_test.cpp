@@ -10,6 +10,7 @@
 #include "../group_view.h"
 #include "../group_code_view.h"
 #include "../contrast.h"
+#include "font_scale.h"
 #include "shot.h"
 #include "picture_node.h"
 
@@ -466,6 +467,7 @@ int main(int argc, char **argv)
 			CHECK(!line->parentWidget()->isHidden() && line->text() == "family" && ask->isHidden(),
 			      "the line for a name did not open holding the name it has");
 			fzn_test_shot(&v, "group_view_rename");
+			CHECK(fzn_test_past_phone(&v).isEmpty(), qPrintable("a group being named is wider than a phone with large letters: " + fzn_test_past_phone(&v)));
 			line->setText("  ");
 			give->click();
 			CHECK(!asked[0] && v.status() == "Type the group's new name first.", "a blank name was asked for");
@@ -672,6 +674,7 @@ int main(int argc, char **argv)
 				offer->click();
 				CHECK(called_here->isVisible() && !offer->isVisible(), "the names are not asked for");
 				fzn_test_shot(&w, "group_view_ask_contact");
+				CHECK(fzn_test_past_phone(&w).isEmpty(), qPrintable("a group is wider than a phone with large letters: " + fzn_test_past_phone(&w)));
 				send->click();
 				CHECK(w.status().startsWith("Say what you call them") && pictures.member_asked.isEmpty(), "one was asked under no name");
 				called_here->setText("zed");

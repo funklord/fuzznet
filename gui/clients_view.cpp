@@ -48,7 +48,7 @@ fzn_clients_view::fzn_clients_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 {
 	fzn_phone_layout_watch(this);
 	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
-	auto *title = fzn_plain_label(tr("Apps that use this device"), this);
+	auto *title = fzn_plain_sentence(tr("Apps that use this device"), this);
 	QFont bold = title->font();
 	bold.setBold(true);
 	title->setFont(bold);
@@ -56,7 +56,7 @@ fzn_clients_view::fzn_clients_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	                                "works while this device is on."),
 	                             this);
 	note->setWordWrap(true);
-	m_none = fzn_plain_label(tr("No app uses this device."), this);
+	m_none = fzn_plain_sentence(tr("No app uses this device."), this);
 	m_apps = new QListWidget(this);
 	m_apps->setAccessibleName(tr("Apps let in here"));
 	m_apps->setMaximumHeight(6 * m_apps->fontMetrics().lineSpacing() + 12);

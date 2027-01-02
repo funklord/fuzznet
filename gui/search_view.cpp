@@ -120,16 +120,18 @@ fzn_search_view::fzn_search_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	m_timer = new QTimer(this);
 	m_timer->setInterval(POLL_MS);
 
-	auto *top = new QHBoxLayout;
-	top->addWidget(m_find, 1);
-	top->addWidget(m_who);
-	top->addWidget(m_go);
+	m_top = new QBoxLayout(QBoxLayout::LeftToRight);
+	auto *beside = new QHBoxLayout;
+	m_top->addWidget(m_find, 1);
+	beside->addWidget(m_who, 1);
+	beside->addWidget(m_go);
+	m_top->addLayout(beside);
 	auto *row = new QHBoxLayout;
 	row->addWidget(m_open_button);
 	row->addWidget(m_more);
 	row->addStretch(1);
 	auto *col = new QVBoxLayout(this);
-	col->addLayout(top);
+	col->addLayout(m_top);
 	col->addWidget(m_table, 1);
 	col->addLayout(row);
 	col->addWidget(m_status);
@@ -413,6 +415,12 @@ void fzn_search_view::lay_narrow(bool narrow)
 void fzn_search_view::resizeEvent(QResizeEvent *event)
 {
 	QWidget::resizeEvent(event);
+	/* THE WORDS ON A LINE OF THEIR OWN where beside the two they would have less than twelve
+	 * letters, sec 2370: with large letters a phone showed four of them. */
+	m_top->setDirection(contentsRect().width() - m_who->sizeHint().width() - m_go->sizeHint().width()
+	                                            < 12 * m_find->fontMetrics().averageCharWidth()
+	                            ? QBoxLayout::TopToBottom
+	                            : QBoxLayout::LeftToRight);
 	if (!m_narrow_pinned && fzn_phone_layout(event->size().width()) != m_narrow)
 		lay_narrow(!m_narrow);
 }

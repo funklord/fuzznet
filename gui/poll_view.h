@@ -19,6 +19,7 @@
 #include <qtkit/qtkit_announce.h>
 #include <qtkit/qtkit_flow_layout.h>
 #include <qtkit/qtkit_sheet.h>
+#include <qtkit/qtkit_wrapping_check.h>
 
 extern "C" {
 #include "../local/rpc.h"
@@ -289,7 +290,7 @@ class fzn_poll_ask : public QWidget {
 		m_question->setPlaceholderText(tr("Your question"));
 		m_question->setAccessibleName(tr("The poll's question"));
 		m_question->setMaxLength(FZN_MESSAGE_TEXT_MAX);
-		m_any = new QCheckBox(tr("Several answers each"), page);
+		m_any = new qtkit_wrapping_check(tr("Several answers each"), page);
 		m_fields->addWidget(m_question);
 		m_fields->addWidget(m_any);
 		m_fields->addStretch(1);

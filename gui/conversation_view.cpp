@@ -4,6 +4,7 @@
 #include "face.h"
 #include "conversation_view.h"
 #include "type_here.h"
+#include <qtkit/qtkit_flow_layout.h>
 #include <qtkit/qtkit_style.h>
 #include <qtkit/qtkit_field.h>
 #include <qtkit/qtkit_announce.h>
@@ -32,6 +33,7 @@
 #include "staged_bar.h"
 #include "line_words.h"
 #include "open_way.h"
+#include "words_button.h"
 #include "conversation_export.h"
 #include "long_work.h"
 #include "picture_load.h"
@@ -1101,7 +1103,7 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	m_below->hide();
 	/* WHERE THIS USER IS NAMED, sec 2156: a group's lines not yet read may be
 	 * hundreds, and the one that asks for them is somewhere among them. */
-	m_named = new QPushButton(this);
+	m_named = new fzn_words_button(QString(), this);
 	m_named->setAccessibleName(tr("Go to where you were named"));
 	m_named->hide();
 	connect(m_named, &QPushButton::clicked, [this]() { (void)show_named(); });
@@ -1240,7 +1242,10 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	 * the search page finds in everything, and leaves the conversation. */
 	m_find_open = new QPushButton(tr("Find"), this);
 	m_find_open->setAccessibleName(tr("Find in this conversation"));
-	older->addWidget(m_find_open);
+	/* THE TWO UNDER EACH OTHER where all three are wider than the screen, with large letters. */
+	auto *beside = new qtkit_flow_layout(nullptr, 0, -1, -1);
+	older->addLayout(beside);
+	beside->addWidget(m_find_open);
 	m_find = new fzn_find_lines(m_rpc, this);
 	m_find->on_show([this](const QByteArray &id, const QString &looked_for) { return show_line(id, looked_for); });
 	m_find->on_listing([this](bool on) { m_lines->setVisible(!on); });
@@ -1259,7 +1264,7 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	/* REACT BESIDE THE LINES, not the line being written: it acts on the
 	 * chosen line, and the row it would join holds a phone's 320 px only
 	 * as it is (qtty_render_test). */
-	older->addWidget(m_react);
+	beside->addWidget(m_react);
 	/* ABOVE THE LINES, where the older ones go. */
 	col->insertLayout(1, older);
 	col->insertWidget(2, m_find);

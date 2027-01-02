@@ -4,6 +4,7 @@
  */
 #include "duplicates_page.h"
 #include <qtkit/qtkit_announce.h>
+#include <qtkit/qtkit_wrapping_check.h>
 #include "count_words.h"
 #include "combo.h"
 #include "notice_line.h"
@@ -57,7 +58,7 @@ fzn_duplicates_page::fzn_duplicates_page(struct fzn_gui_rpc *rpc, QWidget *paren
 	m_mode->addItem(tr("Listed only"));
 	m_mode->addItem(tr("Removed on every device"));
 	m_mode->addItem(tr("Not looked for"));
-	m_more = new QCheckBox(tr("More choices"), this);
+	m_more = new qtkit_wrapping_check(tr("More choices"), this);
 	m_choices = new QWidget(this);
 	m_trump = new fzn_combo_box(m_choices);
 	m_trump->setAccessibleName(tr("Which copy of a group is kept"));
@@ -66,18 +67,14 @@ fzn_duplicates_page::fzn_duplicates_page(struct fzn_gui_rpc *rpc, QWidget *paren
 	m_trump->addItem(tr("The largest file"));
 	m_trump->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
 	m_trump->setMinimumContentsLength(12);
-	m_by[0] = new QCheckBox(tr("By recording"), m_choices);
+	m_by[0] = new qtkit_wrapping_check(tr("By recording"), m_choices);
 	m_by[0]->setToolTip(tr("The same recording, as AcoustID names it, where an AcoustID key is set"));
-	m_by[1] = new QCheckBox(tr("By sound"), m_choices);
-	m_by[2] = new QCheckBox(tr("By look"), m_choices);
+	m_by[1] = new qtkit_wrapping_check(tr("By sound"), m_choices);
+	m_by[2] = new qtkit_wrapping_check(tr("By look"), m_choices);
 	m_notice = notice ? notice : new fzn_notice_line(this);
 
-	auto *mode_row = new QHBoxLayout;
-	mode_row->addWidget(fzn_plain_label(tr("Duplicates are"), this));
-	mode_row->addWidget(m_mode, 1);
-	auto *keep_row = new QHBoxLayout;
-	keep_row->addWidget(fzn_plain_label(tr("Keep"), m_choices));
-	keep_row->addWidget(m_trump, 1);
+	auto *mode_row = fzn_field_row(fzn_plain_label(tr("Duplicates are"), this), m_mode);
+	auto *keep_row = fzn_field_row(fzn_plain_label(tr("Keep"), m_choices), m_trump);
 	auto *by_row = new QHBoxLayout;
 	by_row->addWidget(fzn_plain_label(tr("Found"), m_choices));
 	for (QCheckBox *b : m_by)

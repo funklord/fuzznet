@@ -1,10 +1,12 @@
 /* The node's settings as a widget: gui/settings_view.h, sec 1103. */
 #include "settings_view.h"
+#include "words_button.h"
 #include "answer_near.h"
 #include "plain_label.h"
 #include "keep_place.h"
 #include <qtkit/qtkit_list.h>
 #include <qtkit/qtkit_sheet.h>
+#include <qtkit/qtkit_wrapping_check.h>
 #include "combo.h"
 
 #include "rpc_ask.h"
@@ -44,14 +46,15 @@ fzn_settings_view::fzn_settings_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	 * select() reads it in again and says it is not. */
 	connect(m_value, &QComboBox::currentTextChanged, [this]() { m_edited = true; });
 	m_where = fzn_plain_label(this);
+	m_where->setWordWrap(true);
 	m_notes = fzn_plain_label(this);
 	m_notes->setWordWrap(true);
 	m_apply = new QPushButton(tr("Apply"), this);
 	m_refresh = new QPushButton(tr("Refresh"), this);
 	m_status = fzn_plain_label(this);
 	m_status->setWordWrap(true);
-	m_advanced = new QCheckBox(tr("Show advanced"), this);
-	m_reach = new QPushButton(tr("Has it reached my other devices?"), this);
+	m_advanced = new qtkit_wrapping_check(tr("Show advanced"), this);
+	m_reach = new fzn_words_button(tr("Has it reached my devices?"), this);
 	m_reached = fzn_plain_label(this);
 	m_reached->setWordWrap(true);
 

@@ -227,17 +227,16 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	{
 		auto *card_col = new QVBoxLayout(m_card_row);
 		fzn_no_margins(card_col);
-		auto *row = new QHBoxLayout;
+		auto *row = new qtkit_flow_layout(nullptr, 0, -1, -1);
 		card_col->addWidget(m_card);
 		card_col->addWidget(m_viewfinder);
 		card_col->addWidget(fzn_plain_label(tr("What you call them"), m_card_row));
 		card_col->addWidget(m_card_name);
-		card_col->addWidget(fzn_plain_label(tr("Your name, as they will read it"), m_card_row));
+		card_col->addWidget(fzn_plain_sentence(tr("Your name, as they will read it"), m_card_row));
 		card_col->addWidget(m_card_self);
 		row->addWidget(ask_card);
 		row->addWidget(m_scan_card);
 		row->addWidget(cancel_card);
-		row->addStretch(1);
 		card_col->addLayout(row);
 		/* THE WAY ON FROM A REFUSED CAMERA, the host's (fuzzypickles'
 		 * Android walk, item 12): offered only where it gives one. */
@@ -289,7 +288,7 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 		auto *box = new QVBoxLayout(m_requests_box);
 
 		box->setContentsMargins(0, 0, 0, 0); /* qtty-allow: none at all, in pixels or cells */
-		box->addWidget(fzn_plain_label(tr("Waiting to become contacts"), m_requests_box));
+		box->addWidget(fzn_plain_sentence(tr("Waiting to become contacts"), m_requests_box));
 		box->addWidget(m_requests, 1);
 	}
 	m_requests_box->hide();
@@ -406,7 +405,7 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	col->addWidget(m_address_row);
 	/* WHAT THE CHOSEN CONTACT SEES OF YOU, set here (sec 1557). */
 	{
-		auto *share_row = new QHBoxLayout;
+		auto *share_row = new qtkit_flow_layout(nullptr, 0, -1, -1);
 		m_precision = new fzn_combo_box(this);
 		m_precision->addItem(tr("Exactly"));
 		m_precision->addItem(tr("To about 1 km"));
@@ -421,7 +420,6 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 		/* TWO LINES, so a 320 px screen holds them (sec 1503). */
 		share_row->addWidget(m_share);
 		share_row->addWidget(m_unshare);
-		share_row->addStretch(1);
 		col->addWidget(m_share_whom);
 		col->addWidget(m_precision);
 		col->addLayout(share_row);

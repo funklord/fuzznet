@@ -7,6 +7,7 @@
 #include "face.h"
 #include "plain_label.h"
 #include <qtkit/qtkit_sheet.h>
+#include <qtkit/qtkit_wrapping_check.h>
 #include "keep_place.h"
 
 #include "rpc_ask.h"
@@ -99,7 +100,7 @@ fzn_call_view::fzn_call_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 		auto *acts = new QHBoxLayout;
 
 		fzn_no_margins(box);
-		m_missed = new QCheckBox(tr("Missed only"), m_past_part);
+		m_missed = new qtkit_wrapping_check(tr("Missed only"), m_past_part);
 		m_missed->setAccessibleName(tr("Show the missed calls only"));
 		m_past = new QListWidget(m_past_part);
 		m_past->setAccessibleName(tr("Past calls"));
@@ -132,7 +133,7 @@ fzn_call_view::fzn_call_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 	connect(m_open, &QPushButton::clicked, [this]() { (void)open_conversation(); });
 	connect(m_older, &QPushButton::clicked, [this]() { (void)older(); });
 	/* MORE CHOICES: how long a call rings here (sec 1717), read on opening. */
-	m_more = new QCheckBox(tr("More choices"), this);
+	m_more = new qtkit_wrapping_check(tr("More choices"), this);
 	m_choices = new QWidget(this);
 	{
 		auto *box = new QVBoxLayout(m_choices);

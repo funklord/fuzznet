@@ -5,6 +5,7 @@
 #include "map_link.h"
 #include "menu_exec.h"
 #include <qtkit/qtkit_announce.h>
+#include <qtkit/qtkit_flow_layout.h>
 #include "compact.h"
 #include "plain_label.h"
 #include "span_words.h"
@@ -14,6 +15,7 @@
 #include "fill_table.h"
 #include "keep_place.h"
 #include <qtkit/qtkit_refill.h>
+#include <qtkit/qtkit_wrapping_check.h>
 
 #include "rpc_ask.h"
 #include "share_reach.h"
@@ -133,21 +135,18 @@ fzn_location_view::fzn_location_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	 * host's own line, since sec 1197's map button made the first row 324
 	 * px (sec 1212). */
 	m_table->setAccessibleName(tr("Positions shared with you"));
-	auto *row = new QHBoxLayout;
+	/* EACH WRAPS, sec 2370: with large letters two of them are wider than a phone. */
+	auto *row = new qtkit_flow_layout(nullptr, 0, -1, -1);
 	row->addWidget(m_fetch);
 	row->addWidget(m_map);
-	row->addStretch(1);
 	auto *top = new QHBoxLayout;
 	top->addWidget(m_own, 1);
 	top->addWidget(m_refresh, 0, Qt::AlignTop);
-	auto *grant = new QHBoxLayout;
 	QLabel *const yours = fzn_plain_label(tr("Share yours:"), this);
-	grant->addWidget(yours);
-	grant->addWidget(m_precision, 1);
-	auto *give = new QHBoxLayout;
+	auto *grant = fzn_field_row(yours, m_precision);
+	auto *give = new qtkit_flow_layout(nullptr, 0, -1, -1);
 	give->addWidget(m_share);
 	give->addWidget(m_unshare);
-	give->addStretch(1);
 	auto *col = new QVBoxLayout(this);
 	col->addLayout(top);
 	make_devices(ask, ask_ctx);
@@ -177,20 +176,17 @@ fzn_location_view::fzn_location_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	col->addLayout(grant);
 	col->addLayout(give);
 	col->addWidget(m_status);
-	auto *kept = new QHBoxLayout;
-	kept->addWidget(fzn_plain_label(tr("Keep positions:"), this));
-	kept->addWidget(m_keep, 1);
-	col->addLayout(kept);
+	col->addLayout(fzn_field_row(fzn_plain_label(tr("Keep positions:"), this), m_keep));
 	col->addWidget(m_keep_said);
 	/* MORE CHOICES, sec 1705: this device's position and what is shared by
 	 * itself, kept from the first screen as a desktop's applet keeps them
 	 * behind its settings. */
-	m_more = new QCheckBox(tr("More choices"), this);
+	m_more = new qtkit_wrapping_check(tr("More choices"), this);
 	m_choices = new QWidget(this);
 	/* WHAT IT DOES, and not where the positions are from, sec 2197: it was named for gpsd, and is
 	 * what ends the keeping on a phone too, whose platform hands them over (sec 774). Another of
 	 * one's devices may have turned it on, so its name is what somebody looks for to stop it. */
-	m_sample = new QCheckBox(tr("Keep a record of where this device is"), m_choices);
+	m_sample = new qtkit_wrapping_check(tr("Keep a record of where this device is"), m_choices);
 	m_sample->setToolTip(tr("From the device itself on a phone, and from gpsd, a GPS service, on a computer"));
 	m_every = new fzn_combo_box(m_choices);
 	m_every->addItems({ tr("Every 30 s (default)"), tr("Every 5 minutes"), tr("Every 15 minutes"), tr("Every hour") });
@@ -201,20 +197,14 @@ fzn_location_view::fzn_location_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_share_new->addItems({ tr("Not shared"), tr("Shared exactly"), tr("Shared to about 1 km"),
 	                        tr("Shared to about 10 km") });
 	m_share_new->setAccessibleName(tr("What a new contact sees of your position"));
-	m_follow = new QCheckBox(tr("Ask contacts' positions every 30 s"), m_choices);
+	m_follow = new qtkit_wrapping_check(tr("Ask contacts' positions every 30 s"), m_choices);
 	{
 		auto *box = new QVBoxLayout(m_choices);
 		fzn_no_margins(box);
-		auto *often = new QHBoxLayout;
-		auto *newc = new QHBoxLayout;
 
 		box->addWidget(m_sample);
-		often->addWidget(fzn_plain_label(tr("How often:"), m_choices));
-		often->addWidget(m_every, 1);
-		box->addLayout(often);
-		newc->addWidget(fzn_plain_label(tr("New contacts:"), m_choices));
-		newc->addWidget(m_share_new, 1);
-		box->addLayout(newc);
+		box->addLayout(fzn_field_row(fzn_plain_label(tr("How often:"), m_choices), m_every));
+		box->addLayout(fzn_field_row(fzn_plain_label(tr("New contacts:"), m_choices), m_share_new));
 		box->addWidget(m_follow);
 	}
 	m_choices->hide();
@@ -1108,7 +1098,7 @@ void fzn_location_view::make_devices(fzn_notebook_view_ask_t ask, void *ask_ctx)
 	m_device_said = fzn_plain_label(m_device_part);
 	m_device_said->setWordWrap(true);
 	qtkit_announce_changes(m_device_said);
-	m_follow_own = new QCheckBox(tr("Ask them every 5 minutes"), m_device_part);
+	m_follow_own = new qtkit_wrapping_check(tr("Ask them every 5 minutes"), m_device_part);
 	m_follow_own->setAccessibleName(tr("Ask my devices where they are every 5 minutes"));
 	m_follow_note = fzn_plain_label(tr("One that is lost and off answers nobody. Where it was is known here only if this "
 	                                   "device asked it before."),
@@ -1118,7 +1108,7 @@ void fzn_location_view::make_devices(fzn_notebook_view_ask_t ask, void *ask_ctx)
 	m_device_again->setSingleShot(true);
 
 	auto *part = new QVBoxLayout(m_device_part);
-	auto *acts = new QHBoxLayout;
+	auto *acts = new qtkit_flow_layout(nullptr, 0, -1, -1);
 	fzn_no_margins(part);
 	m_device_head = fzn_plain_label(tr("Your devices"), m_device_part);
 	part->addWidget(m_device_head);
@@ -1126,7 +1116,6 @@ void fzn_location_view::make_devices(fzn_notebook_view_ask_t ask, void *ask_ctx)
 	acts->addWidget(m_device_map);
 	acts->addWidget(m_device_ring);
 	acts->addWidget(m_device_more);
-	acts->addStretch(1);
 	part->addLayout(acts);
 	part->addWidget(m_device_said);
 	part->addWidget(m_follow_own);

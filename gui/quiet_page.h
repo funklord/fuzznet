@@ -20,6 +20,7 @@
 #include "rpc_ask.h"
 #include <qtkit/qtkit_announce.h>
 #include <qtkit/qtkit_flow_layout.h>
+#include <qtkit/qtkit_wrapping_check.h>
 
 #include <QByteArray>
 #include <QCheckBox>
@@ -62,16 +63,16 @@ class fzn_quiet_page : public QWidget {
 		m_off->setAccessibleName(tr("Turn off do not disturb"));
 		for (QPushButton *b : { m_hour, m_morning, m_until, m_off })
 			now->addWidget(b);
-		m_here = new QCheckBox(tr("Now, on this device only:"), this);
-		m_let = new QCheckBox(tr("Heard though everybody is quiet"), this);
-		m_hours = new QCheckBox(tr("Quiet by itself, each day chosen:"), this);
+		m_here = new qtkit_wrapping_check(tr("Now, on this device only:"), this);
+		m_let = new qtkit_wrapping_check(tr("Heard though everybody is quiet"), this);
+		m_hours = new qtkit_wrapping_check(tr("Quiet by itself, each day chosen:"), this);
 		m_from = time_of(tr("Quiet from"));
 		m_to = time_of(tr("Quiet until"));
 		times->addWidget(m_from);
 		times->addWidget(m_dash = label(this, tr("until", "from one time until another")));
 		times->addWidget(m_to);
 		for (int i = 0; i < 7; i++) {
-			m_day[i] = new QCheckBox(QLocale().standaloneDayName(i + 1, QLocale::ShortFormat), this);
+			m_day[i] = new qtkit_wrapping_check(QLocale().standaloneDayName(i + 1, QLocale::ShortFormat), this);
 			m_day[i]->setAccessibleName(QLocale().standaloneDayName(i + 1));
 			days->addWidget(m_day[i]);
 		}

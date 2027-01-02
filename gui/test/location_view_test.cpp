@@ -1158,6 +1158,7 @@ int main(int argc, char **argv)
 		CHECK(d.minimumSizeHint().width() <= 320, "the devices made the view wider than 320 px");
 		QStringList wide;
 		CHECK(fzn_test_width_at_scale(&d, 1.5, 412, &wide) <= 412, qPrintable("with devices, at font scale 1.5 it is wider than 412 px: " + wide.join(", ")));
+		CHECK(fzn_test_past_phone(&d).isEmpty(), qPrintable("locations are wider than a phone with large letters: " + fzn_test_past_phone(&d)));
 		(void)d.refresh();
 		settle(d);
 		d.show_device(TABLET);

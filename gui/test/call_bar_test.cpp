@@ -16,6 +16,7 @@
 #include "../hush.h"
 #include "../menu_exec.h"
 #include "../rpc_ask.h"
+#include "font_scale.h"
 #include "shot.h"
 #include "picture_node.h"
 
@@ -567,6 +568,7 @@ int main(int argc, char **argv)
 		const int beside = face->pixmap(Qt::ReturnByValue).height();
 		w.resize(360, 640);
 		fzn_test_shot(&w, "call_bar_face");
+		CHECK(fzn_test_past_phone(&w).isEmpty(), qPrintable("a call is wider than a phone with large letters: " + fzn_test_past_phone(&w)));
 		{
 			const fzn_test_dark dark(true);
 

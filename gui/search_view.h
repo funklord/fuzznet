@@ -26,6 +26,7 @@
 
 #include <functional>
 
+class QBoxLayout;
 class QComboBox;
 class QLabel;
 class QLineEdit;
@@ -94,6 +95,7 @@ private:
 	bool m_asked;
 
 	QLineEdit *m_find;
+	QBoxLayout *m_top; /* the words, and beside or under them whom with */
 	QComboBox *m_who;
 	QTableWidget *m_table;
 	QPushButton *m_go;

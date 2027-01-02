@@ -635,6 +635,7 @@ int main(int argc, char **argv)
 			fprintf(stderr, "  %d px; alone wider: %s\n", width, qPrintable(wide.join(QStringLiteral(", "))));
 	}
 	fzn_test_shot(&v, "devices_view");
+	CHECK(fzn_test_past_phone(&v).isEmpty(), qPrintable("adding a device is wider than a phone with large letters: " + fzn_test_past_phone(&v)));
 	if (failures) {
 		fprintf(stderr, "gui devices_view_test: %d of %d checks failed\n", failures, checks);
 		return 1;

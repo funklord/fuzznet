@@ -1,8 +1,11 @@
 /* See connect_view.h. */
 
 #include "connect_view.h"
+#include "words_button.h"
 #include "type_here.h"
 #include <qtkit/qtkit_announce.h>
+#include <qtkit/qtkit_flow_layout.h>
+#include <qtkit/qtkit_wrapping_check.h>
 #include "compact.h"
 #include "combo.h"
 #include "phone_layout.h"
@@ -88,7 +91,7 @@ fzn_connect_view::fzn_connect_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	m_status = fzn_plain_label(this);
 	qtkit_announce_changes(m_status);
 	m_status->setWordWrap(true);
-	m_let = new QPushButton(tr("Let my other devices configure it"), this);
+	m_let = new fzn_words_button(tr("Let my other devices configure it"), this);
 	m_let->hide();
 	m_leave = new QPushButton(tr("Leave it"), this);
 	m_leave->setToolTip(fzn_plain_tip(tr("Log out of that machine. Its settings stay as they are.")));
@@ -106,7 +109,7 @@ fzn_connect_view::fzn_connect_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	m_code->setPlaceholderText(QStringLiteral("FZL1:..."));
 	m_code->setAccessibleName(tr("The machine's code"));
 	m_code_label->setBuddy(m_code);
-	m_myself = new QCheckBox(tr("As myself, with no password"), m_form);
+	m_myself = new qtkit_wrapping_check(tr("As myself, with no password"), m_form);
 	m_myself->setToolTip(fzn_plain_tip(tr("Where whoever looks after it has you among their contacts and let you in.")));
 	auto *who_label = fzn_plain_label(tr("Your name there"), m_form);
 	m_who = new QLineEdit(m_form);
@@ -126,14 +129,13 @@ fzn_connect_view::fzn_connect_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	name_label->setBuddy(m_name);
 	m_enter = new QPushButton(tr("Log in"), m_form);
 	m_not = new QPushButton(tr("Cancel"), m_form);
-	auto *acts = new QHBoxLayout;
+	auto *acts = new qtkit_flow_layout(nullptr, 0, -1, -1);
 	acts->addWidget(m_enter);
 	acts->addWidget(m_not);
 	m_forget = new QPushButton(tr("Forget it"), m_form);
 	m_forget->setToolTip(fzn_plain_tip(tr("Take that machine out of this list. Its code is needed to log in there again.")));
 	m_forget->hide();
 	acts->addWidget(m_forget);
-	acts->addStretch(1);
 	auto *form = new QVBoxLayout(m_form);
 	form->setContentsMargins(0, 0, 0, 0); /* qtty-allow: none at all, in pixels or cells */
 	for (QWidget *w : std::initializer_list<QWidget *>{ m_intro, m_code_label, m_code, m_myself, who_label, m_who,
@@ -154,7 +156,7 @@ fzn_connect_view::fzn_connect_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	col->addLayout(row);
 	col->addWidget(m_let);
 	col->addWidget(m_leave, 0, Qt::AlignLeft);
-	m_beside = new QPushButton(tr("Add a machine beside it..."), this);
+	m_beside = new fzn_words_button(tr("Add a machine beside it..."), this);
 	m_beside->setToolTip(fzn_plain_tip(tr("One more like it, looked after together: whoever may do something here may there too.")));
 	m_beside->hide();
 	col->addWidget(m_beside, 0, Qt::AlignLeft);

@@ -23,6 +23,7 @@
 #ifndef FZN_GUI_NOTICE_LINE_H
 #define FZN_GUI_NOTICE_LINE_H
 
+#include <qtkit/qtkit_flow_layout.h>
 #include <qtkit/qtkit_announce.h>
 #include "plain_label.h"
 #include <QFrame>
@@ -61,12 +62,15 @@ public:
 		 * 2.0, "Save the file" was clipped beside the words it offers. */
 		m_row = new QBoxLayout(QBoxLayout::LeftToRight, this);
 		m_row->addWidget(m_text, 1);
-		auto *buttons = new QHBoxLayout;
-		buttons->addStretch(1);
+		/* AND UNDER EACH OTHER where the three are wider than the screen, sec 2370. */
+		auto *at_end = new QHBoxLayout;
+		auto *buttons = new qtkit_flow_layout(nullptr, 0, -1, -1);
+		at_end->addStretch(1);
+		at_end->addLayout(buttons);
 		buttons->addWidget(m_action);
 		buttons->addWidget(m_second);
 		buttons->addWidget(m_dismiss);
-		m_row->addLayout(buttons);
+		m_row->addLayout(at_end);
 		connect(m_action, &QPushButton::clicked, [this]() { (void)act(); });
 		connect(m_second, &QPushButton::clicked, [this]() { (void)act_second(); });
 		connect(m_dismiss, &QPushButton::clicked, [this]() { clear(); });

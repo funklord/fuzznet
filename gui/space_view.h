@@ -17,6 +17,7 @@
 #define FZN_GUI_SPACE_VIEW_H
 
 #include "compact.h"
+#include "words_button.h"
 #include "conversation_name.h"
 #include "long_work.h"
 #include "plain_label.h"
@@ -106,7 +107,7 @@ class fzn_space_view : public QWidget {
 		m_sum->setWordWrap(true);
 		m_go = new QPushButton(tr("Let go of them here"), this);
 		m_go->setToolTip(tr("On this device alone: the lines stay, and a file can be fetched again from whoever has it"));
-		m_safe = new QPushButton(tr("Choose what is elsewhere too"), this);
+		m_safe = new fzn_words_button(tr("Choose what is elsewhere too"), this);
 		m_safe->setToolTip(tr("Every file that another device of yours has as well"));
 		m_anyway = new QPushButton(this);
 		m_back = new QPushButton(tr("Back"), this);

@@ -10,6 +10,7 @@
 #include "plain_label.h"
 #include "clock_words.h"
 #include <qtkit/qtkit_sheet.h>
+#include <qtkit/qtkit_flow_layout.h>
 #include "keep_place.h"
 #include "fetch_watch.h"
 #include "long_work.h"
@@ -143,11 +144,10 @@ fzn_photo_view::fzn_photo_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 
 	/* THE ACTS ON THE ONE CHOSEN, then Refresh: a phone's 320 px holds
 	 * three buttons a row (sec 1718). */
-	auto *row = new QHBoxLayout;
+	auto *row = new qtkit_flow_layout(nullptr, 0, -1, -1);
 	row->addWidget(m_play_button);
 	row->addWidget(m_fetch);
 	row->addWidget(m_adjust);
-	row->addStretch(1);
 	auto *again = new QHBoxLayout;
 	again->addWidget(m_refresh);
 	again->addStretch(1);
@@ -156,7 +156,7 @@ fzn_photo_view::fzn_photo_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	{
 		auto *box = new QVBoxLayout(m_date_bar);
 		fzn_no_margins(box);
-		auto *acts = new QHBoxLayout;
+		auto *acts = new qtkit_flow_layout(nullptr, 0, -1, -1);
 		auto *what = fzn_plain_label(tr("When it was taken, as every device lists it; the file is left as it is."),
 		                             m_date_bar);
 		auto *save = new QPushButton(tr("Save"), m_date_bar);
@@ -174,7 +174,6 @@ fzn_photo_view::fzn_photo_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 		acts->addWidget(save);
 		acts->addWidget(own);
 		acts->addWidget(cancel);
-		acts->addStretch(1);
 		box->addLayout(acts);
 		connect(save, &QPushButton::clicked, [this]() { (void)save_date(); });
 		connect(own, &QPushButton::clicked, [this]() { (void)use_files_date(); });

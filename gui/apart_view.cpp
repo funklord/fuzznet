@@ -6,6 +6,7 @@
 #include "phone_layout.h"
 #include "plain_label.h"
 #include "rpc_ask.h"
+#include "words_button.h"
 
 #include <QCoreApplication>
 #include <QHBoxLayout>
@@ -101,7 +102,7 @@ fzn_apart_view::fzn_apart_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_beside->setAccessibleName(tr("Where it goes"));
 	m_machine->setPlaceholderText(tr("Choose a machine"));
 	m_beside->setPlaceholderText(tr("Choose where it goes"));
-	m_next = new QPushButton(this);
+	m_next = new fzn_words_button(QString(), this);
 	m_back = new QPushButton(tr("Take it back"), this);
 	m_end = new QPushButton(tr("Let go of what it kept..."), this);
 	m_status = fzn_plain_label(this);

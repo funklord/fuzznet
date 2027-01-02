@@ -1,11 +1,13 @@
 /* Adding a device to this user's hosts, as a widget: gui/devices_view.h, sec 1122. */
 #include "devices_view.h"
+#include "words_button.h"
 #include "type_here.h"
 #include "answer_near.h"
 #include "compact.h"
 #include "own_address_row.h"
 #include "plain_label.h"
 #include <qtkit/qtkit_sheet.h>
+#include <qtkit/qtkit_flow_layout.h>
 #include "keep_place.h"
 
 #include "pair_view.h"
@@ -13,6 +15,7 @@
 #include "rpc_ask.h"
 
 #include <qtkit/qtkit_activity.h>
+#include <qtkit/qtkit_wrapping_check.h>
 
 #include <QByteArray>
 #include <QDateTime>
@@ -90,7 +93,7 @@ fzn_devices_view::fzn_devices_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	m_qr = new fzn_qr_view(this);
 	m_invite = new QPushButton(tr("Make a code"), this);
 	m_invite->setAccessibleName(tr("Make a code for a new device"));
-	m_ssh = new QPushButton(tr("Or put it on a machine over ssh..."), this);
+	m_ssh = new fzn_words_button(tr("Or put it on a machine over ssh..."), this);
 	m_ssh->setCheckable(true);
 	m_ssh->setVisible(can_deploy());
 	m_ssh_fields = new QWidget(this);
@@ -106,7 +109,7 @@ fzn_devices_view::fzn_devices_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	m_open = new QListWidget(this);
 	m_open->setAccessibleName(tr("Codes nobody has used yet"));
 	m_end_invite = new QPushButton(tr("End the code chosen"), this);
-	m_confirm = new QCheckBox(tr("Ask me before a device joins"), this);
+	m_confirm = new qtkit_wrapping_check(tr("Ask me before a device joins"), this);
 	m_confirm_note = fzn_plain_label(this);
 	m_confirm_note->setWordWrap(true);
 	m_waiting = new QListWidget(this);
@@ -120,12 +123,12 @@ fzn_devices_view::fzn_devices_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	m_pair->set_intro(tr("Or join this device to your other hosts with their code:"));
 	/* IN LINE WITH THE PAGE, whose own margin it sits inside. */
 	fzn_no_margins(m_pair->layout());
-	m_offer = new QPushButton(tr("Let a device on this network find this host"), this);
-	m_look = new QPushButton(tr("Look for my hosts on this network"), this);
+	m_offer = new fzn_words_button(tr("Let a device on this network find this host"), this);
+	m_look = new fzn_words_button(tr("Look for my hosts on this network"), this);
 	m_found = new QListWidget(this);
 	m_found->setAccessibleName(tr("Hosts found on this network"));
 	m_found->hide();
-	m_join_found = new QPushButton(tr("Ask to join the host chosen"), this);
+	m_join_found = new fzn_words_button(tr("Ask to join the host chosen"), this);
 	m_join_found->hide();
 	m_look_timer = new QTimer(this);
 	m_look_timer->setSingleShot(true);
@@ -133,14 +136,12 @@ fzn_devices_view::fzn_devices_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	m_status = fzn_plain_label(this);
 	m_status->setWordWrap(true);
 
-	auto *make = new QHBoxLayout;
+	auto *make = new qtkit_flow_layout(nullptr, 0, -1, -1);
 	make->addWidget(m_invite);
-	make->addStretch(1);
-	auto *answer_row = new QHBoxLayout;
+	auto *answer_row = new qtkit_flow_layout(nullptr, 0, -1, -1);
 	answer_row->addWidget(m_let_in);
 	answer_row->addWidget(m_turn_away);
 	answer_row->addWidget(m_refresh);
-	answer_row->addStretch(1);
 	/* WRAPPED, so a sentence never sets the view's width (sec 1120). */
 	auto *intro = fzn_plain_label(tr("Add a device: give it a code made here."), this);
 	intro->setWordWrap(true);
@@ -167,7 +168,7 @@ fzn_devices_view::fzn_devices_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 		auto *what = fzn_plain_label(tr("A code for that machine alone is left there, good for a month. A fuzznet "
 		                                "program installed there later joins by it at its first start."),
 		                             m_ssh_fields);
-		auto *go = new QHBoxLayout;
+		auto *go = new qtkit_flow_layout(nullptr, 0, -1, -1);
 
 		what->setWordWrap(true);
 		fzn_no_margins(in);
@@ -175,13 +176,12 @@ fzn_devices_view::fzn_devices_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 		in->addWidget(m_ssh_at);
 		in->addWidget(m_ssh_users);
 		go->addWidget(m_ssh_go);
-		go->addStretch(1);
 		in->addLayout(go);
 		in->addWidget(m_ssh_said);
 	}
 	m_ssh_fields->hide();
 	col->addWidget(m_ssh_fields);
-	m_open_head = fzn_plain_label(tr("Codes nobody has used yet"), this);
+	m_open_head = fzn_plain_sentence(tr("Codes nobody has used yet"), this);
 	col->addWidget(m_open_head);
 	col->addWidget(m_open);
 	col->addWidget(m_end_invite, 0, Qt::AlignLeft);

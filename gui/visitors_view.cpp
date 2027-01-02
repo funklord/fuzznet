@@ -10,6 +10,7 @@
 #include <qtkit/qtkit_list.h>
 #include <qtkit/qtkit_secret.h>
 #include <qtkit/qtkit_refill.h>
+#include <qtkit/qtkit_wrapping_check.h>
 #include "rpc_ask.h"
 #include "rules_view.h"
 
@@ -79,7 +80,7 @@ fzn_visitors_view::fzn_visitors_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	/* SHORT, AND THE SENTENCE BELOW IT: a check box's words do not wrap,
 	 * and "People with a login may configure this machine" scrolled a
 	 * phone's page sideways at font scale 1.5 (fuzzypickles' walk). */
-	m_open = new QCheckBox(tr("Let visitors in"), this);
+	m_open = new qtkit_wrapping_check(tr("Let visitors in"), this);
 	m_open->setAccessibleName(tr("People with a login may configure this machine"));
 	auto *intro = fzn_plain_label(tr("Visitors, with a login, may configure this machine: from a machine that is "
 	                                 "not one of yours, with a name and a password you gave them. It makes nobody "

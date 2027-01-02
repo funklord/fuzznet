@@ -7,6 +7,7 @@
 #include "rpc_ask.h"
 
 #include <qtkit/qtkit_field.h>
+#include <qtkit/qtkit_flow_layout.h>
 
 #include <QByteArray>
 #include <QHBoxLayout>
@@ -64,13 +65,13 @@ fzn_new_group_view::fzn_new_group_view(fzn_notebook_view_ask_t ask, void *ask_ct
 		auto *col = new QVBoxLayout(members);
 		fzn_no_margins(col);
 		m_contacts = new QListWidget(members);
+		m_contacts->setWordWrap(true);
 		m_contacts->setAccessibleName(tr("Contacts to add"));
 		auto *add = new QPushButton(tr("Add the ones ticked"), members);
 		auto *skip_button = new QPushButton(tr("Skip"), members);
-		auto *row = new QHBoxLayout;
+		auto *row = new qtkit_flow_layout(nullptr, 0, -1, -1);
 		row->addWidget(add);
 		row->addWidget(skip_button);
-		row->addStretch(1);
 		QLabel *say_tick = fzn_plain_label(tr("Tick who is in it. You can add more later from its menu."), members);
 		say_tick->setWordWrap(true);
 		col->addWidget(say_tick);

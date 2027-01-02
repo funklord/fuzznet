@@ -23,6 +23,7 @@
 #include <qtkit/qtkit_flow_layout.h>
 /* A FILE DIALOG'S FILTER, none on Android (sec 1975). */
 #include <qtkit/qtkit_activity.h>
+#include <qtkit/qtkit_wrapping_check.h>
 
 #include "rpc_ask.h"
 #include "host_names.h"
@@ -506,12 +507,12 @@ void fzn_notebook_view::add_field_row(int kind, int preferred, const QString &ty
 	auto *line = new qtkit_flow_layout(nullptr, -1, -1, -1);
 	auto *chooser = new fzn_combo_box(row);
 	auto *type_edit = new QLineEdit(type, row);
-	auto *pref = new QCheckBox(QStringLiteral("Preferred"), row);
+	auto *pref = new qtkit_wrapping_check(QStringLiteral("Preferred"), row);
 	auto *value_edit = new QLineEdit(value, row);
 	auto *remove = new QPushButton(QStringLiteral("Remove"), row);
 	auto *date_edit = new QDateEdit(row);
 	auto *time_edit = new QTimeEdit(row);
-	auto *all_day = new QCheckBox(QStringLiteral("All day"), row);
+	auto *all_day = new qtkit_wrapping_check(QStringLiteral("All day"), row);
 	auto *repeat = new fzn_combo_box(row);
 	auto *remind = new fzn_combo_box(row);
 	auto *zone = new fzn_combo_box(row);
@@ -1096,8 +1097,8 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	/* A LONG TITLE WRAPS, sec 1650: at a phone's width it ran past the
 	 * edge and the list scrolled sideways (fuzzypickles, 2026-12-03). */
 	m_list->setWordWrap(true);
-	m_show_trash = new QCheckBox(QStringLiteral("Show trash"), this);
-	m_show_archived = new QCheckBox(QStringLiteral("Show archived"), this);
+	m_show_trash = new qtkit_wrapping_check(QStringLiteral("Show trash"), this);
+	m_show_archived = new qtkit_wrapping_check(QStringLiteral("Show archived"), this);
 	m_pin = new QPushButton(QStringLiteral("Pin"), this);
 	m_archive = new QPushButton(QStringLiteral("Archive"), this);
 	m_photo = fzn_plain_label(this);
@@ -1253,7 +1254,10 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_empty_bar = new QWidget(this);
 	m_empty_bar->setObjectName(QStringLiteral("empty_trash_bar"));
 	{
-		auto *bar = new QHBoxLayout(m_empty_bar);
+		/* THE QUESTION OVER ITS ANSWERS, sec 2370: beside them, with large letters on a phone, it
+		 * was a word or two to a line and ran under what is below it. */
+		auto *bar = new QVBoxLayout(m_empty_bar);
+		auto *answers = new qtkit_flow_layout(nullptr, 0, -1, -1);
 		fzn_no_margins(bar);
 		auto *note = fzn_plain_label(QStringLiteral("Empty the trash? Its notes, and the files "
 		                                       "attached to them that nothing else keeps, are "
@@ -1269,9 +1273,10 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 		/* SPOKEN APART from the button that opened the bar, sec 1120. */
 		m_empty_confirm->setAccessibleName(QStringLiteral("Erase the trash's notes everywhere"));
 		cancel->setAccessibleName(QStringLiteral("Keep the trash"));
-		bar->addWidget(note, 1);
-		bar->addWidget(m_empty_confirm);
-		bar->addWidget(cancel);
+		bar->addWidget(note);
+		answers->addWidget(m_empty_confirm);
+		answers->addWidget(cancel);
+		bar->addLayout(answers);
 		connect(m_empty_confirm, &QPushButton::clicked, this, [this]() {
 			m_empty_bar->hide();
 			empty_trash();

@@ -15,6 +15,8 @@
 #ifndef FZN_GUI_PLAIN_LABEL_H
 #define FZN_GUI_PLAIN_LABEL_H
 
+#include <QEvent>
+#include <QFormLayout>
 #include <QLabel>
 #include <QString>
 #include <QTextDocument>
@@ -45,6 +47,29 @@ static inline QLabel *fzn_plain_label(const QString &text, QWidget *parent = nul
 	l->setTextFormat(Qt::PlainText);
 	l->setText(text);
 	return l;
+}
+
+/* WORDS OF SEVERAL, on a line of their own: they go on under themselves where one line is too short.
+ * With large letters a heading was wider than the phone, and made the page as wide. */
+static inline QLabel *fzn_plain_sentence(const QString &text, QWidget *parent = nullptr)
+{
+	QLabel *l = fzn_plain_label(text, parent);
+
+	l->setWordWrap(true);
+	return l;
+}
+
+/* WHAT A FIELD IS, AND THE FIELD beside it, or under it where the two are wider than the page: on a
+ * phone with large letters they were, and the page with them. */
+static inline QFormLayout *fzn_field_row(QLabel *what, QWidget *field)
+{
+	auto *row = new QFormLayout;
+
+	row->setRowWrapPolicy(QFormLayout::WrapLongRows);
+	row->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+	row->setContentsMargins(0, 0, 0, 0); /* qtty-allow: none at all, in pixels or cells */
+	row->addRow(what, field);
+	return row;
 }
 
 static inline QString fzn_plain_tip(const QString &text)

@@ -2027,6 +2027,14 @@ static void test_erasing_and_naming_are_asked_inline(void)
 	CHECK(!bar->isHidden() && w.listed_ids() == QStringList{ b },
 	      "Empty trash opens the bar, and erases nothing yet");
 	fzn_test_shot(&w, "notebook_view-empty-trash");
+	{
+		const QLabel *const question = bar->findChild<QLabel *>();
+
+		w.resize(320, 640);
+		w.show();
+		QApplication::processEvents();
+		CHECK(question && question->width() > 300, "the question of emptying the trash is squeezed beside its answers");
+	}
 	cancel->click();
 	CHECK(bar->isHidden() && w.listed_ids() == QStringList{ b },
 	      "Cancel closes it, the note still in the trash");

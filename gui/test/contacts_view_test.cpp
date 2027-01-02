@@ -15,6 +15,7 @@
 #include "../allow_way.h"
 #include "../camera_feed.h"
 #include "../check_view.h"
+#include "font_scale.h"
 #include "shot.h"
 #include "picture_node.h"
 #include "../qr_frame.h"
@@ -1169,6 +1170,7 @@ int main(int argc, char **argv)
 			fzn_test_shot(&w, "contacts_view_card");
 			w.select_request(0);
 			fzn_test_shot(&w, "contacts_view_request");
+			CHECK(fzn_test_past_phone(&w).isEmpty(), qPrintable("the contacts is wider than a phone with large letters: " + fzn_test_past_phone(&w)));
 			w.select_contact(-1);
 		}
 

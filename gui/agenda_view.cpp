@@ -5,6 +5,7 @@
 #include "open_on_tap.h"
 #include "plain_label.h"
 #include "rpc_ask.h"
+#include <qtkit/qtkit_flow_layout.h>
 #include <qtkit/qtkit_list.h>
 
 #include <algorithm>
@@ -48,10 +49,10 @@ fzn_agenda_view::fzn_agenda_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
         : QWidget(parent), m_rpc(new fzn_gui_rpc)
 {
 	auto *outer = new QVBoxLayout(this);
-	auto *bar = new QHBoxLayout();
+	auto *bar = new qtkit_flow_layout(nullptr, 0, -1, -1);
 
 	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
-	m_week = fzn_plain_label(this);
+	m_week = fzn_plain_sentence(QString(), this);
 	m_previous = new QPushButton(QStringLiteral("Previous week"), this);
 	m_today = new QPushButton(QStringLiteral("This week"), this);
 	m_next = new QPushButton(QStringLiteral("Next week"), this);
@@ -74,7 +75,6 @@ fzn_agenda_view::fzn_agenda_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	bar->addWidget(m_previous);
 	bar->addWidget(m_today);
 	bar->addWidget(m_next);
-	bar->addStretch(1);
 	outer->addWidget(m_week);
 	outer->addLayout(bar);
 	outer->addWidget(m_list, 1);

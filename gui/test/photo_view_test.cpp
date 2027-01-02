@@ -18,6 +18,7 @@
 #include "../photo_view.h"
 #include "packed_picture.h"
 #include "find_keys.h"
+#include "font_scale.h"
 #include "shot.h"
 #include "../keep_place.h"
 
@@ -480,6 +481,7 @@ int main(int argc, char **argv)
 	CHECK(v.open_date() && v.date_open(), "a photograph's date did not open");
 	CHECK(v.minimumSizeHint().width() <= 320, "adjusting a date made the view wider than 320 px");
 	fzn_test_shot(&v, "photo_view_date");
+	CHECK(fzn_test_past_phone(&v).isEmpty(), qPrintable("a photograph's date is wider than a phone with large letters: " + fzn_test_past_phone(&v)));
 	v.set_date(QDateTime(QDate(2001, 5, 6), QTime(7, 8, 9)));
 	tag_lines = 0;
 	CHECK(v.save_date() && tag_lines == 1 && !v.date_open() && v.rows().value(8) == "May 2001 (1) | "

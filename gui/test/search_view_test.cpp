@@ -282,6 +282,24 @@ int main(int argc, char **argv)
 		view.set_narrow(false);
 		CHECK(t && !t->isColumnHidden(2), "back on a wide screen when stayed hidden");
 	}
+	/* WITH LARGE LETTERS the words keep room to be read, sec 2370. */
+	{
+		const QFont was = view.font();
+		QFont large = was;
+		const QLineEdit *const words = view.findChild<QLineEdit *>();
+
+		large.setPointSizeF(was.pointSizeF() * 2);
+		view.resize(320, 640);
+		view.show();
+		QApplication::processEvents();
+		CHECK(words && words->width() < 200, "fixture: the words and where to look are one row");
+		view.setFont(large);
+		view.resize(320, 641);
+		QApplication::processEvents();
+		CHECK(words && words->width() > 290, "with large letters the words searched for were squeezed beside where to look");
+		view.setFont(was);
+		view.hide();
+	}
 	fzn_test_shot(&view, "search_view");
 	if (failures) {
 		fprintf(stderr, "search_view_test: %d of %d checks failed\n", failures, checks);
