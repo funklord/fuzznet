@@ -5,6 +5,7 @@
 #include "work_view.h"
 #include "ask_aside.h"
 #include "keep_place.h"
+#include "metered_notice.h"
 #include "phone_layout.h"
 #include "plain_label.h"
 #include <qtkit/qtkit_list.h>
@@ -25,7 +26,7 @@
 
 /* WHAT THE BUTTON DOES FOR A ROW, kept in its UserRole; a fetch's root in
  * the next. */
-enum { STOPS_NOTHING = 0, STOPS_ADD = 1, STOPS_FETCH = 2 };
+enum { STOPS_NOTHING = 0, STOPS_ADD = 1, STOPS_FETCH = 2, GETS_NOW = 3 };
 /* A ROW's PLACE, its device's words and its own: what a refresh keeps
  * chosen, "Not reached" under one device not being another's. */
 #define ROLE_PLACE (Qt::UserRole + 2)
@@ -44,6 +45,7 @@ fzn_work_view::fzn_work_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 	fzn_gui_rpc_init(m_rpc, ask, ask_ctx);
 	m_status = fzn_plain_label(this);
 	m_status->setWordWrap(true);
+	m_waits = new fzn_metered_line(&m_rpc->c, this, [this]() { (void)refresh(); });
 	m_tree = new QTreeWidget(this);
 	m_tree->setColumnCount(3);
 	m_tree->setHeaderLabels({ tr("Work"), tr("How far"), tr("Since") });
@@ -68,6 +70,7 @@ fzn_work_view::fzn_work_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 	buttons->addStretch(1);
 	auto *col = new QVBoxLayout(this);
 	col->addWidget(m_status);
+	col->addWidget(m_waits);
 	col->addWidget(m_tree, 1);
 	col->addLayout(buttons);
 	connect(again, &QPushButton::clicked, [this]() { (void)refresh(); });
@@ -79,6 +82,9 @@ fzn_work_view::fzn_work_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 		        if (stops == STOPS_FETCH) {
 			        m_cancel->setText(tr("Stop fetching"));
 			        m_cancel->setAccessibleName(tr("Stop fetching the file chosen; what arrived goes"));
+		        } else if (stops == GETS_NOW) {
+			        m_cancel->setText(tr("Get it now"));
+			        m_cancel->setAccessibleName(tr("Get the file chosen now, without waiting for Wi-Fi"));
 		        } else if (stops == STOPS_ADD) {
 			        m_cancel->setText(tr("Cancel adding"));
 			        m_cancel->setAccessibleName(tr("Stop adding the file chosen"));
@@ -110,6 +116,14 @@ static QString kind_words(const char *kind, const char *unit, const QString &wha
 		                              : QObject::tr("Keeping a copy of %1").arg(what);
 	if (!strcmp(kind, "fetching"))
 		return QObject::tr("Fetching %1").arg(what);
+	/* FOR A CONNECTION, sec 2400: this device's, or that of the one that has the file. ITS NAME
+	 * FIRST, as a phone's width cuts the end. */
+	if (!strcmp(kind, "waiting"))
+		return !strcmp(unit, "files") && what == QLatin1String("copies of the library's files")
+		               ? QObject::tr("Copies of the library's files wait for Wi-Fi")
+		               : QObject::tr("%1 waits for Wi-Fi").arg(what);
+	if (!strcmp(kind, "waiting-there"))
+		return QObject::tr("%1 waits for the Wi-Fi of the device that has it").arg(what);
 	if (!strcmp(kind, "importing"))
 		return QObject::tr("Importing %1").arg(what);
 	if (!strcmp(kind, "exporting"))
@@ -157,6 +171,7 @@ static QString since_words(uint64_t since)
 /* ONE THING A DEVICE DOES, in the words of its row. */
 struct work_row {
 	QString what, far, since;
+	bool waits;
 	int stops;
 	QByteArray root;
 };
@@ -181,8 +196,10 @@ static int one_job(void *ctx, const fzn_rpc_job_t *j)
 	/* THE ADD RUNNING HERE, in leaves -- not the line counting those
 	 * waiting, which is in files. */
 	r->rows.append({ kind_words(j->kind, j->unit, QString::fromUtf8(j->what)), how_far(*j), since_words(j->since),
+	                 !strncmp(j->kind, "waiting", 7),
 	                 r->here && !strcmp(j->kind, "adding") && !strcmp(j->unit, "leaves") ? STOPS_ADD
 	                 : r->here && !strcmp(j->kind, "fetching") && j->has_root        ? STOPS_FETCH
+	                 : r->here && !strncmp(j->kind, "waiting", 7) && j->has_root     ? GETS_NOW
 	                                                                                 : STOPS_NOTHING,
 	                 j->has_root ? QByteArray((const char *)j->root, sizeof j->root) : QByteArray() });
 	return 1;
@@ -215,6 +232,7 @@ bool fzn_work_view::refresh()
 	delete siblings;
 	m_devices = std::move(now);
 	fzn_keep_answer::drop(m_status);
+	m_waits->refresh();
 	show_devices();
 	/* AND EACH ASKED, sec 2202: a device that is slow, or away, held the window
 	 * for its whole answer, one after another, at every look. */
@@ -259,7 +277,7 @@ void fzn_work_view::ask_from_threads(bool safe) { m_aside->ask_from_threads(safe
 
 void fzn_work_view::show_devices()
 {
-	int running = 0, busy = 0;
+	int running = 0, busy = 0, waiting = 0;
 	/* THE ROW CHOSEN KEPT, as every list keeps it (sec 1225): each poll
 	 * dropped it (fuzzypickles' a11y walk). */
 	qtkit_keep_place kept(m_tree, 0, ROLE_PLACE);
@@ -275,6 +293,7 @@ void fzn_work_view::show_devices()
 		head->setFirstColumnSpanned(true);
 		place_of(head);
 		for (const work_row &r : d.rows) {
+			waiting += r.waits;
 			auto *item = new QTreeWidgetItem(head);
 
 			item->setText(0, r.what);
@@ -296,8 +315,10 @@ void fzn_work_view::show_devices()
 			                                             : tr("Not reached"));
 			place_of(item);
 		}
-		running += (int)d.rows.size();
-		busy += d.rows.isEmpty() ? 0 : 1;
+		/* WHAT WAITS IS NO WORK UNDER WAY, sec 2400. */
+		const int works = (int)std::count_if(d.rows.begin(), d.rows.end(), [](const work_row &r) { return !r.waits; });
+		running += works;
+		busy += works ? 1 : 0;
 		head->setExpanded(true);
 	}
 	m_summary = !running   ? QString()
@@ -308,6 +329,7 @@ void fzn_work_view::show_devices()
 	fzn_keep_answer answer(m_status);
 	const bool asked = std::none_of(m_devices.begin(), m_devices.end(), [](const device &d) { return d.state == device::ASKING; });
 	m_status->setText(running ? m_summary + QStringLiteral(".")
+	                  : waiting && asked ? tr("Nothing is running; some files wait.")
 	                  : asked       ? tr("Nothing is running anywhere.")
 	                                : tr("Asking each device..."));
 	answer.restore();
@@ -330,6 +352,19 @@ bool fzn_work_view::cancel()
 	if (stops == STOPS_NOTHING)
 		return false;
 	const QString what = chosen->text(0);
+	if (stops == GETS_NOW) {
+		const QByteArray root = chosen->data(0, Qt::UserRole + 1).toByteArray();
+		fzn_rpc_blob_fetch_resp_t out;
+
+		if (root.size() != FZN_RPC_BLOB_HASH_LEN
+		    || fzn_rpc_blob_fetch(&m_rpc->c, (const uint8_t *)root.constData(), &out) != FZN_RPC_OK) {
+			m_status->setText(tr("Not asked for: %1").arg(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc))));
+			return false;
+		}
+		(void)refresh();
+		m_status->setText(tr("It comes now, without waiting for Wi-Fi."));
+		return true;
+	}
 	if (stops == STOPS_FETCH) {
 		const QByteArray root = chosen->data(0, Qt::UserRole + 1).toByteArray();
 

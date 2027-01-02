@@ -745,6 +745,7 @@ private:
 	QTimer *m_pictures_look = nullptr;
 	void draw_pictures();
 	void next_picture();
+	void say_waits(quint64 bytes);
 	void place_large();
 	int save_step();
 	void save_stopped();

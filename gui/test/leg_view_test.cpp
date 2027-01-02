@@ -34,6 +34,10 @@ static const char *legs = "ok 2 1 0 192.0.2.7:4000,42,25,1,3,10,9,9,9,1500,12500
 static int silent;
 /* A LEG's BUDGET, sec 1728: as this host holds it, empty for the default. */
 static char budget[32], budget_said[96];
+/* A CONNECTION PAID BY AMOUNT, sec 2400: net/metered as set, empty for the default; whether the
+ * node is one from before. */
+static char paid[8];
+static int before;
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
@@ -42,6 +46,20 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return 0;
 	if (!strcmp(line, "list leg 0"))
 		return (size_t)snprintf(reply, cap, "%s", legs);
+	if (!strcmp(line, "get metered") && !before)
+		return (size_t)snprintf(reply, cap, "ok %s by=%s system=yes program=unknown chosen=%s wait limit=2097152 waiting=0,0 "
+		                                    "there=0,0 asked=0\n", !strcmp(paid, "off") ? "free" : "metered",
+		                        paid[0] ? "setting" : "system", !paid[0] ? "unknown" : !strcmp(paid, "on") ? "yes" : "no");
+	if (!strcmp(line, "get schema net/metered"))
+		return (size_t)snprintf(reply, cap, "ok net/metered,flag,host,0,0,-,-,lower,metered\n");
+	if (!strncmp(line, "set setting host net/metered ", 29)) {
+		snprintf(paid, sizeof paid, "%s", line + 29);
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (!strcmp(line, "remove setting host net/metered")) {
+		paid[0] = '\0';
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
 	if (!strcmp(line, "get schema net/budget"))
 		return (size_t)snprintf(reply, cap, "ok net/budget,count,host,0,1125899906842624,-,-,bytes,budget\n");
 	if (!strcmp(line, "get setting here net/budget"))
@@ -128,6 +146,26 @@ int main(int argc, char **argv)
 	CHECK(v.refresh() && v.budget_choices().last() == "3 MB" && v.budget_chosen() == 5,
 	      "3 MB set elsewhere was not shown as itself and chosen");
 	budget[0] = '\0';
+
+	/* PAID BY AMOUNT, sec 2400: as the system says unless a person chose, and the choice taken back
+	 * is no value. */
+	CHECK(v.metered_choices() == QStringList({ "Default (the system says yes)", "Always", "Never" }) && v.metered_chosen() == 0
+	              && v.waits() == "Files over 2 MB that nobody asked for wait for Wi-Fi. Messages, and what you ask for, go on.",
+	      "what the system says of the connection, or what it does, was not said");
+	fzn_test_shots([]() {
+		auto *w = new fzn_leg_view(node, nullptr);
+		(void)w->refresh();
+		return w;
+	}, "leg_metered");
+	CHECK(v.choose_metered(2) && !strcmp(paid, "off") && v.metered_chosen() == 2
+	              && v.waits() == "Files of any size are copied between your devices over it.",
+	      "a connection said never to be paid by amount was not set so");
+	CHECK(v.choose_metered(1) && !strcmp(paid, "on") && v.metered_chosen() == 1, "nor one said always to be");
+	CHECK(v.choose_metered(0) && !paid[0] && v.metered_chosen() == 0, "the default chosen again was written, not cleared");
+	before = 1;
+	CHECK(v.refresh() && v.waits().isEmpty() == false && !v.findChild<QComboBox *>("leg_metered")->isEnabled(),
+	      "a node from before offered what it does not know");
+	before = 0;
 
 	/* A NODE FROM BEFORE SEC 1210: nine fields, read, the rest unsaid. */
 	legs = "ok 1 0 0 192.0.2.7:4000,42,25,1,3,10,9,9,9\n";

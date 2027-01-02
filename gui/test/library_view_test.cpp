@@ -21,6 +21,7 @@ extern "C" {
 #include "../../wire/status.h"
 }
 #include "../fetch_watch.h"
+#include "../metered_notice.h"
 #include "find_keys.h"
 #include "shot.h"
 #include "sole_node.h"
@@ -139,11 +140,16 @@ static const char *song_claims = "ok 2 cccc000000000000 aaaa000000000000\n";
 /* HOW LONG AGO the laptop was heard of, in seconds. */
 static int laptop_heard;
 
+static int on_mobile_data; /* sec 2400 */
+
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
 	(void)ctx;
 	if (silent)
 		return 0;
+	if (on_mobile_data && !strcmp(line, "get metered"))
+		return (size_t)snprintf(reply, cap, "ok metered by=system system=yes program=unknown chosen=unknown wait limit=2097152 "
+		                                    "waiting=12,734003200 there=0,0 asked=0\n");
 	/* `get file ROOT OFFSET LENGTH PATH`: the song whole, the movie as far
 	 * as it has arrived, written to PATH as fuzznetd writes a range. */
 	{
@@ -1416,6 +1422,23 @@ int main(int argc, char **argv)
 		CHECK(!rich && !v.findChildren<QLabel *>().isEmpty(), "a label in the view could render markup");
 	}
 	since_tests();
+	{
+		/* WHAT WAITS FOR WI-FI, sec 2400, over the files, and nothing where nothing does. */
+		fzn_library_view w(node, nullptr);
+		auto *waits = static_cast<fzn_metered_line *>(w.findChild<QFrame *>("metered_line"));
+
+		on_mobile_data = 1;
+		CHECK(w.refresh() && waits && waits->text() == "12 file(s) wait for Wi-Fi, 700.0 MB in all." && !waits->isHidden()
+		              && waits->action() == "Get them now",
+		      "what waits for Wi-Fi was not said over the library");
+		fzn_test_shots([]() {
+			auto *one = new fzn_library_view(node, nullptr);
+			(void)one->refresh();
+			return one;
+		}, "library_waits");
+		on_mobile_data = 0;
+		CHECK(w.refresh() && waits && waits->isHidden(), "a connection that is free kept the line over the library");
+	}
 	CHECK(0, "deliberate");
 	failures--;
 	if (failures) {

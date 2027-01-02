@@ -52,6 +52,7 @@
 #include <qtkit/qtkit_finger.h>
 #include <qtkit/qtkit_sheet.h>
 #include "phone_layout.h"
+#include "metered_notice.h"
 #include "notice_line.h"
 #include "size_words.h"
 #include "sticker_picker_view.h"
@@ -524,6 +525,7 @@ struct fzn_conversation_view::pictures {
 	QMovie *movie = nullptr;
 	int looks = 0;
 	int fetches = -1; /* the setting, read once a conversation; -1 not yet */
+	bool waits_said = false; /* that some wait for Wi-Fi, once a conversation */
 };
 
 /* A sticker line's words, the sender's: empty for any other line. */
@@ -1805,6 +1807,7 @@ bool fzn_conversation_view::open(const QString &contact)
 		m_pictures->drawn.clear();
 		m_pictures->looks = 0;
 		m_pictures->fetches = -1;
+		m_pictures->waits_said = false;
 	}
 	m_contact = contact;
 	if (other) {
@@ -4656,6 +4659,11 @@ void fzn_conversation_view::offer_for(QListWidgetItem *item)
 		/* ON ITS WAY (sec 1998): how much is here, not "Get the file" as
 		 * though nothing were under way -- asked again only where it stands
 		 * still. */
+		else if (const int waits = st.known && !st.why[0] ? fzn_metered_file_waits(&m_rpc->c, ref.left(32)) : 0)
+			m_notice->offer(waits == 1 ? tr("%1, %2, waits for Wi-Fi.").arg(name, fzn_size_words(file_size(ref)))
+			                           : tr("%1, %2, waits until your device that has it is on Wi-Fi.")
+			                                     .arg(name, fzn_size_words(file_size(ref))),
+			                tr("Get it now"), [this]() { (void)fetch(); });
 		else if (st.known) {
 			QString where;
 			bool stuck = false;
@@ -7712,16 +7720,37 @@ void fzn_conversation_view::draw_pictures()
 			                      && on.value_len == 2 && !memcmp(on.value, "on", 2);
 		}
 		fzn_rpc_blob_fetch_resp_t out;
+		/* A PICTURE FOR THE WINDOW's SAKE, sec 2400, a large one of which waits for Wi-Fi; what
+		 * somebody said is a message, whatever its size. */
 		if (m_pictures->fetches == 1
-		    && fzn_rpc_blob_fetch_ref(&m_rpc->c, (const uint8_t *)ref.constData(), (const uint8_t *)ref.constData() + 32,
-		                              file_size(ref), &out)
+		    && (voice ? fzn_rpc_blob_fetch_ref : fzn_rpc_blob_fetch_itself)(
+		               &m_rpc->c, (const uint8_t *)ref.constData(), (const uint8_t *)ref.constData() + 32, file_size(ref), &out)
 		               == FZN_RPC_OK) {
+			if (!voice)
+				say_waits(file_size(ref));
 			m_pictures->asked.insert(root);
 			m_pictures->looks = 0;
 			m_pictures_look->start();
 		}
 	}
 	next_picture();
+}
+
+/* A PICTURE OF `bytes` WAITS FOR WI-FI, said once while nothing else is, with a person's Now. */
+void fzn_conversation_view::say_waits(quint64 bytes)
+{
+	fzn_rpc_metered_t m;
+
+	if (m_pictures->waits_said || !m_notice->text().isEmpty() || fzn_rpc_metered(&m_rpc->c, &m) != FZN_RPC_OK || !m.metered
+	    || m.now || bytes <= m.limit)
+		return;
+	m_pictures->waits_said = true;
+	m_notice->offer(tr("Large pictures wait for Wi-Fi."), tr("Get them now"), [this]() {
+		if (fzn_rpc_metered_now(&m_rpc->c, 1) != FZN_RPC_OK)
+			m_notice->say(failed_words(m_rpc));
+		else
+			m_notice->say_briefly(tr("Large files move now, until this connection is another."));
+	});
 }
 
 void fzn_conversation_view::next_picture()

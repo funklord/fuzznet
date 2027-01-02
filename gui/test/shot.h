@@ -33,6 +33,8 @@
 #include <QTableView>
 #include <QWidget>
 
+#include <memory>
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -308,6 +310,30 @@ static inline void fzn_test_shot(QWidget *view, const char *name)
 	if (!shown)
 		view->hide();
 	QCoreApplication::processEvents();
+}
+
+/* A VIEW `make` MAKES, at a cover screen's, a phone on its side's and a desktop's size, light and
+ * dark: NAME-WIDTHxHEIGHT[-dark].png. Made anew for each, as a view takes its colours as it is made. */
+template <typename Make> static inline void fzn_test_shots(Make make, const char *name)
+{
+	const QString dir = qEnvironmentVariable("FZN_SHOT_DIR");
+
+	if (dir.isEmpty())
+		return;
+	for (const bool dark : { false, true })
+		for (const QSize &size : { QSize(320, 560), QSize(640, 360), QSize(900, 600) }) {
+			const std::unique_ptr<fzn_test_dark> colours(dark ? new fzn_test_dark : nullptr);
+			const std::unique_ptr<QWidget> view(make());
+
+			view->resize(size);
+			view->show();
+			QCoreApplication::processEvents();
+			(void)view->grab().save(QStringLiteral("%1/%2-%3x%4%5.png")
+			                                .arg(dir, QString::fromUtf8(name))
+			                                .arg(size.width())
+			                                .arg(size.height())
+			                                .arg(QLatin1String(dark ? "-dark" : "")));
+		}
 }
 
 #endif /* FZN_GUI_TEST_SHOT_H */

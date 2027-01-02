@@ -54,7 +54,7 @@ public:
 	/* ONE QUIET LINE for a host to show, empty when nothing runs anywhere:
 	 * "Working: 3 things on 2 devices". */
 	QString summary() const;
-	/* THE CHOSEN ROW'S ADD CANCELLED, when it is this device's running one
+	/* THE CHOSEN ROW'S ACT: a file that waits for Wi-Fi fetched now (sec 2400), or AN ADD CANCELLED, when it is this device's running one
 	 * (sec 1802); and whether the chosen row is one, and choosing a job. */
 	bool cancel();
 	bool can_cancel() const;
@@ -80,6 +80,7 @@ private:
 	std::vector<device> m_devices; /* this one first */
 	QList<QByteArray> m_to_ask;
 	QLabel *m_status;
+	class fzn_metered_line *m_waits;
 	QTreeWidget *m_tree;
 	class QPushButton *m_cancel = nullptr;
 	QString m_summary;

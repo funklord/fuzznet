@@ -62,6 +62,13 @@ public:
 	bool choose_budget(int choice);
 	QString status() const;
 
+	/* WHETHER THIS CONNECTION IS PAID BY AMOUNT, sec 2400: as the system says, always or never;
+	 * and the line saying what that does now. */
+	QStringList metered_choices() const;
+	int metered_chosen() const;
+	bool choose_metered(int choice);
+	QString waits() const;
+
 protected:
 	void resizeEvent(QResizeEvent *event) override;
 
@@ -70,6 +77,9 @@ private:
 	QLabel *m_summary;
 	QTableWidget *m_table;
 	void read_budget();
+	void read_metered();
+	class fzn_combo_box *m_metered;
+	QLabel *m_waits;
 	class fzn_combo_box *m_budget;
 	QLabel *m_budget_per;
 	QLabel *m_status;

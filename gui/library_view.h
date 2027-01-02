@@ -154,6 +154,7 @@ private:
 	/* THE LONG WORK, sec 1710: one job at a time, its Stop beside the status. */
 	class fzn_long_work *m_work = nullptr;
 	class fzn_fetch_watch *m_fetching = nullptr;
+	class fzn_metered_line *m_waits;
 	QString m_fetching_said;
 	QPushButton *m_all = nullptr;
 	bool is_one_of(int row, int what) const;

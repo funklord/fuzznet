@@ -4,6 +4,7 @@
 #include "count_words.h"
 #include "long_work.h"
 #include "fetch_watch.h"
+#include "metered_notice.h"
 
 #include <algorithm>
 #include <functional>
@@ -207,6 +208,8 @@ fzn_library_view::fzn_library_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	find->addWidget(m_kind);
 	auto *col = m_col = new QVBoxLayout(this);
 	col->addLayout(find);
+	m_waits = new fzn_metered_line(&m_rpc->c, this);
+	col->addWidget(m_waits);
 	col->addWidget(m_table, 1);
 	col->addWidget(m_duplicates, 1);
 	col->addWidget(m_space, 1);
@@ -708,6 +711,8 @@ bool fzn_library_view::refresh()
 	}
 	fzn_rpc_gone_release(&gone);
 	const bool second = fzn_gui_siblings_any(&m_rpc->c);
+	/* WHAT WAITS FOR WI-FI, sec 2400, of one device no less than of several: a contact's file waits too. */
+	m_waits->refresh();
 	const bool regrouped = m_since->every || m_since->groups != m_groups_at || whole;
 	if (!whole && !all.count && out.isEmpty() && !regrouped && second == m_second && !m_refresh_failed) {
 		/* AS IT WAS: only the file chosen, whose shares no list says, and the

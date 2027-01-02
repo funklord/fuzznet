@@ -243,6 +243,9 @@ static bool says_where(const QByteArray &file)
  * named as one (b..), one not here of 3 MB (c..) and one of 9 MB (d..). */
 static QByteArray picture_png, picture_bmp;
 static QString pictures_fetched;
+/* A CONNECTION PAID BY AMOUNT, sec 2400, and how each picture was asked for over it. */
+static int on_mobile_data;
+static QString metered_asked;
 static int picture_arrived, pictures_off, picture_reads, bmp_reads;
 #define PIC(c) c c c c c c c c
 #define PIC_A PIC("aaaaaaaa")
@@ -318,7 +321,20 @@ static size_t pictures_node(const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok message/pictures,flag,estate+host,0,0,on,,lower,x\n");
 	if (!strcmp(line, "get setting here message/pictures"))
 		return (size_t)snprintf(reply, cap, pictures_off ? "ok host 0 off\n" : "ok absent\n");
+	if (on_mobile_data && !strcmp(line, "get metered"))
+		return (size_t)snprintf(reply, cap, "ok metered by=system system=yes program=unknown chosen=unknown wait limit=2097152 "
+		                                    "waiting=1,3000000 there=0,0 asked=0\n");
+	if (on_mobile_data && !strncmp(line, "set metered ", 12)) {
+		metered_asked += QLatin1String(line + 12);
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	if (on_mobile_data && !strcmp(line, "rrpc jobs"))
+		return (size_t)snprintf(reply, cap, "ok waiting%%200%%203%%20leaves%%200%%20root=" PIC_C "%%20mine.jpg%%0a\n");
+	if (on_mobile_data && !strcmp(line, "get file " PIC_C))
+		return (size_t)snprintf(reply, cap, "ok 0 3 3000000 fetching private 0\n");
 	if (!strncmp(line, "fetch file " PIC_C, 75) || !strncmp(line, "fetch file " PIC_D, 75)) {
+		if (on_mobile_data)
+			metered_asked += QLatin1String(strstr(line, " itself") ? "itself," : "asked,");
 		pictures_fetched += QLatin1Char(line[11]);
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
@@ -5122,6 +5138,38 @@ int main(int argc, char **argv)
 		f.select_line(2);
 		pictures_fetched.clear();
 		CHECK(f.fetch() && pictures_fetched == "c", "a file sent in answer cannot be had");
+		{
+			/* ON MOBILE DATA, sec 2400: asked for as the window's and no person's, said to
+			 * wait once, and a person's Now for all of them or for the one chosen. */
+			fzn_conversation_view w(node, nullptr);
+
+			on_mobile_data = 1;
+			w.set_now(1700005950u);
+			w.resize(320, 560);
+			w.show();
+			CHECK(w.open("mia") && w.lines().size() == 2 && metered_asked == "itself,"
+			              && w.status() == "Large pictures wait for Wi-Fi." && w.offered() == "Get them now",
+			      "a large picture on mobile data was asked for as by a person, or not said to wait");
+			metered_asked.clear();
+			CHECK(w.take_offer() && metered_asked == "now", "a person's Now was not said to the node");
+			metered_asked.clear();
+			w.select_line(1);
+			w.select_line(0);
+			fzn_test_shot(&w, "conversation_waits");
+			fzn_test_shots([]() {
+				auto *one = new fzn_conversation_view(node, nullptr);
+				one->set_now(1700005950u);
+				(void)one->open("mia");
+				return one;
+			}, "conversation_mobile");
+			metered_asked.clear();
+			CHECK(w.status() == "mine.jpg, 2.9 MB, waits for Wi-Fi." && w.offered() == "Get it now" && w.take_offer()
+			              && metered_asked == "asked,",
+			      "a picture that waits was not said to, or not asked for by the person who chose it");
+			on_mobile_data = 0;
+			metered_asked.clear();
+			pictures_fetched.clear();
+		}
 		CHECK(pictures_until([&f]() { return f.pictured(0); }), "a picture that came with words was not drawn");
 		/* ITS WORDS ARE WORDS: copied without the reference, a link in them opened. */
 		CHECK(f.line_words(0) == "us at\x1b the lake\nsee https://example.org/a" && f.line_actions(0).contains("Copy")

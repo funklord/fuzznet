@@ -69,6 +69,20 @@ fzn_leg_view::fzn_leg_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *
 	budget_row->addWidget(m_budget);
 	budget_row->addWidget(m_budget_per);
 	budget_row->addStretch(1);
+	/* A CONNECTION PAID BY AMOUNT, sec 2400: what the system says followed, or a person's word
+	 * over it, as each phone's own "treat as metered" is. */
+	auto *metered_row = new QHBoxLayout;
+	auto *paid = fzn_plain_label(tr("This connection is paid by amount"), this);
+	paid->setWordWrap(true);
+	m_metered = new fzn_combo_box(this);
+	m_metered->setObjectName(QStringLiteral("leg_metered"));
+	m_metered->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+	m_metered->setAccessibleName(tr("Whether this connection is paid by amount, so that large files wait for another"));
+	metered_row->addWidget(paid);
+	metered_row->addWidget(m_metered);
+	metered_row->addStretch(1);
+	m_waits = fzn_plain_label(this);
+	m_waits->setWordWrap(true);
 	m_status = fzn_plain_label(this);
 	qtkit_announce_changes(m_status);
 	m_status->setWordWrap(true);
@@ -76,7 +90,10 @@ fzn_leg_view::fzn_leg_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *
 	col->addWidget(m_summary);
 	col->addWidget(m_table, 1);
 	col->addLayout(budget_row);
+	col->addLayout(metered_row);
+	col->addWidget(m_waits);
 	col->addWidget(m_status);
+	connect(m_metered, QOverload<int>::of(&QComboBox::activated), [this](int i) { (void)choose_metered(i); });
 	connect(m_budget, QOverload<int>::of(&QComboBox::activated), [this](int i) { (void)choose_budget(i); });
 }
 
@@ -164,6 +181,64 @@ bool fzn_leg_view::choose_budget(int choice)
 	return true;
 }
 
+/* THE CONNECTION AS THE NODE KNOWS IT; neither shown by a node from before. */
+void fzn_leg_view::read_metered()
+{
+	fzn_rpc_metered_t m;
+	const bool known = fzn_rpc_metered(&m_rpc->c, &m) == FZN_RPC_OK;
+
+	m_metered->setEnabled(known);
+	m_waits->setVisible(known);
+	if (!known)
+		return;
+	const fzn_rpc_metered_word_t says = m.program ? m.program : m.system;
+	QList<qtkit_combo_item> items;
+
+	items.append({ says == FZN_RPC_METERED_PAID   ? tr("Default (the system says yes)")
+	               : says == FZN_RPC_METERED_FREE ? tr("Default (the system says no)")
+	                                              : tr("Default (the system does not say)"),
+	               QVariant() });
+	items.append({ tr("Always"), QVariant(true) });
+	items.append({ tr("Never"), QVariant(false) });
+	m_budget_reading = true;
+	(void)qtkit_fill_combo(m_metered, items, m.chosen == FZN_RPC_METERED_PAID ? 1 : m.chosen == FZN_RPC_METERED_FREE ? 2 : 0);
+	m_budget_reading = false;
+	m_waits->setText(!m.metered ? tr("Files of any size are copied between your devices over it.")
+	                 : m.now    ? tr("Large files move over it now, as you chose, until it is another.")
+	                            : tr("Files over %1 that nobody asked for wait for Wi-Fi. Messages, and what you ask for, go on.")
+	                                       .arg(budget_words(m.limit)));
+}
+
+QStringList fzn_leg_view::metered_choices() const
+{
+	QStringList out;
+
+	for (int i = 0; i < m_metered->count(); i++)
+		out << m_metered->itemText(i);
+	return out;
+}
+
+int fzn_leg_view::metered_chosen() const { return m_metered->currentIndex(); }
+QString fzn_leg_view::waits() const { return m_waits->text(); }
+
+bool fzn_leg_view::choose_metered(int choice)
+{
+	if (m_budget_reading || choice < 0 || choice >= m_metered->count())
+		return false;
+	const QVariant data = m_metered->itemData(choice);
+	const char *v = data.toBool() ? "on" : "off";
+	const int rc = data.isValid() ? fzn_rpc_config_set(&m_rpc->c, "net.metered", 11, v, strlen(v), nullptr, 0, nullptr)
+	                              : fzn_rpc_config_clear(&m_rpc->c, "net.metered", 11);
+	const QString why = QString::fromUtf8(fzn_gui_rpc_silent(m_rpc));
+
+	(void)refresh();
+	m_status->setText(rc != FZN_RPC_OK                  ? tr("Not changed: %1").arg(why)
+	                  : !data.isValid()                 ? tr("This device follows what the system says now.")
+	                  : data.toBool()                   ? tr("Large files wait now, whatever the system says of this connection.")
+	                                                    : tr("Files of any size move now, whatever the system says of this connection."));
+	return rc == FZN_RPC_OK;
+}
+
 QString fzn_leg_view::status() const { return m_status->text(); }
 
 fzn_leg_view::~fzn_leg_view() { delete m_rpc; }
@@ -233,6 +308,7 @@ bool fzn_leg_view::refresh()
 	                               : tr("No legs yet: nothing has been asked of a peer."));
 	delete legs;
 	read_budget();
+	read_metered();
 	narrow(fzn_phone_layout(width()));
 	return true;
 }
