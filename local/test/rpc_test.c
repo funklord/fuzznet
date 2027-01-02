@@ -9910,6 +9910,80 @@ static void test_deliveries_in_binary(void)
  * no place after its rows refused; a group's by `@NAME`; and a node from
  * before the request, calling it malformed, asked by the verb from the
  * lines given so far -- the page alone. */
+/* WHO WROTE A GROUP'S LINES, sec 2411: two called carol are told apart by key, as are their
+ * reactions and votes; the row is no line; and a node of before is asked as it was. */
+static void writer_onto(struct bscript *s, size_t i, uint8_t key)
+{
+	uint8_t who[32], row[40], m[48];
+	uint32_t row_len = 0, n = 0;
+
+	memset(who, key, sizeof(who));
+	if (fzn_messages_local_writer_row_build(row, sizeof(row), who, &row_len) != SITU_OK
+	    || fzn_messages_local_message_build_writer_row(m, sizeof(m), (uint8_t)FZN_CMD_MESSAGES, row, row_len, &n) != SITU_OK)
+		return;
+	framed(s, i, m, n);
+}
+
+static void test_who_wrote_a_groups_lines(void)
+{
+#define THE_LINE "32323232323232323232323232323232"
+	static struct bscript by, old, people;
+	static fzn_rpc_group_line_t out[4];
+	fzn_rpc_line_people_t p;
+	fzn_rpc_lines_place_t place;
+	uint8_t id[16];
+	size_t count = 0;
+	int more = 1;
+
+	memset(&place, 0, sizeof(place));
+	writer_onto(&by, 0, 0xa1);
+	line_onto(&by, 0, 0xcd, 1, 0, 0, "team", "carol", "one's");
+	line_onto(&by, 0, 0xcd, 1, 1, 1, "team", "", "mine");
+	line_onto(&by, 0, 0xcd, 1, 0, 0, "team", "carol", "hers again");
+	writer_onto(&by, 0, 0xa2);
+	line_onto(&by, 0, 0xcd, 1, 0, 0, "team", "carol", "the other's");
+	place_onto(&by, 0, 2, 0, 0, 0, 0);
+	status_onto(&by, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &by);
+	CHECK(fzn_rpc_group_lines_after(&c, "team", 4, &place, out, 4, &count, &more) == FZN_RPC_OK && count == 4 && !more
+	              && by.asked[0][1] == 198u && out[0].line.writer[0] == 0xa1 && out[0].line.writer[31] == 0xa1
+	              && out[2].line.writer[0] == 0xa1 && out[3].line.writer[0] == 0xa2 && !strcmp(out[3].line.sender_name, "carol"),
+	      "whose key wrote a group's line was not read, or was counted as a line");
+	CHECK(count == 4 && !out[1].line.writer[0], "one's own line was said to be another's");
+
+	status_onto(&old, 0, FZN_STATUS_MALFORMED, "not a messages request");
+	line_onto(&old, 1, 0xcd, 1, 0, 0, "team", "carol", "as before");
+	place_onto(&old, 1, 2, 0, 0, 0, 0);
+	status_onto(&old, 1, FZN_STATUS_OK, NULL);
+	bon(&c, &old);
+	memset(&place, 0, sizeof(place));
+	CHECK(fzn_rpc_group_lines_after(&c, "team", 4, &place, out, 4, &count, &more) == FZN_RPC_OK && count == 1 && old.asked[0][1] == 198u
+	              && old.asked[1][1] == 151u && old.asked_len[1] == old.asked_len[0] && !out[0].line.writer[0]
+	              && !strcmp(out[0].line.text, "as before"),
+	      "a node that does not say who wrote a line was not asked as before");
+
+	/* THE TWO REACT ALIKE, and one of them changes hers. */
+	memset(id, 0x32, sizeof(id));
+	writer_onto(&people, 0, 0xa1);
+	line_onto(&people, 0, 0x01, 1, 0, 0, "team", "carol", "fzn:react/" THE_LINE " wow");
+	writer_onto(&people, 0, 0xa2);
+	line_onto(&people, 0, 0x02, 1, 0, 0, "team", "carol", "fzn:react/" THE_LINE " ha");
+	writer_onto(&people, 0, 0xa1);
+	line_onto(&people, 0, 0x03, 1, 0, 0, "team", "carol", "fzn:react/" THE_LINE " +1");
+	line_onto(&people, 0, 0xcd, 1, 0, 0, "team", "carol", "the line");
+	place_onto(&people, 0, 2, 0, 0, 0, 0);
+	status_onto(&people, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &people);
+	CHECK(fzn_rpc_line_people(&c, "@team", 5, id, &p) == FZN_RPC_OK && p.reaction_count == 2u
+	              && ((p.reactions[0].key[0] == 0xa1 && !strcmp(p.reactions[0].reaction, "wow") && p.reactions[1].key[0] == 0xa2
+	                   && !strcmp(p.reactions[1].reaction, "ha"))
+	                  || (p.reactions[1].key[0] == 0xa1 && !strcmp(p.reactions[1].reaction, "wow") && p.reactions[0].key[0] == 0xa2
+	                      && !strcmp(p.reactions[0].reaction, "ha"))),
+	      "two of one name who reacted were taken for one person");
+	fzn_rpc_line_people_release(&p);
+#undef THE_LINE
+}
+
 static void test_lines_after_a_place(void)
 {
 	static struct bscript pages, cut, group, older;
@@ -10940,6 +11014,7 @@ int main(void)
 	test_catalog_calls();
 	test_deliveries_in_binary();
 	test_lines_after_a_place();
+	test_who_wrote_a_groups_lines();
 	test_a_device_taken_out_answers_no_poll();
 	test_roster_in_binary();
 	test_transfers_in_binary();

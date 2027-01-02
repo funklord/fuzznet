@@ -3404,6 +3404,7 @@ typedef struct fzn_rpc_line_reaction {
 	char reaction[65];
 	size_t reaction_len;
 	uint64_t at; /* when they reacted, unix seconds, as they said it */
+	uint8_t key[32]; /* whose, in a group; zeros where the node does not say */
 } fzn_rpc_line_reaction_t;
 typedef struct fzn_rpc_line_people {
 	int outgoing;
@@ -3439,6 +3440,7 @@ typedef struct fzn_rpc_poll_voter {
 	uint8_t self;
 	uint32_t choices;
 	uint64_t at; /* unix seconds, as they said it */
+	uint8_t key[32]; /* whose, in a group; zeros where the node does not say */
 } fzn_rpc_poll_voter_t;
 typedef struct fzn_rpc_poll {
 	fzn_rpc_inbox_entry_t line;

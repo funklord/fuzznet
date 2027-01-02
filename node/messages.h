@@ -826,6 +826,10 @@ typedef struct fzn_node_line {
 	size_t text_len;
 	/* A GROUP'S MEMBERS WHO READ this user's line, sec 1273; 0 otherwise. */
 	unsigned read_by;
+	/* WHOSE KEY WROTE a group's line that came in, sec 2411; `writer_known` 0 for any other, and
+	 * for one whose writer is not known here yet. */
+	uint8_t writer[FZN_PUBKEY_LEN];
+	int writer_known;
 } fzn_node_line_t;
 /* THE ID A LINE IS KNOWN BY ON EVERY HOST, sec 1285: a group's line this
  * user wrote, the hash of its writing device and its id; any other, its id.

@@ -116508,7 +116508,7 @@ of somebody blocked offered *Show the line* and no way back.
 - **A node of before blocking** offers none of it.
 
 *Rejected:* a key with every line over the local socket: each page of a conversation would carry 32 bytes a line for what is pressed
-once in a year.
+once in a year. It is said once for lines in a row now, for reasons of its own (sec 2411).
 
 *Left:* a conversation with one person has nothing of it in a line's menu, being theirs whole: Contacts blocks them.
 
@@ -116747,8 +116747,8 @@ Found by reading the pages of secs 2320 to 2355 before they went out, and each s
 - **A call with strangers in it read all contacts up to 20 times a second**, in the window's own thread: 0.8 s at a stretch with a
   node that took 150 ms. That somebody is no contact is held for 15 s.
 - **"Block anna" blocked the first anna.** A line says its writer's name alone, and two contacts may share one (sec 893). Where two
-  do, it is refused, with what to do. *Left:* the lines hidden of one blocked go by the name too, so of two annas in one group
-  those of both are hidden; that wants the writer's key beside each line.
+  do, it is refused, with what to do, by a node of before sec 2411, which gives the key. (That the lines of both annas were
+  hidden, as was said here, was wrong: sec 2411.)
 
 Two tests of a window that goes on while its node is slow measured time, and failed on a loaded machine with nothing at fault. They
 ask now which thread waited, and one that waited 5 s for the view to be done waits a minute: 40 runs of 40 at once on three
@@ -117170,3 +117170,47 @@ does; a build from before; somebody rung in again by another; killed and started
 blocked by another. `live_group_call` has the hand-over off, as it tests a call carried on by who left it. Not tried:
 phones. Sabotage: `carry-*`, `sessions-crossed-*`, `rpc-call-carrier-rings-lost`, `call-bar-moved-unsaid`,
 `call-bar-ends-anothers`, `call-bar-contact-offered`.
+
+## 2411. Whose key wrote a group's line, 2027-01-02 {#line-writer-key}
+
+Status:  settled 2027-01-02
+Decides: line-writer-key
+
+**A group's line said its writer's name alone**, and two contacts may share one (sec 893). Of two annas in one group either
+could edit what the other wrote, as the window showed it; a reaction or a vote of one took the other's place, so a poll of
+five people counted four; and blocking either from a line was refused (sec 2352). Names were all there was to go by.
+
+- **The node says whose key wrote the lines that follow**, where that is asked: `lines_by`, op 198 of the local socket,
+  takes what `lines_after` takes and answers the same rows, with `writer_row`, op 199, before each that came in by somebody
+  else than the one before. People write several lines in a row, so that is 34 bytes a turn and not 32 a line. One's own
+  lines have none.
+- **Asked of a group alone, by `fzn_rpc_group_lines_after`**: `writer` in each line, zeros where it is not known, and `key`
+  with each reaction and vote. A node of before calls the request malformed, and is asked as before, in the same call.
+- **The conversation goes by the key**: who may change a line, whose reaction and vote it is, whom *Block*, *Unblock* and
+  *Ask* are about. Somebody who wrote and has left the group can be blocked, too, whom digits alone did not name.
+- **Two of one name are told apart** by the first four digits of their keys, *anna (a1a1)*, on their lines, in a poll's
+  votes and in what blocking asks, as strangers of one name are (sec 2267). One anna alone is anna.
+- **From a node of before** it all stays as it was: by the name, and refused where two share it.
+
+**The lines of a blocked person's namesake were not hidden**, which sec 2352 had under *Left*. The node names one blocked by
+the digits of their key and by no name since sec 2297, and the window hides by those: run against a node from before this,
+the namesake's line was shown. What was wrong beside it was worse, and is above.
+
+Mentions went by key already (sec 2156), and a line in a group shows no picture and its writer's name in no colour, so there
+was nothing of those to change.
+
+*Rejected:* the key in every row, which sec 2336 turned down for its size and which a program of before could not read, as
+it takes a row to end where it ends. The sixteen digits in place of the name, and the window to find the name: two strangers
+can be made to share sixteen digits, and every other client would have to look each up. The names looked up from the group's
+members by the window, which cannot tell two of one name apart either.
+
+*Left:*
+
+- **The command line lists such lines by the name**, and a poll's votes as *anna* and *anna*: counted right, and not told
+  apart. So does *Who reacted*.
+- **Search and the list of conversations** say the name alone.
+- **A request more for each page from a node of before**, which answers it in a word.
+
+**Tests:** `messages_test`, `rpc_test`, `conversation_view_test`, `live_group_writers`, with a node of before where one is
+given. Sabotage: `writer-row-*`, `writers-*`, `line-of-another-of-the-name`, `two-of-a-name-shown-alike`,
+`block-asks-who-a-known-key-is`.

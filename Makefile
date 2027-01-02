@@ -10662,6 +10662,8 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@# A FILE FETCHED OVER A SLOW LINK, the estate's asks answered beside it, sec 1996.
 	@TMPDIR=/dev/shm timeout 620 python3 tool/live_yield.py $(FUZZNETD)
 	@timeout 430 python3 tool/live_contact_check.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
+	@# WHOSE KEY WROTE EACH OF A GROUP'S LINES, two of them of one name, sec 2411.
+	@timeout 590 python3 tool/live_group_writers.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@timeout 440 python3 tool/live_power.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# THE SECRET, three words and an hour's work, sec 1938.
 	@timeout 400 python3 tool/live_secret.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet

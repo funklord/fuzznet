@@ -377,6 +377,10 @@ typedef struct fzn_rpc_inbox_entry {
 	 * 1128): a fzn_rpc_line_state_t, NONE (0) for nothing yet and for a line
 	 * that came in. It was read and dropped before. */
 	uint8_t state;
+	/* WHOSE KEY WROTE a group's line that came in (fuzznet sec 2411), as `sender_name` is
+	 * what this user calls them and two contacts may have one name. Zeros where it is not
+	 * known: any other line, a listing with no keys, a node of before. */
+	uint8_t writer[32];
 } fzn_rpc_inbox_entry_t;
 
 /* A line's state, `list message`'s STATE (node/messages.c). */

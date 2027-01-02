@@ -3818,11 +3818,11 @@ static int newest_gather(fzn_node_messages_t *nm, size_t *rows_out, const char *
  * next row is read. 0 when the line did not read. */
 /* WHO WROTE A GROUP'S INCOMING LINE, as a listing names them: this user's
  * contact for them, else their key's first eight bytes in hex, into `out`
- * (FZN_CONTACT_NAME_MAX bytes at least); 0 bytes for any other line. */
-static size_t line_sender(fzn_node_messages_t *nm, const fzn_message_t *p, char *out)
+ * (FZN_CONTACT_NAME_MAX bytes at least), and their whole key into `who`; 0
+ * bytes for any other line. */
+static size_t line_sender(fzn_node_messages_t *nm, const fzn_message_t *p, char *out, uint8_t who[FZN_PUBKEY_LEN])
 {
 	const fzn_group_lines_t lines = { nm->m.store, nm->m.hash };
-	uint8_t who[FZN_PUBKEY_LEN];
 	fzn_contact_t c;
 
 	if (p->direction != FZN_MESSAGE_IN
@@ -3843,6 +3843,7 @@ static int newest_line_at(fzn_node_messages_t *nm, size_t r, fzn_node_newest_t *
 {
 	static fzn_message_t newest[1];
 	static char sender[FZN_CONTACT_NAME_MAX + 2u * FZN_PUBKEY_LEN + 1u];
+	uint8_t who[FZN_PUBKEY_LEN];
 	size_t got = 0;
 	int more = 0;
 	const fzn_message_t *p;
@@ -3878,7 +3879,7 @@ static int newest_line_at(fzn_node_messages_t *nm, size_t r, fzn_node_newest_t *
 	          : kind[0] == 'u' ? FZN_NODE_NEWEST_UNSENT
 	          : kind[1] == 'a' ? FZN_NODE_NEWEST_TAKEN_OUT
 	                           : FZN_NODE_NEWEST_TEXT;
-	o->sender_len = line_sender(nm, p, sender);
+	o->sender_len = line_sender(nm, p, sender, who);
 	return 1;
 }
 
@@ -4477,7 +4478,8 @@ static int line_listed(fzn_node_messages_t *nm, const fzn_message_t *p, fzn_node
 	l->stime_ms = p->stime;
 	l->written_ms = p->written_at;
 	l->sender = sender;
-	l->sender_len = line_sender(nm, p, sender);
+	l->sender_len = line_sender(nm, p, sender, l->writer);
+	l->writer_known = l->group && l->sender_len;
 	l->text = p->text;
 	l->text_len = p->text_len;
 	return l->group;
@@ -5168,12 +5170,13 @@ static size_t list(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char
 			 * after a colon -- a contact's name, or its root's first
 			 * bytes -- which no name can hold. */
 			char sender[FZN_CONTACT_NAME_MAX + 1u];
+			uint8_t by[FZN_PUBKEY_LEN];
 			size_t sender_len;
 
 			is_group = 1;
 			head[h++] = '@';
 			h += fzn_contact_name_escape(group, group_len, head + h, sizeof(head) - h);
-			if ((sender_len = line_sender(nm, p, sender)) != 0u) {
+			if ((sender_len = line_sender(nm, p, sender, by)) != 0u) {
 				head[h++] = ':';
 				h += fzn_contact_name_escape(sender, sender_len, head + h, sizeof(head) - h);
 			}

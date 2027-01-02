@@ -20512,6 +20512,15 @@ void fzn_rpc_line_people_release(fzn_rpc_line_people_t *p) {
 #define LINE_PEOPLE_PAGE 100
 #define LINE_PEOPLE_PAGES 512
 
+/* WHETHER TWO ARE ONE PERSON: by their keys where the node said both (sec 2411), as two contacts
+ * may have one name, and else by the name alone. */
+static int writer_same(const uint8_t a[32], const char *a_name, size_t a_len, const uint8_t b[32], const char *b_name,
+                       size_t b_len) {
+	static const uint8_t none[32];
+	if (memcmp(a, none, sizeof none) != 0 && memcmp(b, none, sizeof none) != 0) return memcmp(a, b, sizeof none) == 0;
+	return a_len == b_len && memcmp(a_name, b_name, a_len) == 0;
+}
+
 /* A REACTION TO IT KEPT, the newest of each person's, which comes first: one
  * taken back is kept as taken, empty, until all are gathered. */
 static int reaction_seen(fzn_rpc_line_people_t *out, size_t *room, const fzn_rpc_inbox_entry_t *e, const uint8_t id[16]) {
@@ -20523,7 +20532,7 @@ static int reaction_seen(fzn_rpc_line_people_t *out, size_t *room, const fzn_rpc
 	for (size_t i = 0; i < out->reaction_count; i++) {
 		const fzn_rpc_line_reaction_t *r = &out->reactions[i];
 		if (r->self == (e->outgoing ? 1 : 0) &&
-		    (r->self || (r->name_len == e->sender_name_len && memcmp(r->name, e->sender_name, r->name_len) == 0)))
+		    (r->self || writer_same(r->key, r->name, r->name_len, e->writer, e->sender_name, e->sender_name_len)))
 			return 1;
 	}
 	if (out->reaction_count == *room) {
@@ -20538,6 +20547,7 @@ static int reaction_seen(fzn_rpc_line_people_t *out, size_t *room, const fzn_rpc
 	r->self = e->outgoing ? 1 : 0;
 	r->name_len = r->self ? 0 : e->sender_name_len;
 	memcpy(r->name, e->sender_name, r->name_len);
+	memcpy(r->key, e->writer, sizeof r->key);
 	r->reaction_len = len < sizeof r->reaction ? len : sizeof r->reaction - 1;
 	memcpy(r->reaction, e->text + at, r->reaction_len);
 	r->at = e->stime;
@@ -20705,13 +20715,14 @@ static int poll_said_keep(struct polling *p, const fzn_rpc_inbox_entry_t *e, con
 	s->by.self = e->outgoing ? 1 : 0;
 	s->by.name_len = s->by.self ? 0 : e->sender_name_len;
 	memcpy(s->by.name, e->sender_name, s->by.name_len);
+	memcpy(s->by.key, e->writer, sizeof s->by.key);
 	s->by.choices = choices;
 	s->by.at = e->stime;
 	return 1;
 }
 
 static int voter_same(const fzn_rpc_poll_voter_t *a, const fzn_rpc_poll_voter_t *b) {
-	return a->self == b->self && a->name_len == b->name_len && memcmp(a->name, b->name, a->name_len) == 0;
+	return a->self == b->self && writer_same(a->key, a->name, a->name_len, b->key, b->name, b->name_len);
 }
 
 /* THE COUNT of what was kept, which is the newest first, into `out`. */
@@ -20726,6 +20737,7 @@ static int poll_counted(fzn_rpc_t *c, const struct polling *p, fzn_rpc_poll_t *o
 	asker.self = out->line.outgoing ? 1 : 0;
 	asker.name_len = asker.self ? 0 : out->line.sender_name_len;
 	memcpy(asker.name, out->line.sender_name, asker.name_len);
+	memcpy(asker.key, out->line.writer, sizeof asker.key);
 	if (!p->n) return FZN_RPC_OK;
 	fzn_message_poll_said_t *said = calloc(p->n, sizeof *said);
 	const fzn_rpc_poll_voter_t **met = calloc(p->n, sizeof *met);
@@ -21862,6 +21874,9 @@ struct conversations_answer {
 	 * page's lines. */
 	fzn_rpc_lines_place_t place;
 	int place_wanted, place_seen, place_more;
+	/* WHO WROTE THE LINES THAT FOLLOW, sec 2411, where they were asked for. */
+	int writers;
+	uint8_t writer[32];
 	fzn_rpc_newest_entry_t *newest;
 	fzn_rpc_unread_entry_t *unread;
 	fzn_rpc_inbox_entry_t *lines; /* a conversation's lines, sec 1159 */
@@ -21915,6 +21930,14 @@ static void conversations_each(void *ctx, const uint8_t *msg, size_t len) {
 	}
 	if (a->place_seen) {
 		a->bad = 1;
+		return;
+	}
+	/* WHOSE THE LINES AFTER IT ARE, and no line itself. */
+	if (a->writers && fzn_messages_local_message_op_get(v) == FZN_MESSAGES_LOCAL_OP_WRITER_ROW) {
+		if (fzn_messages_local_message_body_writer_row_view(v, &b) != SITU_OK)
+			a->bad = 1;
+		else
+			memcpy(a->writer, fzn_messages_local_writer_row_writer_ptr(b), sizeof a->writer);
 		return;
 	}
 	(*a->total)++;
@@ -22006,6 +22029,7 @@ static void conversations_each(void *ctx, const uint8_t *msg, size_t len) {
 		if (e->sender_name_len > FZN_RPC_PEER_NAME_MAX) e->sender_name_len = FZN_RPC_PEER_NAME_MAX;
 		memcpy(e->sender_name, fzn_messages_local_line_row_sender_ptr(b), e->sender_name_len);
 		e->outgoing = fzn_messages_local_line_row_outgoing_get(b);
+		if (a->writers && !e->outgoing && e->sender_name_len) memcpy(e->writer, a->writer, sizeof e->writer);
 		e->state = fzn_messages_local_line_row_state_get(b);
 		g->seq = fzn_messages_local_line_row_stime_ms_get(b);
 		g->read_by = fzn_messages_local_line_row_read_by_get(b);
@@ -22037,6 +22061,7 @@ static int conversations_ask(fzn_rpc_t *c, uint8_t op, struct conversations_answ
 	uint32_t n = 0;
 	const int given = op == FZN_MESSAGES_LOCAL_OP_LINES || op == FZN_MESSAGES_LOCAL_OP_SEND
 	                  || op == FZN_MESSAGES_LOCAL_OP_READ || op == FZN_MESSAGES_LOCAL_OP_LINES_AFTER
+	                  || op == FZN_MESSAGES_LOCAL_OP_LINES_BY
 	                  || op == FZN_MESSAGES_LOCAL_OP_LATER;
 	a->row_op = op == FZN_MESSAGES_LOCAL_OP_NEWEST   ? FZN_MESSAGES_LOCAL_OP_NEWEST_ROW
 	            : op == FZN_MESSAGES_LOCAL_OP_UNREAD ? FZN_MESSAGES_LOCAL_OP_UNREAD_ROW
@@ -22367,8 +22392,9 @@ int fzn_rpc_inbox_lines(fzn_rpc_t *c, const char *peer, size_t peer_len, fzn_rpc
 
 
 /* A PAGE AFTER A PLACE, asked in binary, sec 2006: into `a`, which names the
- * kind of rows wanted. FZN_RPC_OK with `*text` 1 where the node reads no
- * such request, a node from before it calling it malformed. */
+ * kind of rows wanted, and whether each line's writer is. FZN_RPC_OK with
+ * `*text` 1 where the node reads no such request, a node from before it
+ * calling it malformed. */
 static int lines_after_ask(fzn_rpc_t *c, const char *who, size_t who_len, fzn_rpc_lines_place_t *place, size_t cap,
                            struct conversations_answer *a, int *more, int *text) {
 	uint8_t pb[64], inner[160], req[176];
@@ -22381,13 +22407,14 @@ static int lines_after_ask(fzn_rpc_t *c, const char *who, size_t who_len, fzn_rp
 	    || fzn_messages_local_lines_after_build(inner, sizeof inner, (const uint8_t *)who, (uint32_t)who_len,
 	                                            (uint16_t)(cap > 0xffffu ? 0xffffu : cap), pb, pb_len, &inner_len)
 	               != SITU_OK
-	    || fzn_messages_local_message_build_lines_after(req, sizeof req, (uint8_t)FZN_CMD_MESSAGES, inner, inner_len,
-	                                                    &req_len)
+	    || (a->writers ? fzn_messages_local_message_build_lines_by : fzn_messages_local_message_build_lines_after)(
+	               req, sizeof req, (uint8_t)FZN_CMD_MESSAGES, inner, inner_len, &req_len)
 	               != SITU_OK) {
 		*text = 1;
 		return FZN_RPC_OK;
 	}
-	const int rc = conversations_ask(c, FZN_MESSAGES_LOCAL_OP_LINES_AFTER, a, text, req, req_len);
+	const int rc = conversations_ask(c, a->writers ? FZN_MESSAGES_LOCAL_OP_LINES_BY : FZN_MESSAGES_LOCAL_OP_LINES_AFTER, a,
+	                                 text, req, req_len);
 	if (*text) return FZN_RPC_OK;
 	if (rc != FZN_RPC_OK) {
 		/* A NODE FROM BEFORE THE REQUEST calls it malformed: asked by offset. */
@@ -22448,14 +22475,18 @@ int fzn_rpc_group_lines_after(fzn_rpc_t *c, const char *group, size_t group_len,
 		who[0] = '@';
 		memcpy(who + 1, group, group_len);
 	}
-	memset(&a, 0, sizeof a);
-	a.group_lines = out;
-	a.cap = cap;
-	a.count = count;
-	a.total = &total;
-	const int rc = lines_after_ask(c, who, who_len, place, cap, &a, more, &text);
-	if (!text) return rc;
-	*count = 0;
+	/* WITH WHO WROTE EACH, sec 2411, and where the node knows no such request, without. */
+	for (int writers = 1; writers >= 0; writers--) {
+		memset(&a, 0, sizeof a);
+		a.writers = writers;
+		a.group_lines = out;
+		a.cap = cap;
+		a.count = count;
+		a.total = &total;
+		const int rc = lines_after_ask(c, who, who_len, place, cap, &a, more, &text);
+		if (!text) return rc;
+		*count = 0;
+	}
 	const int trc = group_lines_text_from(c, group, group_len, &place->given, out, cap, count, more);
 	if (trc == FZN_RPC_OK) place->begun = *more ? 1 : 2;
 	return trc;

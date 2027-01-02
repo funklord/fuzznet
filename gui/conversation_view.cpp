@@ -145,6 +145,7 @@ extern "C" {
 /* WHO WROTE a line that came in a group, as the group's listing names them, and as the line says. */
 #define ROLE_WRITER (Qt::UserRole + 65)
 #define ROLE_WRITER_SAID (Qt::UserRole + 66)
+#define ROLE_WRITER_KEY (Qt::UserRole + 67) /* theirs, sec 2411; empty from a node that does not say */
 #define ROLE_IN (Qt::UserRole + 2)
 /* A LINE'S PARTS FOR A BUBBLE, sec 1241: what it says -- with who said it,
  * for a group member's -- and when, with where this user's has got to. */
@@ -663,6 +664,8 @@ struct about_lines {
 	};
 	QHash<QByteArray, QVector<poll_word>> polls;
 	bool group = false;
+	/* WHO ARE CALLED EACH NAME here, by their keys, sec 2411: two contacts may share one (sec 893). */
+	QHash<QByteArray, QSet<QByteArray>> called;
 	/* THE LINES THIS USER KEEPS, sec 2185, by their ids. */
 	QSet<QByteArray> kept;
 	/* AND THE VOICE MESSAGES HEARD, sec 2360, where the node keeps which were. */
@@ -710,14 +713,37 @@ static QByteArray id_of(const fzn_rpc_inbox_entry_t *l)
 	return QByteArray((const char *)l->commitment, (int)sizeof l->commitment);
 }
 
+/* WHOSE KEY WROTE A GROUP'S LINE, sec 2411: empty for any other, and from a node of before. */
+static QByteArray key_of(const fzn_rpc_inbox_entry_t *l)
+{
+	const QByteArray key((const char *)l->writer, (int)sizeof l->writer);
+
+	return l->outgoing || key.count('\0') == key.size() ? QByteArray() : key;
+}
+
+/* `name` AS THE WRITER OF `l` IS SHOWN: with the first digits of their key where another here has
+ * the name too. */
+static QString told_apart(const fzn_rpc_inbox_entry_t *l, const QString &name, const about_lines &a)
+{
+	const QByteArray key = key_of(l);
+
+	return key.isEmpty() || a.called.value(QByteArray(l->sender_name, (int)l->sender_name_len)).size() < 2
+	               ? name
+	               : QStringLiteral("%1 (%2)").arg(name, QString::fromLatin1(key.left(2).toHex()));
+}
+
 /* WHO WROTE A LINE, as an edit is checked against it: this user; a group's
- * member by the group's host key and the member's name; a contact. */
+ * member by their key (sec 2411), or from a node that does not say it by the
+ * group's host key and the member's name, which two may share; a contact. */
 static QByteArray writer_of(const fzn_rpc_inbox_entry_t *l, bool group)
 {
 	if (l->outgoing)
 		return QByteArray("\001");
 	if (!group)
 		return QByteArray("\002");
+	const QByteArray key = key_of(l);
+	if (!key.isEmpty())
+		return QByteArray("\003") + key;
 	return QByteArray((const char *)l->sender_host_pubkey, 32) + QByteArray(l->sender_name, (int)l->sender_name_len);
 }
 
@@ -788,7 +814,7 @@ static bool poll_word_of(const fzn_rpc_inbox_entry_t *l, about_lines *a)
 	if (!w.end && !fzn_message_vote_parse(l->text, l->text_len, id, &w.choices))
 		return false;
 	w.writer = writer_of(l, a->group);
-	w.name = l->outgoing ? QString() : fzn_poll_words(l->sender_name, l->sender_name_len);
+	w.name = l->outgoing ? QString() : told_apart(l, fzn_poll_words(l->sender_name, l->sender_name_len), *a);
 	a->polls[QByteArray((const char *)id, (int)sizeof id)] << w;
 	return true;
 }
@@ -857,11 +883,8 @@ static void gather(const QVector<const fzn_rpc_inbox_entry_t *> &oldest_first, a
 			continue;
 		}
 		if (reaction_of(l, &to, &reaction)) {
-			/* WHO REACTED: this user, or the sender by key and name -- a
-			 * group's members share the group's host key. */
-			const QByteArray who = l->outgoing ? QByteArray("\001")
-			                                   : QByteArray((const char *)l->sender_host_pubkey, 32)
-			                                             + QByteArray(l->sender_name, (int)l->sender_name_len);
+			const QByteArray who = writer_of(l, a->group);
+
 			if (reaction.isEmpty())
 				a->reactions[to].remove(who);
 			else
@@ -2243,9 +2266,11 @@ QListWidgetItem *fzn_conversation_view::line_item(const fzn_rpc_group_line_t &h,
 
 	if (about.group) {
 		fzn_rpc_tty_escape(l->sender_name, l->sender_name_len, who, sizeof who);
-		writer = m_faces->writer(QString::fromUtf8(who));
+		writer = told_apart(l, m_faces->writer(QString::fromUtf8(who)), about);
 	}
-	const bool blocked = about.group && !l->outgoing && m_blocked->hides(l->sender_name, l->sender_name_len)
+	const QByteArray key = about.group ? key_of(l) : QByteArray();
+	const bool blocked = about.group && !l->outgoing
+	                     && (m_blocked->hides(l->sender_name, l->sender_name_len) || (!key.isEmpty() && m_blocked->holds(key)))
 	                     && !m_held->unhidden.contains(id_of(l));
 	int words_at = -1;
 	const QString said = blocked ? fzn_blocked_people::said(true) : shown_words(l, about, &words_at);
@@ -2280,6 +2305,7 @@ QListWidgetItem *fzn_conversation_view::line_item(const fzn_rpc_group_line_t &h,
 		item->setData(ROLE_BLOCKED, true);
 		item->setData(ROLE_WRITER, QByteArray(l->sender_name, (int)l->sender_name_len));
 		item->setData(ROLE_WRITER_SAID, m_blocked->called(QByteArray(l->sender_name, (int)l->sender_name_len)));
+		item->setData(ROLE_WRITER_KEY, key);
 		item->setData(ROLE_ID, id_of(l));
 		item->setData(ROLE_AT, (qulonglong)l->stime);
 		item->setData(ROLE_IN, true);
@@ -2293,6 +2319,7 @@ QListWidgetItem *fzn_conversation_view::line_item(const fzn_rpc_group_line_t &h,
 	item->setData(ROLE_UNHEARD, unheard);
 	if (about.group && !l->outgoing && l->sender_name_len) {
 		item->setData(ROLE_WRITER, QByteArray(l->sender_name, (int)l->sender_name_len));
+		item->setData(ROLE_WRITER_KEY, key);
 		/* ONE WHO SAID NO NAME is called what the group's own page calls them. */
 		item->setData(ROLE_WRITER_SAID, by_digits(writer.toUtf8()) ? tr("the member %1").arg(fzn_own_way(writer)) : writer);
 	}
@@ -2330,11 +2357,19 @@ QListWidgetItem *fzn_conversation_view::line_item(const fzn_rpc_group_line_t &h,
 
 /* WHAT IS HELD, GATHERED: each line's words and what other lines say of it,
  * oldest first, over every page held. */
-static void gather_held(const QVector<fzn_rpc_group_line_t> &held, bool group, about_lines *about)
+static void gather_held(const QVector<fzn_rpc_group_line_t> &held, bool group, const QHash<QByteArray, QString> &members,
+                        about_lines *about)
 {
 	QVector<const fzn_rpc_inbox_entry_t *> oldest_first;
 
 	about->group = group;
+	/* THE MEMBERS AS WELL AS WHO WROTE: of two of one name the other may not have written yet. */
+	for (auto m = members.constBegin(); group && m != members.constEnd(); ++m)
+		if (!m->isEmpty() && m.key().count('\0') != m.key().size())
+			about->called[m->toUtf8()] << m.key();
+	for (const fzn_rpc_group_line_t &h : held)
+		if (const QByteArray key = group ? key_of(&h.line) : QByteArray(); !key.isEmpty())
+			about->called[QByteArray(h.line.sender_name, (int)h.line.sender_name_len)] << key;
 	for (int i = held.size(); i-- > 0;)
 		oldest_first << &held[i].line;
 	gather(oldest_first, about);
@@ -2357,7 +2392,7 @@ bool fzn_conversation_view::draw_held(bool mark, uint32_t now)
 	about.says_heard = m_says_heard;
 	about.late = m_later->late();
 	about.now_ms = m_later->now_ms();
-	gather_held(m_held->lines, group, &about);
+	gather_held(m_held->lines, group, m_typing_names, &about);
 	/* THE LINE WHOSE STICKER PLAYS goes with them, sec 2209: it plays on in the one drawn
 	 * in its place, which the choice made again finds, or ends with the line. */
 	m_playing = nullptr;
@@ -4782,7 +4817,8 @@ QStringList fzn_conversation_view::line_actions(int row)
 	/* WHOEVER WROTE IT, sec 2336: what the group's own page offers of a member, here where they are
 	 * met. After what is done with the line, and not where the node is from before blocking. */
 	if (!writer.isEmpty() && m_can_block) {
-		const bool blocked = m_blocked->hides(writer.constData(), (size_t)writer.size());
+		const QByteArray key = item->data(ROLE_WRITER_KEY).toByteArray();
+		const bool blocked = m_blocked->hides(writer.constData(), (size_t)writer.size()) || (!key.isEmpty() && m_blocked->holds(key));
 
 		if (by_digits(writer) && !blocked)
 			out << ask_writer_words(item);
@@ -5194,17 +5230,20 @@ bool fzn_conversation_view::line_act(int row, const QString &action)
 		return show_blocked(id);
 	if (const QByteArray writer = item->data(ROLE_WRITER).toByteArray(); !writer.isEmpty()) {
 		const QString said = item->data(ROLE_WRITER_SAID).toString();
+		const QByteArray key = item->data(ROLE_WRITER_KEY).toByteArray();
 
 		if (action == block_words(item) || action == unblock_words(item)) {
 			if (action == block_words(item))
-				return ask_block(writer, said);
+				return ask_block(writer, key, said);
+			if (!key.isEmpty())
+				return block_writer(key, said, false);
 			for (const fzn_blocked_people::one &p : m_blocked->rows())
 				if (p.key.left(8).toHex() == writer)
 					return block_writer(QByteArray(p.key), said, false);
 			return false;
 		}
 		if (action == ask_writer_words(item))
-			return open_member_ask(writer, said);
+			return open_member_ask(writer, key, said);
 	}
 	if (action == tr("Save the file"))
 		return save_to(QString());
@@ -5785,7 +5824,7 @@ bool fzn_conversation_view::open_poll(const QByteArray &id)
 	about_lines about;
 	fzn_poll_shown p;
 
-	gather_held(m_held->lines, m_contact.startsWith(QLatin1Char('@')), &about);
+	gather_held(m_held->lines, m_contact.startsWith(QLatin1Char('@')), m_typing_names, &about);
 	for (const fzn_rpc_group_line_t &h : m_held->lines)
 		if (id_of(&h.line) == id && poll_as_it_stands(&h.line, about, &p)) {
 			close_pages();
@@ -5968,7 +6007,7 @@ bool fzn_conversation_view::open_meet(const QByteArray &id)
 	return false;
 }
 
-bool fzn_conversation_view::find_writer(const QByteArray &writer, written_by *out)
+bool fzn_conversation_view::find_writer(const QByteArray &writer, const QByteArray &known, written_by *out)
 {
 	const QByteArray group = open_who().mid(1);
 	fzn_rpc_group_show_resp_t show;
@@ -5987,14 +6026,16 @@ bool fzn_conversation_view::find_writer(const QByteArray &writer, written_by *ou
 		const fzn_rpc_group_member_entry_t *m = &show.members[i];
 		const QByteArray key((const char *)m->root_pubkey, 32);
 
-		if (m->name_len ? QByteArray(m->name, (int)m->name_len) == writer : key.left(8).toHex() == writer) {
+		if (!known.isEmpty()  ? key == known
+		    : m->name_len ? QByteArray(m->name, (int)m->name_len) == writer
+		                  : key.left(8).toHex() == writer) {
 			called << key;
 			out->key = key;
 			out->contact = m->name_len != 0;
 		}
 	}
 	free(show.members);
-	if (!out->key.isEmpty() && !out->contact)
+	if ((!out->key.isEmpty() && !out->contact) || !known.isEmpty())
 		return true;
 	/* WHO LEFT THE GROUP is a contact still, where they were one. */
 	memset(&peers, 0, sizeof peers);
@@ -6006,8 +6047,8 @@ bool fzn_conversation_view::find_writer(const QByteArray &writer, written_by *ou
 				out->contact = true;
 			}
 	fzn_rpc_peer_list_release(&peers);
-	/* TWO OF ONE NAME, which two contacts may have (sec 893): a line says the name alone, and the first
-	 * of them was blocked, whoever had written it. */
+	/* TWO OF ONE NAME, which two contacts may have (sec 893): a line from a node of before sec 2411
+	 * says the name alone, and the first of them was blocked, whoever had written it. */
 	if (called.size() > 1) {
 		m_notice->say(tr("You have %n contacts called %1, and a line says no more than that. Give each a name of their own under "
 		                 "Contacts, then try again.", nullptr, (int)called.size()).arg(QString::fromUtf8(writer)));
@@ -6017,13 +6058,18 @@ bool fzn_conversation_view::find_writer(const QByteArray &writer, written_by *ou
 }
 
 /* ASKED FIRST, beside the line, and what it does said: of a contact, that they are one no longer. */
-bool fzn_conversation_view::ask_block(const QByteArray &writer, const QString &said)
+bool fzn_conversation_view::ask_block(const QByteArray &writer, const QByteArray &key, const QString &said)
 {
 	const QByteArray in = open_who();
 	written_by by;
 
-	if (!find_writer(writer, &by))
+	/* THEIR KEY SAID WITH THE LINE, sec 2411, is who they are, in the group still or not. */
+	if (!key.isEmpty()) {
+		by.key = key;
+		by.contact = !by_digits(writer);
+	} else if (!find_writer(writer, key, &by)) {
 		return false;
+	}
 	if (by.key.isEmpty()) {
 		m_notice->say(tr("%1 is not in this group any more, and is no contact of yours: nothing here says who they are, so they "
 		                 "cannot be blocked.").arg(said));
@@ -6052,11 +6098,11 @@ bool fzn_conversation_view::block_writer(const QByteArray &key, const QString &s
 	return why.isEmpty();
 }
 
-bool fzn_conversation_view::open_member_ask(const QByteArray &writer, const QString &said)
+bool fzn_conversation_view::open_member_ask(const QByteArray &writer, const QByteArray &key, const QString &said)
 {
 	written_by by;
 
-	if (!find_writer(writer, &by))
+	if (!find_writer(writer, key, &by))
 		return false;
 	if (by.key.isEmpty()) {
 		m_notice->say(tr("%1 is not in this group any more, so they cannot be asked from here.").arg(said));
@@ -6169,11 +6215,12 @@ bool fzn_conversation_view::show_older()
 	QSet<QByteArray> new_ids;
 	for (const fzn_rpc_group_line_t &h : page)
 		new_ids.insert(id_of(&h.line));
+	about_lines about, until;
+	gather_held(m_held->lines, group, m_typing_names, &until);
 	m_held->lines += page;
 	m_held->place = place;
 	m_held->more = more != 0;
 	read_heard(had);
-	about_lines about;
 	uint8_t quoted[FZN_MESSAGE_ID_LEN];
 	size_t at = 0;
 
@@ -6183,7 +6230,7 @@ bool fzn_conversation_view::show_older()
 	about.says_heard = m_says_heard;
 	about.late = m_later->late();
 	about.now_ms = m_later->now_ms();
-	gather_held(m_held->lines, group, &about);
+	gather_held(m_held->lines, group, m_typing_names, &about);
 	/* THE ROWS SHOWN ALREADY that quote a line of this page, or name one,
 	 * said again: theirs was "a line not shown". THEM ALONE looked for, sec
 	 * 2154: every row looked for among every line was a page at the cost of
@@ -6195,6 +6242,9 @@ bool fzn_conversation_view::show_older()
 		if (fzn_message_reply_parse(l->text, l->text_len, quoted, &at)
 		    && new_ids.contains(QByteArray((const char *)quoted, (int)sizeof quoted)))
 			answers.insert(id_of(l), i);
+		/* OR WRITTEN BY ONE WHOSE NAME another has too, who wrote in this page. */
+		else if (told_apart(l, QString(), about) != told_apart(l, QString(), until))
+			answers.insert(id_of(l), i);
 	}
 	for (int r = 0; !answers.isEmpty() && r < m_lines->count(); r++) {
 		QListWidgetItem *item = m_lines->item(r);
@@ -6204,7 +6254,7 @@ bool fzn_conversation_view::show_older()
 			continue;
 		QListWidgetItem *again = line_item(m_held->lines[*one], about, now);
 		item->setText(again->text());
-		for (const int role : { ROLE_BODY, ROLE_ROW_WORDS, ROLE_BODY_WORDS, ROLE_ROW_SAYS })
+		for (const int role : { ROLE_BODY, ROLE_ROW_WORDS, ROLE_BODY_WORDS, ROLE_ROW_SAYS, ROLE_WRITER_SAID })
 			item->setData(role, again->data(role));
 		delete again;
 	}

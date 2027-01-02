@@ -74,6 +74,8 @@ enum op : u8 {
 	lines_after = 151, // a conversation's lines, or everyone's, after where the last page ended (sec 2006)
 	place_row   = 152, // an answer: where the page ended
 	lines_who   = 153, // a conversation's lines asked by a name, as `lines` answers (sec 2007)
+	lines_by    = 198, // a group's lines as lines_after gives them, and whose key wrote each (sec 2411)
+	writer_row  = 199, // an answer: who wrote the lines that follow it, until the next such row
 	keep        = 154, // a line kept, or no longer, for every host of this user's (sec 2185)
 	kept        = 155, // the lines kept, newest kept first, as `list message kept`
 	kept_row    = 156, // an answer: one of them
@@ -167,6 +169,14 @@ struct lines_after {
 struct place_row {
 	place place;
 	u8   more [max = 1];
+}
+
+// WHO WROTE the lines that follow it, sec 2411: a name is what this user calls a
+// contact, and two may have one. Before each line that came in to a group from
+// another than the last such row names; none for this user's own, nor where who
+// wrote it is not known yet, SENDER then empty.
+struct writer_row {
+	u8   writer[32];
 }
 
 // WHO a contact's name, `@NAME` for a group, or a key in hex, as the verb
@@ -658,6 +668,8 @@ struct message {
 		case op.draft_place: draft_place draft_place;
 		case op.lines_after: lines_after lines_after;
 		case op.place_row:  place_row  place_row;
+		case op.lines_by:   lines_after lines_by;
+		case op.writer_row: writer_row writer_row;
 		case op.lines_who:  lines_who  lines_who;
 		case op.disown:     unsend     disown;
 		case op.mark:       mark       mark;

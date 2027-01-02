@@ -24,6 +24,9 @@ struct rows {
 	fzn_node_messages_put_t put;
 	void *ctx;
 	int ok;
+	/* WHOSE KEY WROTE EACH LINE said, sec 2411, and the last one said. */
+	int writers, writer_said;
+	uint8_t writer[FZN_PUBKEY_LEN];
 };
 
 static void newest_one(void *ctx, const fzn_node_newest_t *l)
@@ -174,6 +177,18 @@ static void line_one(void *ctx, const fzn_node_line_t *l)
 
 	if (!w->ok)
 		return;
+	/* WHO WROTE IT, sec 2411, where the line before was another's: several in a row are one
+	 * person's as a rule, and thirty-two bytes beside each would be most of a short line. */
+	if (w->writers && l->writer_known && !(w->writer_said && memcmp(w->writer, l->writer, sizeof(w->writer)) == 0)) {
+		w->ok = fzn_messages_local_writer_row_build(row, sizeof(row), l->writer, &row_len) == SITU_OK
+		        && fzn_messages_local_message_build_writer_row(out, sizeof(out), (uint8_t)FZN_CMD_MESSAGES, row, row_len, &n)
+		                   == SITU_OK
+		        && w->put(w->ctx, out, n);
+		if (!w->ok)
+			return;
+		memcpy(w->writer, l->writer, sizeof(w->writer));
+		w->writer_said = 1;
+	}
 	w->ok = l->name_len <= 64u && l->sender_len <= 64u && l->text_len <= 512u
 	        && fzn_messages_local_line_row_build(row, sizeof(row), l->key, l->id, (uint8_t)(l->group ? 1 : 0),
 	                                             (uint8_t)(l->outgoing ? 1 : 0), (uint8_t)l->state,
@@ -200,7 +215,7 @@ int fzn_node_messages_binary(fzn_node_messages_t *nm, const uint8_t *msg, size_t
 {
 	situ_msg_t m;
 	situ_view_t v;
-	struct rows w = { put, put_ctx, 1 };
+	struct rows w = { put, put_ctx, 1, 0, 0, { 0 } };
 	int listed;
 
 	if (!put)
@@ -398,7 +413,9 @@ int fzn_node_messages_binary(fzn_node_messages_t *nm, const uint8_t *msg, size_t
 		break;
 	}
 	/* FROM WHERE THE LAST PAGE ENDED, sec 2006: the rows, then where this
-	 * page ended, then the STATUS. */
+	 * page ended, then the STATUS. With whose key wrote each, sec 2411, where
+	 * that is asked: a client of before would refuse the row. */
+	case FZN_MESSAGES_LOCAL_OP_LINES_BY:
 	case FZN_MESSAGES_LOCAL_OP_LINES_AFTER: {
 		situ_view_t b, pv;
 		fzn_messages_place_t place;
@@ -407,7 +424,9 @@ int fzn_node_messages_binary(fzn_node_messages_t *nm, const uint8_t *msg, size_t
 		const char *why = NULL;
 		int more = 0;
 
-		if (fzn_messages_local_message_body_lines_after_view(v, &b) != SITU_OK
+		w.writers = fzn_messages_local_message_op_get(v) == FZN_MESSAGES_LOCAL_OP_LINES_BY;
+		if ((w.writers ? fzn_messages_local_message_body_lines_by_view(v, &b) : fzn_messages_local_message_body_lines_after_view(v, &b))
+		            != SITU_OK
 		    || fzn_messages_local_lines_after_place_view(b, &pv) != SITU_OK)
 			return status(put, put_ctx, FZN_STATUS_MALFORMED, "not a messages request");
 		memset(&place, 0, sizeof(place));

@@ -5032,6 +5032,44 @@ static void test_the_words_of_one_blocked(void)
 	CHECK(len && SEARCH("get search") && replied("ok 0 0 2 1 0"), "what one blocked wrote is found by another host");
 }
 
+/* sec 2411: WHO WROTE EACH of a group's lines, by their key where a client asks for it, two
+ * contacts having one name; said once for several in a row, and to no client of before. */
+static void test_who_wrote_a_groups_lines(void)
+{
+	static const uint8_t crew_words[] = "@crew";
+	const fzn_group_lines_t lines = { &A.store_ops, &HASH };
+	uint8_t id[FZN_MESSAGE_ID_LEN], crew[FZN_PUBKEY_LEN], ask[2u + 1u + 5u + 2u + 49u] = { 0x0a, 198u, 5u };
+	size_t i;
+
+	setup();
+	device_up(&A, 0x11);
+	memset(crew, 0x9d, sizeof(crew));
+	CHECK(fzn_contact_add(&A.store_ops, X, "anna", 4u, 1u) == FZN_CONTACT_OK
+	              && fzn_contact_add(&A.store_ops, Y, "anna", 4u, 1u) == FZN_CONTACT_OK
+	              && fzn_node_group_rename(&A.store_ops, crew, "crew", 4u) == FZN_CONTACT_OK,
+	      "fixture: two contacts of one name, and a group");
+	/* OLDEST FIRST: one's, two of the other's, and one of ours. */
+	for (i = 0; i < 4u; i++) {
+		memset(id, (int)(0xc1u + i), sizeof(id));
+		CHECK((i == 3u || fzn_group_lines_sender_keep(&lines, crew, id, i ? Y : X) == FZN_GROUP_LINES_OK)
+		              && fzn_messages_write(&A.nm.m, crew, i == 3u ? FZN_MESSAGE_OUT : FZN_MESSAGE_IN, id, clock_ms + i, "words", 5u)
+		                         == FZN_MESSAGES_OK,
+		      "fixture: a line");
+	}
+	memcpy(ask + 3, crew_words, 5u);
+	ask[9] = 8u;
+	memset(&bin, 0, sizeof(bin));
+	CHECK(fzn_node_messages_binary(&A.nm, ask, sizeof(ask), bin_put, NULL) == 1 && bin.n == 8u,
+	      "four lines, whose two are, where the page ended and an ok are not eight answers");
+	CHECK(bin.m[0][1] == 0x85u && bin.m[1][1] == 199u && bin.len[1] == 34u && memcmp(bin.m[1] + 2, Y, 32u) == 0 && bin.m[2][1] == 0x85u
+	              && bin.m[3][1] == 0x85u && bin.m[4][1] == 199u && memcmp(bin.m[4] + 2, X, 32u) == 0 && bin.m[5][1] == 0x85u,
+	      "whose key wrote a line is not said before it, once for two in a row, and not of one's own");
+	ask[1] = 151u;
+	memset(&bin, 0, sizeof(bin));
+	CHECK(fzn_node_messages_binary(&A.nm, ask, sizeof(ask), bin_put, NULL) == 1 && bin.n == 6u && bin.m[1][1] == 0x85u,
+	      "a client of before is sent what it would refuse the page for");
+}
+
 /* sec 2360: A VOICE MESSAGE HEARD, by the verb, and asked of the lines a list shows. */
 static void test_a_voice_message_heard(void)
 {
@@ -5338,6 +5376,7 @@ int main(void)
 	test_a_line_sent_at_its_time();
 	test_later_with_others();
 	test_a_group_line_two_devices_sent();
+	test_who_wrote_a_groups_lines();
 	if (failures) {
 		fprintf(stderr, "node messages_test: %d of %d checks failed\n", failures, checks);
 		return 1;

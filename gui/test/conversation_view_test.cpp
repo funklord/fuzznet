@@ -704,6 +704,63 @@ static int pinning_node(void *others, const uint8_t *msg, size_t len, uint8_t *r
 	return 0;
 }
 
+/* TWO CONTACTS CALLED anna IN ONE GROUP, sec 2411, from a node that says whose key wrote each
+ * line: newest first, each of the two reacts to the first line, which one wrote and the other
+ * tries to edit, as the poll both vote in. What is no such ask is answered with people in it. */
+static int annas_node(void *people, const uint8_t *msg, size_t len, uint8_t *reply, size_t cap, size_t *reply_len)
+{
+	static const struct {
+		const char *by, *id, *text;
+	} LINES[] = {
+		{ ANNA2, "99000000000000000000000000000000", "fzn:vote/" ID3 " 2" },
+		{ ANNA1, "98000000000000000000000000000000", "fzn:vote/" ID3 " 1" },
+		{ ANNA2, "97000000000000000000000000000000", "fzn:react/" ID1 " wow" },
+		{ ANNA1, "96000000000000000000000000000000", "fzn:react/" ID1 " ha" },
+		{ ANNA2, "95000000000000000000000000000000", "fzn:edit/" ID1 " never said" },
+		{ ANNA1, ID3, "fzn:poll/one Tea?\nyes\nno" },
+		{ ANNA2, ID2, "from the other" },
+		{ ANNA1, ID1, "from the one" },
+	};
+	static uint8_t body[600], out[620], at[64];
+	uint32_t body_len = 0, out_len = 0, at_len = 0;
+	size_t used = 0;
+	const uint8_t none[32] = { 0 };
+	const auto put = [&](bool built) {
+		if (!built || used + out_len + 2u > cap)
+			return;
+		reply[used++] = (uint8_t)(out_len >> 8);
+		reply[used++] = (uint8_t)out_len;
+		memcpy(reply + used, out, out_len);
+		used += out_len;
+	};
+
+	if (len < 2u || msg[0] != FZN_CMD_MESSAGES || msg[1] != FZN_MESSAGES_LOCAL_OP_LINES_BY)
+		return picture_node::answer(people, msg, len, reply, cap, reply_len);
+	const QByteArray group = QByteArray::fromHex(CREW_ID);
+	uint64_t when = 1700005900000ull;
+	for (const auto &l : LINES) {
+		const QByteArray key = QByteArray::fromHex(l.by), id = QByteArray::fromHex(l.id);
+		/* ONE BLOCKED is named by the digits of their key, as the node names them (sec 2297). */
+		const QByteArray name = static_cast<picture_node *>(people)->blocked.contains(key) ? key.left(8).toHex() : QByteArray("anna");
+
+		put(fzn_messages_local_writer_row_build(body, sizeof body, (const uint8_t *)key.constData(), &body_len) == SITU_OK
+		    && fzn_messages_local_message_build_writer_row(out, sizeof out, FZN_CMD_MESSAGES, body, body_len, &out_len) == SITU_OK);
+		put(fzn_messages_local_line_row_build(body, sizeof body, (const uint8_t *)group.constData(), (const uint8_t *)id.constData(), 1, 0, 0,
+		                                      1, when, when, (const uint8_t *)"crew", 4, (const uint8_t *)name.constData(),
+		                                      (uint32_t)name.size(), (const uint8_t *)l.text, (uint32_t)strlen(l.text), 0, &body_len)
+		            == SITU_OK
+		    && fzn_messages_local_message_build_line_row(out, sizeof out, FZN_CMD_MESSAGES, body, body_len, &out_len) == SITU_OK);
+		when -= 10000u;
+	}
+	put(fzn_messages_local_place_build(at, sizeof at, 2, 0, none, 0, &at_len) == SITU_OK
+	    && fzn_messages_local_place_row_build(body, sizeof body, at, at_len, 0, &body_len) == SITU_OK
+	    && fzn_messages_local_message_build_place_row(out, sizeof out, FZN_CMD_MESSAGES, body, body_len, &out_len) == SITU_OK);
+	out_len = (uint32_t)fzn_status_write(out, sizeof out, FZN_STATUS_OK, nullptr);
+	put(true);
+	*reply_len = used;
+	return 0;
+}
+
 static bool ask_lines;
 
 /* THE SCRIPTED PEOPLE WHO WRITE HEBREW AND ARABIC, sec 2370, and nothing else. */
@@ -1039,7 +1096,7 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	 * here as `mum`, whom nobody here is. */
 	if (crew_two_bobs && !strcmp(line, "list contact 0"))
 		return (size_t)snprintf(reply, cap, "ok 2 0 bob," BOB " bob," ANNA1 "\n");
-	if (crew_on && !strcmp(line, "list contact 0"))
+	if (crew_on && crew_on != 43 && !strcmp(line, "list contact 0"))
 		return (size_t)snprintf(reply, cap, "ok 3 0 bob," BOB " anna," ANNA1 " Anna%%20Berg," ANNA2 "\n");
 	if (crew_on && !strcmp(line, "get identity"))
 		return (size_t)snprintf(reply, cap, "ok " SELF " " SELF "\n");
@@ -1047,6 +1104,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (crew_on == 41 && (!strcmp(line, "get group crew member 0") || !strcmp(line, "get group " CREW_ID " member 0")))
 		return (size_t)snprintf(reply, cap, "ok 5 0 *" SELF " bob anna Anna%%20Berg " ZED "\n");
 	/* WHOM IT HAS NO MORE. */
+	if (crew_on == 43 && !strcmp(line, "list contact 0"))
+		return (size_t)snprintf(reply, cap, "ok 2 0 anna," ANNA1 " anna," ANNA2 "\n");
 	if (crew_on == 42 && !strcmp(line, "get group " CREW_ID " member 0"))
 		return (size_t)snprintf(reply, cap, "ok 3 0 *" SELF " anna Anna%%20Berg\n");
 	if (crew_on && !strcmp(line, "get group crew member 0")) {
@@ -7122,6 +7181,45 @@ int main(int argc, char **argv)
 		people.old = true;
 		CHECK(n.refresh() && !n.line_actions(1).contains("Block bob") && n.line_actions(1).contains("Reply"),
 		      qPrintable("a node that cannot block offers " + n.line_actions(1).join('|')));
+		n.hide();
+		crew_on = 0;
+	}
+
+	/* TWO OF ONE NAME IN A GROUP, sec 2411, told apart by their keys: as written, edited, reacted,
+	 * voted and blocked. */
+	{
+		fzn_conversation_view n(node, nullptr);
+		picture_node people;
+		const QByteArray other = QByteArray::fromHex(ANNA2);
+
+		n.answer_binary(annas_node, &people);
+		n.answer_binary_here(annas_node, &people);
+		n.set_now(NOW + 400);
+		n.resize(320, 460);
+		n.show();
+		crew_on = 43;
+		CHECK(n.open("@crew") && n.lines().size() == 3 && n.lines().value(0).contains("anna (a1a1): from the one")
+		              && n.lines().value(1).contains("anna (a2a2): from the other"),
+		      qPrintable("two called anna are not told apart: " + n.lines().join('|')));
+		CHECK(!n.lines().join('|').contains("never said") && n.lines().value(0).endsWith("[ha 1, wow 1]"),
+		      qPrintable("one of two annas edited the other's line, or reacted for her: " + n.lines().value(0)));
+		CHECK(n.lines().value(2).count("anna (") == 1 && n.lines().value(2).contains("yes: 1") && n.lines().value(2).contains("no: 1") && n.open_poll(QByteArray::fromHex(ID3)),
+		      qPrintable("a poll two annas voted in is " + n.lines().value(2)));
+		QApplication::processEvents();
+		fzn_test_shot(&n, "conversation_view_two_annas_poll");
+		n.resize(320, 460);
+		CHECK(n.refresh() && n.line_actions(1).last() == "Block anna (a2a2)" && n.line_act(1, "Block anna (a2a2)")
+		              && n.status().startsWith("Block anna (a2a2)? They are no longer a contact, ") && n.offered() == "Block",
+		      qPrintable("one of two annas is blocked with " + n.status() + "|" + n.line_actions(1).join('|')));
+		CHECK(n.take_offer() && people.blocked.keys() == QList<QByteArray>({ other }),
+		      qPrintable("whoever wrote the line was not blocked: " + n.status()));
+		CHECK(n.lines().value(0).contains("from the one") && n.lines().value(1).endsWith("A line of somebody you blocked"),
+		      qPrintable("with one of two annas blocked: " + n.lines().join('|')));
+		QApplication::processEvents();
+		fzn_test_shot(&n, "conversation_view_two_annas");
+		n.resize(320, 460);
+		CHECK(n.line_actions(1).contains("Unblock a2a2000000000000") && n.line_act(1, "Unblock a2a2000000000000") && people.blocked.isEmpty(),
+		      qPrintable("she could not be let be: " + n.line_actions(1).join('|') + "|" + n.status()));
 		n.hide();
 		crew_on = 0;
 	}
