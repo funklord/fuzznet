@@ -19,6 +19,7 @@ each word it hears).
     g  D answers, says once that it is there, and is gone: the call is over within 45 s
        though A speaks on (sec 2304)
     h  D speaks of a call that B knows nothing of, and is told that it is over
+    i  D places a call to A, B has C rung into it, and D hangs up: A and C go on (sec 2391)
 
 Against a daemon that rings no sibling, a never hears the RING; against one that
 takes no sibling's word, b never holds the call up; against one that passes
@@ -306,6 +307,38 @@ def main(argv):
 			asking.finish()
 			running.remove(asking)
 			print("livecheck: h: D spoke of a call B knows nothing of, and was told it is over")
+
+			# i: D IN A CALL OF SEVERAL THAT B CARRIES HANGS UP: out of it, and it goes on.
+			got = ask(socks["b"], "add contact cy " + ask(socks["c"], "get card cy").split(" ", 1)[1].strip())
+			if not got.startswith("ok"):
+				raise failed("i: add contact answered %r" % got)
+			until("i: C never kept B's request", lambda: ask(socks["c"], "grant request %s bea" % keys["b"]) == "ok", 60.0)
+			until("i: B never learned C's device", lambda: keys["c"] in ask(socks["b"], "list device cy"), 60.0)
+			mine = secrets.token_bytes(8)
+			placing = device(run, [word(RING, mine, bytes([1]) + bytes.fromhex(keys["a"]) + bytes(33))], 20)
+			running.append(placing)
+			until("i: A never held D's call ringing in", lambda: calls(socks["a"]).get(mine.hex()) == "ringing-in")
+			expect(socks["a"], "a", "set call %s answer" % mine.hex(), "ok")
+			until("i: B does not hold D's call up", lambda: calls(socks["b"]).get(mine.hex()) == "up")
+			expect(socks["b"], "b", "set call %s ring %s" % (mine.hex(), keys["c"]), "ok")
+			until("i: C never rang", lambda: calls(socks["c"]).get(mine.hex()) == "ringing-in")
+			expect(socks["c"], "c", "set call %s answer" % mine.hex(), "ok")
+			until("i: C is not in the call", lambda: calls(socks["c"]).get(mine.hex()) == "up")
+			time.sleep(1.0)
+			placing.finish()
+			running.remove(placing)
+			hanging = device(run, [word(HANGUP, mine)], 2)
+			running.append(hanging)
+			until("i: D hung up, and B has it in the call still", lambda: calls(socks["b"]).get(mine.hex()) != "up")
+			hanging.finish()
+			running.remove(hanging)
+			time.sleep(3.0)
+			if [calls(socks[w]).get(mine.hex()) for w in ("a", "c")] != ["up", "up"]:
+				raise failed("i: D hung up, and the call was over for A and C too: %r" % [calls(socks[w]) for w in ("a", "c")])
+			# AND ONCE ONE OF THE TWO HANGS UP, the other, alone in it, is let go by B.
+			expect(socks["a"], "a", "set call %s hangup" % mine.hex(), "ok")
+			until("i: C is alone in a call that goes on", lambda: calls(socks["c"]).get(mine.hex()) != "up")
+			print("livecheck: i: D hung up a call of several that B carries, and A and C went on in it")
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e, file=sys.stderr)
 			return 1

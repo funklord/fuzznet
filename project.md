@@ -117118,24 +117118,39 @@ stopped for three seconds nothing comes of it. The others go to the one that too
 **Two halves.** Cut in two, each side with two or more goes on by itself. Each that carries a call knows the others from the
 list and says to them that it does. When they hear of each other, the one whose turn is the earlier (then the lower number)
 stands, where somebody is with it, and the other sends its people there and follows. One whom everybody left joins the other
-at once: that is how the device that came back is one in the call and not a second call.
+at once: that is how the device that came back is one in the call and not a second call. Each keeps every device it went with
+in the call, as the one that took it over may have left again before the two halves meet: it remembered only the last, did not
+follow the caller's, and the call stayed two for as long as anybody watched.
 
 **Nobody can draw the others to itself.** A word of this kind counts from a device in the call's list alone, in its session
 with this host. One that says it carries the call is followed only where the one that did has been silent here for 2.5 s, or
-said itself that it stops; else it is told who does. Of two that meet, only the one before, or one whose turn came earlier,
-can say *come here*. A device whose user blocked somebody in the call counts them as not heard, and so comes after the
-others: the call goes on through a third, with both in it as they were in the caller's. Should it be that device all the
-same, it does not take them along, let them in or ring them. Left with whoever is in the call: one of them whose turn it is
-can be believed when it says that it hears nothing, as it could have recorded and passed on what it heard anyway.
+said itself that it stops; else it is told who does. Of two that meet, only one that carried the call before, or one whose
+turn came earlier, can say *come here*; of two with one turn the lower number, where another than itself says too that it
+carries the call. A device whose user blocked somebody in the call counts them as not heard, and so comes after the others:
+the call goes on through a third, with both in it as they were in the caller's. Nothing of the call is said to them. Should
+it be that device all the same, it does not take them along, let them in or ring them. Left with whoever is in the call: one
+of them whose turn it is can be believed when it says that it hears nothing, as it could have recorded and passed on what it
+heard anyway.
 
 **Leaving.** The caller's Leave hands the call to the first of the list where that one hears all the others, each of their
 builds can follow and it is no worse for power, in one exchange and no silence; else their device carries it on as before
 (sec 2350), and tries again each 16 s. End for everyone is the caller's where their device carries the call; once another's
-does, there is none.
+does, there is none. **Hanging up is leaving** for whoever's device took the call over, who may not know that it did: it
+ended the call for everybody. So it is for a phone that hangs up a call its user's own machine carries, which has no other
+word. It is handed over on what the next one says it hears since this device carries the call: what it said before counted
+one too many, and the call went to a device whose user had blocked another in it. Handed over in a call of four, it could
+end for the last of them too: the others were with the next one already, and who left took the one still on its way there
+for somebody left alone.
 
 **Bring in...** is there for everybody in the call: one rung into it before, or anybody of the group whose call it is. The
 device that carries it rings them. Another contact is brought in by whoever's device carries it: it is their phone that
-rings a stranger to them.
+rings a stranger to them. **At the word of another somebody is rung three times at most**, a minute after the last ring ended,
+and not once they turned it down or left: one in the call could have them rung ten times in 40 s, in the caller's name.
+Whoever carries the call may ring them again as before. Somebody whose program was started again has not left, and may be.
+
+**A call is offered as this user's own where this device placed it.** Started again it knows nothing of its calls, and took
+the word of whoever carries one that this user rang it. A call's id now ends in three bytes that only this device can tell
+from the other five.
 
 **On the wire**, four kinds of word more, which a program from before passes over (`node/call.situ`): CARRIERS (15) the
 list, HERE (16) what one hears, CARRIED (17) who carries it and why, BRING (18). And `get call ID carrier` to this user's
@@ -117180,12 +117195,20 @@ than a minute away.
   Keys are not what they lack (sec 2391).
 - **A program stopped in good order** does not hand over: the others take it up after 4 s as from one killed.
 - **A caller who left and came back** to what another carries cannot end it for all.
+- **Who asks for somebody to be rung who turned it down** is not told that they were not: to the others it is said only that
+  they are not in the call. And a device that takes the call over does not know who turned it down.
+- **A device that came into the call after it was cut in two** never went with the caller's, and where it carries the call
+  when the two meet it does not follow. Read in the code.
+- **One in the call who always says that it hears the device that is gone** keeps the others from taking it over: it ends
+  after 30 s, as it did for everybody before.
 
-**Tests:** `live_test`, `sessions_test`, `rpc_test`, `call_bar_test`, and `live_call_carried`, a to k: killed and started
-again; still for 10 and 40 s; another address; left; cut in two and whole again; one that says it carries the call while ann
-does; a build from before; somebody rung in again by another; killed and started at once; a call of no group; one of them
-blocked by another. `live_group_call` has the hand-over off, as it tests a call carried on by who left it. Not tried:
-phones. Sabotage: `carry-*`, `sessions-crossed-*`, `sessions-left-*`, `sessions-clock*`, `rpc-call-carrier-rings-lost`, `call-bar-moved-unsaid`,
+**Tests:** `live_test`, `sessions_test`, `rpc_test`, `call_bar_test`, `live_sibling_call` i, and `live_call_carried`, a
+to k and o to q: killed and started again; still for 10 and 40 s; another address; left; cut in two and whole again; one
+that says it carries the call while ann does; a build from before; somebody rung in again by another, and not over and
+over; killed and started at once; a call of no group; one of them blocked by another, and told nothing; who took it over
+hangs up; cut in two, and who took it over gone when the two meet; a call that another says ann rang. `live_group_call`
+has the hand-over off, as it tests a call carried on by who left it. Not tried: phones. Sabotage: `carry-*`,
+`sessions-crossed-*`, `sessions-left-*`, `sessions-clock*`, `rpc-call-carrier-rings-lost`, `call-bar-moved-unsaid`,
 `call-bar-ends-anothers`, `call-bar-contact-offered`.
 
 ## 2391. Two in a call who never met go on when the device between them goes off, 2027-01-02 {#call-strangers}

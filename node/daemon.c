@@ -53236,6 +53236,8 @@ static struct live_kept {
 		uint8_t apart;
 		uint64_t due_ms;
 		uint64_t tells_ms; /* when it last let its address be told, sec 2391 */
+		uint64_t brought_ms; /* when it last rang at the word of another in the call */
+		uint8_t brought_n; /* and how often */
 #ifdef FZN_TEST_FAULTS
 		uint64_t first_heard_ms; /* its first RINGING, for FZN_TUNE_OTHERS_LATE_MS */
 #endif
@@ -53307,13 +53309,19 @@ static struct live_kept {
 	uint8_t former[FZN_PUBKEY_LEN], has_former, moved, has_before, before[FZN_PUBKEY_LEN];
 	uint32_t former_turn;
 	uint64_t moved_ms;
+	/* EVERY ONE THIS HOST WENT WITH before, sec 2391, each once: where a call cut in two is whole
+	 * again, any of them that carries it still stands over whoever took it since. */
+	uint8_t (*led)[FZN_PUBKEY_LEN];
+	size_t n_led, led_cap;
 	/* ANOTHER THAT CARRIES IT TOO. */
 	struct {
 		uint8_t host[FZN_PUBKEY_LEN];
 		uint32_t turn;
 		uint16_t index;
+		uint8_t others; /* said by another than itself */
 		uint64_t since_ms, last_ms;
 	} met;
+	uint64_t refused_said_ms; /* when a word not followed was last logged */
 #ifdef FZN_TEST_FAULTS
 	uint64_t hijack_ms; /* for FZN_TUNE_CALL_HIJACK_MS */
 #endif
@@ -53404,6 +53412,7 @@ static void kept_drop(const uint8_t call[FZN_LIVE_CALL_LEN])
 	free(k->people);
 	free(k->hosts);
 	free(k->hosts_next);
+	free(k->led);
 	memset(k, 0, sizeof(*k));
 }
 
@@ -63944,6 +63953,48 @@ static void live_unsay(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t call[FZ
 			live_endings[i].left = 0;
 }
 
+/* A CALL'S ID THAT THIS HOST KNOWS FOR ITS OWN, sec 2391, started again since and with nothing kept:
+ * five bytes drawn, and three that only who holds this host's key can tell from them. Whoever
+ * names a call to this user names it as theirs by saying that they rang it. */
+#define FZND_CALL_DRAWN 5u
+
+static int call_id_tail(const uint8_t call[FZN_LIVE_CALL_LEN], uint8_t tail[FZN_LIVE_CALL_LEN - FZND_CALL_DRAWN])
+{
+	static const char WHAT[] = "fuzznet: the key of this host's call ids, v1";
+	static uint8_t key[32];
+	static int made;
+	uint8_t in[sizeof(key) + FZND_CALL_DRAWN], out[32], sig[FZN_SIG_LEN];
+
+	if (!made) {
+		if (!contact_id || !contact_id->sign || !contact_id->sign->sign || !contact_hash_ops
+		    || !contact_id->sign->sign(contact_id->sign->ctx, sig, (const uint8_t *)WHAT, sizeof(WHAT) - 1u))
+			return 0;
+		made = contact_hash_ops->hash(contact_hash_ops->ctx, key, sizeof(key), sig, sizeof(sig));
+		fzn_wipe(sig, sizeof(sig));
+		if (!made)
+			return 0;
+	}
+	memcpy(in, key, sizeof(key));
+	memcpy(in + sizeof(key), call, FZND_CALL_DRAWN);
+	if (!contact_hash_ops->hash(contact_hash_ops->ctx, out, sizeof(out), in, sizeof(in)))
+		return 0;
+	memcpy(tail, out, FZN_LIVE_CALL_LEN - FZND_CALL_DRAWN);
+	return 1;
+}
+
+static int call_id_draw(uint8_t call[FZN_LIVE_CALL_LEN])
+{
+	return contact_rng_ops && contact_rng_ops->fill(contact_rng_ops->ctx, call, FZND_CALL_DRAWN)
+	       && call_id_tail(call, call + FZND_CALL_DRAWN);
+}
+
+static int call_id_own(const uint8_t call[FZN_LIVE_CALL_LEN])
+{
+	uint8_t tail[FZN_LIVE_CALL_LEN - FZND_CALL_DRAWN];
+
+	return call_id_tail(call, tail) && memcmp(tail, call + FZND_CALL_DRAWN, sizeof(tail)) == 0;
+}
+
 /* A GOING HEARD, from the host that carries the call. Of one this user is in, who is in it. Of
  * another it is kept where this user was rung to it, or where it is a group's with both of
  * them in it: a host names no call to strangers, nor one under a group it is not in. */
@@ -63997,7 +64048,7 @@ static void live_going(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t owner[F
 		fzn_live_person_t rang;
 		int placed = 0;
 
-		for (i = 0; !placed && estate_owner() && i < w->people_n; i++)
+		for (i = 0; !placed && estate_owner() && i < w->people_n && call_id_own(w->call); i++)
 			placed = fzn_live_person_read(w, i, &rang) && !rang.index && memcmp(rang.whom, estate_owner(), FZN_PUBKEY_LEN) == 0;
 		if (!placed && (!w->group || !call_group_holds(w->group, owner)))
 			return;
@@ -64023,7 +64074,8 @@ static void live_going(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t owner[F
 	changed = people_take(&s->people, &s->n_people, w);
 	/* WHO RANG IT, whoever carries it now: number 0. */
 	for (i = 0; i < s->n_people && !s->has_user; i++)
-		if (s->people[i].state && !s->people[i].index) {
+		if (s->people[i].state && !s->people[i].index
+		    && (!estate_owner() || memcmp(s->people[i].whom, estate_owner(), FZN_PUBKEY_LEN) != 0 || call_id_own(w->call))) {
 			memcpy(s->user, s->people[i].whom, FZN_PUBKEY_LEN);
 			s->has_user = 1;
 		}
@@ -64287,6 +64339,23 @@ static struct live_host *live_host_at(const struct live_kept *k, const uint8_t h
 	return NULL;
 }
 
+/* THE SAME, looked for from `*at` on and round: a list walked in the order of the one before is
+ * found in one step a row, where thousands are in a call. `*at` is where it was, and one on. */
+static struct live_host *live_host_near(const struct live_kept *k, const uint8_t host[FZN_PUBKEY_LEN], size_t *at)
+{
+	size_t i;
+
+	for (i = 0; i < k->n_hosts; i++) {
+		const size_t row = (*at + i) % k->n_hosts;
+
+		if (memcmp(k->hosts[row].is.host, host, FZN_PUBKEY_LEN) == 0) {
+			*at = row + 1u;
+			return &k->hosts[row];
+		}
+	}
+	return NULL;
+}
+
 /* THOSE OF THIS USER'S OWN HOST, and of who carries the call. */
 static struct live_host *live_host_own(const struct live_kept *k)
 {
@@ -64341,7 +64410,7 @@ static void live_point(struct live_kept *k, const fzn_live_call_t *c, struct liv
 {
 	const uint64_t now = mono_ms();
 
-	if (h->pointed_ms && now - h->pointed_ms < 1000u)
+	if ((h->pointed_ms && now - h->pointed_ms < 1000u) || blocked_is(h->is.whom))
 		return;
 	h->pointed_ms = now ? now : 1u;
 	say(FZN_ENTRY_DEBUG, "node/call", "%02x%02x%02x%02x is told that number %u carries call %02x%02x%02x%02x, turn %lu", h->is.host[0],
@@ -64407,6 +64476,11 @@ static void live_here_say(struct live_kept *k, const uint8_t to[FZN_PUBKEY_LEN],
 	w.quiet_ms = k->n_participants ? 0u : quiet > UINT32_MAX ? UINT32_MAX : (uint32_t)quiet;
 	if ((n = fzn_live_write(&w, word, sizeof(word))) != 0u)
 		(void)fzn_daemon_say(to, word, n);
+#ifdef FZN_TEST_FAULTS
+	/* WHOM IT IS SAID TO, which no log has room for, in the faults build alone. */
+	if (FZN_TUNE("CALL_LOG_HERE", 0u, 1u))
+		say(FZN_ENTRY_DEBUG, "node/call", "said to be here to %02x%02x%02x%02x", to[0], to[1], to[2], to[3]);
+#endif
 }
 
 /* WHAT THE CALL IS TO THIS USER, kept before another device carries it: whose it is listed and
@@ -64451,6 +64525,44 @@ static const struct live_host *live_carrier(const struct live_kept *k)
 	return NULL;
 }
 
+/* WHO CARRIED IT TILL NOW, kept as the one before and as one this host went with. */
+static void live_led_by(struct live_kept *k, const struct live_host *was)
+{
+	size_t i;
+
+	memcpy(k->former, was->is.host, FZN_PUBKEY_LEN);
+	k->has_former = 1;
+	k->former_turn = k->turn;
+	for (i = 0; i < k->n_led; i++)
+		if (memcmp(k->led[i], was->is.host, FZN_PUBKEY_LEN) == 0)
+			return;
+	if (!heap_room((void **)&k->led, &k->led_cap, k->n_led + 1u, sizeof(*k->led))) {
+		say(FZN_ENTRY_WARNING, "node/call", "no memory for who carried call %02x%02x%02x%02x: cut in two, it may stay two", k->call[0],
+		    k->call[1], k->call[2], k->call[3]);
+		return;
+	}
+	memcpy(k->led[k->n_led++], was->is.host, FZN_PUBKEY_LEN);
+}
+
+/* WHETHER `h`, which says that it carries the call too and as the `turn`th, stands over this host
+ * that does: one this host went with before; one whose turn to take it over came before this
+ * host's; and of two whose turns are the same the lower number, where another than it says so
+ * too. Nobody else draws the others to itself by saying so. */
+static int live_stands_over(const struct live_kept *k, const struct live_host *h, uint32_t turn)
+{
+	size_t i;
+
+	if (!k->has_former || turn > k->turn)
+		return 0;
+	if (turn == k->turn)
+		return turn > k->former_turn && h->is.index < k->mine && k->met.since_ms && k->met.others
+		       && memcmp(k->met.host, h->is.host, FZN_PUBKEY_LEN) == 0;
+	for (i = 0; i < k->n_led; i++)
+		if (memcmp(k->led[i], h->is.host, FZN_PUBKEY_LEN) == 0)
+			return 1;
+	return turn > k->former_turn;
+}
+
 /* THIS HOST CARRIES CALL `c` FROM NOW ON, as the `turn`th. All in it keep their numbers, and are
  * waited for a while: they follow by the answer that joins a call. Who is out of it is still. */
 static int live_take(struct live_kept *k, fzn_live_call_t *c, uint32_t turn, int handed)
@@ -64467,9 +64579,7 @@ static int live_take(struct live_kept *k, fzn_live_call_t *c, uint32_t turn, int
 	live_as_was(k, c);
 	if (was) {
 		memcpy(before, was->is.whom, FZN_PUBKEY_LEN);
-		memcpy(k->former, was->is.host, FZN_PUBKEY_LEN);
-		k->has_former = 1;
-		k->former_turn = k->turn;
+		live_led_by(k, was);
 	}
 	for (i = 0; i < k->n_hosts; i++) {
 		struct live_host *const h = &k->hosts[i];
@@ -64477,7 +64587,7 @@ static int live_take(struct live_kept *k, fzn_live_call_t *c, uint32_t turn, int
 
 		if (h == me)
 			continue;
-		h->able = h->is.may != FZN_LIVE_MAY_OLDER;
+		h->able |= h->is.may != FZN_LIVE_MAY_OLDER;
 		memcpy(p->whom, h->is.whom, FZN_PUBKEY_LEN);
 		memcpy(p->host, h->is.host, FZN_PUBKEY_LEN);
 		p->index = h->is.index;
@@ -64540,9 +64650,7 @@ static void live_follow(struct live_kept *k, fzn_live_call_t *c, const struct li
 	memcpy(host, to->is.host, FZN_PUBKEY_LEN);
 	if (was) {
 		memcpy(before, was->is.whom, FZN_PUBKEY_LEN);
-		memcpy(k->former, was->is.host, FZN_PUBKEY_LEN);
-		k->has_former = 1;
-		k->former_turn = k->turn;
+		live_led_by(k, was);
 	}
 	say(FZN_ENTRY_NOTE, "node/call", "call %02x%02x%02x%02x is carried on by %02x%02x%02x%02x, turn %lu: followed there", k->call[0],
 	    k->call[1], k->call[2], k->call[3], host[0], host[1], host[2], host[3], (unsigned long)turn);
@@ -64630,7 +64738,7 @@ static void live_hosts_take(struct live_kept *k, const fzn_live_call_t *c, const
 {
 	const int first = !k->n_hosts;
 	struct live_host *more;
-	size_t i;
+	size_t i, near = w->hosts_first;
 
 	if (w->hosts_total > FZND_PEOPLE_MAX)
 		return;
@@ -64650,9 +64758,11 @@ static void live_hosts_take(struct live_kept *k, const fzn_live_call_t *c, const
 
 		if (!fzn_live_carrier_read(w, i, &is))
 			return;
-		if ((was = live_host_at(k, is.host)) != NULL)
+		if ((was = live_host_near(k, is.host, &near)) != NULL)
 			*h = *was;
 		h->is = is;
+		/* ONCE ABLE, ABLE: one the carrier lost is said as one that cannot, and is waited for. */
+		h->able |= is.may != FZN_LIVE_MAY_OLDER;
 		k->next_n++;
 	}
 	if (k->next_n < k->next_total)
@@ -64684,7 +64794,7 @@ static void live_hosts_make(struct live_kept *k)
 {
 	struct live_host *room;
 	const uint64_t now = mono_ms();
-	size_t m, n = 1, in = 0;
+	size_t m, n = 1, in = 0, near = 0;
 
 	if (!contact_id || !estate_owner() || !(room = calloc(k->n_participants + 1u, sizeof(*room))))
 		return;
@@ -64696,7 +64806,7 @@ static void live_hosts_make(struct live_kept *k)
 	memcpy(room[0].is.whom, estate_owner(), FZN_PUBKEY_LEN);
 	for (m = 0; m < k->n_participants; m++) {
 		const struct live_participant *const p = &k->participants[m];
-		const struct live_host *const was = live_host_at(k, p->host);
+		const struct live_host *const was = live_host_near(k, p->host, &near);
 		struct live_host *const h = &room[n];
 
 		/* ONE OUT OF IT BY SILENCE may carry it on elsewhere: listed still, for those in it to
@@ -64765,19 +64875,39 @@ static void live_carriers_say(struct live_kept *k, int to_out)
 			(void)fzn_daemon_say(k->hosts[i].is.host, word, len);
 }
 
-/* ANOTHER CARRIES THIS CALL TOO, as `h` its number and turn. */
-static void live_met(struct live_kept *k, const struct live_host *h, uint32_t turn)
+/* WHETHER TO LOG what may come with every datagram: once in ten seconds of a call. */
+static int live_log_now(struct live_kept *k)
 {
 	const uint64_t now = mono_ms();
 
-	if (!k->met.since_ms || memcmp(k->met.host, h->is.host, FZN_PUBKEY_LEN) != 0) {
-		memset(&k->met, 0, sizeof(k->met));
-		k->met.since_ms = now ? now : 1u;
+	if (k->refused_said_ms && now - k->refused_said_ms < 10000u)
+		return 0;
+	k->refused_said_ms = now ? now : 1u;
+	return 1;
+}
+
+/* ANOTHER CARRIES THIS CALL TOO, as `h` its number and turn, and said by `by`. Of several the
+ * first of them is the one to settle with, and the time runs on from the first word of any: two
+ * that spoke in turn had it begin anew each time. */
+static void live_met(struct live_kept *k, const struct live_host *h, uint32_t turn, const struct live_host *by)
+{
+	const uint64_t now = mono_ms();
+	const int same = k->met.since_ms && memcmp(k->met.host, h->is.host, FZN_PUBKEY_LEN) == 0;
+
+	if (k->met.since_ms && !same && now - k->met.last_ms < FZND_CARRY_MET_MS
+	    && !fzn_live_senior(turn, h->is.index, k->met.turn, k->met.index))
+		return;
+	if (!same) {
+		if (!k->met.since_ms)
+			k->met.since_ms = now ? now : 1u;
+		k->met.others = 0;
 		memcpy(k->met.host, h->is.host, FZN_PUBKEY_LEN);
-		say(FZN_ENTRY_NOTE, "node/call", "call %02x%02x%02x%02x is carried by %02x%02x%02x%02x as well, turn %lu, here %lu", k->call[0],
-		    k->call[1], k->call[2], k->call[3], h->is.host[0], h->is.host[1], h->is.host[2], h->is.host[3], (unsigned long)turn,
-		    (unsigned long)k->turn);
+		if (live_log_now(k))
+			say(FZN_ENTRY_NOTE, "node/call", "call %02x%02x%02x%02x is carried by %02x%02x%02x%02x as well, turn %lu, here %lu", k->call[0],
+			    k->call[1], k->call[2], k->call[3], h->is.host[0], h->is.host[1], h->is.host[2], h->is.host[3], (unsigned long)turn,
+			    (unsigned long)k->turn);
 	}
+	k->met.others |= by != h;
 	k->met.turn = turn;
 	k->met.index = h->is.index;
 	k->met.last_ms = now;
@@ -64798,6 +64928,12 @@ static void live_apart(struct live_kept *k, struct live_participant *p, const ch
 	p->apart = 1;
 }
 
+/* WHETHER `h` IS WHO THIS HOST IS HANDING THE CALL TO: that one carries it now, whoever says so. */
+static int live_heir_is(const struct live_kept *k, const struct live_host *h)
+{
+	return k->handing && memcmp(k->heir, h->is.host, FZN_PUBKEY_LEN) == 0;
+}
+
 /* A CARRIED HEARD from `h` of the call's list. */
 static void live_carried(struct live_kept *k, fzn_live_call_t *c, struct live_host *h, const fzn_live_word_t *w)
 {
@@ -64808,23 +64944,26 @@ static void live_carried(struct live_kept *k, fzn_live_call_t *c, struct live_ho
 	if (k->n_participants) {
 		struct live_participant *const p = participant_at(k, h->is.host);
 
-		if (w->how == FZN_LIVE_TAKEN && k->handing && memcmp(k->heir, h->is.host, FZN_PUBKEY_LEN) == 0) {
-			(void)live_yield(k, c, h, w->turn, 1);
+		/* STARTED AGAIN, and knows of no call: the hang-up it says next is not its user's. */
+		if (w->how == FZN_LIVE_GONE) {
+			if (p && p->joined)
+				p->why = FZN_LIVE_LOST;
+			return;
+		}
+		if ((w->how == FZN_LIVE_TAKEN && live_heir_is(k, h)) || (w->how == FZN_LIVE_ELSEWHERE && named && !mine && live_heir_is(k, named))) {
+			(void)live_yield(k, c, w->how == FZN_LIVE_TAKEN ? h : named, w->turn, 1);
 		} else if (w->how == FZN_LIVE_TAKEN) {
 			/* THIS HOST WAS SILENT THERE, and carries it still: told so, it comes back where
 			 * nobody went with it. */
 			if (p)
 				live_apart(k, p, "it says it carries the call, this host having been silent there");
-			live_met(k, h, w->turn);
+			live_met(k, h, w->turn, h);
 			live_point(k, c, h);
 		} else if (w->how == FZN_LIVE_ELSEWHERE && named && !mine) {
 			if (p)
 				live_apart(k, p, "it is with another that carries the call");
-			live_met(k, named, w->turn);
-		} else if (w->how == FZN_LIVE_STANDS && w->turn < k->turn && k->has_former && w->turn >= k->former_turn
-		           && (w->turn > k->former_turn || memcmp(k->former, h->is.host, FZN_PUBKEY_LEN) == 0)) {
-			/* ONLY FROM THE ONE BEFORE, or one whose turn to take it over came before this
-			 * host's: nobody else draws the others to itself by saying so. */
+			live_met(k, named, w->turn, h);
+		} else if (w->how == FZN_LIVE_STANDS && live_stands_over(k, h, w->turn)) {
 			say(FZN_ENTRY_NOTE, "node/call", "%02x%02x%02x%02x carries the call before this host did, with others in it: they go there",
 			    h->is.host[0], h->is.host[1], h->is.host[2], h->is.host[3]);
 			(void)live_yield(k, c, h, w->turn, 0);
@@ -64854,9 +64993,10 @@ static void live_carried(struct live_kept *k, fzn_live_call_t *c, struct live_ho
 		if (w->turn > k->turn && live_carrier_quiet(k) >= FZN_LIVE_THERE_MS)
 			live_follow(k, c, named, w->turn);
 		else if (w->how == FZN_LIVE_TAKEN) {
-			say(FZN_ENTRY_INFO, "node/call", "%02x%02x%02x%02x says it carries call %02x%02x%02x%02x, heard here from who does %llu ms "
-			    "ago: not followed", h->is.host[0], h->is.host[1], h->is.host[2], h->is.host[3], k->call[0], k->call[1], k->call[2],
-			    k->call[3], (unsigned long long)live_carrier_quiet(k));
+			if (live_log_now(k))
+				say(FZN_ENTRY_INFO, "node/call", "%02x%02x%02x%02x says it carries call %02x%02x%02x%02x, heard here from who does %llu ms "
+				    "ago: not followed", h->is.host[0], h->is.host[1], h->is.host[2], h->is.host[3], k->call[0], k->call[1],
+				    k->call[2], k->call[3], (unsigned long long)live_carrier_quiet(k));
 			live_point(k, c, h);
 		}
 	}
@@ -65104,6 +65244,45 @@ static int live_bring_may(const struct live_kept *k, const uint8_t whom[FZN_PUBK
 	return k->has_group && call_group_holds(k->group, whom);
 }
 
+/* HOW OFTEN ONE IS RUNG AT THE WORD OF OTHERS IN THE CALL, and how long after the last of it. */
+#define FZND_BRING_MAX 3u
+#define FZND_BRING_AGAIN_MS 60000u
+
+/* WHY `whom` IS NOT RUNG AGAIN at the word of another in the call, or NULL: they said that they
+ * are not coming, or were rung so just now or often. In the name of who carries it somebody could
+ * be rung without end, which only that one may do. */
+static const char *live_bring_not(const struct live_kept *k, const uint8_t whom[FZN_PUBKEY_LEN], uint64_t now)
+{
+	size_t i;
+
+	for (i = 0; i < k->n_participants; i++) {
+		const struct live_participant *const p = &k->participants[i];
+
+		if (memcmp(p->whom, whom, FZN_PUBKEY_LEN) != 0)
+			continue;
+		if (p->ringing)
+			return "they are rung already";
+		if (!p->joined && (p->why == FZN_LIVE_TURNED_DOWN || p->why == FZN_LIVE_LEFT))
+			return "they turned it down or left, and only who carries it may ring them again";
+		if (p->brought_n >= FZND_BRING_MAX)
+			return "they were rung so as often as anybody is";
+		if (p->brought_n && now - p->brought_ms < FZN_TUNE("BRING_AGAIN_MS", FZND_BRING_AGAIN_MS, 600000u))
+			return "they were rung so less than a minute ago";
+	}
+	return NULL;
+}
+
+static void live_brought(struct live_kept *k, const uint8_t whom[FZN_PUBKEY_LEN], uint64_t now)
+{
+	size_t i;
+
+	for (i = 0; i < k->n_participants; i++)
+		if (memcmp(k->participants[i].whom, whom, FZN_PUBKEY_LEN) == 0) {
+			k->participants[i].brought_ms = now;
+			k->participants[i].brought_n++;
+		}
+}
+
 /* A WORD OF A CALL OF SEVERAL, before it is read as any other: 1 where that was all of it. */
 static int live_carry_heard(struct live_kept *k, fzn_live_call_t *c, const uint8_t host[FZN_PUBKEY_LEN], const fzn_live_word_t *w)
 {
@@ -65123,10 +65302,12 @@ static int live_carry_heard(struct live_kept *k, fzn_live_call_t *c, const uint8
 	case FZN_LIVE_CARRIERS:
 		if (carrier && c->state == FZN_LIVE_UP)
 			live_hosts_take(k, c, w);
-		else if (k->n_participants && h) {
+		else if (k->n_participants && h && live_heir_is(k, h)) {
+			(void)live_yield(k, c, h, w->turn, 1);
+		} else if (k->n_participants && h) {
 			if (p)
 				live_apart(k, p, "it carries the call itself");
-			live_met(k, h, w->turn);
+			live_met(k, h, w->turn, h);
 		} else if (h && !carrier)
 			live_point(k, c, h);
 		return 1;
@@ -65142,7 +65323,7 @@ static int live_carry_heard(struct live_kept *k, fzn_live_call_t *c, const uint8
 			h->reaches = w->reaches;
 			h->reaches_ms = now ? now : 1u;
 		}
-		if (w->asks)
+		if (w->asks && (carrier || !blocked_is(h->is.whom)))
 			live_here_say(k, host, 0);
 		if (w->turn < k->turn && !carrier)
 			live_point(k, c, h);
@@ -65153,11 +65334,15 @@ static int live_carry_heard(struct live_kept *k, fzn_live_call_t *c, const uint8
 		return 1;
 	case FZN_LIVE_BRING:
 		if (p && p->joined && live_bring_may(k, w->whom) && !blocked_is(w->whom)) {
-			const char *const refused = call_ring_one(c, w->whom);
+			const char *refused = live_bring_not(k, w->whom, now);
 
-			say(FZN_ENTRY_INFO, "node/call", "%02x%02x%02x%02x, in the call, has %02x%02x%02x%02x rung into it again%s%s", host[0], host[1],
-			    host[2], host[3], w->whom[0], w->whom[1], w->whom[2], w->whom[3], refused ? ": " : "", refused ? refused : "");
-		} else {
+			if (!refused && !(refused = call_ring_one(c, w->whom)))
+				live_brought(k, w->whom, now);
+			if (!refused || live_log_now(k))
+				say(FZN_ENTRY_INFO, "node/call", "%02x%02x%02x%02x, in the call, has %02x%02x%02x%02x rung into it again%s%s", host[0],
+				    host[1], host[2], host[3], w->whom[0], w->whom[1], w->whom[2], w->whom[3], refused ? ": not done, " : "",
+				    refused ? refused : "");
+		} else if (live_log_now(k)) {
 			say(FZN_ENTRY_INFO, "node/call", "%02x%02x%02x%02x asks to have somebody rung into a call who was not rung into it and is not "
 			    "of its group, or whom this user blocked: not done", host[0], host[1], host[2], host[3]);
 		}
@@ -65243,6 +65428,12 @@ static void live_member_tend(struct live_kept *k, fzn_live_call_t *c)
 		}
 		if (!passed && h->is.may == FZN_LIVE_MAY_TAKE)
 			place++;
+		/* NOTHING IS SAID TO SOMEBODY THIS USER BLOCKED, who is in the call by another: not
+		 * that this device is here, nor where. They count as one not reached. */
+		if (blocked_is(h->is.whom)) {
+			others++;
+			continue;
+		}
 		/* AND EACH SECOND WHERE ITS KEYS WERE JUST MADE, sec 2391: it is heard by a relay once
 		 * that one was asked. */
 		if (quiet >= FZND_CARRY_LATELY_MS || ((link = call_link_of(k->call, h->is.host)) != NULL && link->is.up && !link->heard_ms)
@@ -65305,6 +65496,10 @@ static void live_hand(struct live_kept *k)
 		if (!k->hosts[i].apart && !k->hosts[i].able)
 			return;
 	h = &k->hosts[1];
+	/* WHOM IT REACHES, said since this host carries the call: said before that, it counted this
+	 * one, and was one too many where that device's user blocked somebody in the call. */
+	if (h->turn != k->turn)
+		return;
 	if (in < 2u || h->apart || h->is.may != FZN_LIVE_MAY_TAKE || !h->reaches_ms || h->reaches + 1u < in
 	    || WORSE[h->power < 3u ? h->power : 0u] > WORSE[live_power()])
 		return;
@@ -65323,7 +65518,7 @@ static int live_carrier_tend(struct live_kept *k, fzn_live_call_t *c, uint64_t n
 {
 	const uint64_t now = mono_ms();
 	const int say_now = !k->took_ms || now - k->took_ms >= 1000u;
-	size_t m, with = 0, heard = 0;
+	size_t m, with = 0, heard = 0, near = 0;
 
 	if (say_now)
 		k->took_ms = now ? now : 1u;
@@ -65334,6 +65529,8 @@ static int live_carrier_tend(struct live_kept *k, fzn_live_call_t *c, uint64_t n
 		if (p->due_ms && now_ms >= p->due_ms) {
 			live_apart(k, p, "it did not follow to this host, which carries the call on");
 		}
+		if (p->ringing && p->brought_n)
+			p->brought_ms = now;
 		if (p->due_ms && say_now)
 			live_carried_say(k, p->host, FZN_LIVE_TAKEN, k->turn, k->mine, contact_id->pubkey);
 		if (k->handing && p->joined && say_now)
@@ -65341,8 +65538,8 @@ static int live_carrier_tend(struct live_kept *k, fzn_live_call_t *c, uint64_t n
 		if (!p->joined && !p->due_ms)
 			continue;
 		with++;
-		h = live_host_at(k, p->host);
-		heard += k->met.since_ms && h && h->any_ms > k->met.since_ms;
+		h = k->met.since_ms ? live_host_near(k, p->host, &near) : NULL;
+		heard += h && h->any_ms > k->met.since_ms;
 	}
 	/* LATER, where nobody could take it when this user left. */
 	if (k->left && !k->handing && now - k->handing_ms >= 2u * FZND_CARRY_DUE_MS) {
@@ -65549,6 +65746,9 @@ static void live_from_sibling(const uint8_t sibling[FZN_PUBKEY_LEN], const fzn_l
 		/* ONLY THE SIBLING THE CALL IS ON speaks in it. */
 		if (!c || !k || !k->has_sibling || memcmp(k->sibling, sibling, FZN_PUBKEY_LEN) != 0
 		    || len > sizeof(word))
+			return;
+		/* OUT OF A CALL OF SEVERAL, which a phone has no other word for: it goes on, sec 2391. */
+		if (w->kind == FZN_LIVE_HANGUP && k->n_participants && call_leave(c))
 			return;
 		memcpy(word, bytes, len);
 		if (w->kind == FZN_LIVE_FRAME) {
@@ -65818,7 +66018,7 @@ static void live_heard(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *bytes,
 				}
 			}
 			if (m->joined)
-				m->why = FZN_LIVE_LEFT;
+				m->why = m->why == FZN_LIVE_LOST ? FZN_LIVE_LOST : FZN_LIVE_LEFT;
 			else if (m->ringing)
 				m->why = w.kind == FZN_LIVE_DECLINE ? FZN_LIVE_TURNED_DOWN : FZN_LIVE_LEFT;
 			m->ringing = m->joined = 0;
@@ -66213,7 +66413,16 @@ static void live_going_say(struct live_kept *k, const fzn_live_call_t *c, uint64
 	for (at = 0; at < w.people_total; at += w.people_n) {
 		w.people_first = (uint16_t)at;
 		for (i = 0; i < FZN_LIVE_PEOPLE_MAX && at + i < w.people_total; i++) {
-			(void)fzn_live_person_write(&now[at + i], rows + i * FZN_LIVE_PERSON_LEN);
+			fzn_live_person_t one = now[at + i];
+
+#ifdef FZN_TEST_FAULTS
+			/* ONE THAT NAMES SOMEBODY ELSE as who rang it, in the faults build alone. */
+			if (!one.index && k->n_participants && FZN_TUNE("CALL_NAMES_OTHER", 0u, 1u)) {
+				memcpy(one.whom, k->participants[0].whom, FZN_PUBKEY_LEN);
+				one.state = FZN_LIVE_LEFT;
+			}
+#endif
+			(void)fzn_live_person_write(&one, rows + i * FZN_LIVE_PERSON_LEN);
 		}
 		w.people_n = i;
 		if (!(len = fzn_live_write(&w, word, sizeof(word))))
@@ -66270,10 +66479,11 @@ static int live_left_go(struct live_kept *k, fzn_live_call_t *c)
 	const size_t n = live_bare(FZN_LIVE_HANGUP, k->call, word);
 	size_t m, in = 0;
 
-	if (!k->left)
+	/* WHERE THE OTHERS ARE WITH ONE THAT CARRIES IT NOW, or is handed it, it is that one's. */
+	if (!k->left || k->handing || k->met.since_ms)
 		return 0;
 	for (m = 0; m < k->n_participants; m++) {
-		if (k->participants[m].ringing && !k->participants[m].joined)
+		if ((k->participants[m].ringing || k->participants[m].due_ms) && !k->participants[m].joined)
 			return 0;
 		in += k->participants[m].joined;
 	}
@@ -66287,6 +66497,13 @@ static int live_left_go(struct live_kept *k, fzn_live_call_t *c)
 	return 1;
 }
 
+/* WHETHER THIS HOST CARRIES CALL `c` ON FOR WHO RANG IT, sec 2391: not this user's to end for the
+ * others, who may not even know that it is their device the call goes by. */
+static int call_anothers(const struct live_kept *k, const fzn_live_call_t *c)
+{
+	return k && k->n_participants && k->whose_known && !c->rang_out;
+}
+
 /* THIS USER OUT OF CALL `c`, which goes on through this host for the others: 1, or 0 where it
  * is not one -- another's, or with fewer than two others in it or rung -- and is hung up. */
 static int call_leave(fzn_live_call_t *c)
@@ -66295,9 +66512,10 @@ static int call_leave(fzn_live_call_t *c)
 	const uint64_t now = wall_clock();
 	size_t m, in = 0, others = 0;
 
+	/* THOSE WAITED FOR ARE IN IT, who come along to a host that just took it over. */
 	for (m = 0; k && m < k->n_participants; m++) {
-		in += k->participants[m].joined;
-		others += k->participants[m].joined || k->participants[m].ringing;
+		in += k->participants[m].joined || k->participants[m].due_ms;
+		others += k->participants[m].joined || k->participants[m].ringing || k->participants[m].due_ms;
 	}
 	if (!in || others < 2u || c->state != FZN_LIVE_UP)
 		return 0;
@@ -67941,8 +68159,7 @@ static size_t calls_local(fzn_origin_t origin, const fzn_request_t *request, cha
 		if (!kinds)
 			return (size_t)snprintf(reply, cap,
 			                        "malformed add call CONTACT[,CONTACT...] audio|video|both\n");
-		if (!contact_rng_ops || !contact_rng_ops->fill(contact_rng_ops->ctx, call, sizeof(call))
-		    || !(c = fzn_live_open(&node_calls, call)) || !(k = kept_of(call, 1))) {
+		if (!call_id_draw(call) || !(c = fzn_live_open(&node_calls, call)) || !(k = kept_of(call, 1))) {
 			if ((c = fzn_live_find(&node_calls, call)) != NULL)
 				fzn_live_end(&node_calls, c);
 			return (size_t)snprintf(reply, cap, "error no room for a call\n");
@@ -68070,15 +68287,21 @@ static size_t calls_local(fzn_origin_t origin, const fzn_request_t *request, cha
 		return refused ? (size_t)snprintf(reply, cap, "error %s\n", refused) : (size_t)snprintf(reply, cap, "ok\n");
 	}
 	c = call_here(call);
-	/* ONE THIS USER LEFT, which goes on through this host: theirs to end for everybody still, and
-	 * leaving it again says what is so, where the answer to the first did not come. */
+	/* LEFT AGAIN, a call they are out of and which goes on, here or by another it was handed to:
+	 * that says what is so, where the answer to the first did not come. */
+	if (!c && request->parsed == FZN_VERB_SET && subject_len == 4u && left == 5u && memcmp(at, "leave", 5u) == 0
+	    && (standing_has(call) || (call_ended_of(call) && strcmp(call_ended_of(call)->why, "left") == 0)))
+		return (size_t)snprintf(reply, cap, "ok\n");
+	/* ONE THIS USER LEFT, which goes on through this host: theirs to end for everybody still. */
 	if (!c && standing_has(call) && request->parsed == FZN_VERB_SET && subject_len == 4u) {
 		struct live_kept *const k = kept_of(call, 0);
 
-		if (k && k->left && left == 5u && memcmp(at, "leave", 5u) == 0)
-			return (size_t)snprintf(reply, cap, "ok\n");
-		if (k && k->left && left == 6u && memcmp(at, "hangup", 6u) == 0 && (c = fzn_live_find(&node_calls, call)) != NULL)
+		if (k && k->left && left == 6u && memcmp(at, "hangup", 6u) == 0 && (c = fzn_live_find(&node_calls, call)) != NULL) {
+			/* ANOTHER'S, which this host carries on: they are out of it, and it is not theirs to end. */
+			if (call_anothers(k, c))
+				return (size_t)snprintf(reply, cap, "ok\n");
 			say(FZN_ENTRY_INFO, "node/call", "a call this user had left is ended for everybody in it");
+		}
 	}
 	if (!c) {
 		/* ENDED IN THE LAST 30 s, sec 1082: `get call ID` says why. */
@@ -68091,7 +68314,9 @@ static size_t calls_local(fzn_origin_t origin, const fzn_request_t *request, cha
 	}
 	/* `set call ID leave`, which goes on for the others, and `set call ID ring KEY`,
 	 * somebody rung into it once more or anew: sec 2350. */
-	if (request->parsed == FZN_VERB_SET && subject_len == 4u && left == 5u && memcmp(at, "leave", 5u) == 0
+	if (request->parsed == FZN_VERB_SET && subject_len == 4u
+	    && ((left == 5u && memcmp(at, "leave", 5u) == 0)
+	        || (left == 6u && memcmp(at, "hangup", 6u) == 0 && call_anothers(kept_of(call, 0), c)))
 	    && call_leave(c))
 		return (size_t)snprintf(reply, cap, "ok\n");
 	if (request->parsed == FZN_VERB_SET && subject_len == 4u && left > 5u && memcmp(at, "ring ", 5u) == 0) {
