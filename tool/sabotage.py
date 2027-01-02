@@ -8719,8 +8719,8 @@ SABOTAGES = [
 	(
 		"node-peers-load-checks-the-filing",
 		"node/peer_persist.c",
-		"\tif (memcmp(into->sender, subject, FZN_PUBKEY_LEN) != 0) {\n",
-		"\tif (0) {\n",
+		'\tif (memcmp(into->sender, subject, FZN_PUBKEY_LEN) != 0)\n',
+		'\tif (0)\n',
 		"a record filed under one identity and carrying another is refused. "
 		"Serving it means the node answers to a key its own store does not "
 		"index -- findable by nothing and removable by nothing -- and the "
@@ -39523,6 +39523,20 @@ SABOTAGES = [
 		'\t\tif (len != FZN_PERSIST_LOAD_FAILED)\n\t\t\treturn 1;\n',
 		'',
 		'one damaged bucket ends the listing of them all -- sec 2440',
+	),
+	(
+		'peers-none-for-one-unread',
+		'node/peer_persist.c',
+		'\tif (fzn_node_peer_open(blob, len, into) != FZN_PERSIST_OK)\n\t\treturn passed_by(subject);',
+		'\tif ((w->err = fzn_node_peer_open(blob, len, into)) != FZN_PERSIST_OK)\n\t\treturn 0;',
+		'one stored peer damaged and the daemon does not start -- sec 2440',
+	),
+	(
+		'peer-unread-unsaid',
+		'node/peer_persist.c',
+		'\tif (!passed++)\n\t\tmemcpy(passed_first',
+		'\tif (0)\n\t\tmemcpy(passed_first',
+		'a stored peer passed by is counted nowhere -- sec 2440',
 	),
 	(
 		"asker-cookie-not-sent",

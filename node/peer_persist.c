@@ -128,6 +128,24 @@ struct peers_walk {
 	fzn_persist_err_t err;
 };
 
+/* THE ROWS THE LAST LOAD PASSED BY, sec 2440, and the first's name. */
+static size_t passed;
+static uint8_t passed_first[FZN_PUBKEY_LEN];
+
+static int passed_by(const uint8_t subject[FZN_PUBKEY_LEN])
+{
+	if (!passed++)
+		memcpy(passed_first, subject, FZN_PUBKEY_LEN);
+	return 1;
+}
+
+size_t fzn_node_peers_passed(uint8_t first[FZN_PUBKEY_LEN])
+{
+	if (passed && first)
+		memcpy(first, passed_first, FZN_PUBKEY_LEN);
+	return passed;
+}
+
 static int peer_walked(void *arg, const uint8_t subject[FZN_PUBKEY_LEN])
 {
 	static fzn_node_peer_t past;
@@ -137,21 +155,23 @@ static int peer_walked(void *arg, const uint8_t subject[FZN_PUBKEY_LEN])
 	size_t len = 0;
 
 	if (!w->ops->load(w->ops->ctx, FZN_PERSIST_NODE_PEER, subject, blob, sizeof(blob), &len)) {
-		w->err = FZN_PERSIST_ERR_BACKEND;
-		return 0;
+		/* ONLY A STORE THAT CANNOT READ NOW ends the load: a row damaged is
+		 * damaged at the next start too. */
+		if (len == FZN_PERSIST_LOAD_FAILED) {
+			w->err = FZN_PERSIST_ERR_BACKEND;
+			return 0;
+		}
+		return passed_by(subject);
 	}
-	w->err = fzn_node_peer_open(blob, len, into);
-	if (w->err != FZN_PERSIST_OK)
-		return 0;
+	if (fzn_node_peer_open(blob, len, into) != FZN_PERSIST_OK)
+		return passed_by(subject);
 	/* THE FILE'S NAME AND THE BLOB'S CONTENTS MUST AGREE. A record stored
 	 * under one identity and carrying another is either a corrupted store
 	 * or a file somebody placed, and serving it would mean the node
 	 * answers to a key the store does not index -- findable by nothing,
 	 * removable by nothing. */
-	if (memcmp(into->sender, subject, FZN_PUBKEY_LEN) != 0) {
-		w->err = FZN_PERSIST_ERR_SHAPE;
-		return 0;
-	}
+	if (memcmp(into->sender, subject, FZN_PUBKEY_LEN) != 0)
+		return passed_by(subject);
 	w->n++;
 	return 1;
 }
@@ -170,6 +190,7 @@ fzn_persist_err_t fzn_node_peers_load(const fzn_persist_ops_t *ops,
 	w.cap = cap;
 	w.n = 0;
 	w.err = FZN_PERSIST_OK;
+	passed = 0;
 	/* REPORTED, NOT TURNED INTO AN EMPTY SET: a backend that can neither
 	 * list nor walk is refused by the walk itself. peer_persist.h says why:
 	 * an empty set and "I cannot tell you" look identical to a caller and

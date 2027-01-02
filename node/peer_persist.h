@@ -110,13 +110,19 @@ fzn_persist_err_t fzn_node_peer_save(const fzn_persist_ops_t *ops,
  * tell you" look identical to a caller and mean opposite things: the first
  * says serve nobody, the second says something is wrong with the store.
  *
- * ONE UNREADABLE BLOB FAILS THE WHOLE LOAD. A node that quietly served the
- * peers it could parse would be a node whose peer set depends on which files
- * happen to be intact, with nothing saying which are gone -- and the ones
- * that fail are exactly the ones an attacker would corrupt. The caller is
- * told, and decides. */
+ * ONE UNREADABLE BLOB COSTS ITS OWN PEER, sec 2440, and is never passed by
+ * quietly: `fzn_node_peers_passed` says how many were and names the first, and
+ * the caller says so. It failed the whole load, and a daemon whose one file a
+ * power cut had damaged did not start, so it served none of its peers. A peer
+ * not loaded is refused, so passing it by opens nothing. A store that cannot
+ * read just now (FZN_PERSIST_LOAD_FAILED) still fails the load. */
 fzn_persist_err_t fzn_node_peers_load(const fzn_persist_ops_t *ops,
                                       fzn_node_peer_t *out, size_t cap,
                                       size_t *count);
+
+/* How many stored peers the last load passed by, unreadable or filed under a
+ * key they do not carry, and in `first`, when given, the key the first of them
+ * is filed under. */
+size_t fzn_node_peers_passed(uint8_t first[FZN_PUBKEY_LEN]);
 
 #endif /* FZN_NODE_PEER_PERSIST_H */

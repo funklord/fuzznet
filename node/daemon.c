@@ -24474,13 +24474,23 @@ static int peers_room(void *ctx, size_t needed)
 /* EVERY PEER STORED, on room grown to hold them. */
 static fzn_persist_err_t peers_load(const fzn_persist_ops_t *store, size_t *count)
 {
+	uint8_t first[FZN_PUBKEY_LEN];
 	fzn_persist_err_t err;
+	size_t passed;
 
 	if (!node_peers && !peers_room(NULL, FZN_NODE_PEERS_MAX))
 		return FZN_PERSIST_ERR_BACKEND;
 	err = fzn_node_peers_load(store, node_peers, node_peers_cap, count);
 	if (err == FZN_PERSIST_ERR_ROOM && peers_room(NULL, *count))
 		err = fzn_node_peers_load(store, node_peers, node_peers_cap, count);
+	passed = fzn_node_peers_passed(first);
+	if (err == FZN_PERSIST_OK && passed) {
+		char hex[2u * FZN_PUBKEY_LEN + 1u];
+
+		hex_of(first, sizeof(first), hex);
+		say(FZN_ENTRY_ERROR, "node/peers", "%zu stored peer(s) cannot be read and are not served: pair each again. The first "
+		    "is %s", passed, hex);
+	}
 	return err;
 }
 

@@ -407,7 +407,7 @@ int main(void)
 			 * not index -- findable by nothing, removable by nothing. */
 			{
 				uint8_t misfiled[FZN_NODE_PEER_BLOB_MAX];
-				uint8_t wrong[FZN_PUBKEY_LEN];
+				uint8_t wrong[FZN_PUBKEY_LEN], named[FZN_PUBKEY_LEN];
 				size_t blen = 0;
 
 				memset(wrong, 0x5Au, sizeof(wrong));
@@ -416,11 +416,23 @@ int main(void)
 				ok(ops->save(ops->ctx, FZN_PERSIST_NODE_PEER, wrong, misfiled,
 				             blen) == 1,
 				   "the misfiled record would not store");
-				ok(fzn_node_peers_load(ops, got, 4u, &n)
-				       == FZN_PERSIST_ERR_SHAPE,
+				/* PASSED BY AND NAMED, the two others loaded, sec 2440. */
+				memset(named, 0, sizeof(named));
+				ok(fzn_node_peers_load(ops, got, 4u, &n) == FZN_PERSIST_OK && n == 2u
+				           && memcmp(got[0].sender, wrong, sizeof(wrong)) != 0
+				           && memcmp(got[1].sender, wrong, sizeof(wrong)) != 0
+				           && fzn_node_peers_passed(named) == 1u
+				           && memcmp(named, wrong, sizeof(wrong)) == 0,
 				   "a record filed under an identity it does not carry "
-				   "loaded, so the node would answer to a key its store "
-				   "cannot find");
+				   "loaded, or cost the peers that are whole, or went unnamed");
+				ok(ops->save(ops->ctx, FZN_PERSIST_NODE_PEER, wrong, misfiled, 9u) == 1
+				       && fzn_node_peers_load(ops, got, 4u, &n) == FZN_PERSIST_OK && n == 2u
+				       && fzn_node_peers_passed(NULL) == 1u,
+				   "one peer cut short cost the peers that are whole");
+				ok(ops->remove(ops->ctx, FZN_PERSIST_NODE_PEER, wrong)
+				       && fzn_node_peers_load(ops, got, 4u, &n) == FZN_PERSIST_OK && n == 2u
+				       && fzn_node_peers_passed(NULL) == 0u,
+				   "a peer passed by was still counted once its row was gone");
 			}
 
 			/* A backend that cannot enumerate says so rather than
