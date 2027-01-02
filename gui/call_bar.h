@@ -294,7 +294,7 @@ private:
 	QLabel *m_said;
 	QPushButton *m_answer, *m_decline, *m_mute, *m_speaker, *m_camera, *m_hang_up;
 	class QBoxLayout *m_row;
-	bool m_screen_allowed = false, m_screen_on = false, m_ringing = false;
+	bool m_screen_allowed = false, m_screen_on = false, m_ringing = false, m_heard = false;
 	std::function<void(bool)> m_ringing_told;
 	void as_screen(bool on);
 };

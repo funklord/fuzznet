@@ -10,6 +10,7 @@
 #include "../call_audio.h"
 #include "../call_video.h"
 #include "../contrast.h"
+#include "../hush.h"
 #include "../rpc_ask.h"
 #include "shot.h"
 #include "picture_node.h"
@@ -169,11 +170,17 @@ int main(int argc, char **argv)
 	CHECK(bar.refresh() && bar.isHidden() && bar.said().isEmpty(), "the bar showed with no call");
 
 	/* RINGING HERE: who, and Answer and Decline. */
+	int held = 0; /* what plays, sec 2321 */
+	fzn_hush_add(&held, [&held]() { held++; });
+	CHECK(bar.refresh() && held == 0, "what plays was held for no call");
 	snprintf(live, sizeof live, "1 " IN ",ringing-in,3," BOB);
 	CHECK(bar.refresh() && !bar.isHidden() && bar.said() == "bob is calling you (audio and video)"
 	              && bar.buttons() == QStringList({ "Decline", "Answer" }),
 	      "a call ringing here was not said with Answer and Decline");
 	CHECK(bar.who() == "bob" && bar.is_video(), "the call ringing was not said to be with bob, on video");
+
+	CHECK(held == 1 && bar.refresh() && held == 1, "what plays was not held, once, for a call that rings");
+	fzn_hush_remove(&held);
 
 	/* ANSWERED: how long, Mute and Hang up, and its sound carried. */
 	CHECK(bar.answer() && bar.said() == "In a call with bob (audio), 0:00." && bar.buttons() == QStringList({ "Mute", "Hang up" })

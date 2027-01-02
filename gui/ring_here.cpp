@@ -3,6 +3,7 @@
 #include "audio_device.h"
 #include "media_ready.h"
 #include "contrast.h"
+#include "hush.h"
 #include "plain_label.h"
 #include "rpc_ask.h"
 #include "span_words.h"
@@ -349,6 +350,7 @@ void fzn_ring_here::begin(const QString &who)
 	m_ringing = true;
 	m_why.clear();
 	m_who = who;
+	fzn_hush();
 	sound(true);
 	note(m_sounding ? tr("%1 looks for this device: it rings.").arg(who)
 	                : tr("%1 looks for this device: shown, and nothing here can sound.").arg(who));

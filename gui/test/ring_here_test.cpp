@@ -6,6 +6,7 @@
  */
 #include "../audio_device.h"
 #include "../contrast.h"
+#include "../hush.h"
 #include "../ring_here.h"
 #include "shot.h"
 
@@ -102,7 +103,11 @@ int main(int argc, char **argv)
 	CHECK(here.refresh() && !here.isVisible(), "shown for another's ringing, or one refused");
 
 	rows = "0 1 0 here," LAPTOP ",told,113,-,-,-,0,Ana%27s%20laptop";
+	int held = 0; /* what plays, sec 2321 */
+	fzn_hush_add(&held, [&held]() { held++; });
 	CHECK(here.refresh() && here.isVisible() && here.ringing() && here.sounding() && sounds == 1, "it did not ring");
+	CHECK(held == 1, "what plays was not held for it");
+	fzn_hush_remove(&held);
 	CHECK(here.said() == "Ana's laptop is looking for this device. It ends by itself in 113 s.",
 	      qPrintable("said: " + here.said()));
 	CHECK(told == QStringList("set ring sounds") && notices == QStringList("on Ana's laptop") && log.size() == 1,

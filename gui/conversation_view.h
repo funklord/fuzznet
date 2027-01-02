@@ -343,8 +343,13 @@ public:
 	bool record_voice();
 	bool send_voice();
 	void discard_voice();
+	/* PLAYED, or held and gone on with where it is the one that plays (sec 2321). The next
+	 * that came after it, where it was not heard in this window, plays when it ends. */
 	bool play_voice(int row);
 	class fzn_voice_message *voice() const { return m_voice; }
+	/* WHAT SHOWS IT while it plays: where it is, how fast, Pause and Stop. A host that
+	 * keeps the speed over its starts reads and sets `voice()->speed()`. */
+	class fzn_voice_strip *voice_strip() const { return m_strip; }
 
 	/* A PICTURE SEEN, sec 1767: a file whose name and first bytes are a
 	 * picture's is drawn on its line once it is here whole; one a contact sent,
@@ -602,12 +607,19 @@ private:
 	class fzn_voice_message *m_voice = nullptr;
 	void say_voice_trouble();
 	bool voice_here(int row) const;
+	int voice_row() const;
+	bool voice_on(int row) const;
+	bool begin_voice(int row, bool asked);
+	bool voice_gone(const QByteArray &ref);
+	void play_next();
+	class fzn_voice_strip *m_strip = nullptr;
+	QByteArray m_playing_line;       /* whose message plays or is held */
+	QSet<QByteArray> m_heard_lines;  /* played in this window */
 	int m_tapped_row = -1;
 	std::function<void(std::function<void(const QString &)>)> m_take_photo;
 	qint64 m_tapped_at = 0;
 	QPushButton *m_record = nullptr;
 	QString m_line_hint;
-	int m_play_seconds = 0;
 	bool m_records = false; /* this device can record */
 	bool m_records_waits = false; /* whether it can is not known yet, sec 2208 */
 	void look_records();

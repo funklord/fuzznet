@@ -251,6 +251,22 @@ int fzn_voice_read_packet(fzn_voice_reader_t *r, uint8_t *packet, size_t *len)
 	return r && packet && len ? next_packet(r, packet, FZN_VOICE_PACKET_MAX, len) : -1;
 }
 
+unsigned fzn_voice_packet_samples(const uint8_t *packet, size_t len)
+{
+	/* SILK's 10 to 60 ms, both's 10 and 20, CELT's 2.5 to 20. */
+	static const unsigned SILK[] = { 480u, 960u, 1920u, 2880u };
+	unsigned kind, size, frames, samples;
+
+	if (!packet || !len)
+		return 0;
+	kind = packet[0] >> 3;
+	size = kind & 3u;
+	samples = kind < 12u ? SILK[size] : kind < 16u ? SILK[size & 1u] : 120u << size;
+	frames = packet[0] & 3u;
+	frames = frames == 0u ? 1u : frames < 3u ? 2u : len > 1u ? packet[1] & 63u : 0u;
+	return frames * samples <= FZN_VOICE_SAMPLES_MAX ? frames * samples : 0u;
+}
+
 uint64_t fzn_voice_samples(const uint8_t *b, size_t len)
 {
 	fzn_voice_reader_t r;

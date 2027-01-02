@@ -59,6 +59,9 @@ int fzn_voice_read_open(fzn_voice_reader_t *r, const uint8_t *b, size_t len);
 /* The next packet into `packet`, FZN_VOICE_PACKET_MAX of it: 1, 0 at the end, or
  * -1 for a damaged file, and -1 again however often it is asked. */
 int fzn_voice_read_packet(fzn_voice_reader_t *r, uint8_t *packet, size_t *len);
+/* HOW MANY SAMPLES a packet holds at 48 kHz, by its first two bytes (RFC 6716
+ * 3.1, 3.2): what is passed over need not be decoded (sec 2321). 0 for none. */
+unsigned fzn_voice_packet_samples(const uint8_t *packet, size_t len);
 /* How many samples are heard, by the last page: 0 for a file that will not read. */
 uint64_t fzn_voice_samples(const uint8_t *b, size_t len);
 

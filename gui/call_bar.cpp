@@ -6,6 +6,7 @@
 #include "clock_words.h"
 #include "call_screen.h"
 #include "contrast.h"
+#include "hush.h"
 #include "call_video.h"
 #include "compact.h"
 #include "menu_exec.h"
@@ -522,6 +523,11 @@ bool fzn_call_bar::refresh()
 	 * screen while it rings, where allowed (sec 1247). */
 	const bool ringing = m_state == FZN_RPC_RINGING_IN && !m_seen.value(m_id).hushed;
 	as_screen(ringing && m_screen_allowed);
+	/* A VOICE MESSAGE THAT PLAYS is held for it, as it begins to ring here or there, sec 2321. */
+	const bool heard = ringing || up || m_state == FZN_RPC_RINGING_OUT;
+	if ((ringing && !m_ringing) || (heard && !m_heard))
+		fzn_hush();
+	m_heard = heard;
 	if (ringing != m_ringing) {
 		m_ringing = ringing;
 		if (m_ringing_told)

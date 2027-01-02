@@ -14,6 +14,8 @@
 #include "../sent_copy.h"
 #include "../voice_words.h"
 #include "../voice_message.h"
+#include "../voice_strip.h"
+#include "../hush.h"
 #include "../conversation_view.h"
 #include "../find_lines.h"
 #include "../name_list.h"
@@ -110,6 +112,7 @@ static int checks, failures;
 #define ID3 "33333333333333333333333333333333"
 #define ID4 "44444444444444444444444444444444"
 #define ID5 "55555555555555555555555555555555"
+#define ID6 "66666666666666666666666666666666"
 #define GROUP_ID "f0f0000000000000000000000000000000000000000000000000000000000009"
 /* 2023-11-14 23:46:40 UTC. */
 #define NOW 1700005600u
@@ -416,6 +419,9 @@ static QByteArray gif_of(int frames)
 static QByteArray voice_put;
 static QString voice_path;
 static int voice_fetched;
+/* VOX'S, sec 2321: three that came one after another, one of this user's, one more that came, and
+ * words; one of them taken back, and the files let go of here. */
+static int vox_gone, vox_let_go;
 #define PIC_E PIC("eeeeeeee")
 
 static size_t voice_node(const char *line, char *reply, size_t cap)
@@ -435,6 +441,20 @@ static size_t voice_node(const char *line, char *reply, size_t cap)
 		                        "ok 0 1 0 " BOB ",zoe," ID1 ",in,-,1700005600000,1700005600000,1,fzn:file/" PIC_E "/" PIC_E
 		                        "/%lld%%20voice-2s.opus\n",
 		                        (long long)voice_put.size());
+	if (!strcmp(line, "list message vox 0")) {
+		size_t n = (size_t)snprintf(reply, cap, "ok 0 %d 0 " BOB ",vox," ID6 ",in,read,1700005660000,1700005660000,1,so%%20there",
+		                            vox_gone ? 5 : 6);
+		for (int i = 5; i >= 1; i--)
+			if (i != vox_gone)
+				n += (size_t)snprintf(reply + n, cap - n,
+				                      " " BOB ",vox,%s,%s,17000056%d0000,17000056%d0000,1,fzn:file/" PIC_E "/" PIC_E
+				                      "/%lld%%20voice-12s.opus",
+				                      QByteArray(32, (char)('0' + i)).constData(), i == 4 ? "out,delivered" : "in,read", i, i,
+				                      (long long)voice_put.size());
+		return n + (size_t)snprintf(reply + n, cap - n, "\n");
+	}
+	if (vox_let_go && (!strcmp(line, "get file " PIC_E) || file_read(line, "e", root, &at, &len, path)))
+		return (size_t)snprintf(reply, cap, "error not all here\n");
 	if (!strncmp(line, "fetch file " PIC_E, 75)) {
 		voice_fetched++;
 		return (size_t)snprintf(reply, cap, "ok\n");
@@ -4244,7 +4264,7 @@ int main(int argc, char **argv)
 			 * item 6), not to be saved. */
 			CHECK(f.refresh() && (f.select_line(0), f.offered() == "Play"), "a voice message chosen did not offer to play");
 			CHECK(f.refresh() && f.line_actions(0).contains("Play") && f.line_act(0, "Play")
-			              && pictures_until([&]() { return voice->playing(); }) && f.status().contains(" of 0:02"),
+			              && pictures_until([&]() { return voice->playing(); }) && f.voice_strip()->said().endsWith(" of 0:02"),
 			      "a voice message that came was not played");
 			CHECK(pictures_until([&]() { return !voice->playing(); }) && heard > 90000 && heard <= 100000
 			              && crossings > 1900 && crossings < 2100,
@@ -4286,6 +4306,233 @@ int main(int argc, char **argv)
 				shown.discard_voice();
 			}
 			voice->stop();
+
+			/* FASTER, MOVED WITHIN, AND THE NEXT ONE AFTER, sec 2321. Twelve seconds: 300 Hz for
+			 * six and 600 after, so that what is heard says where it is from. */
+			{
+				fzn_voice_message made;
+				unsigned long at = 0;
+				made.set_test_io(
+				        [&at](int16_t *pcm, size_t) {
+					        for (size_t i = 0; i < 960u; i++, at++)
+						        pcm[i] = (int16_t)(12000.0
+						                           * sin(6.283185307 * (at < 288000u ? 300.0 : 600.0) * (double)at / 48000.0));
+					        return (size_t)960;
+				        },
+				        nullptr);
+				CHECK(made.record(), "twelve seconds were not begun");
+				for (int i = 0; i < 600; i++)
+					made.tick();
+				voice_put = made.finish();
+			}
+			fzn_conversation_view v(node, nullptr), other(node, nullptr);
+			long got = 0, rises = 0;
+			int16_t last = 0;
+			const auto ear = [&](const int16_t *pcm, size_t n) {
+				for (size_t i = 0; i < n; i++) {
+					rises += last < 0 && pcm[i] >= 0;
+					last = pcm[i];
+				}
+				got += (long)n;
+			};
+			fzn_voice_message *its = v.voice();
+			fzn_voice_strip *strip = v.voice_strip();
+			fzn_voice_place *place = strip->place();
+			its->set_test_io([](int16_t *, size_t) { return (size_t)0; }, ear);
+			other.voice()->set_test_io([](int16_t *, size_t) { return (size_t)0; }, [](const int16_t *, size_t) {});
+			/* A SECOND OF THE MESSAGE or what there is, and its pitch. */
+			const auto hear = [&](int ticks) {
+				got = rises = 0;
+				for (int i = 0; i < ticks && its->playing(); i++)
+					its->tick();
+				return got ? (double)rises * 48000.0 / (double)got : 0.0;
+			};
+			const auto near_to = [](double is, double want, double by) { return fabs(is - want) <= by; };
+			const auto plays = [&](int row) {
+				return v.play_voice(row) && pictures_until([&]() { return its->playing(); });
+			};
+			const auto key = [](QWidget *on, int k) {
+				QKeyEvent down(QEvent::KeyPress, k, Qt::NoModifier), up(QEvent::KeyRelease, k, Qt::NoModifier);
+				QCoreApplication::sendEvent(on, &down);
+				QCoreApplication::sendEvent(on, &up);
+			};
+			const auto mouse = [&](QEvent::Type type, double of) {
+				const QPointF to(place->width() * of, place->height() / 2.0);
+				QMouseEvent e(type, to, place->mapToGlobal(to), Qt::LeftButton,
+				              type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+				QCoreApplication::sendEvent(place, &e);
+			};
+			QPushButton *hold = strip->buttons().value(0), *fast = strip->buttons().value(1);
+
+			v.resize(360, 640);
+			v.show();
+			CHECK(v.open("vox") && v.refresh() && v.lines().size() == 6 && strip->isHidden(), "vox's messages are not shown");
+			v.select_line(0);
+			CHECK(v.offered() == "Play" && plays(0) && strip->isVisible() && v.offered().isEmpty()
+			              && near_to(its->length_ms(), 12000, 60) && strip->said() == "0:00 of 0:12" && hold->text() == "Pause",
+			      "a message that plays does not show where it is");
+			CHECK(near_to(hear(50), 300, 12) && near_to(its->position_ms(), 1000, 150) && strip->said() == "0:01 of 0:12"
+			              && near_to(place->sliderPosition(), its->position_ms(), 110),
+			      "where it is did not follow");
+
+			/* BY THE KEYS, five seconds at a time. */
+			key(place, Qt::Key_Right);
+			CHECK(near_to(its->position_ms(), 6000, 150) && strip->said() == "0:06 of 0:12" && near_to(hear(50), 600, 20),
+			      "the right arrow did not go five seconds on");
+			key(place, Qt::Key_Left);
+			CHECK(near_to(its->position_ms(), 2000, 150) && near_to(hear(50), 300, 12), "the left arrow did not go five seconds back");
+			QAccessibleInterface *read = QAccessible::queryAccessibleInterface(place);
+			CHECK(read && read->role() == QAccessible::Slider && read->valueInterface()
+			              && read->valueInterface()->currentValue().toInt() == its->position_ms() / 1000
+			              && read->valueInterface()->maximumValue().toInt() == 12
+			              && read->text(QAccessible::Value) == strip->said(),
+			      "a screen reader is not told where it is in seconds");
+
+			/* DRAGGED: shown as it goes, and heard from where it is let go. */
+			mouse(QEvent::MouseButtonPress, 0.3);
+			mouse(QEvent::MouseMove, 0.75);
+			const QString said = strip->said();
+			its->tick();
+			CHECK(said == strip->said() && (said == "0:08 of 0:12" || said == "0:09 of 0:12") && its->position_ms() < 3500,
+			      "dragged, it does not say where to, or went before it was let go");
+			mouse(QEvent::MouseButtonRelease, 0.75);
+			CHECK(near_to(its->position_ms(), 9000, 500) && near_to(hear(25), 600, 30), "let go, it is not heard from there");
+
+			/* FASTER while it plays, its pitch kept, and nothing of it left out. */
+			key(place, Qt::Key_Home);
+			CHECK(fast->text() == "1x" && fast->accessibleName() == "Speed: 1 times", "the speed is not said");
+			fast->click();
+			CHECK(fast->text() == "1.5x" && its->speed() == 150 && near_to(hear(100), 300, 12)
+			              && near_to(its->position_ms(), 3000, 150),
+			      "at 1.5 it is not that much faster, or is higher");
+			fast->click();
+			CHECK(fast->text() == "2x" && near_to(hear(50), 300, 12) && near_to(its->position_ms(), 5000, 100), "at 2 it is not twice as fast");
+			fast->click();
+			CHECK(fast->text() == "1x" && its->speed() == 100, "after 2 it is not 1 again");
+			fast->click();
+			fast->click();
+
+			/* HELD, and on from there: by its button, and by its line. */
+			hold->click();
+			const int held = its->position_ms();
+			its->tick();
+			CHECK(!its->playing() && its->paused() && strip->isVisible() && hold->text() == "Play" && its->position_ms() == held
+			              && v.line_actions(0).contains("Play"),
+			      "held, it went on, or its strip did not stay");
+			its->seek(8000);
+			CHECK(v.play_voice(0) && its->playing() && near_to(its->position_ms(), 8000, 2) && v.line_actions(0).contains("Pause")
+			              && v.play_voice(0) && its->paused() && v.play_voice(0) && its->playing(),
+			      "its line pressed did not hold it and go on with it");
+
+			/* THE NEXT THAT CAME AFTER, at the speed chosen; not past one of this user's own. */
+			const auto to_end = [&]() {
+				its->seek(its->length_ms() - 200);
+				(void)hear(200);
+			};
+			to_end();
+			CHECK(pictures_until([&]() { return its->playing(); }) && v.line_actions(1).contains("Pause") && its->speed() == 200,
+			      "the next did not play after the first");
+			to_end();
+			CHECK(pictures_until([&]() { return its->playing(); }) && v.line_actions(2).contains("Pause"), "the third did not play");
+			to_end();
+			pictures_settle(300);
+			CHECK(!its->playing() && strip->isHidden(), "one written by oneself was played, or the strip stayed");
+			CHECK(plays(0), "the first did not play again");
+			to_end();
+			pictures_settle(300);
+			CHECK(!its->playing(), "one heard already was played after it");
+			CHECK(plays(3), "one's own did not play");
+			to_end();
+			pictures_settle(300);
+			CHECK(!its->playing(), "after one's own another was played");
+
+			/* A DOUBLE CLICK plays one, and does not hold it. */
+			{
+				int asked = 0;
+				QListWidget *rows = v.findChild<QListWidget *>();
+				v.on_play([&asked](const QByteArray &, const QString &) { asked++; });
+				Q_EMIT rows->itemClicked(rows->item(4));
+				Q_EMIT rows->itemClicked(rows->item(4));
+				CHECK(pictures_until([&]() { return its->playing(); }) && !asked, "a double click did not play it, or twice");
+				Q_EMIT rows->itemClicked(rows->item(4));
+				CHECK(its->playing() && !asked, "a double click held what it had begun");
+				pictures_settle(QApplication::doubleClickInterval() + 50);
+				Q_EMIT rows->itemClicked(rows->item(4));
+				CHECK(its->paused() && !asked, "a press on the line that plays did not hold it");
+				its->stop();
+				v.on_play(nullptr);
+			}
+
+			/* A CALL RINGS, and another window plays: held, its place kept. */
+			CHECK(plays(4), "the fifth did not play");
+			(void)hear(25);
+			fzn_hush();
+			CHECK(its->paused() && strip->isVisible() && near_to(its->position_ms(), 1000, 150), "a call rang and it went on");
+			hold->click();
+			CHECK(its->playing() && other.open("vox") && other.refresh() && other.play_voice(0)
+			              && pictures_until([&]() { return other.voice()->playing(); }) && its->paused(),
+			      "two were played at once");
+			hold->click();
+			CHECK(its->playing() && other.voice()->paused() && !other.voice_strip()->isHidden(), "the one gone on with did not hold the other");
+			other.voice()->stop();
+			CHECK(other.voice_strip()->isHidden(), "stopped by its host, its strip stayed");
+			CHECK(v.play_voice(2), "the third was not asked for");
+			fzn_hush();
+			pictures_settle(300);
+			CHECK(!its->playing(), "what was read while a call began to ring was played over it");
+
+			/* ITS SPEAKER GONE. */
+			its->stop();
+			CHECK(plays(0), "the first did not play");
+			its->speaker_gone();
+			CHECK(its->paused() && v.status().contains("is gone") && (hold->click(), its->playing()), "its speaker gone, it was not held");
+
+			/* LET GO OF by Escape, and the keys are the lines' again. */
+			v.activateWindow();
+			place->setFocus();
+			QCoreApplication::processEvents();
+			key(place, Qt::Key_Escape);
+			CHECK(!its->playing() && !its->paused() && strip->isHidden() && v.findChild<QListWidget *>() == v.focusWidget(),
+			      "Escape did not stop it, or left the keys nowhere");
+
+			/* RECORDING and leaving end it. */
+			CHECK(plays(0) && v.record_voice() && !its->playing() && !its->paused() && strip->isHidden(), "it played on while one is recorded");
+			v.discard_voice();
+			CHECK(plays(0) && v.open("bob") && !its->playing() && strip->isHidden(), "it played on in another conversation");
+			CHECK(v.open("vox") && v.refresh(), "vox's are not shown again");
+
+			/* TAKEN BACK while it plays, and its file let go of here. */
+			CHECK(plays(1) && v.refresh() && its->playing(), "a refresh stopped it");
+			vox_gone = 2;
+			CHECK(v.refresh() && !its->playing() && strip->isHidden() && v.status().contains("is gone from this conversation"),
+			      "one taken back was played on");
+			vox_gone = 0;
+			CHECK(v.refresh(), "vox's are not shown");
+			v.select_line(2);
+			CHECK(v.offered() == "Play", "the third is not offered to play");
+			vox_let_go = 1;
+			CHECK(v.play_voice(2) && pictures_until([&]() { return v.offered() == "Get the file"; }) && !its->playing(),
+			      "one whose file was let go of here was said to be no voice message");
+			vox_let_go = 0;
+
+			/* A FINGER'S TARGETS, and nothing wider than a phone. */
+			CHECK(v.open("bob") && v.open("vox") && v.refresh() && plays(0), "the first did not play");
+			v.set_touch(1);
+			for (const QSize &size : { QSize(320, 560), QSize(360, 640), QSize(640, 360), QSize(800, 600) }) {
+				its->seek(4000);
+				v.resize(size);
+				pictures_settle(50);
+				bool fits = place->height() >= 48 && place->width() >= 120 && v.width() == size.width();
+				for (QPushButton *b : strip->buttons())
+					fits = fits && b->height() >= 48 && b->width() >= b->sizeHint().width()
+					       && strip->rect().contains(QRect(b->mapTo(strip, QPoint()), b->size()));
+				/* SIDEWAYS A PHONE HAS NO HEIGHT for two rows. */
+				fits = fits && (size.width() < 640 || strip->height() < 72);
+				CHECK(fits, "a button of the strip is small, cut or beside the window");
+				if (!shots.isEmpty())
+					(void)v.grab().save(QStringLiteral("%1/voice_strip-%2x%3.png").arg(shots).arg(size.width()).arg(size.height()));
+			}
+			its->stop();
 		} else {
 			fprintf(stderr, "conversation_view_test: voice messages SKIPPED -- this build has no Opus\n");
 		}

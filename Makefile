@@ -447,7 +447,7 @@ NODE_SERVE_OBJS := $(BUILD_DIR)/node/serve.o $(BUILD_DIR)/node/ages.o $(BUILD_DI
                    $(BUILD_DIR)/constant_time/constant_time.o $(GEN_OBJS)
 HDRS      := constant_time/constant_time.h session/commitment.h \
              local/peer.h local/vocabulary.h local/line.h local/socket.h \
-             local/client.h local/escape.h local/estate.h hex/hex.h hex/base32.h location/geo.h net/own_address.h media/ulaw.h media/jitter.h media/conceal.h media/screen.h media/tags.h media/analysis.h media/decode.h media/fingerprint.h media/voice.h media/voice_decode.h media/placeless.h media/picture_print.h media/picture_part.h media/av.h \
+             local/client.h local/escape.h local/estate.h hex/hex.h hex/base32.h location/geo.h net/own_address.h media/ulaw.h media/jitter.h media/conceal.h media/screen.h media/tags.h media/analysis.h media/decode.h media/fingerprint.h media/voice.h media/voice_decode.h media/voice_speed.h media/placeless.h media/picture_print.h media/picture_part.h media/av.h \
              local/rpc.h local/rpc_types.h local/rpc_err.h local/rpc_capability.h \
              local/rpc_limits.h local/rpc_encoding.h \
              local/rpc_compat.h local/rpc_sticker_read.h local/rpc_media.h local/rpc_binary.h local/call_sound.h local/deploy.h local/notes_out.h \
@@ -548,7 +548,7 @@ TEST_SRCS := chain/test/chain_test.c chain/test/revocation_test.c \
              chain/test/chain_store_test.c chain/test/service_test.c \
              claim/test/claim_test.c claim/test/claim_walk_test.c \
              record/test/store_test.c \
-             qr/test/qr_test.c hex/test/hex_test.c location/test/geo_test.c net/test/own_address_test.c media/test/media_test.c media/test/tags_test.c media/test/analysis_test.c media/test/decode_test.c media/test/fingerprint_test.c media/test/picture_print_test.c media/test/picture_part_test.c media/test/voice_test.c media/test/voice_decode_test.c media/test/placeless_test.c \
+             qr/test/qr_test.c hex/test/hex_test.c location/test/geo_test.c net/test/own_address_test.c media/test/media_test.c media/test/tags_test.c media/test/analysis_test.c media/test/decode_test.c media/test/fingerprint_test.c media/test/picture_print_test.c media/test/picture_part_test.c media/test/voice_test.c media/test/voice_decode_test.c media/test/voice_speed_test.c media/test/placeless_test.c \
              local/test/rpc_test.c local/test/rpc_threads_test.c local/test/call_sound_test.c \
              blob/test/blob_test.c blob/test/levels_test.c ratchet/test/ratchet_test.c \
              ratchet/test/ratchet_fuzz.c session/test/session_fuzz.c \
@@ -700,7 +700,7 @@ TEST_BINS := $(BUILD_DIR)/chain/test/chain_test \
              $(BUILD_DIR)/media/test/fingerprint_test \
              $(BUILD_DIR)/media/test/picture_print_test \
              $(BUILD_DIR)/media/test/picture_part_test \
-             $(BUILD_DIR)/media/test/voice_test $(BUILD_DIR)/media/test/voice_decode_test $(BUILD_DIR)/media/test/placeless_test \
+             $(BUILD_DIR)/media/test/voice_test $(BUILD_DIR)/media/test/voice_decode_test $(BUILD_DIR)/media/test/voice_speed_test $(BUILD_DIR)/media/test/placeless_test \
              $(BUILD_DIR)/local/test/rpc_test \
              $(BUILD_DIR)/local/test/rpc_threads_test \
              $(BUILD_DIR)/local/test/call_sound_test \
@@ -1666,7 +1666,7 @@ VENDOR_SHIM_HDRS := gui/thorvg/config.h
 
 GUI_HDRS := gui/trust_view.h gui/qr_view.h gui/notebook_view.h \
             gui/retention_view.h gui/governance_view.h gui/objects_view.h gui/rpc_ask.h gui/ask_aside.h gui/face.h gui/asked.h \
-            gui/settings_view.h gui/space_view.h gui/contacts_view.h gui/check_view.h gui/location_view.h gui/devices_view.h gui/pair_view.h gui/hosts_view.h gui/power_view.h gui/conversation_view.h gui/send_on.h gui/staged_bar.h gui/picture_edit.h gui/forks_view.h gui/logins_view.h gui/library_view.h gui/duplicates_page.h gui/work_view.h gui/music_view.h gui/photo_view.h gui/traffic_view.h gui/reach_view.h gui/load_view.h gui/load_feed.h gui/alarms_view.h gui/connect_view.h gui/visitors_view.h gui/rules_view.h gui/apart_view.h gui/catalog_facts.h gui/catalog_rows.h gui/catalog_view.h gui/clients_view.h gui/estate_tree.h gui/agenda_view.h gui/tasks_view.h gui/delegated_view.h gui/people_view.h gui/mail_view.h gui/calendar_view.h gui/conversations_view.h gui/sticker_picker_view.h gui/sticker_editor_view.h gui/text_box_canvas.h gui/call_view.h gui/call_bar.h gui/ring_here.h gui/call_screen.h gui/screen_feed.h gui/screen_view.h gui/group_view.h gui/group_code_view.h gui/group_join_view.h gui/share_view.h gui/sticker_render.h gui/camera_feed.h gui/compass_rose.h gui/heading_feed.h gui/keep_place.h gui/size_words.h gui/count_words.h gui/clock_words.h gui/span_words.h gui/answer_near.h gui/plain_label.h gui/clock_notice.h gui/new_group_view.h gui/menu_exec.h gui/press_again.h gui/qr_frame.h gui/staged_file.h gui/notice_line.h gui/phone_layout.h gui/compact.h gui/host_names.h gui/fetch_watch.h gui/contrast.h gui/draft_keeper.h gui/find_lines.h gui/found_words.h gui/day_words.h gui/name_list.h gui/line_people.h gui/pin_bar.h gui/quiet_page.h gui/blocked_people.h gui/meet_view.h gui/poll_view.h gui/poll_words.h gui/call_audio.h gui/call_opus.h gui/call_video.h gui/search_view.h gui/combo.h gui/open_on_tap.h gui/long_work.h gui/picture_load.h gui/line_pieces.h gui/sent_copy.h gui/voice_message.h gui/voice_words.h gui/fade_words.h gui/conversation_name.h gui/allow_way.h gui/open_way.h gui/conversation_export.h gui/audio_device.h gui/file_steps.h gui/hidden_file_words.h gui/picture_plain.h gui/ring_words.h gui/map_link.h gui/kept_view.h gui/line_words.h gui/line_styles.h gui/several_lines.h gui/later_when.h gui/later_lines.h gui/type_here.h gui/place_notice.h gui/own_address_row.h gui/media_ready.h \
+            gui/settings_view.h gui/space_view.h gui/contacts_view.h gui/check_view.h gui/location_view.h gui/devices_view.h gui/pair_view.h gui/hosts_view.h gui/power_view.h gui/conversation_view.h gui/send_on.h gui/staged_bar.h gui/picture_edit.h gui/forks_view.h gui/logins_view.h gui/library_view.h gui/duplicates_page.h gui/work_view.h gui/music_view.h gui/photo_view.h gui/traffic_view.h gui/reach_view.h gui/load_view.h gui/load_feed.h gui/alarms_view.h gui/connect_view.h gui/visitors_view.h gui/rules_view.h gui/apart_view.h gui/catalog_facts.h gui/catalog_rows.h gui/catalog_view.h gui/clients_view.h gui/estate_tree.h gui/agenda_view.h gui/tasks_view.h gui/delegated_view.h gui/people_view.h gui/mail_view.h gui/calendar_view.h gui/conversations_view.h gui/sticker_picker_view.h gui/sticker_editor_view.h gui/text_box_canvas.h gui/call_view.h gui/call_bar.h gui/ring_here.h gui/call_screen.h gui/screen_feed.h gui/screen_view.h gui/group_view.h gui/group_code_view.h gui/group_join_view.h gui/share_view.h gui/sticker_render.h gui/camera_feed.h gui/compass_rose.h gui/heading_feed.h gui/keep_place.h gui/size_words.h gui/count_words.h gui/clock_words.h gui/span_words.h gui/answer_near.h gui/plain_label.h gui/clock_notice.h gui/new_group_view.h gui/menu_exec.h gui/press_again.h gui/qr_frame.h gui/staged_file.h gui/notice_line.h gui/phone_layout.h gui/compact.h gui/host_names.h gui/fetch_watch.h gui/contrast.h gui/draft_keeper.h gui/find_lines.h gui/found_words.h gui/day_words.h gui/name_list.h gui/line_people.h gui/pin_bar.h gui/quiet_page.h gui/blocked_people.h gui/meet_view.h gui/poll_view.h gui/poll_words.h gui/call_audio.h gui/call_opus.h gui/call_video.h gui/search_view.h gui/combo.h gui/open_on_tap.h gui/long_work.h gui/picture_load.h gui/line_pieces.h gui/sent_copy.h gui/voice_message.h gui/voice_strip.h gui/hush.h gui/voice_words.h gui/fade_words.h gui/conversation_name.h gui/allow_way.h gui/open_way.h gui/conversation_export.h gui/audio_device.h gui/file_steps.h gui/hidden_file_words.h gui/picture_plain.h gui/ring_words.h gui/map_link.h gui/kept_view.h gui/line_words.h gui/line_styles.h gui/several_lines.h gui/later_when.h gui/later_lines.h gui/type_here.h gui/place_notice.h gui/own_address_row.h gui/media_ready.h \
             gui/share_reach.h \
             $(if $(LOG_FILE_ON),gui/entries_view.h)
 GUI_TSRC := gui/test/trust_view_test.cpp gui/test/qr_view_test.cpp \
@@ -1776,7 +1776,7 @@ QT_CFLAGS += -I$(QTKIT_DIR)/include
 QT_CFLAGS += $(if $(SOFTKEYS_OBJS),-I$(SOFTKEYS_INCLUDE))
 QT_MOC    := $(shell pkg-config --variable=libexecdir $(subst Widgets,Core,$(FZN_PROBE_QT)))/moc
 QTKIT_SRCS := qtkit_flow_layout qtkit_list qtkit_sheet qtkit_style qtkit_wrapping_label qtkit_finger qtkit_upgrade qtkit_activity \
-              qtkit_announce qtkit_contrast qtkit_field qtkit_focus qtkit_picked qtkit_plain qtkit_refill qtkit_secret
+              qtkit_announce qtkit_contrast qtkit_field qtkit_focus qtkit_picked qtkit_plain qtkit_refill qtkit_secret qtkit_value_guard
 QTKIT_MOCS := qtkit_flow_layout qtkit_sheet qtkit_wrapping_label qtkit_field
 QTKIT_OBJS := $(QTKIT_SRCS:%=$(BUILD_DIR)/qtkit-build/%.o) $(QTKIT_MOCS:%=$(BUILD_DIR)/qtkit-build/moc_%.o)
 # SPLIT THE SAME WAY CFLAGS IS, AND FOR THE REASON THE SANITIZER BUILD
@@ -4309,6 +4309,10 @@ $(BUILD_DIR)/media/test/voice_decode_test: $(BUILD_DIR)/media/test/voice_decode_
                                            $(BUILD_DIR)/wire/generated/ogg.o $(BUILD_DIR)/wire/generated/situ.o
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ $(MEDIA_DECODE_LIBS) $(MEDIA_LOAD_LIBS) -lm -o $@
+# A VOICE PLAYED FASTER AT ITS PITCH, sec 2321: a header, and tones.
+$(BUILD_DIR)/media/test/voice_speed_test: $(BUILD_DIR)/media/test/voice_speed_test.o
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $^ $(LDFLAGS_GC) -lm -o $@
 # WHAT A PICTURE LOOKS LIKE, sec 1704: grids printed and turned upright, and
 # with FFmpeg and its program, pictures and videos made and printed.
 # A VOICE MESSAGE'S FILE, sec 1768.

@@ -57,6 +57,7 @@
 /media/test/picture_part_test
 /media/test/voice_test
 /media/test/voice_decode_test
+/media/test/voice_speed_test
 /media/test/placeless_test
 /net/test/own_address_test
 /record/test/store_file_test

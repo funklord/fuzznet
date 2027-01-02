@@ -88582,7 +88582,7 @@ held to its CRC, its place and its bounds, and a packet to its longest.
 **Rejected:** recording while the button is held, as some messengers do: a screen
 reader and a keyboard cannot hold one.
 
-**Not done:** its shape drawn as a wave; playing on from where it was stopped; not
+**Not done:** its shape drawn as a wave (moved within and held since sec 2321); not
 yet tried on a phone's microphone.
 
 **Tests:** `voice_test` (14), `conversation_view_test` (213). Sabotage: seven entries.
@@ -116088,3 +116088,57 @@ two reports, both on the scripts it passed over:
 
 **Tests:** `live_named` d, in a build with faults, where the room is filled before the answer; `test_live_all`. Sabotage:
 `local-answer-not-ended`.
+
+## 2321. A voice message faster, moved within, and the next one after, 2027-01-02 {#voice-played}
+
+Status:  settled 2027-01-02
+Decides: voice-played
+
+**A voice message could be played and stopped, and no more** (sec 1768). One of four minutes was heard for four minutes, and from its
+beginning again for the address said near its end; five sent in a row were five taps. Now, as Signal, WhatsApp and Telegram have it:
+
+- **A strip under the lines while one plays** (`gui/voice_strip.h`): where it is, as a slider and in words, Pause and Play, the speed,
+  and Stop. Its line pressed again holds it and goes on with it. It was said on the notice line, which each second wrote over what
+  else was said there, and a screen reader said each second over the voice. It is said once now, as it begins.
+- **1x, 1.5x and 2x**, by one button, while it plays, its pitch kept: stretches of 20 ms laid after one another from further on, each
+  moved by up to 10 ms to where the wave goes on (`media/voice_speed.h`, a header alone, in C, so a terminal client has it too). The
+  speed stays for the next one in the same view.
+- **Moved within** by dragging, by a press anywhere along it, and by the arrow keys five seconds at a time, Page Up and Down fifteen,
+  Home and End. What lies before is passed over by each packet's length and not decoded; the decoder is given 80 ms before the place.
+  A screen reader is told seconds.
+- **The next one after it plays on**, where the next line is a voice message that came, is here, and was not played in this window. A
+  line of words between them, one's own, one heard already, another conversation opened, or the view not shown ends it.
+
+**What went wrong meanwhile, looked at:**
+
+- **Two at once**, from two windows: the one is held as the other begins. **A call that rings here or there, a device looked for, a
+  tune or a video played by the host** holds it too, its place kept (`gui/hush.h`); a message still being read then does not begin.
+  Nothing goes on by itself afterwards. Recording lets it go.
+- **The speaker gone** left it standing at one place, saying that it played, as the speaker took nothing more. It is held, and said;
+  so it is where an earphone is pulled out, and the system would have gone on with the loudspeaker. Play goes on with what there is.
+- **Taken back, deleted or faded** while it plays: it stops, and that is said.
+- **Its file let go of here** (sec 2301) since its line was drawn: a tap said that it was no voice message that can be played. The
+  line's own offer, Get the file, comes instead.
+- **Its end** is where its last page says, as sec 1778 has it; the window played the encoder's padding too.
+
+*Rejected:* FFmpeg's `atempo`, which needs libavfilter, not linked here, for 150 lines. Speed by leaving samples out, which makes
+everybody a child. A resampled pitch put right afterwards, the same work twice. Stopping instead of holding for a call: the place in
+a long message is what one cannot find again. Going on by itself after the call, when somebody else may be in the room by then.
+
+*Left:*
+
+- **Heard or not is this window's knowledge alone.** Nothing in the tree says that a voice message was played: a line has been read or
+  not, which opening the conversation does. So no line is marked as unheard, one played on another device or before a restart is
+  played on to as though it were new, and nobody is told that theirs was heard. That wants a record synced between one's devices.
+- **The speed is 1x again at the next start.** The views keep no such choice of their own, and the node's settings say what a
+  node does, for every program of it. A host that keeps its own sets `voice()->set_speed` as it makes the view, and reads `voice()->speed()`.
+- **A plain slider and no wave:** the shape of the sound needs all of it decoded, and nothing that is sent says it.
+- **Which line plays is not marked on the line.**
+- **Not tried on a real speaker, nor on a phone:** an earphone pulled out was tried as the word of it alone, and where
+  a system keeps one device and changes what it sounds on, no word of it comes. A phone's own request for
+  quiet (Android's audio focus) is asked by nobody here.
+
+**Tests:** `voice_speed_test`, `voice_test`, `conversation_view_test`, `call_bar_test`, `ring_here_test`. Sabotage: `voice-speed-*`,
+`voice-packet-frames-uncounted`, `voice-two-at-once`, `voice-stopped-untold`, `voice-speaker-gone-unheld`,
+`voice-place-from-where-it-was-put`, `voice-next-not-played`, `voice-heard-played-again`, `voice-read-over-a-call`,
+`voice-taken-back-played-on`, `voice-let-go-said-damaged`, `voice-over-the-ring`, `voice-over-a-device-looked-for`.

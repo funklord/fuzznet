@@ -314,6 +314,7 @@
 #include <fuzznet/media/av.h>
 #include <fuzznet/media/voice.h>
 #include <fuzznet/media/voice_decode.h>
+#include <fuzznet/media/voice_speed.h>
 #include <fuzznet/media/placeless.h>
 #include <fuzznet/net/bearer.h>
 #include <fuzznet/net/stream.h>
@@ -683,6 +684,7 @@
 #include "media/picture_part.h"
 #include "media/voice.h"
 #include "media/voice_decode.h"
+#include "media/voice_speed.h"
 #include "media/placeless.h"
 #include "net/bearer.h"
 #include "node/verify_memo.h"

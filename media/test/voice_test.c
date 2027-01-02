@@ -204,6 +204,25 @@ int main(void)
 		free(room);
 	}
 
+	{
+		/* HOW LONG a packet is, by its first bytes: sec 2321. */
+		static const struct {
+			uint8_t b[2];
+			size_t len;
+			unsigned samples;
+		} IS[] = {
+			{ { 0x00, 0 }, 1, 480 },     { { 0x08, 0 }, 1, 960 },     { { 0x18, 0 }, 1, 2880 },    { { 0x19, 0 }, 2, 5760 },
+			{ { 0x60, 0 }, 1, 480 },     { { 0x78, 0 }, 1, 960 },     { { 0x80, 0 }, 1, 120 },     { { 0xf8, 0 }, 1, 960 },
+			{ { 0xfa, 0 }, 2, 1920 },    { { 0xfb, 6 }, 2, 5760 },    { { 0xfb, 0x86 }, 2, 5760 }, { { 0xfb, 7 }, 2, 0 },
+			{ { 0xfb, 0 }, 1, 0 },       { { 0xf8, 0 }, 0, 0 },       { { 0x1b, 3 }, 2, 0 },       { { 0x83, 48 }, 2, 5760 },
+		};
+		size_t k, wrong = 0;
+
+		for (k = 0; k < sizeof(IS) / sizeof(IS[0]); k++)
+			wrong += fzn_voice_packet_samples(IS[k].b, IS[k].len) != IS[k].samples;
+		CHECK(!wrong && !fzn_voice_packet_samples(NULL, 4), "a packet is not as long as its first bytes say");
+	}
+
 	CHECK(!fzn_voice_read_open(&r, p, sizeof(p)) && !fzn_voice_read_open(&r, w.out, 0) && !fzn_voice_samples(p, 9),
 	      "what is no voice message was opened");
 	fzn_voice_write_free(&w);

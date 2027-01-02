@@ -36,7 +36,9 @@
 #include "picture_load.h"
 #include "line_pieces.h"
 #include "name_list.h"
+#include "hush.h"
 #include "voice_message.h"
+#include "voice_strip.h"
 #include "voice_words.h"
 #include "staged_file.h"
 #include "plain_label.h"
@@ -1342,6 +1344,15 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	col->addWidget(m_typing);
 	col->addWidget(m_named, 0, Qt::AlignHCenter);
 	col->addWidget(m_below, 0, Qt::AlignRight);
+	/* A VOICE MESSAGE THAT PLAYS, sec 2321, and not on the notice: what a file sent meanwhile
+	 * came to was written over by the next second. */
+	m_voice = new fzn_voice_message;
+	m_strip = new fzn_voice_strip(m_voice, this);
+	m_strip->left = [this]() { m_lines->setFocus(Qt::OtherFocusReason); };
+	m_strip->failed = [this]() { say_voice_trouble(); };
+	m_voice->on_change([this]() { voice_changed(); });
+	m_voice->on_moved([this]() { m_strip->show_place(); });
+	col->addWidget(m_strip);
 	col->addWidget(m_notice);
 	col->addWidget(m_picker);
 	col->addWidget(m_suggest);
@@ -1501,6 +1512,11 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 			m_tapped_at = QDateTime::currentMSecsSinceEpoch();
 			return;
 		}
+		/* A DOUBLE CLICK on a voice message plays it: its second neither holds it at once
+		 * nor, while it is still read, has the host play it too. */
+		if (row == m_tapped_row && voice_here(row)
+		    && QDateTime::currentMSecsSinceEpoch() - m_tapped_at <= QApplication::doubleClickInterval())
+			return;
 		/* AND WHAT THE HOST PLAYS, sec 2015: a voice message this view
 		 * cannot play itself -- a build with no Opus, a phone's -- is the
 		 * host's to play, and a tap left it under the menu's Play. */
@@ -1509,8 +1525,6 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 			m_tapped_at = QDateTime::currentMSecsSinceEpoch();
 		}
 	});
-	m_voice = new fzn_voice_message;
-	m_voice->on_change([this]() { voice_changed(); });
 	m_record = new QPushButton(tr("Voice"), this);
 	m_record->setAccessibleName(tr("Record a voice message"));
 	connect(m_record, &QPushButton::clicked, [this]() {
@@ -1729,6 +1743,7 @@ bool fzn_conversation_view::open(const QString &contact)
 		m_pictures->here.clear();
 		m_pictures->voice.cancel();
 		m_voice->stop();
+		m_playing_line.clear();
 		if (m_voice->recording()) {
 			discard_voice();
 			m_notice->say(tr("What was being recorded for %1 was let go.").arg(fzn_conversation_name(m_contact)));
@@ -2390,6 +2405,16 @@ bool fzn_conversation_view::refresh()
 			m_notice->clear();
 	}
 	show_ticks();
+	/* TAKEN BACK, DELETED OR FADED while it plays: what is gone from here is not heard on. */
+	if (r && (m_voice->playing() || m_voice->paused())) {
+		const int on = voice_row();
+
+		if (on < 0 || m_lines->item(on)->data(ROLE_FILE).toByteArray().isEmpty()) {
+			m_voice->stop();
+			m_playing_line.clear();
+			m_notice->say_briefly(tr("The voice message that was played is gone from this conversation."));
+		}
+	}
 	return r;
 }
 
@@ -4230,6 +4255,9 @@ void fzn_conversation_view::offer_for(QListWidgetItem *item)
 		if (fzn_rpc_blob_status(&m_rpc->c, (const uint8_t *)ref.constData(), &st) == FZN_RPC_OK && st.known
 		    && st.complete && pictured(row))
 			m_notice->offer(here, tr("Show the picture"), [this]() { (void)show_picture(m_lines->currentRow()); });
+		/* THE ONE THAT PLAYS has its own strip. */
+		else if (voice_on(row))
+			m_notice->clear();
 		else if (st.known && st.complete && (voice_here(row) || playable(row)))
 			m_notice->offer(here, tr("Play"), [this]() { (void)play_chosen(); });
 		else if (st.known && st.complete)
@@ -4369,7 +4397,7 @@ QStringList fzn_conversation_view::line_actions(int row)
 	if (pictured(row))
 		out << tr("Show the picture");
 	if (voice_here(row) || playable(row))
-		out << tr("Play");
+		out << (voice_on(row) && m_voice->playing() ? tr("Pause") : tr("Play"));
 	if (!line_words(row).isEmpty())
 		out << tr("Copy");
 	const QString link = line_link(row);
@@ -4862,7 +4890,7 @@ bool fzn_conversation_view::line_act(int row, const QString &action)
 		return edit_line(id);
 	if (action == tr("Who has read it") || action == tr("Who reacted"))
 		return show_people(row, id);
-	if (action == tr("Play"))
+	if (action == tr("Play") || action == tr("Pause"))
 		return play_voice(row) || play_line(row);
 	if (action == tr("Show the picture"))
 		return show_picture(row);
@@ -6443,6 +6471,8 @@ bool fzn_conversation_view::play_line(int row)
 	if (!playable(row))
 		return false;
 	const QByteArray ref = m_lines->item(row)->data(ROLE_FILE).toByteArray();
+	/* ONE SOUND AT A TIME: a voice message is held for it. */
+	fzn_hush();
 	m_play_file(ref.left(32), QString::fromUtf8(ref.mid(72)));
 	return true;
 }
@@ -6732,6 +6762,7 @@ void fzn_conversation_view::voice_controls()
 {
 	const bool on = m_voice->recording();
 
+	m_strip->show_of();
 	if (on && m_line_hint.isEmpty())
 		m_line_hint = m_text->placeholderText();
 	m_text->setEnabled(!on);
@@ -6761,19 +6792,16 @@ void fzn_conversation_view::voice_changed()
 			m_notice->say(m_voice->trouble());
 		return;
 	}
-	if (m_voice->playing()) {
-		m_notice->offer(tr("Playing a voice message, %1 of %2")
-		                        .arg(fzn_voice_clock(m_voice->seconds()), fzn_voice_clock(m_play_seconds)),
-		                tr("Stop"), [this]() {
-			                m_voice->stop();
-			                m_notice->clear();
-		                });
+	m_strip->show_of();
+	if (m_voice->playing())
 		return;
-	}
-	if (!m_voice->trouble().isEmpty())
+	/* HELD, and Play beside it: said, and gone by itself once it goes on. */
+	if (m_voice->paused() && !m_voice->trouble().isEmpty())
+		m_notice->say_briefly(m_voice->trouble());
+	else if (!m_voice->trouble().isEmpty())
 		say_voice_trouble();
-	else
-		m_notice->clear();
+	else if (!m_voice->paused() && m_voice->ended())
+		play_next();
 }
 
 /* WHAT STOPPED A RECORDING, and where the platform refused the microphone
@@ -6934,26 +6962,94 @@ bool fzn_conversation_view::voice_here(int row) const
 	return !ref.isEmpty() && m_voice->can_play() && m_pictures->here.contains(ref.left(32));
 }
 
+/* THE LINE WHOSE MESSAGE IS PLAYED OR HELD, where it is now: -1 for none. */
+int fzn_conversation_view::voice_row() const
+{
+	for (int i = m_lines->count(); !m_playing_line.isEmpty() && i-- > 0;)
+		if (m_lines->item(i)->data(ROLE_ID).toByteArray() == m_playing_line)
+			return i;
+	return -1;
+}
+
+bool fzn_conversation_view::voice_on(int row) const
+{
+	return row >= 0 && (m_voice->playing() || m_voice->paused()) && row == voice_row();
+}
+
 bool fzn_conversation_view::play_voice(int row)
+{
+	/* THE ONE THAT PLAYS is held, and the one held goes on: a second press on its
+	 * line began it from its beginning. */
+	if (voice_on(row))
+		return m_strip->hold();
+	return begin_voice(row, true);
+}
+
+bool fzn_conversation_view::begin_voice(int row, bool asked)
 {
 	const QListWidgetItem *item = row >= 0 ? m_lines->item(row) : nullptr;
 	const QByteArray ref = item ? item->data(ROLE_FILE).toByteArray() : QByteArray();
+	const QByteArray line = item ? item->data(ROLE_ID).toByteArray() : QByteArray();
 	const int seconds = fzn_voice_named(QString::fromUtf8(ref.mid(72)));
+	const unsigned hushed = fzn_hushed();
 
 	if (seconds < 0 || !m_voice->can_play() || m_voice->recording() || m_pictures->voice.running()
 	    || !m_pictures->here.contains(ref.left(32)))
 		return false;
 	return m_pictures->voice.start(
 	        m_rpc, ref.left(32), FZN_PICTURE_BYTES_MAX, [](const QByteArray &first) { return first.startsWith("OggS"); },
-	        [this](const QByteArray &file) {
-		        m_play_seconds = (int)((fzn_voice_samples((const uint8_t *)file.constData(), (size_t)file.size())
-		                                + FZN_VOICE_RATE / 2u)
-		                               / FZN_VOICE_RATE);
-		        if (m_voice->play(file))
-			        voice_changed();
-		        else
+	        [this, ref, line, hushed, asked](const QByteArray &file) {
+		        /* SOMETHING ELSE TO BE HEARD began while this was read. */
+		        if (m_voice->recording() || hushed != fzn_hushed())
+			        return;
+		        if (file.isEmpty() && voice_gone(ref))
+			        return;
+		        if (!m_voice->play(file)) {
+			        m_strip->show_of();
 			        m_notice->say(m_voice->trouble());
+			        return;
+		        }
+		        m_playing_line = line;
+		        m_heard_lines.insert(line);
+		        /* ITS OFFER TO PLAY, answered. */
+		        if (asked && m_notice->offering() && !working())
+			        m_notice->clear();
+		        m_strip->show_of();
+		        m_strip->begun();
 	        });
+}
+
+/* A FILE LET GO OF HERE since its line was drawn ("Files kept here", sec 2301): said so, and
+ * got again from what its line offers. Before, it was "no voice message that can be played". */
+bool fzn_conversation_view::voice_gone(const QByteArray &ref)
+{
+	fzn_rpc_blob_status_resp_t st;
+
+	memset(&st, 0, sizeof st);
+	if (fzn_rpc_blob_status(&m_rpc->c, (const uint8_t *)ref.constData(), &st) == FZN_RPC_OK && st.known && st.complete)
+		return false;
+	m_pictures->here.remove(ref.left(32));
+	QListWidgetItem *chosen = m_lines->currentItem();
+	if (chosen && chosen->data(ROLE_FILE).toByteArray() == ref)
+		offer_for(chosen);
+	else
+		m_notice->say(tr("That voice message is no longer on this device."));
+	return true;
+}
+
+/* THE ONE AFTER, where somebody said what they had to say in several: the next line, if it is a
+ * voice message that came, is here, and was not heard in this window. Anything else between them
+ * ends it, and so does the conversation not being looked at. */
+void fzn_conversation_view::play_next()
+{
+	const int row = voice_row(), next = row + 1;
+
+	m_playing_line.clear();
+	if (row < 0 || next >= m_lines->count() || !isVisible() || !m_lines->item(row)->data(ROLE_IN).toBool())
+		return;
+	const QListWidgetItem *item = m_lines->item(next);
+	if (item->data(ROLE_IN).toBool() && !m_heard_lines.contains(item->data(ROLE_ID).toByteArray()))
+		(void)begin_voice(next, false);
 }
 
 /* EACH PICTURE ON ITS LINE, sec 1767: what is drawn already at once, so a
@@ -7393,6 +7489,7 @@ void fzn_conversation_view::apply_touch()
 	 * the phone's keyboard after every message. Tab still reaches it. */
 	m_send->setFocusPolicy(finger ? Qt::TabFocus : Qt::StrongFocus);
 	m_notice->set_touch(finger);
+	m_strip->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	/* BY HEIGHT TOO, sec 1762: held sideways there is width for one row, and
 	 * none to spare above it. Upright with its keyboard up a phone is low as
 	 * well, and that is when stickers are suggested. */

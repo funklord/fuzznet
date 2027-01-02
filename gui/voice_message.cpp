@@ -2,6 +2,7 @@
 #include "voice_message.h"
 
 #include "audio_device.h"
+#include "hush.h"
 #include "media_ready.h"
 #include "call_opus.h"
 
@@ -27,9 +28,15 @@
 #define TICK_MS 20
 /* What the speaker holds before it starts, so a late tick is not heard. */
 #define AHEAD_TICKS 5
+/* A DECODER BEGUN IN THE MIDDLE is given this much before what is heard, 80 ms
+ * (RFC 7845 4.6), to sound as it would have. */
+#define PREROLL 3840u
 
-fzn_voice_message::fzn_voice_message() : m_timer(new QTimer), m_writer(new fzn_voice_writer_t)
+fzn_voice_message::fzn_voice_message()
+        : m_timer(new QTimer), m_writer(new fzn_voice_writer_t), m_fast(new fzn_voice_speed_t)
 {
+	fzn_voice_speed_begin(m_fast, 100u, 0);
+	fzn_hush_add(this, [this]() { pause(); });
 	memset(m_writer, 0, sizeof *m_writer);
 	memset(&m_reader, 0, sizeof m_reader);
 	m_timer->setInterval(TICK_MS);
@@ -39,11 +46,13 @@ fzn_voice_message::fzn_voice_message() : m_timer(new QTimer), m_writer(new fzn_v
 
 fzn_voice_message::~fzn_voice_message()
 {
-	m_told = nullptr;
+	fzn_hush_remove(this);
+	m_told = m_moved = nullptr;
 	discard();
 	stop();
 	delete m_timer;
 	delete m_writer;
+	delete m_fast;
 	fzn_call_opus_close(m_opus);
 }
 
@@ -100,10 +109,14 @@ bool fzn_voice_message::can_play() const
 void fzn_voice_message::close_devices()
 {
 #ifdef FZN_CAMERA_ON
+	delete m_outputs;
+	m_outputs = nullptr;
 	if (auto *source = qobject_cast<QAudioSource *>(m_device))
 		source->stop();
 	else if (auto *sink = qobject_cast<QAudioSink *>(m_device))
-		sink->stop();
+		/* AT ONCE, what it was given and has not sounded let go: `stop` may
+		 * sound it first, over the call that rings. */
+		sink->reset();
 #endif
 	delete m_device;
 	m_device = nullptr;
@@ -136,7 +149,7 @@ bool fzn_voice_message::open_sink()
 	if (m_test_sink)
 		return true;
 #ifdef FZN_CAMERA_ON
-	const QAudioDevice out = QMediaDevices::defaultAudioOutput();
+	const QAudioDevice out = fzn_audio_no_devices ? QAudioDevice() : QMediaDevices::defaultAudioOutput();
 	QAudioFormat f;
 
 	m_factor = out.isNull() ? 0 : fzn_audio_factor(out, &f, (int)FZN_VOICE_RATE);
@@ -146,6 +159,19 @@ bool fzn_voice_message::open_sink()
 		m_channels = f.channelCount();
 		sink->setBufferSize(f.bytesForDuration(AHEAD_TICKS * 2 * TICK_MS * 1000));
 		m_io = sink->start();
+		/* ITS EARPHONE PULLED OUT, the system goes on to the loudspeaker and the
+		 * sink says nothing of it. Marked here and acted on at the next tick,
+		 * since what tells of it goes with the speaker. */
+		auto *outputs = new QMediaDevices;
+		m_outputs = outputs;
+		QObject::connect(outputs, &QMediaDevices::audioOutputsChanged, outputs, [this, out]() {
+			bool there = false;
+
+			/* BY ITS ID: one that is only no longer the default is there. */
+			for (const QAudioDevice &o : QMediaDevices::audioOutputs())
+				there = there || o.id() == out.id();
+			m_gone = m_gone || !there;
+		});
 	}
 	if (!m_io)
 		close_devices();
@@ -157,7 +183,7 @@ bool fzn_voice_message::record()
 {
 	if (m_recording)
 		return true;
-	stop();
+	halt();
 	m_trouble.clear();
 	m_refused = false;
 	if (!can_record()) {
@@ -211,7 +237,10 @@ bool fzn_voice_message::record()
 	return true;
 }
 
-int fzn_voice_message::seconds() const { return (int)(m_samples / FZN_VOICE_RATE); }
+int fzn_voice_message::seconds() const
+{
+	return m_playing || m_paused ? position_ms() / 1000 : (int)(m_samples / FZN_VOICE_RATE);
+}
 
 QByteArray fzn_voice_message::finish()
 {
@@ -237,9 +266,29 @@ void fzn_voice_message::discard()
 	fzn_voice_write_free(m_writer);
 }
 
+/* HOW MANY SAMPLES ARE HEARD of `file`: what its packets hold, to its damage, and no more
+ * than its last page says. 0 for no voice message. */
+static uint64_t heard_of(const QByteArray &file)
+{
+	const auto *b = (const uint8_t *)file.constData();
+	const uint64_t said = fzn_voice_samples(b, (size_t)file.size());
+	uint8_t packet[FZN_VOICE_PACKET_MAX];
+	fzn_voice_reader_t r;
+	uint64_t holds = 0;
+	size_t len = 0;
+
+	if (!fzn_voice_read_open(&r, b, (size_t)file.size()))
+		return 0;
+	while (fzn_voice_read_packet(&r, packet, &len) == 1)
+		holds += fzn_voice_packet_samples(packet, len);
+	holds = holds > r.pre_skip ? holds - r.pre_skip : 0;
+	return said && said < holds ? said : holds;
+}
+
 bool fzn_voice_message::play(const QByteArray &file)
 {
-	stop();
+	halt();
+	m_ended = false;
 	if (m_recording)
 		return false;
 	m_trouble.clear();
@@ -254,23 +303,156 @@ bool fzn_voice_message::play(const QByteArray &file)
 		m_trouble = QObject::tr("There is no speaker here to play it on.");
 		return false;
 	}
-	m_samples = 0;
-	m_skip = m_reader.pre_skip;
-	m_wide.clear();
-	m_said = -1;
+	/* WHAT PLAYS ELSEWHERE in this program is held. */
+	fzn_hush(this);
+	m_length = heard_of(m_file);
+	go_to(0);
+	m_said = m_moved_at = -1;
+	m_gone = false;
 	m_playing = true;
 	m_timer->start();
 	return true;
 }
 
-void fzn_voice_message::stop()
+/* LET GO, and nobody told: what calls it says the rest. */
+void fzn_voice_message::halt()
 {
-	if (!m_playing)
+	if (!m_playing && !m_paused)
 		return;
-	m_playing = false;
+	m_playing = m_paused = false;
 	m_timer->stop();
 	close_devices();
 	m_file.clear();
+	m_samples = 0;
+}
+
+void fzn_voice_message::stop()
+{
+	if (!m_playing && !m_paused)
+		return;
+	halt();
+	m_trouble.clear();
+	m_ended = false;
+	if (m_told)
+		m_told();
+}
+
+/* FROM `sample` ON: the file read from its beginning, as nothing in it says where a
+ * place is, what lies before passed over by each packet's length and not decoded. */
+void fzn_voice_message::go_to(uint64_t sample)
+{
+	const uint64_t at = qMin(sample, m_length);
+	uint64_t before = 0;
+
+	m_base = m_fed = at;
+	m_wide.clear();
+	fzn_voice_speed_begin(m_fast, (unsigned)m_speed, at > 0);
+	if (!fzn_voice_read_open(&m_reader, (const uint8_t *)m_file.constData(), (size_t)m_file.size()))
+		return;
+	const uint64_t want = at + m_reader.pre_skip;
+	for (;;) {
+		uint8_t packet[FZN_VOICE_PACKET_MAX];
+		const fzn_voice_reader_t here = m_reader;
+		size_t len = 0;
+
+		if (fzn_voice_read_packet(&m_reader, packet, &len) != 1)
+			break;
+		const unsigned holds = fzn_voice_packet_samples(packet, len);
+		if (before + holds + PREROLL > want) {
+			m_reader = here;
+			break;
+		}
+		before += holds;
+	}
+	m_skip = want - before;
+}
+
+/* WHAT THE SPEAKER HAS AND HAS NOT SOUNDED, in samples of the message. */
+uint64_t fzn_voice_message::unheard() const
+{
+#ifdef FZN_CAMERA_ON
+	if (const auto *sink = qobject_cast<const QAudioSink *>(m_device)) {
+		const int per = 2 * m_factor * m_channels;
+		const qint64 bytes = m_wide.size() + qMax<qint64>(0, sink->bufferSize() - sink->bytesFree());
+
+		return per > 0 ? (uint64_t)(bytes / per) * (unsigned)m_speed / 100u : 0u;
+	}
+#endif
+	return 0;
+}
+
+int fzn_voice_message::position_ms() const
+{
+	if (m_paused)
+		return (int)(m_held_at * 1000u / FZN_VOICE_RATE);
+	if (!m_playing)
+		return 0;
+	const uint64_t given = qMin(m_base + fzn_voice_speed_at(m_fast), m_length), left = unheard();
+	return (int)((given > left ? given - left : 0u) * 1000u / FZN_VOICE_RATE);
+}
+
+int fzn_voice_message::length_ms() const
+{
+	return m_playing || m_paused ? (int)(m_length * 1000u / FZN_VOICE_RATE) : 0;
+}
+
+void fzn_voice_message::pause()
+{
+	if (!m_playing)
+		return;
+	m_held_at = (uint64_t)position_ms() * FZN_VOICE_RATE / 1000u;
+	m_playing = false;
+	m_paused = true;
+	m_timer->stop();
+	close_devices();
+	if (m_told)
+		m_told();
+}
+
+bool fzn_voice_message::resume()
+{
+	if (!m_paused || m_recording)
+		return false;
+	m_trouble.clear();
+	if (!can_play() || !open_sink()) {
+		m_trouble = QObject::tr("There is no speaker here to play it on.");
+		return false;
+	}
+	fzn_hush(this);
+	go_to(m_held_at);
+	m_said = m_moved_at = -1;
+	m_gone = false;
+	m_paused = false;
+	m_playing = true;
+	m_timer->start();
+	return true;
+}
+
+void fzn_voice_message::seek(int ms)
+{
+	const uint64_t at = qMin((uint64_t)qMax(ms, 0) * FZN_VOICE_RATE / 1000u, m_length);
+
+	if (m_paused)
+		m_held_at = at;
+	else if (m_playing)
+		go_to(at);
+	m_said = m_moved_at = -1;
+}
+
+void fzn_voice_message::set_speed(int percent)
+{
+	m_speed = qBound((int)FZN_VOICE_SPEED_LEAST, percent, (int)FZN_VOICE_SPEED_MOST);
+	if (m_playing)
+		fzn_voice_speed_set(m_fast, (unsigned)m_speed);
+}
+
+void fzn_voice_message::speaker_gone()
+{
+	if (!m_playing)
+		return;
+	m_gone = false;
+	m_trouble = QObject::tr("What it played on is gone. Play goes on with what there is now.");
+	pause();
 }
 
 void fzn_voice_message::tick()
@@ -282,6 +464,13 @@ void fzn_voice_message::tick()
 	else
 		return;
 	const bool ended = !m_recording && !m_playing;
+	/* HELD BY THIS TICK, which has told. */
+	if (ended && m_paused)
+		return;
+	if (m_playing && m_moved && position_ms() / 100 != m_moved_at) {
+		m_moved_at = position_ms() / 100;
+		m_moved();
+	}
 	if (!ended && seconds() == m_said)
 		return;
 	m_said = seconds();
@@ -326,14 +515,46 @@ void fzn_voice_message::record_tick()
 	}
 }
 
-void fzn_voice_message::play_tick()
+/* A STEP OF WHAT IS HEARD, at the speed set: 0 at the end. */
+size_t fzn_voice_message::more(int16_t *pcm)
 {
 	const fzn_call_codec_t *codec = fzn_call_opus_codec(m_opus);
 
-	for (int frames = 0; frames < AHEAD_TICKS; frames++) {
+	for (;;) {
 		uint8_t packet[FZN_VOICE_PACKET_MAX];
-		int16_t pcm[FZN_VOICE_SAMPLES_MAX];
+		int16_t heard[FZN_VOICE_SAMPLES_MAX];
+		const size_t out = fzn_voice_speed_out(m_fast, pcm);
 		size_t len = 0;
+
+		if (out || m_fast->ended)
+			return out;
+		if (m_fed >= m_length || fzn_voice_read_packet(&m_reader, packet, &len) != 1) {
+			fzn_voice_speed_end(m_fast);
+			continue;
+		}
+		const int n = codec->decode(codec->ctx, packet, len, heard, FZN_VOICE_SAMPLES_MAX);
+		if (n <= 0)
+			continue;
+		const size_t skip = m_skip < (uint64_t)n ? (size_t)m_skip : (size_t)n;
+		m_skip -= skip;
+		const size_t give = (size_t)qMin((uint64_t)n - skip, m_length - m_fed);
+		m_fed += fzn_voice_speed_in(m_fast, heard + skip, give);
+	}
+}
+
+void fzn_voice_message::play_tick()
+{
+#ifdef FZN_CAMERA_ON
+	/* ITS SPEAKER GONE, or stopped by its system: it would take nothing for good, and
+	 * this stood at one place saying that it played. */
+	const auto *speaker = qobject_cast<const QAudioSink *>(m_device);
+	if (m_gone || (speaker && speaker->state() == QAudio::StoppedState)) {
+		speaker_gone();
+		return;
+	}
+#endif
+	for (int frames = 0; frames < AHEAD_TICKS; frames++) {
+		int16_t pcm[FZN_VOICE_SPEED_STEP];
 
 #ifdef FZN_CAMERA_ON
 		/* THE SPEAKER FIRST TAKES what it left: no more is decoded than it has
@@ -345,29 +566,24 @@ void fzn_voice_message::play_tick()
 				return;
 		}
 #endif
-		if (fzn_voice_read_packet(&m_reader, packet, &len) != 1) {
+		const size_t n = more(pcm);
+		if (!n) {
 #ifdef FZN_CAMERA_ON
 			/* HEARD TO ITS END before the speaker is let go. */
 			if (auto *sink = qobject_cast<QAudioSink *>(m_device))
 				if (sink->bytesFree() < sink->bufferSize() && sink->state() == QAudio::ActiveState)
 					return;
 #endif
-			stop();
+			halt();
+			m_ended = true;
 			return;
 		}
-		const int n = codec->decode(codec->ctx, packet, len, pcm, FZN_VOICE_SAMPLES_MAX);
-		if (n <= 0)
-			continue;
-		const size_t skip = m_skip < (uint64_t)n ? (size_t)m_skip : (size_t)n;
-		m_skip -= skip;
-		m_samples += (uint64_t)n - skip;
-		if (m_test_sink)
-			m_test_sink(pcm + skip, (size_t)n - skip);
+		if (m_test_sink) {
+			m_test_sink(pcm, n);
+			return; /* a test's speaker takes a step a tick */
+		}
 #ifdef FZN_CAMERA_ON
-		else
-			m_wide = fzn_audio_up(pcm + skip, (size_t)n - skip, m_factor, m_channels);
+		m_wide = fzn_audio_up(pcm, n, m_factor, m_channels);
 #endif
-		if (m_test_sink)
-			return; /* a test's speaker takes a packet a tick */
 	}
 }

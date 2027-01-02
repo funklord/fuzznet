@@ -11,6 +11,12 @@
  * our own reader and given to the Opus decoder alone, never to a player that
  * opens whatever it is handed.
  *
+ * FASTER, MOVED WITHIN AND HELD, sec 2321: at 1.5 or twice its speed it keeps
+ * its pitch (`media/voice_speed.h`). Held it keeps its place, and so it is where
+ * another begins anywhere in the program, a call rings (`gui/hush.h`), or the
+ * speaker it played on goes: nobody's voice goes on from the loudspeaker because
+ * an earphone was pulled out.
+ *
  * TEST SEAM: `set_test_io` replaces both devices, and `tick` is public for it.
  * NO Q_OBJECT AND THEREFORE NO moc.
  */
@@ -19,6 +25,7 @@
 
 extern "C" {
 #include "../media/voice.h"
+#include "../media/voice_speed.h"
 }
 
 #include <QByteArray>
@@ -53,6 +60,7 @@ public:
 	 * and it begins once they allow it. */
 	bool record();
 	bool recording() const { return m_recording; }
+	/* Of what is recorded, or where in what is played one is. */
 	int seconds() const;
 	/* THE FILE recorded, empty for one under half a second or that failed. */
 	QByteArray finish();
@@ -61,8 +69,29 @@ public:
 	/* PLAY `file`: false where it is no voice message or nothing plays here.
 	 * Playing another, or recording, stops it. */
 	bool play(const QByteArray &file);
+	/* WHETHER IT SOUNDS: not while it is held. */
 	bool playing() const { return m_playing; }
+	/* LET GO, held or not, and told. */
 	void stop();
+	/* HELD WHERE IT IS, and on from there on the speaker there is then: false
+	 * with none held, or no speaker, `trouble` saying so. */
+	void pause();
+	bool paused() const { return m_paused; }
+	bool resume();
+	/* WHERE IT IS and how long it is, in milliseconds of the message, whatever
+	 * its speed; 0 with none. `seek` moves, held or not. */
+	int position_ms() const;
+	int length_ms() const;
+	void seek(int ms);
+	/* HOW FAST, in per cent: 50 to 200, and 100 until it is set. It stays for the
+	 * next one. It may be changed while one plays. */
+	void set_speed(int percent);
+	int speed() const { return m_speed; }
+	/* WHETHER THE LAST ONE WAS HEARD TO ITS END, rather than stopped. */
+	bool ended() const { return m_ended; }
+	/* THE SPEAKER IS GONE: held, `trouble` saying so. Called by this; public for
+	 * a test. */
+	void speaker_gone();
 
 	QString trouble() const { return m_trouble; }
 	/* WHETHER THE TROUBLE IS A REFUSAL: the platform does not let this
@@ -79,6 +108,8 @@ public:
 	/* A REFUSAL AS THE PLATFORM GIVES ONE, for a test: no platform here asks. */
 	void set_test_refused(bool refused) { m_test_refused = refused; }
 	void tick();
+	/* TOLD ten times a second while one plays, for where it is. */
+	void on_moved(std::function<void()> told) { m_moved = std::move(told); }
 
 private:
 	bool open_source();
@@ -86,10 +117,14 @@ private:
 	void close_devices();
 	void record_tick();
 	void play_tick();
+	void halt();
+	void go_to(uint64_t sample);
+	uint64_t unheard() const;
+	size_t more(int16_t *pcm);
 
 	source_fn m_test_source;
 	sink_fn m_test_sink;
-	std::function<void()> m_told;
+	std::function<void()> m_told, m_moved;
 	QString m_trouble;
 	bool m_refused = false, m_test_refused = false;
 	QTimer *m_timer;
@@ -105,6 +140,13 @@ private:
 	int16_t m_pending[960];
 	size_t m_pending_n = 0;
 	QByteArray m_wide; /* for the speaker, not yet taken by it */
+	/* WHAT IS PLAYED, in samples of the sound: all there are, the first given to
+	 * `m_fast`, and how many of it were. Held, where. */
+	fzn_voice_speed_t *m_fast;
+	uint64_t m_length = 0, m_base = 0, m_fed = 0, m_held_at = 0;
+	int m_speed = 100, m_moved_at = -1;
+	bool m_paused = false, m_ended = false, m_gone = false;
+	QObject *m_outputs = nullptr;
 };
 
 #endif
