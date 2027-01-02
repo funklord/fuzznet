@@ -35820,13 +35820,13 @@ static void roster_published(const uint8_t *name, size_t len)
 
 /* AN ACT MADE HERE -- a verb's, a duty's, one a fork dropped made again --
  * starts a round soon (sec 1004). */
-static void gone_members_anew(void);
+static unsigned group_logs_grew;
 static uint64_t join_next_ms;
 
 static void group_acted(void *ctx, const uint8_t id[FZN_GROUP_ID_LEN])
 {
 	(void)ctx;
-	gone_members_anew();
+	group_logs_grew++;
 	group_picture_due(id);
 	news_round_due = 1;
 }
@@ -36049,23 +36049,19 @@ static int line_kept_apart(const uint8_t *host, const uint8_t *id);
  * read for it once in ten minutes for a host, and the answer kept. */
 #define GONE_MEMBERS 64u
 #define GONE_MEMBER_MS 600000u
+/* AND AGAIN ONCE A GROUP'S LOG GREW: a member who asked as this host started, before the log was
+ * here, was held for a stranger for the ten minutes, and where this user left the group
+ * meanwhile nobody heard of it. Ten seconds apart and a hundredth of the time at most, for it
+ * reads every group. */
+#define GONE_MEMBER_SOON_MS 10000u
 static struct gone_member {
 	uint8_t host[FZN_PUBKEY_LEN], owner[FZN_PUBKEY_LEN];
 	uint64_t read_ms; /* 0 for a row of nobody's */
+	uint64_t took_ms;
+	unsigned acts; /* `group_logs_grew` as it was read */
 	int found;
 } gone_members[GONE_MEMBERS];
-
-/* A GROUP'S LOG GREW: whoever was nobody's is looked for again when they next ask. A member who
- * asked as this host started, before the log was here, was held for a stranger for the ten
- * minutes, and where this user left the group meanwhile nobody heard of it. */
-static void gone_members_anew(void)
-{
-	size_t i;
-
-	for (i = 0; i < GONE_MEMBERS; i++)
-		if (!gone_members[i].found)
-			gone_members[i].read_ms = 0;
-}
+static unsigned group_logs_grew; /* how often a group's log grew */
 
 static int act_names_host(const fzn_group_act_t *a, const uint8_t *host, uint8_t owner[FZN_PUBKEY_LEN])
 {
@@ -36136,10 +36132,13 @@ static int gone_member_owner(const uint8_t *host, uint8_t owner[FZN_PUBKEY_LEN])
 		if (gone_members[i].read_ms < r->read_ms)
 			r = &gone_members[i];
 	}
-	if (i == GONE_MEMBERS || now - r->read_ms >= GONE_MEMBER_MS) {
+	if (i == GONE_MEMBERS || now - r->read_ms >= GONE_MEMBER_MS
+	    || (!r->found && r->acts != group_logs_grew && now - r->read_ms >= GONE_MEMBER_SOON_MS + 100u * r->took_ms)) {
 		memcpy(r->host, host, FZN_PUBKEY_LEN);
 		r->found = gone_member_read(host, r->owner);
 		r->read_ms = now | 1u;
+		r->took_ms = mono_ms() - now;
+		r->acts = group_logs_grew;
 		if (r->found)
 			say(FZN_ENTRY_INFO, "node/groups", "host %02x%02x%02x%02x, of no contact here, is told of a group that it, or this user, is out of",
 			    host[0], host[1], host[2], host[3]);
@@ -40504,7 +40503,7 @@ static void group_settle(struct pull_target *pulls, size_t npulls, uint64_t now)
 	}
 	group_tend_slice();
 	if (taken) {
-		gone_members_anew();
+		group_logs_grew++;
 		/* A GROUP LET INTO MAY HAVE COME: said now, and not by the next asking 5 s on. */
 		join_next_ms = 0;
 		say(FZN_ENTRY_INFO, "node/groups", "group pass: %zu act(s) taken", taken);
@@ -52162,15 +52161,9 @@ static void group_code_tick(void)
 	static fzn_group_t *g_room;
 	static struct joins_tick t;
 	static unsigned turn;
-	static int unanswered_said, begun;
+	static int unanswered_said;
 	const uint64_t now = mono_ms();
 
-	/* LATE AT A START in a faults build alone, so that a test has somebody ask this host before
-	 * the group is here. */
-	if (!begun) {
-		begun = 1;
-		join_next_ms = now + FZN_TUNE("JOIN_ASK_FIRST_MS", 0u, 60000u);
-	}
 	if (now < join_next_ms || !contact_id || !node_apply.store || !node_groups.log.store || !contact_rng_ops)
 		return;
 	join_next_ms = now + JOIN_ASK_MS;

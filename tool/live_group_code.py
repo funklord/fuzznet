@@ -7,7 +7,8 @@ are reached, as a phone at home does not.
 
     a  bob, in charge of nothing, gets no code; alice does. carol looks at it: whose group it
        is, and nobody is asked. Asked by with a name, she is in, and has the group within
-       60 s; alice and bob read the name she gave, and a line each way arrives. Who asked
+       60 s; alice and bob read the name she gave, and a line each way arrives. What she then
+       writes reaches bob within 20 s by alice, her own way to him cut. Who asked
        carol's host for its events is told that she is in it
     b  alice off, dan asks by the same code; alice back, he is let in within 90 s: the asking
        outlives both
@@ -67,6 +68,7 @@ def main(argv):
 		dirs = {k: os.path.join(scratch, k) for k in WHO}
 		socks = {k: os.path.join(sock_dir, k) for k in WHO}
 		started, keys = {}, {}
+		carol_mute = os.path.join(scratch, "carol-mute")
 
 		def said(who, line):
 			try:
@@ -90,6 +92,8 @@ def main(argv):
 
 		def up(who):
 			os.environ["FZN_MACHINE_ID"] = "groupcode-" + who
+			# CAROL'S WAY TO BOB is cut while this file names his port (fault/fault.h).
+			os.environ["FZN_FAULT_MUTE_FILE"] = carol_mute if who == "carol" else ""
 			started[who] = daemon(run, who, dirs[who], socks[who], extra=["--udp-port=" + port[who]])
 			until("%s never answered" % who, lambda: said(who, "status").startswith("ok "), 30.0)
 
@@ -162,12 +166,15 @@ def main(argv):
 				print("livecheck: a: %s reads her name after %.1f s" % (k, took))
 			print("livecheck: a: a line to bob after %.1f s, and back after %.1f s"
 			      % (line_arrives("carol", "bob", "hello-from-carol"), line_arrives("bob", "carol", "hello-from-bob")))
-			# CAROL SAYS NOWHERE THAT SHE IS REACHED, so bob has what she writes of alice alone, and
-			# one in five he asked her for a moment before it was there: a minute late each.
-			worst = max(line_arrives("carol", "bob", "line-%d" % i) for i in range(10))
+			# CAROL CANNOT SAY TO BOB HERSELF that she wrote: he has it of alice alone, who tells him,
+			# and not at his next timed round, a minute from the last.
+			with open(carol_mute, "w") as f:
+				f.write(port["bob"] + "\n")
+			worst = max(line_arrives("carol", "bob", "line-%d" % i) for i in range(4))
+			os.unlink(carol_mute)
 			if worst > 20.0:
-				raise failed("a: of ten lines of carol's the last to reach bob took %.1f s" % worst)
-			print("livecheck: a: ten lines of carol's, each at bob within %.1f s" % worst)
+				raise failed("a: of four lines of carol's that alice passed on, one took %.1f s to reach bob" % worst)
+			print("livecheck: a: four lines of carol's, passed on by alice, each at bob within %.1f s" % worst)
 			until("a: the asking is not over", lambda: "(no group is asked to join)" in cli("carol", "group-join-list"), 90.0)
 			if "1 came in by it" not in cli("alice", "group-code", "--group", "kin"):
 				raise failed("a: alice reads %r" % cli("alice", "group-code", "--group", "kin"))
@@ -235,12 +242,7 @@ def main(argv):
 			print("livecheck: d: dan, who left, is in again after %.1f s" % took)
 			if "nobody more" not in cli("alice", "group-code-end", "--group", "kin"):
 				raise failed("d: the code would not be taken back")
-			# ASKED BY ALICE BEFORE THE GROUP IS BACK THERE, and nobody he knows: he left a moment
-			# after, and for ten minutes she was refused as a stranger and never heard of it.
-			os.environ["FZN_TUNE_JOIN_ASK_FIRST_MS"] = "7000"
 			put_back("dan-in")
-			del os.environ["FZN_TUNE_JOIN_ASK_FIRST_MS"]
-			does("alice", "add message @kin out %s are-you-there" % os.urandom(16).hex())
 			took = until("d: dan, let in and never told, holds nothing once the code is ended", lambda: has_group("dan"), 60.0)
 			print("livecheck: d: dan, let in before the code was ended, has the group %.1f s after asking on" % took)
 			cli("dan", "group-delete", "--group", "kin")

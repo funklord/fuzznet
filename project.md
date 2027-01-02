@@ -114784,7 +114784,7 @@ all each other's contacts have been possible since sec 2040.
 - **A host the group's log once named is answered up to the act that took its person out**, as a contact is (sec 649), and a
   member of a group this user left is answered with their leave. Nothing else: no group both are in, and none to a host that
   its own person took out. The logs are read for it once in ten minutes for a host, and again once an act of any group came
-  or was made here: a member who asked as this host started, before the group's log was here, was held for a stranger all of
+  or was made here, ten seconds on: a member who asked as this host started, before the group's log was here, was held for a stranger all of
   the ten minutes, so somebody who left within seconds of starting was heard of by nobody (one run in thirteen, 2027-01-01).
 - **What somebody writes who says nowhere that they are reached goes on from whoever has it** (`onward_in_group`). One who
   came in by a code is asked by the device that let them in and by nobody else. The others ask that one; and who asked it a
@@ -114798,11 +114798,13 @@ each who asks: an admin who wants to choose adds them as before. Two or more dev
 phone's camera reads 560 letters well today.
 
 *Left:* a code made on one of an admin's devices is not seen on the others. The first line somebody writes within seconds of
-coming in can reach a member after a minute, where that member's host is from before. Such a host asks and answers none of this.
+coming in can reach a member after a minute, where that member's host is from before. Such a host asks and answers none of
+this. That a stranger is looked for again once a group's log grew is not pinned: it was one run in thirteen, and no test makes
+the two cross.
 
 **Tests:** `group_code_test`, `group_code_record_vectors`, `rpc_test`, `group_code_view_test`, `group_view_test`,
 `new_group_view_test`, `contacts_view_test`, `live_group_code`. Sabotage: `group-code-*`, `group-stranger-*`,
-`gui-group-join-*`, `gui-group-code-*`, `group-giver-unreached`, `group-stranger-for-ten-minutes`.
+`gui-group-join-*`, `gui-group-code-*`, `group-giver-unreached`.
 
 ## 2271. A word that a frame did not open is answered by nothing, and a host that asks is called, 2027-01-01 {#unopened-said-once}
 

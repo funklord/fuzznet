@@ -42,6 +42,7 @@ import time
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from live_events import subscriber  # noqa: E402
 from live_groups import PREKEY_HOST  # noqa: E402
 from live_rejoin import command, daemon, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
@@ -267,6 +268,7 @@ def main(argv):
 				raise failed("g: the tablet lists %r as blocked" % blocked("tablet"))
 			counted = {k: int(does(k, "get message @kin unread").split()[1]) for k in ("carol", "tablet")}
 			time.sleep(1.1)
+			told = {k: subscriber(socks[k], k) for k in ("carol", "tablet")}
 			code, why = member_ask(socks["dan"], group, keys["carol"], "carol", "Dan")
 			if code:
 				raise failed("g: dan is told that he is blocked: %s" % why)
@@ -283,6 +285,10 @@ def main(argv):
 				if requests("tablet") or requests("carol"):
 					raise failed("g: dan is blocked, and asks")
 				time.sleep(0.5)
+			# NOR IS SHE TOLD OF IT, by what a phone shows a notice for.
+			for k, t in told.items():
+				if "event request " + keys["dan"] in t.lines_within(0.5):
+					raise failed("g: dan is blocked, and %s tells of his asking" % k)
 			print("livecheck: g: blocked, gone from the tablet after %.1f s, not asked by him again, and his line uncounted" % took)
 
 			out = cli("carol", "peer-block", "--name", "bob")
