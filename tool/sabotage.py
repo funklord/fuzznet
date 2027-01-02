@@ -38909,6 +38909,20 @@ SABOTAGES = [
 		"a clear with no head is read in the second layout too, and is two items; messages_test, device_said_fuzz -- sec 2430",
 	),
 	(
+		"search-half-of-no-cursor",
+		"search/remote.c",
+		"k || out->after.key_len || fzn_search_wire_ask_after_score_get(b) || fzn_search_wire_ask_after_time_ms_get(b)",
+		"k || out->after.key_len",
+		"an ask that starts from no hit says how that hit stood; search remote_test, remote_fuzz -- sec 2430",
+	),
+	(
+		"search-more-than-known",
+		"search/remote.c",
+		"== SITU_OK && need == len;",
+		"== SITU_OK && need <= len;",
+		"a later build's ask that narrows by one thing more is answered as if it did not; search remote_test, remote_fuzz -- sec 2430",
+	),
+	(
 		"asker-cookie-not-sent",
 		"node/daemon.c",
 		"\t\tf->cookie = shown;\n",
@@ -40528,7 +40542,7 @@ SABOTAGES = [
 	(
 		"search-ask-half-cursor",
 		"search/remote.c",
-		"\t} else if (k || out->after.key_len) {\n\t\treturn 0;\n\t}\n",
+		"\t} else if (k || out->after.key_len || fzn_search_wire_ask_after_score_get(b) || fzn_search_wire_ask_after_time_ms_get(b)) {\n\t\treturn 0;\n\t}\n",
 		"\t}\n",
 		"an ask with half a cursor read as one without; remote_test -- sec 1287",
 	),

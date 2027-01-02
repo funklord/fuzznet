@@ -161,6 +161,15 @@ size_t fzn_search_ask_write(const char *words, size_t words_len, const fzn_searc
 	return at;
 }
 
+/* A WHOLE MESSAGE, and nothing after it. A later build's ask with one more field
+ * would else be answered as if it did not narrow anything. */
+static int whole(const uint8_t *in, size_t len)
+{
+	uint32_t need = 0;
+
+	return fzn_search_wire_message_required(in, (uint32_t)len, &need) == SITU_OK && need == len;
+}
+
 int fzn_search_ask_read(const uint8_t *in, size_t len, fzn_search_ask_t *out)
 {
 	static uint8_t copy[2u * (1u + FZN_SEARCH_TEXT_MAX) + 256u + 2u + FZN_SEARCH_FILTER_MAX + 1u + 32u + 2u
@@ -170,7 +179,7 @@ int fzn_search_ask_read(const uint8_t *in, size_t len, fzn_search_ask_t *out)
 	uint32_t i, n;
 	size_t k;
 
-	if (!in || !out || len < 2u || len > sizeof(copy) || in[0] != FZN_CMD_SEARCH)
+	if (!in || !out || len < 2u || len > sizeof(copy) || in[0] != FZN_CMD_SEARCH || !whole(in, len))
 		return 0;
 	memset(out, 0, sizeof(*out));
 	memcpy(copy, in, len);
@@ -209,7 +218,7 @@ int fzn_search_ask_read(const uint8_t *in, size_t len, fzn_search_ask_t *out)
 		out->after.score = fzn_search_wire_ask_after_score_get(b);
 		out->after.time_ms = fzn_search_wire_ask_after_time_ms_get(b);
 		out->query.after = &out->after;
-	} else if (k || out->after.key_len) {
+	} else if (k || out->after.key_len || fzn_search_wire_ask_after_score_get(b) || fzn_search_wire_ask_after_time_ms_get(b)) {
 		return 0;
 	}
 	/* WITHIN A CONVERSATION, sec 1400: its 32 bytes, the schema's `when`
@@ -270,7 +279,7 @@ int fzn_search_answer_read(const uint8_t *in, size_t len, fzn_search_hit_t *hits
 	uint32_t i, count;
 	size_t k;
 
-	if (!in || !hits || !n || !more || len < 2u || len > sizeof(copy) || in[0] != FZN_CMD_SEARCH)
+	if (!in || !hits || !n || !more || len < 2u || len > sizeof(copy) || in[0] != FZN_CMD_SEARCH || !whole(in, len))
 		return 0;
 	*n = 0;
 	memcpy(copy, in, len);

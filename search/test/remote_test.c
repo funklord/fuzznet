@@ -98,6 +98,13 @@ static void test_an_ask_reads_back(void)
 	n = fzn_search_ask_write("cake", 4u, &q, out, sizeof(out));
 	CHECK(n && fzn_search_ask_read(out, n, &back) && !back.query.after && !back.query.n_stores,
 	      "an ask with no cursor and every store did not read back so");
+	/* ONE THAT SAYS IT HAS NONE, and how the last hit before it stood, and one with more
+	 * after it than is known here: a later build's, which narrows as this cannot, sec 2430. */
+	out[2u + 1u + 4u + 1u + 8u + 8u + 1u + 1u] = 1u;
+	CHECK(!fzn_search_ask_read(out, n, &back), "an ask with half of no cursor was read");
+	out[2u + 1u + 4u + 1u + 8u + 8u + 1u + 1u] = 0;
+	out[n] = 0;
+	CHECK(fzn_search_ask_read(out, n, &back) && !fzn_search_ask_read(out, n + 1u, &back), "an ask with a byte after it was read");
 	CHECK(!fzn_search_ask_write("", 0u, &q, out, sizeof(out)), "an ask of no words and no filter was written");
 	{
 		/* A LISTING, sec 1582: no words and a filter, written and read
@@ -145,7 +152,8 @@ static void test_an_ask_reads_back(void)
 		/* HALF A CURSOR: its store and key there, HAS_AFTER 0. */
 		static const uint8_t half[] = { 0x1a, 0x01, 0x01, 'x', 0x00, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 			                        0x01, 0x00, 0, 0, 0, 0x96, 0, 0, 0, 0, 0, 0, 0, 0x4d,
-			                        0x05, 'l', 'i', 'n', 'e', 's', 0x02, 0xab, 0xcd };
+			                        0x05, 'l', 'i', 'n', 'e', 's', 0x02, 0xab, 0xcd,
+			                        0, 0, 0, 0, 0 };
 
 		CHECK(!fzn_search_ask_read(half, sizeof(half), &back), "an ask with half a cursor was read");
 	}
@@ -188,6 +196,8 @@ static void test_an_answer_reads_back(void)
 	n = fzn_search_answer_write(NULL, 0u, 0, out, sizeof(out));
 	CHECK(n && fzn_search_answer_read(out, n, back, 1u, &got, &more) && !got && !more,
 	      "an empty answer did not read back so");
+	out[n] = 0;
+	CHECK(!fzn_search_answer_read(out, n + 1u, back, 1u, &got, &more), "an answer with a byte after it was read");
 	/* STOPPED SHORT, sec 1328: MORE's second bit read back as written. */
 	n = fzn_search_answer_write(NULL, 0u, 2, out, sizeof(out));
 	CHECK(n && fzn_search_answer_read(out, n, back, 1u, &got, &more) && !got && more == 2,
