@@ -497,6 +497,8 @@ int fzn_group_picture_answer_read(const uint8_t *msg, size_t len, const uint8_t 
 /* ROUNDS BROUGHT FORWARD for one picture, 3 s after it is wanted and each twice as long after. */
 #define WANT_ROUND_MS 3000u
 #define WANT_ROUNDS 5u
+/* AND AS HOSTS ARE HEARD AGAIN, one in so long for however many of them. */
+#define WANT_BACK_MS 10000u
 
 static fzn_group_picture_want_t *want_of(const fzn_group_picture_wants_t *t, const uint8_t id[32])
 {
@@ -558,17 +560,25 @@ const uint8_t *fzn_group_picture_want_ask(fzn_group_picture_wants_t *t, const ui
 	fzn_group_picture_want_t *const w = want_of(t, id);
 	size_t i;
 
-	if (!w || !host || now < w->next_ms || now < w->asked_until_ms)
+	if (!w || !host || now < w->asked_until_ms)
 		return NULL;
-	/* THE ONE THAT IS BACK BEFORE THE OTHERS, who had it not: one is asked at a time, and its turn went
-	 * by while another was. */
-	if (now < w->first_ms && memcmp(w->first, host, FZN_PUBKEY_LEN) != 0)
-		return NULL;
-	for (i = 0; i < w->n_vain; i++)
-		if (memcmp(w->vain[i], host, FZN_PUBKEY_LEN) == 0)
+	for (i = 0; i < w->n_vain && memcmp(w->vain[i], host, FZN_PUBKEY_LEN) != 0; i++)
+		;
+	/* ASKED IN VAIN ALREADY: again once the wait is over, and then everybody is; or in it, being
+	 * back. Not before it, or somebody back every few seconds is asked in place of the last of a
+	 * large group for good. One that was not asked yet waits for nothing. */
+	if (i < w->n_vain) {
+		if (!w->next_ms || (now < w->next_ms && i >= w->n_back))
 			return NULL;
+		if (now >= w->next_ms) {
+			w->n_vain = w->n_back = 0;
+			w->next_ms = 0;
+		} else {
+			memmove(w->vain[i], w->vain[--w->n_back], FZN_PUBKEY_LEN);
+			memmove(w->vain[w->n_back], w->vain[--w->n_vain], FZN_PUBKEY_LEN);
+		}
+	}
 	w->asked = 1;
-	w->first_ms = 0;
 	w->asked_until_ms = now + WANT_ASKED_MS;
 	return w->hash;
 }
@@ -600,8 +610,7 @@ void fzn_group_picture_wants_round(fzn_group_picture_wants_t *t, uint64_t now)
 		fzn_group_picture_want_t *const w = &t->row[i];
 
 		/* EVERYBODY THERE WAS ASKED, none of them in the round now over. */
-		if (!w->asked && w->n_vain) {
-			w->n_vain = 0;
+		if (!w->asked && w->n_vain && !w->next_ms) {
 			w->next_ms = now + ((uint64_t)WANT_DRY_MS << (w->dry < WANT_DRY_TIMES ? w->dry : WANT_DRY_TIMES));
 			w->dry++;
 		}
@@ -617,8 +626,9 @@ int fzn_group_picture_wants_due(fzn_group_picture_wants_t *t, uint64_t now)
 	for (i = 0; t && i < t->n; i++) {
 		fzn_group_picture_want_t *const w = &t->row[i];
 
-		if (w->rounds < WANT_ROUNDS && now >= w->round_ms && now >= w->next_ms) {
+		if (w->rounds < WANT_ROUNDS && now >= w->round_ms && (w->back || now >= w->next_ms)) {
 			w->round_ms = now + ((uint64_t)WANT_ROUND_MS << ++w->rounds);
+			w->back = 0;
 			due = 1;
 		}
 	}
@@ -627,22 +637,34 @@ int fzn_group_picture_wants_due(fzn_group_picture_wants_t *t, uint64_t now)
 
 size_t fzn_group_picture_wants_again(fzn_group_picture_wants_t *t, const uint8_t host[FZN_PUBKEY_LEN], uint64_t now)
 {
-	size_t i, n = 0;
+	size_t i, k, n = 0;
 
 	for (i = 0; t && host && i < t->n; i++) {
 		fzn_group_picture_want_t *const w = &t->row[i];
+		uint64_t round;
 
-		if (!w->n_vain && now >= w->next_ms)
+		if (!w->n_vain)
 			continue;
-		if (now >= w->first_ms)
-			memcpy(w->first, host, sizeof(w->first));
-		w->first_ms = now + WANT_ASKED_MS;
-		w->n_vain = 0;
-		w->next_ms = 0;
-		w->round_ms = now;
+		/* IT ALONE IS ASKED AGAIN: for the others nothing is changed, and were they asked too, a
+		 * group of a hundred with somebody back every few seconds never came to its last. */
+		for (k = 0; k < w->n_vain && memcmp(w->vain[k], host, FZN_PUBKEY_LEN) != 0; k++)
+			;
+		if (k >= w->n_back && k < w->n_vain) {
+			uint8_t was[FZN_PUBKEY_LEN];
+
+			memcpy(was, w->vain[w->n_back], sizeof(was));
+			memcpy(w->vain[w->n_back++], host, FZN_PUBKEY_LEN);
+			if (k >= w->n_back)
+				memcpy(w->vain[k], was, FZN_PUBKEY_LEN);
+		}
+		round = now > w->back_ms ? now : w->back_ms;
 		/* ONE ROUND FOR THIS, where those brought forward are spent. */
+		if (w->rounds >= WANT_ROUNDS || round < w->round_ms)
+			w->round_ms = round;
 		if (w->rounds >= WANT_ROUNDS)
 			w->rounds = WANT_ROUNDS - 1u;
+		w->back = 1;
+		w->back_ms = round + WANT_BACK_MS;
 		n++;
 	}
 	return n;

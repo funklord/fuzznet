@@ -319,6 +319,8 @@ static void group_wants(void)
 	      "everybody asked in vain, and they are asked again at once, or never");
 	/* A LONGER WAIT EACH TIME, eight minutes at the most. */
 	for (i = 0; i < 9u; i++) {
+		now += 480000u;
+		(void)fzn_group_picture_want_ask(&t, g[0], host[0], now);
 		fzn_group_picture_wants_round(&t, now);
 		fzn_group_picture_want_vain(&t, g[0], host[0]);
 		fzn_group_picture_wants_round(&t, now);
@@ -336,30 +338,54 @@ static void group_wants(void)
 	for (i = 0; i < 600u; i++)
 		due += (unsigned)fzn_group_picture_wants_due(&t, 1003000u + i * 1000u);
 	CHECK(due == 5u, "not five rounds were brought forward for one picture");
-	/* SOMEBODY IS BACK, sec 2306: whoever was asked in vain is asked again at once, and a round begun
-	 * for it though the five are spent; the wait after that grows on. */
+	/* SOMEBODY IS BACK, sec 2306: asked again at once, and a round begun for it though the five are
+	 * spent and the others wait, who are not asked again for it. */
 	now += 2000000u;
 	CHECK(fzn_group_picture_wants_again(&t, host[1], now) == 0u && !fzn_group_picture_wants_due(&t, now), "a round was begun for what waits for nobody");
 	fzn_group_picture_want_vain(&t, g[1], host[0]);
+	fzn_group_picture_want_vain(&t, g[1], host[1]);
 	fzn_group_picture_wants_round(&t, now);
 	fzn_group_picture_wants_round(&t, now);
-	CHECK(!fzn_group_picture_want_ask(&t, g[1], host[0], now), "the wait had not begun");
+	CHECK(!fzn_group_picture_want_ask(&t, g[1], host[1], now), "the wait had not begun");
 	CHECK(fzn_group_picture_wants_again(&t, host[1], now) == 1u && fzn_group_picture_wants_due(&t, now) && !fzn_group_picture_wants_due(&t, now),
 	      "no round was begun as somebody came back, or more than one");
 	CHECK(!fzn_group_picture_want_ask(&t, g[1], host[0], now) && fzn_group_picture_want_ask(&t, g[1], host[1], now) != NULL,
-	      "whoever is back was not asked before those who had it not");
+	      "whoever is back was not asked, or those who had it not were");
 	fzn_group_picture_want_vain(&t, g[1], host[1]);
-	CHECK(fzn_group_picture_want_ask(&t, g[1], host[0], now) != NULL, "the others were not asked after the one that is back");
-	fzn_group_picture_want_vain(&t, g[1], host[0]);
 	fzn_group_picture_wants_round(&t, now);
 	fzn_group_picture_wants_round(&t, now);
-	CHECK(!fzn_group_picture_want_ask(&t, g[1], host[0], now + 119999u) && fzn_group_picture_want_ask(&t, g[1], host[0], now + 120000u) != NULL,
-	      "the wait began from a minute again");
-	/* ONE THAT IS BACK AND GOES AGAIN does not keep the others from being asked. */
+	CHECK(!fzn_group_picture_want_ask(&t, g[1], host[0], now + 59999u) && fzn_group_picture_want_ask(&t, g[1], host[0], now + 60000u) != NULL,
+	      "the wait began anew for one that is back, or never ends");
+	/* TWO BACK within ten seconds have one round between them, ten seconds after the last. */
+	now += 200000u;
 	fzn_group_picture_want_vain(&t, g[1], host[0]);
 	(void)fzn_group_picture_wants_again(&t, host[1], now);
-	CHECK(!fzn_group_picture_want_ask(&t, g[1], host[0], now + 9999u) && fzn_group_picture_want_ask(&t, g[1], host[0], now + 10000u) != NULL,
-	      "the others wait for the one that is back not at all, or for ever");
+	CHECK(fzn_group_picture_wants_due(&t, now), "a round did not begin as one came back");
+	(void)fzn_group_picture_wants_again(&t, host[2], now + 1000u);
+	(void)fzn_group_picture_wants_again(&t, host[0], now + 2000u);
+	CHECK(!fzn_group_picture_wants_due(&t, now + 9999u) && fzn_group_picture_wants_due(&t, now + 10000u)
+	              && !fzn_group_picture_wants_due(&t, now + 10001u),
+	      "each host that is back began a round of its own, or the second none");
+	/* THE LAST OF A HUNDRED IS ASKED, with somebody back at every one, sec 2306: it alone has it. */
+	fzn_group_picture_want_drop(&t, g[1]);
+	(void)fzn_group_picture_want(&t, g[1], h[1], now);
+	for (i = 0; i < 400u && due != 100u; i++) {
+		uint8_t m[32];
+		unsigned k;
+
+		(void)fzn_group_picture_wants_again(&t, host[0], now);
+		for (k = 0; k < 100u; k++) {
+			memset(m, (int)k, sizeof(m));
+			if (fzn_group_picture_want_ask(&t, g[1], m, now)) {
+				fzn_group_picture_want_vain(&t, g[1], m);
+				due = k + 1u;
+				break;
+			}
+		}
+		fzn_group_picture_wants_round(&t, now);
+		now += 9000u;
+	}
+	CHECK(due == 100u && i <= 100u, "the last of a hundred was never asked while somebody was back every few seconds");
 	fzn_group_picture_want_drop(&t, g[1]);
 	free(t.row);
 }

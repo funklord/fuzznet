@@ -3205,7 +3205,8 @@ static int answered_again(void *ctx, const uint8_t *sender, const fzn_udp_addr_t
 	return 1;
 }
 
-static size_t answered_remote(fzn_node_admin_t *admin, const fzn_opened_t *req, uint8_t *reply, size_t reply_cap)
+static size_t answered_remote(fzn_node_admin_t *admin, const fzn_opened_t *req, fzn_meter_family_t family, uint8_t *reply,
+                              size_t reply_cap)
 {
 	const fzn_udp_addr_t *const from = admin->state ? admin->state->asking_from : NULL;
 	uint8_t owner[FZN_PUBKEY_LEN];
@@ -3215,7 +3216,10 @@ static size_t answered_remote(fzn_node_admin_t *admin, const fzn_opened_t *req, 
 
 	asker_room.burst = 1024u * (uint64_t)ASKER_ROOM_KB;
 	asker_room.a_second = FZN_TUNE("ASKER_ROOM_A_SECOND", 65536u, 1u << 30);
-	shows = asker_shows(req, from, now);
+	/* NOR IS WHAT IS SHORT BY NATURE refused, a line, a request, a word for another: somebody new
+	 * who reads years of a group is over the room till it is read. Still counted. */
+	shows = family == FZN_METER_MESSAGES || family == FZN_METER_INTRODUCE || family == FZN_METER_RELAY
+	        || asker_shows(req, from, now);
 	if (!shows && fzn_asker_room_any(&asker_room, now) && asker_counted(req->sender, from, now, owner)
 	    && !fzn_asker_room_has(&asker_room, owner, now)) {
 		say(FZN_ENTRY_DEBUG, "node/peer",
@@ -3256,7 +3260,7 @@ static size_t served_remote(void *ctx, fzn_node_remote_result_t result, const fz
 	else if (req && result == FZN_NODE_REMOTE_GRANTED && (n = suspended_refused(req, reply, reply_cap)) > 0)
 		;
 	else if (req && ctx && result == FZN_NODE_REMOTE_GRANTED)
-		n = answered_remote((fzn_node_admin_t *)ctx, req, reply, reply_cap);
+		n = answered_remote((fzn_node_admin_t *)ctx, req, family, reply, reply_cap);
 	else
 		n = fzn_node_admin_remote(ctx, result, req, reply, reply_cap);
 	return n;
@@ -27961,7 +27965,8 @@ static void attachment_seen(const uint8_t *contact, uint8_t direction, const uin
 #if defined(FZN_CATALOG_ON) && defined(FZN_FILES_ON)
 	/* ITS FILE MAY BE HERE BEFORE IT, sec 2315: fetched by its reference, put here, or in a
 	 * store put back. What ends a fetch had no line to name the file by, so the line says it. */
-	claim_wanted(a.root, 1);
+	if (files_on)
+		claim_wanted(a.root, 1);
 #endif
 	if (!files_on || direction != FZN_MESSAGE_OUT
 	    || fzn_node_files_held(&files, a.root, &held) != FZN_NODE_FILES_OK)
@@ -74410,7 +74415,7 @@ static void deliver_now(void)
 }
 
 #ifdef FZN_SPOOL_FILE_ON
-static void files_back(const uint8_t sender[FZN_PUBKEY_LEN]);
+static void files_back(void);
 #endif
 
 /* A HOST OF A CONTACT'S IS BACK, sec 2287. What waits for them goes now and not at the next timed
@@ -74422,7 +74427,7 @@ static void contact_back(const uint8_t sender[FZN_PUBKEY_LEN])
 	/* WHOEVER IT IS, a contact's host, a group's member's or a device of one's own: it may have
 	 * what nobody else there has. sec 2306 */
 #ifdef FZN_SPOOL_FILE_ON
-	files_back(sender);
+	files_back();
 #endif
 	group_pictures_back(sender);
 	for (t = 0; t < ncontact_targets && memcmp(contact_targets[t].pt.pairing.node, sender, FZN_PUBKEY_LEN) != 0; t++)
@@ -76508,16 +76513,39 @@ static int files_suspended(const uint8_t id[FZN_RULE_ID_LEN])
 static int fetch_waits;
 
 /* A HOST HEARD AGAIN after it was gone: the files that waited are asked for now, of it among the
- * rest, sec 2306. They waited out the round, and as it came back a round had often just begun. */
-static void files_back(const uint8_t sender[FZN_PUBKEY_LEN])
+ * rest, sec 2306. They waited out the round, and as it came back a round had often just begun.
+ * ONE PASS FOR ALL WHO ARE BACK in ten seconds, and each that finds nothing is rested after twice
+ * as long, to five minutes: a pass asks for 64 files of up to 16 hosts, and among hundreds
+ * somebody is back at any time. One who comes back while a pass is on has one after it. */
+#define FILES_BACK_REST_MS 10000u
+#define FILES_BACK_REST_MAX_MS 300000u
+static int files_back_due;
+static uint64_t files_back_ms, files_back_rest;
+
+static void files_back_tick(void)
 {
-	if (!fetch_waits)
+	const uint64_t now = mono_ms();
+
+	if (!files_back_due || !fetch_waits || fetch_active || (files_back_rest && now - files_back_ms < files_back_rest))
 		return;
-	fetch_waits = 0;
+	files_back_due = fetch_waits = 0;
+	files_back_ms = now;
+	files_back_rest = !files_back_rest                                ? FILES_BACK_REST_MS
+	                  : files_back_rest >= FILES_BACK_REST_MAX_MS / 2u ? FILES_BACK_REST_MAX_MS
+	                                                                  : 2u * files_back_rest;
 	fetch_pass_over();
 	files.fresh = 1;
-	say(FZN_ENTRY_DEBUG, "files", "%02x%02x%02x%02x is heard again: the files that nobody had are asked for now", sender[0], sender[1],
-	    sender[2], sender[3]);
+	say(FZN_ENTRY_DEBUG, "files", "a host is heard again: the files that nobody had are asked for now, and for another %llu s from now at the soonest",
+	    (unsigned long long)files_back_rest / 1000u);
+}
+
+static void files_back(void)
+{
+	/* WHERE SOME FILE WAS ASKED FOR in vain, in a pass that is over or in this one. */
+	if (!fetch_waits && !fetch_dry)
+		return;
+	files_back_due = 1;
+	files_back_tick();
 }
 
 /* THE TREE OF A FILE ARRIVED BEING MADE, sec 2171: FETCH_TREE_MS a pass. */
@@ -78376,6 +78404,7 @@ static void fetch_files(struct pull_target *pulls, size_t npulls, uint64_t now)
 		fetch_stop_for(stopped);
 		files.fresh = 1;
 	}
+	files_back_tick();
 	if (!fetch_active) {
 		const struct file_rule *fr = NULL;
 		int listed_before = 0;
@@ -78637,6 +78666,8 @@ static void fetch_files(struct pull_target *pulls, size_t npulls, uint64_t now)
 		if (placed || lost || (here && err == FZN_NODE_FILES_OK)) {
 			files.fresh = 1;
 			fetch_dry = 0;
+			if (placed)
+				files_back_rest = 0;
 		} else if (++fetch_dry < FETCH_DRY_MOST
 		           && heap_room((void **)&fetch_dried, &fetch_dried_cap, fetch_n_dried + 1u, sizeof(*fetch_dried))) {
 			memcpy(fetch_dried[fetch_n_dried++], r, FZN_BLOB_HASH_LEN);

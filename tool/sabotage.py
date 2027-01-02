@@ -36314,15 +36314,15 @@ SABOTAGES = [
 	(
 		"group-picture-never-asked",
 		"node/person_picture.c",
-		"\tif (!w || !host || now < w->next_ms || now < w->asked_until_ms)\n\t\treturn NULL;\n",
+		"\tif (!w || !host || now < w->asked_until_ms)\n\t\treturn NULL;\n",
 		"\tif (w || !w)\n\t\treturn NULL;\n",
 		"a group's picture is on the host it was chosen on and nowhere else; person_picture_test, live_group_picture a -- sec 2265",
 	),
 	(
 		"group-picture-one-host-for-ever",
 		"node/person_picture.c",
-		"\tfor (i = 0; i < w->n_vain; i++)\n\t\tif (memcmp(w->vain[i], host, FZN_PUBKEY_LEN) == 0)\n\t\t\treturn NULL;\n",
-		"\t(void)i;\n",
+		"\tif (i < w->n_vain) {\n\t\tif (!w->next_ms || (now < w->next_ms && i >= w->n_back))\n",
+		"\tif (i < w->n_vain && 0) {\n\t\tif (!w->next_ms || (now < w->next_ms && i >= w->n_back))\n",
 		"the first host asked each round has it not, and whoever has it is never asked; person_picture_test -- sec 2265",
 	),
 	(
@@ -37691,6 +37691,27 @@ SABOTAGES = [
 		"a call rings on unheard once the quiet is over; live_quiet i -- sec 2322",
 	),
 	(
+		"voice-older-page-gone",
+		"gui/conversation_view.cpp",
+		"\t\tconst bool further = on < 0 && m_held->more",
+		"\t\tconst bool further = on < 0 && !m_held->more",
+		"a voice message on an older page stops as the phone is turned; conversation_view_test -- sec 2321",
+	),
+	(
+		"picture-back-before-the-last",
+		"node/person_picture.c",
+		"\t\tif (!w->next_ms || (now < w->next_ms && i >= w->n_back))\n",
+		"\t\tif (i >= w->n_back && (!w->next_ms || now < w->next_ms))\n",
+		"somebody back every few seconds is asked for a group's picture in place of the last of a large group; person_picture_test -- sec 2306",
+	),
+	(
+		"picture-back-a-round-each",
+		"node/person_picture.c",
+		"\t\tround = now > w->back_ms ? now : w->back_ms;\n",
+		"\t\tround = now;\n",
+		"each host that is back begins a round of its own; person_picture_test -- sec 2306",
+	),
+	(
 		"asker-cookie-not-sent",
 		"node/daemon.c",
 		"\t\tf->cookie = shown;\n",
@@ -37987,8 +38008,8 @@ SABOTAGES = [
 	(
 		"back-files-left-to-the-round",
 		"node/daemon.c",
-		"\tfetch_waits = 0;\n\tfetch_pass_over();\n\tfiles.fresh = 1;\n",
-		"\tfetch_waits = 0;\n\tfetch_pass_over();\n",
+		"\tfetch_pass_over();\n\tfiles.fresh = 1;\n\tsay(FZN_ENTRY_DEBUG, \"files\", \"a host",
+		"\tfetch_pass_over();\n\tsay(FZN_ENTRY_DEBUG, \"files\", \"a host",
 		"the only holder of a file is back, and it is asked for at the next timed round; live_no_ends file -- sec 2306",
 	),
 	(
@@ -38001,9 +38022,9 @@ SABOTAGES = [
 	(
 		"back-picture-asked-of-the-others",
 		"node/person_picture.c",
-		"\tif (now < w->first_ms && memcmp(w->first, host, FZN_PUBKEY_LEN) != 0)\n\t\treturn NULL;\n",
-		"",
-		"another who has it not is asked as the one that is back has its turn; person_picture_test -- sec 2306",
+		"\tif (i < w->n_vain) {\n\t\tif (!w->next_ms || (now < w->next_ms && i >= w->n_back))\n",
+		"\tif (i < w->n_vain) {\n\t\tif (!w->next_ms || (now < w->next_ms && !w->n_back))\n",
+		"whoever had it not is asked again each time anybody is back; person_picture_test -- sec 2306",
 	),
 	(
 		"back-picture-rounds-spent",
@@ -40787,7 +40808,7 @@ SABOTAGES = [
 	(
 		"voice-taken-back-played-on",
 		"gui/conversation_view.cpp",
-		"\t\tif (on < 0 || m_lines->item(on)->data(ROLE_FILE).toByteArray().isEmpty()) {\n",
+		"\t\tif (!further && (on < 0 || m_lines->item(on)->data(ROLE_FILE).toByteArray().isEmpty())) {\n",
 		"\t\tif (0 && on < 0) {\n",
 		"somebody takes a message back, and it is heard to its end; conversation_view_test -- sec 2321",
 	),

@@ -115922,9 +115922,13 @@ vain the wait doubled, to eight minutes, and whoever chose it and went off came 
 minutes; the longest is eight.
 
 - **A host heard again after it was gone** -- a contact's, a group's member's, one's own, as sec 2287 finds it -- has the files that
-  nobody had asked for now, of it among the rest. Only where a pass ended so, or with nobody there to ask.
-- **And the pictures.** It is asked before the others: one is asked at a time, and another who had it not took the turn of the one
-  that is back, whose own came again a round later (48.6 s in three runs of five, before this was so).
+  nobody had asked for now, of it among the rest. Only where a pass ended so, or with nobody there to ask; one back while a pass is on
+  has one after it. **One pass for all who are back in ten seconds**, and each that brings nothing is rested after twice as long, to
+  five minutes: a pass asks for 64 files of up to 16 hosts, and among hundreds of hosts somebody is back at any time.
+- **And the pictures.** It alone is asked again, though the others wait, in a round of its own, one in ten seconds at the most. For
+  who had it not nothing is changed, and were they asked too, another took the turn of the one that is back, whose own came a round
+  later (48.6 s in three runs of five). **Everybody is asked once before it is asked twice**: in a group of a hundred the forty-second
+  was never asked while somebody was back every 12 s.
 - **The waits grow on from where they were**, so one that comes and goes does not have everybody asked each minute.
 
 Measured after: the file in 0.5 s, the picture in 0.3 to 0.5 s.
@@ -115932,7 +115936,8 @@ Measured after: the file in 0.5 s, the picture in 0.3 to 0.5 s.
 *Rejected:* shorter waits. Nobody is there most of the time, and an asking each ten seconds says so each time.
 
 *Left:* a host that answers that it is busy counts as one that has the picture not, and is asked again in a minute or more. One that
-came by the picture after it was asked says nothing of it, and is asked at the next turn.
+came by the picture after it was asked says nothing of it, and is asked at the next turn. The rest between two passes of files is not
+pinned by a test.
 
 **Tests:** `person_picture_test`, `live_no_ends` file and picture. Sabotage: `back-files-left-to-the-round`, `back-picture-*`.
 
@@ -116053,6 +116058,9 @@ else the same hook answers. A file sent in the conversation, its lines and its l
   whatever is asked from there is answered in full, an answer sent again too.
 - **Whether a file is here is always answered**, being as short as the question, and the way to show it.
 
+**What is short by nature is counted and never refused**: a line handed over, a request, a word for somebody else. A member who reads
+years of a conversation is over the room until it is read, and would send and ask nothing meanwhile.
+
 **Older hosts give the cookie back already**, as they give back the zeros; an older host that serves sends zeros and counts nothing
 but pictures. No layout changes.
 
@@ -116082,7 +116090,7 @@ two reports, both on the scripts it passed over:
 - **`livecheck-san` runs them all now**, from the recipes as `livecheck-all` does, `LIVE_JOBS` at a time; fourteen took 50 minutes.
   Only a report fails it: a sanitized daemon is slower and larger and does not run under faketime, so 27 of them ended
   early, each named with why.
-- **Reports are read from the daemons' standard error**, copied by a wrapper. The runtimes' `log_path` held a report's last line alone:
+- **Reports are read from the daemons' standard error**, copied by a wrapper that outlives a signal to them both and is waited for. The runtimes' `log_path` held a report's last line alone:
   that is what made this one look like a fault of the sanitizer's.
 
 **Tests:** `live_named` d, in a build with faults, where the room is filled before the answer; `test_live_all`. Sabotage:
