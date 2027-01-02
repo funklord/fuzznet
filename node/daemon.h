@@ -320,7 +320,10 @@ int fzn_daemon_journal_append(const uint8_t *object, size_t len);
  * such request, or with a line that is too long or no request. In a
  * follower it is asked of the face, over its socket, within 5 s (sec 838), and
  * the face's calls of this daemon's procedures are answered meanwhile (sec
- * 1837): a procedure may run while `tick` waits here, as in a face it may. */
+ * 1837): a procedure may run while `tick` waits here, as in a face it may. From
+ * a procedure the face is waiting on, it is asked back along that call, within
+ * the 3 s the call has, and answered as in a face (sec 2325); a face from
+ * before that refuses it at once, and it is 0. */
 size_t fzn_daemon_local(const char *line, char *reply, size_t cap);
 
 /* HOSTUP FOR THIS MACHINE'S OWN USERS, sec 1944: `line` from the user `uid` at the serving

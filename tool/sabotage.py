@@ -23233,7 +23233,7 @@ SABOTAGES = [
 	(
 		'targets-moved-under-their-asks',
 		'node/daemon.c',
-		"\tcontact_targets_anew();\n\ttargets_followed(&were, ncontact_targets);\n",
+		"\tcontact_targets_anew();\n\ttargets_followed(&were, contact_targets, ncontact_targets);\n",
 		"\tcontact_targets_anew();\n\tfree(were.who);\n",
 		"a line waiting on one contact is sealed again for whoever has their place, a contact paired meanwhile; live_targets_moved a -- sec 2211",
 	),
@@ -23646,7 +23646,7 @@ SABOTAGES = [
 	(
 		'targets-moved-under-their-asks',
 		'node/daemon.c',
-		"\tcontact_targets_anew();\n\ttargets_followed(&were, ncontact_targets);\n",
+		"\tcontact_targets_anew();\n\ttargets_followed(&were, contact_targets, ncontact_targets);\n",
 		"\tcontact_targets_anew();\n\tfree(were.who);\n",
 		"a line waiting on one contact is sealed again for whoever has their place, a contact paired meanwhile; live_targets_moved a -- sec 2211",
 	),
@@ -37710,6 +37710,27 @@ SABOTAGES = [
 		"\t\tround = now > w->back_ms ? now : w->back_ms;\n",
 		"\t\tround = now;\n",
 		"each host that is back begins a round of its own; person_picture_test -- sec 2306",
+	),
+	(
+		"contact-room-moved-unfollowed",
+		"node/daemon.c",
+		"\t\tstruct pull_target *const now = (struct pull_target *)(void *)(table + i * w->stride);\n",
+		"\t\tstruct pull_target *const now = (struct pull_target *)(void *)(w->base + i * w->stride);\n\n\t\t(void)table;\n",
+		"the room for contacts' devices grows, and what waits on one is looked for where the table was; live_targets_moved c -- sec 2324",
+	),
+	(
+		"forward-ask-to-the-socket",
+		"node/daemon.c",
+		"\tif (forward_fd >= 0)\n\t\treturn forward_ask(line, len, reply, cap);\n",
+		"",
+		"a follower's procedure asks the node at its socket, and the two wait each other out for 3 s; live_ext b4 -- sec 2325",
+	),
+	(
+		"forward-within-forward",
+		"node/daemon.c",
+		"\tif (under_way) {\n\t\tsay(FZN_ENTRY_INFO, \"node/call\"",
+		"\tif (0 && under_way) {\n\t\tsay(FZN_ENTRY_INFO, \"node/call\"",
+		"a procedure that calls another of its own program through the node waits for itself; live_ext b4 -- sec 2325",
 	),
 	(
 		"asker-cookie-not-sent",

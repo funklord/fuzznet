@@ -258,6 +258,9 @@
 #include <fcntl.h>
 #include <grp.h>
 #include <signal.h>
+#if defined(FZN_TEST_FAULTS)
+#include <sys/mman.h>
+#endif
 #include <sys/un.h>
 #include <stdarg.h>
 #include <poll.h>
@@ -18176,7 +18179,7 @@ static void targets_were(struct targets_were *w, void *base, size_t stride, size
 	}
 }
 
-static void targets_followed(struct targets_were *w, size_t n);
+static void targets_followed(struct targets_were *w, void *table, size_t n);
 
 /* THE RELAY'S ANSWER STILL AWAITED on a caller built anew, as its numbering is (sec 2211). */
 static void relay_word_carried(fzn_caller_t *to, const fzn_caller_t *from)
@@ -18203,7 +18206,7 @@ static size_t load_siblings(struct pull_target *pulls, size_t npulls, int family
 
 	targets_were(&were, pulls + npulls, sizeof(*pulls), offsetof(struct pull_target, node), n_sibling_targets, 1);
 	n = siblings_anew(pulls, npulls, family, self, root, hash, aead, rng, new_turn);
-	targets_followed(&were, n);
+	targets_followed(&were, pulls + npulls, n);
 	return n;
 }
 
@@ -19152,7 +19155,7 @@ static void open_received_turn(void)
 
 	targets_were(&were, shares_in, sizeof(shares_in[0]), offsetof(struct share_target, sharer), nshares_in, 0);
 	open_received_turn_anew();
-	targets_followed(&were, nshares_in);
+	targets_followed(&were, shares_in, nshares_in);
 }
 
 static void open_received_turn_anew(void)
@@ -22251,7 +22254,7 @@ static void load_contact_targets(void)
 	targets_were(&were, contact_targets, sizeof(*contact_targets), offsetof(struct contact_target, contact),
 	             ncontact_targets, 1);
 	contact_targets_anew();
-	targets_followed(&were, ncontact_targets);
+	targets_followed(&were, contact_targets, ncontact_targets);
 }
 
 static void contact_targets_anew(void)
@@ -39558,7 +39561,7 @@ static void member_targets_build(uint64_t now)
 	targets_were(&were, group_shares_in, sizeof(group_shares_in[0]), offsetof(struct share_target, sharer),
 	             ngroup_shares_in, 0);
 	member_targets_anew(now);
-	targets_followed(&were, ngroup_shares_in);
+	targets_followed(&were, group_shares_in, ngroup_shares_in);
 }
 
 /* ROOM FOR ONE MORE at `askable` of the members' hosts: NULL for none. */
@@ -74322,12 +74325,42 @@ static int grow_table(void **table, size_t old_n, size_t new_n, size_t size)
 	/* A TABLE NOT YET MADE has none of the fixed rows `old_n` counts. */
 	if (*table)
 		memcpy(grown, *table, old_n * size);
+#if defined(FZN_TEST_FAULTS) && !defined(__SANITIZE_ADDRESS__)
+	/* KEPT, AND NOT TO BE READ, in a test: whoever still looks where the table was ends the
+	 * program there, where given back it is mostly the next table's (sec 2324). */
+	if (*table) {
+		const uintptr_t page = (uintptr_t)sysconf(_SC_PAGESIZE), from = ((uintptr_t)*table + page - 1u) / page * page,
+		                to = ((uintptr_t)*table + old_n * size) / page * page;
+
+		if (to > from)
+			(void)mprotect((void *)from, to - from, PROT_NONE);
+	}
+#else
 	free(*table);
+#endif
 	*table = grown;
 	return 1;
 }
 
+static int contact_room_made(size_t want);
+
+/* WHOEVER HOLDS ONE OF THEM IS GIVEN IT WHERE IT IS NOW, sec 2324: a line's delivery that is over,
+ * a session asked for and a clock's asking hold on to theirs, which no request pending tells of. */
 static int contact_room(size_t want)
+{
+	struct targets_were were;
+	int r;
+
+	if (want <= ct_cap)
+		return 1;
+	targets_were(&were, contact_targets, sizeof(*contact_targets), offsetof(struct contact_target, contact),
+	             ncontact_targets, 1);
+	r = contact_room_made(want);
+	targets_followed(&were, contact_targets, ncontact_targets);
+	return r;
+}
+
+static int contact_room_made(size_t want)
 {
 	size_t cap, was = ct_cap, fixed_was, fixed_now, i;
 
@@ -74963,9 +74996,10 @@ static void deliver_start(uint64_t now)
 /* A TARGET THAT IS NO MORE, for whoever still holds it: no socket, so nothing sent to it goes. */
 static struct pull_target target_none = { .fd = -1, .caller = { .fd = -1 } };
 
-/* WHERE `pt` IS NOW, `at` its place, once the table `w` is of was built anew with `n` in it:
+/* WHERE `pt` IS NOW, `at` its place, once the table `w` is of was built anew with `n` in it, at
+ * `table`, which is elsewhere where it had to grow (sec 2324):
  * itself where it was never in it, and `target_none` where its host is not there any more. */
-static struct pull_target *target_followed(const struct targets_were *w, size_t n, struct pull_target *pt, long *at)
+static struct pull_target *target_followed(const struct targets_were *w, char *table, size_t n, struct pull_target *pt, long *at)
 {
 	const uintptr_t base = (uintptr_t)w->base, is = (uintptr_t)pt;
 	size_t i, was;
@@ -74974,10 +75008,10 @@ static struct pull_target *target_followed(const struct targets_were *w, size_t 
 		return pt;
 	was = (is - base) / w->stride;
 	for (i = 0; w->who && i < n; i++) {
-		struct pull_target *const now = (struct pull_target *)(void *)(w->base + i * w->stride);
+		struct pull_target *const now = (struct pull_target *)(void *)(table + i * w->stride);
 
 		if (memcmp(now->pairing.node, w->who[was], FZN_PUBKEY_LEN) == 0
-		    && memcmp(w->base + i * w->stride + w->owner_at, w->who[was] + FZN_PUBKEY_LEN, FZN_PUBKEY_LEN) == 0) {
+		    && memcmp(table + i * w->stride + w->owner_at, w->who[was] + FZN_PUBKEY_LEN, FZN_PUBKEY_LEN) == 0) {
 			if (at)
 				*at = (long)i;
 			return now;
@@ -74988,10 +75022,10 @@ static struct pull_target *target_followed(const struct targets_were *w, size_t 
 	return &target_none;
 }
 
-/* EVERY HOLDER OF A TARGET GIVEN IT WHERE IT IS NOW, the table `w` is of built anew with `n`
+/* EVERY HOLDER OF A TARGET GIVEN IT WHERE IT IS NOW, the table `w` is of built anew at `table` with `n`
  * (sec 2211). Then what was asked of one that is no more, or whose socket was closed, is
  * answered as by nobody: last, as each such answer asks the next. */
-static void targets_followed(struct targets_were *w, size_t n)
+static void targets_followed(struct targets_were *w, void *table, size_t n)
 {
 	size_t i, k, moved = 0;
 
@@ -75002,7 +75036,7 @@ static void targets_followed(struct targets_were *w, size_t n)
 		if (!e->used || is < base || is >= base + w->n * w->stride)
 			continue;
 		k = (is - base) / w->stride;
-		e->caller = w->kept ? &target_followed(w, n, (struct pull_target *)(void *)(w->base + k * w->stride), NULL)->caller
+		e->caller = w->kept ? &target_followed(w, table, n, (struct pull_target *)(void *)(w->base + k * w->stride), NULL)->caller
 		                    : &target_none.caller;
 		moved += e->caller != (fzn_caller_t *)is;
 	}
@@ -75013,7 +75047,7 @@ static void targets_followed(struct targets_were *w, size_t n)
 			struct pull_target *const was = dt->hosts[k].pt;
 			long at = dt->hosts[k].target;
 
-			dt->hosts[k].pt = target_followed(w, n, was, &at);
+			dt->hosts[k].pt = target_followed(w, table, n, was, &at);
 			if (dt->hosts[k].pt == &target_none)
 				dt->hosts[k].name = "a host taken out since";
 			else if (dt->hosts[k].pt->host)
@@ -75026,11 +75060,11 @@ static void targets_followed(struct targets_were *w, size_t n)
 			dt->m.host = dt->hosts[dt->at].name;
 	}
 	for (i = 0; w->n && i < FZND_SESSION_ASKS; i++) {
-		session_asks[i].pt = target_followed(w, n, session_asks[i].pt, NULL);
-		session_asks[i].relay = target_followed(w, n, session_asks[i].relay, NULL);
+		session_asks[i].pt = target_followed(w, table, n, session_asks[i].pt, NULL);
+		session_asks[i].relay = target_followed(w, table, n, session_asks[i].relay, NULL);
 	}
 	for (i = 0; w->n && i < FZN_NODE_ASKS_MAX; i++)
-		time_asks[i].via = target_followed(w, n, time_asks[i].via, NULL);
+		time_asks[i].via = target_followed(w, table, n, time_asks[i].via, NULL);
 	free(w->who);
 	w->who = NULL;
 	if (moved)
@@ -79535,6 +79569,44 @@ static int face_is_own(const char *face)
  * The reply's length with its newline, or 0. */
 static void follower_answer_until(int fd, uint64_t until);
 
+/* A FORWARDED CALL BEING ANSWERED HERE, sec 882: its connection to the face,
+ * or -1. The face is waiting on it and serves nothing else meanwhile, so what a
+ * procedure asks goes back along it rather than to the face's socket. */
+static int forward_fd = -1;
+
+/* WHAT A PROCEDURE ASKS OF THE NODE, back along its call (sec 2325): `here local LINE`, answered
+ * `local REPLY`. A face from before says neither, and it is refused at once: asked at its socket,
+ * the two waited each other out. */
+#define FORWARD_LOCAL "local "
+static size_t forward_ask(const char *line, size_t len, char *reply, size_t cap)
+{
+	static const char HERE[] = "here " FORWARD_LOCAL;
+	const size_t head = sizeof(FORWARD_LOCAL) - 1u;
+	char ask[sizeof(HERE) + FZN_REQUEST_MAX];
+	char *said;
+	size_t got = 0, n = 0;
+
+	if (len >= FZN_REQUEST_MAX || !(said = malloc(head + cap)))
+		return 0;
+	memcpy(ask, HERE, sizeof(HERE) - 1u);
+	memcpy(ask + sizeof(HERE) - 1u, line, len);
+	ask[sizeof(HERE) - 1u + len] = '\n';
+	if (follow_send(forward_fd, ask, sizeof(HERE) + len) != (ssize_t)(sizeof(HERE) + len)
+	    || fzn_client_recv(forward_fd, (uint8_t *)said, head + cap - 1u, &got, 2000u) != FZN_CLIENT_OK || got <= head
+	    || memcmp(said, FORWARD_LOCAL, head) != 0) {
+		say(FZN_ENTRY_WARNING, "node/call", "a procedure's request of the node, %.*s, was not answered by the program that holds it",
+		    (int)strcspn(line, " \n"), line);
+	} else {
+		n = got - head;
+		memcpy(reply, said + head, n);
+		reply[n++] = '\n';
+	}
+	fzn_wipe(ask, sizeof(ask));
+	fzn_wipe(said, got);
+	free(said);
+	return n;
+}
+
 static size_t follower_ask(const char *line, size_t len, char *reply, size_t cap)
 {
 	char face[1100];
@@ -79543,6 +79615,8 @@ static size_t follower_ask(const char *line, size_t len, char *reply, size_t cap
 	int fd = -1;
 	fzn_client_err_t err;
 
+	if (forward_fd >= 0)
+		return forward_ask(line, len, reply, cap);
 	if (!following_dir || !face_socket(following_dir, face, sizeof(face)) || face_is_own(face)
 	    || fzn_client_connect(face, &fd) != FZN_CLIENT_OK)
 		return 0;
@@ -79562,11 +79636,6 @@ static size_t follower_ask(const char *line, size_t len, char *reply, size_t cap
 	reply[got] = '\n';
 	return got + 1u;
 }
-
-/* A FORWARDED CALL BEING ANSWERED HERE, sec 882: its connection to the face,
- * or -1. The face is waiting on it and serves nothing else meanwhile, so a
- * procedure's read goes back along it rather than to the face's socket. */
-static int forward_fd = -1;
 
 /* THE VALUE IN FORCE, asked of the face, sec 882: the face's node reads its
  * store and opens a value sealed to this host, so the prekey's secret stays
@@ -80129,9 +80198,34 @@ static void follower_answer_until(int fd, uint64_t until)
 	}
 }
 
+/* WHAT A FORWARDED PROCEDURE ASKS OF THE NODE, sec 2325: as `fzn_daemon_local` answers one served
+ * here, and refused where that is -- in the middle of a step all but reads, so nothing the step
+ * holds moves under the forward. */
+static void forward_local(int fd, const char *asked, size_t len)
+{
+	const size_t head = sizeof(FORWARD_LOCAL) - 1u, cap = head + FZND_REPLY_MAX + 1u;
+	char line[FZN_REQUEST_MAX];
+	char *reply = len < sizeof(line) ? malloc(cap) : NULL;
+	size_t n = 0;
+
+	if (reply) {
+		memcpy(line, asked, len);
+		line[len] = '\0';
+		memcpy(reply, FORWARD_LOCAL, head);
+		n = fzn_daemon_local(line, reply + head, cap - head);
+		fzn_wipe(line, len);
+	}
+	if (n)
+		(void)follow_send(fd, reply, head + n);
+	else
+		say_to(fd, "error\n");
+	if (reply)
+		fzn_wipe(reply, head + n);
+	free(reply);
+}
+
 /* A READ A FORWARDED PROCEDURE ASKED, sec 882: the value in force, as `get
- * setting here` answers it to any local client of this user, and nothing
- * else -- so nothing a step holds moves under the forward. */
+ * setting here` answers it to any local client of this user. */
 static void forward_read(int fd, const char *key, size_t key_len)
 {
 	static const char ASK[] = "get setting here ";
@@ -80140,6 +80234,10 @@ static void forward_read(int fd, const char *key, size_t key_len)
 	uint8_t host[FZN_PUBKEY_LEN];
 	size_t n = 0;
 
+	if (key_len > sizeof(FORWARD_LOCAL) - 1u && !memcmp(key, FORWARD_LOCAL, sizeof(FORWARD_LOCAL) - 1u)) {
+		forward_local(fd, key + sizeof(FORWARD_LOCAL) - 1u, key_len - (sizeof(FORWARD_LOCAL) - 1u));
+		return;
+	}
 	if (key_len > sizeof(MACHINE_OWN_HERE) - 1u && !memcmp(key, MACHINE_OWN_HERE, sizeof(MACHINE_OWN_HERE) - 1u)) {
 		if (unhex32((const uint8_t *)key + sizeof(MACHINE_OWN_HERE) - 1u, key_len - (sizeof(MACHINE_OWN_HERE) - 1u), host))
 			n = (size_t)snprintf(reply, sizeof(reply), "ok estate %s\n", machine_own(host) ? "on" : "off");
@@ -80272,9 +80370,32 @@ static int follower_say(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *bytes
  * could not answer. The face's alone; a follower forwards nothing. `room` is what
  * the caller reads as bytes, 0 where it reads a line: a follower that can is asked
  * for as much (sec 2148), and any other for FZND_CALL_ANSWER_MAX. */
+static size_t call_forwarded(const uint8_t *name, size_t name_len, const uint8_t *caller, const fzn_peer_t *peer,
+                             const uint8_t *args, size_t args_len, uint8_t *answer, size_t cap, size_t room, unsigned *status);
+
+/* ONE AT A TIME, sec 2325: the follower's procedure may ask the node what comes back here, and the
+ * follower answers no second call while it is in the first. */
 static size_t call_forward(const uint8_t *name, size_t name_len, const uint8_t *caller,
                            const fzn_peer_t *peer, const uint8_t *args, size_t args_len,
                            uint8_t *answer, size_t cap, size_t room, unsigned *status)
+{
+	static int under_way;
+	size_t n;
+
+	if (under_way) {
+		say(FZN_ENTRY_INFO, "node/call", "%.*s called from within another program's procedure: refused", (int)name_len,
+		    (const char *)name);
+		*status = FZN_RRPC_FAILED;
+		return 0;
+	}
+	under_way = 1;
+	n = call_forwarded(name, name_len, caller, peer, args, args_len, answer, cap, room, status);
+	under_way = 0;
+	return n;
+}
+
+static size_t call_forwarded(const uint8_t *name, size_t name_len, const uint8_t *caller, const fzn_peer_t *peer,
+                             const uint8_t *args, size_t args_len, uint8_t *answer, size_t cap, size_t room, unsigned *status)
 {
 	static char line[OFFER_LINE_MAX], got[8u + 3u * FZND_CALL_ANSWER_MAX];
 	char path[1200], sock[1100], nm[FZN_RRPC_NAME_MAX + 1u], from[OFFER_VISITOR_MAX];

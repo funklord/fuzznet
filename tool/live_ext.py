@@ -78,6 +78,7 @@ stopped by SIGTERM then SIGKILL, and checked gone.
 Exit 0 on a pass, 1 on a failure.
 """
 
+import errno
 import os
 import signal
 import socket
@@ -954,7 +955,16 @@ def main(argv):
 				raise failed("b3: a request in-process from inside one was answered: %r" % got)
 
 			def poke(data):
-				wfd = os.open(fifo, os.O_WRONLY | os.O_NONBLOCK)
+				until = time.monotonic() + 10.0
+				while True:
+					try:
+						wfd = os.open(fifo, os.O_WRONLY | os.O_NONBLOCK)
+						break
+					except OSError as e:
+						# A DAEMON JUST STARTED has it open at its first pass.
+						if e.errno != errno.ENXIO or time.monotonic() > until:
+							raise
+						time.sleep(0.05)
 				try:
 					os.write(wfd, data)
 				finally:
@@ -1031,7 +1041,8 @@ def main(argv):
 				ferr = open(ferr_path, "w")
 				fargs = [a for a in base if not a.startswith("--socket=")]
 				follower = subprocess.Popen(fargs + ["--socket=" + fsock, "--poke=" + fifo,
-				                                     "--echo-as=fecho", "--setting-as=fsetting"],
+				                                     "--echo-as=fecho", "--setting-as=fsetting",
+				                                     "--asks-as=fasks"],
 				                            stdout=ferr, stderr=subprocess.STDOUT,
 				                            start_new_session=True, preexec_fn=live_trim.goes_with_us)
 				try:
@@ -1055,6 +1066,20 @@ def main(argv):
 					# THE FOLLOWER'S OUTSIDE AUTHORITY, sec 1737 stage 3: the
 					# face has none by that name.
 					outside_asked("b4", sock, None)
+					# WHAT ITS PROCEDURE ASKS OF THE NODE, sec 2325, back along the
+					# call: it went to the face's socket, which answered nobody
+					# until the call's 3 s were out.
+					for line, want in (("status", "ok ok%20"), ("set setting host ext/greeting asked", "ok ok"),
+					                   ("get setting here ext/greeting", "ok ok%20host%20"),
+					                   ("rrpc fecho again", "ok error%20")):
+						began = time.monotonic()
+						got = ask(sock, "rrpc fasks " + line)
+						if not got.startswith(want) or time.monotonic() - began > 2.0:
+							raise failed("b4: %r asked of the node by the follower's procedure answered %r "
+							             "after %.1f s" % (line, got, time.monotonic() - began))
+					if not ask(sock, "get setting here ext/greeting").endswith(" asked"):
+						raise failed("b4: what the follower's procedure set is not set")
+					ask(sock, "remove setting host ext/greeting")
 					got = ask(sock, "rrpc nosuch")
 					if got != "error no procedure nosuch here":
 						raise failed("b4: an unoffered name answered %r" % got)

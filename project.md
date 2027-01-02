@@ -116207,3 +116207,43 @@ asks: for the group of a group's call, else for who calls. **Lines of their own*
 before passes over them. Put on the `ring` line they would be read as the end of the caller's name.
 
 **Tests:** `live_quiet` i. Sabotage: `call-watch-not-hushed`, `call-watch-hushed-for-good`.
+
+## 2324. A table that grew was looked for where it had been, 2027-01-02 {#grown-table-followed}
+
+Status:  settled 2027-01-02
+Decides: grown-table-followed
+
+**With more contacts' devices than there was room for, 48 at first, a daemon read memory it had given back.** What waits on a
+device -- a line's delivery, a session asked for, a clock's asking -- holds on to its row, and is given its row again each time the
+table is built anew (sec 2211). Where the table grew as it was built, both were looked for at the old address. Where it grew for
+itself between rounds, nobody was told at all. Found by the run of every live script with damaged messages (sec 2323), under
+AddressSanitizer, in `live_contact_scale`; the damage had no part in it, and the plain sanitized runs had not met it, as the two
+have to fall together.
+
+Whoever holds a row is given it at the table's new address now, in both. **A faults build keeps the old table and lets nobody read
+it**, so that a plain run ends where a sanitized one would report: given back, its place was most often the next table's, and what
+was read there was nothing at all.
+
+**Tests:** `live_targets_moved` c. Sabotage: `contact-room-moved-unfollowed`.
+
+## 2325. A follower's procedure may ask the node, 2027-01-02 {#follower-procedure-asks}
+
+Status:  settled 2027-01-02
+Decides: follower-procedure-asks
+
+**`fzn_daemon_local` in a procedure of a program that follows the face failed after 3 s, each time** (netcfgd, 2027-01-02, met as
+diskcfgd's `rrpc alarms list`). The face, waiting for the procedure, serves nobody, and the procedure asked at the face's socket.
+An act was done after its caller was told that it had failed.
+
+What a procedure asks goes back along its call, as its reads of settings do (sec 882): `here local LINE`, answered `local REPLY`. The
+face answers as it does one of its own procedures, by the same function, so what that refuses in the middle of a step is refused
+here. All within the 3 s that a call has.
+
+- **A face from before** refuses it at once, as the words are no setting's name; the procedure is told 0, and the log says what was
+  asked.
+- **A procedure that calls another of its own program through the node** is refused at once: that program is in the first.
+
+*Rejected:* refusing at once always, netcfgd's other offer. A procedure would do in a face what it cannot in a follower, and which of
+two programs is the face is an accident of which was started first.
+
+**Tests:** `live_ext` b4. Sabotage: `forward-ask-to-the-socket`, `forward-within-forward`.

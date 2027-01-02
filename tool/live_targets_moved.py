@@ -11,11 +11,14 @@ their keys.
        by it, which moves the other two down a place. The line reaches neither of them then nor after, and is not
        marked delivered
     b  the second's device goes on, and has the line
+    c  sixty contacts more, past the room M has for their devices, which moves the table all of
+       them are in (sec 2324): M goes on, and a line to the third is delivered
 
+The faults build lets nobody read a table where it was, so a daemon that does ends in c.
 Against a daemon that gives each place's questions to whoever is in it, the first holds the
 line within a second, under M's name, and M shows it delivered to the second.
 
-Every wait ends: 150 s for the whole. Daemons are ended by the script and die with it.
+Every wait ends: 240 s for the whole. Daemons are ended by the script and die with it.
 """
 
 import os
@@ -30,7 +33,7 @@ from live_rejoin import command, daemon, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 150.0
+live_trim.DEADLINE = time.monotonic() + 240.0
 WHO = ("m", "x", "y", "z")
 USER = 2 # the person's key, of `get identity`
 
@@ -45,8 +48,9 @@ def main(argv):
 
 	run.fuzznetd = os.path.abspath(argv[1])
 	run.started = []
-	base = free_slot(50000, 4, 130, 4)
+	base = free_slot(50000, 5, 130, 5)
 	port = {k: str(base + i) for i, k in enumerate(WHO)}
+	more = str(base + len(WHO))
 	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
 	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:
 		run.scratch = scratch
@@ -144,6 +148,25 @@ def main(argv):
 			until("b: the line never came to whom it was for",
 			      lambda: "for-the-second-alone" in ask(socks[second], "list message m"), 75.0)
 			print("livecheck: b: and to whom it was for once their device went on")
+			cards = []
+			for i in range(60):
+				who = "c%d" % i
+				dirs[who], socks[who] = os.path.join(scratch, who), os.path.join(sock_dir, who)
+				os.environ["FZN_MACHINE_ID"] = "moved-" + who
+				os.mkdir(dirs[who])
+				command(run, ["--fuzznet-dir=" + dirs[who], "--new-root"], None)
+				one = daemon(run, who, dirs[who], socks[who], extra=["--udp-port=" + more])
+				try:
+					does(who, "set setting host net/address 127.0.0.1 " + more)
+					cards.append(does(who, "get card " + who).split(" ", 1)[1])
+				finally:
+					one.stop()
+			for i, card in enumerate(cards):
+				does("m", "add contact c%d %s" % (i, card))
+			until("c: M's room for contact hosts never grew", lambda: "contact hosts" in started["m"].log(), 60.0)
+			does("m", "add message %s out %s after-the-sixty" % (third, next(ids)))
+			until("c: the room grown, M's line never came", lambda: "after-the-sixty" in ask(socks[third], "list message m"), 75.0)
+			print("livecheck: c: and with sixty contacts more, past the room there was")
 		except (failed, TimeoutError) as e:
 			print("livecheck: FAILED -- %s" % e, file=sys.stderr)
 			if "m" in started:

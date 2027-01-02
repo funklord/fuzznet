@@ -118,6 +118,7 @@ static size_t n_marks, last_mark = (size_t)-1;
 
 static char echo_name[33] = "echo";
 static char setting_name[33] = "setting";
+static char asks_name[33] = "asks";
 static char outside_name[33] = "outsidelogin";
 
 static const char *option(void *ctx, const char *name, const char *value)
@@ -169,6 +170,11 @@ static const char *option(void *ctx, const char *name, const char *value)
 		if (!value || !*value || strlen(value) >= sizeof(setting_name))
 			return "a procedure's name is 1 to 32 of a-z and 0-9";
 		memcpy(setting_name, value, strlen(value) + 1u);
+	}
+	if (strcmp(name, "--asks-as") == 0) {
+		if (!value || !*value || strlen(value) >= sizeof(asks_name))
+			return "a procedure's name is 1 to 32 of a-z and 0-9";
+		memcpy(asks_name, value, strlen(value) + 1u);
 	}
 	if (strcmp(name, "--poke") == 0) {
 		if (!value || !*value || strlen(value) >= sizeof(poke_path))
@@ -576,6 +582,25 @@ static size_t setting(void *ctx, const uint8_t *caller, const fzn_peer_t *peer,
 	return 3u + len;
 }
 
+/* `asks LINE`, sec 2325: what the node answers LINE, asked from inside a procedure; `nothing`
+ * where it cannot be asked. */
+static size_t asks(void *ctx, const uint8_t *caller, const fzn_peer_t *peer, const uint8_t *args, size_t args_len,
+                   uint8_t *answer, size_t cap)
+{
+	char line[256];
+	size_t n;
+
+	(void)ctx;
+	(void)caller;
+	(void)peer;
+	if (args_len >= sizeof(line) || cap < 8u)
+		return 0;
+	memcpy(line, args, args_len);
+	line[args_len] = '\0';
+	n = fzn_daemon_local(line, (char *)answer, cap);
+	return n ? n - 1u : (size_t)snprintf((char *)answer, cap, "nothing");
+}
+
 /* SPEAKS FIRST, sec 935: `chime` says `ring` in the caller's session, then answers. */
 static size_t chime(void *ctx, const uint8_t *caller, const fzn_peer_t *peer, const uint8_t *args,
                    size_t args_len, uint8_t *answer, size_t cap)
@@ -677,6 +702,7 @@ static const fzn_daemon_procedure_t procedures[] = {
 	{ "fill", fill, NULL },
 	{ "page", page, NULL },
 	{ setting_name, setting, NULL },
+	{ asks_name, asks, NULL },
 	/* SHUT UNTIL A HOST SAYS OTHERWISE, as a shell would be, sec 921. */
 	{ shut_name, echo, "none" },
 };
@@ -724,6 +750,7 @@ static const fzn_daemon_option_t options[] = {
 	{ "--echo-as", 1, "the name its echo procedure is called by" },
 	{ "--outside-as", 1, "the name its outside authority is called by (sec 1737)" },
 	{ "--setting-as", 1, "the name its setting procedure is called by" },
+	{ "--asks-as", 1, "the name its asks procedure is called by (sec 2325)" },
 	{ "--whose-as", 1, "the name its whose procedure is called by (sec 1900)" },
 	{ "--shut-as", 1, "the name its shut procedure is called by (sec 1899)" },
 	{ "--visits-as", 1, "the name its whovisits procedure is called by (sec 1840)" },
