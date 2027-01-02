@@ -69,6 +69,10 @@ typedef struct fzn_node_session {
 	 * and gone at the new one's first frame. `replaced` on the new one says
 	 * that such a one waits. */
 	uint8_t old, replaced;
+	/* THE OTHER END ASKED IT as this host asked one of its own, sec 2390, and the
+	 * grant of that came first: where the other end speaks in this one, which of
+	 * the two stands is told by the asks, alike at both. */
+	uint8_t crossed;
 	/* THIS HOST ASKED IT, sec 1018, of another host: `root` is then the key this
 	 * host sends under, and it stands once the grant is taken. */
 	uint8_t initiator;
@@ -158,7 +162,8 @@ int fzn_node_sessions_asked_once(fzn_node_sessions_t *t, const uint8_t peer[FZN_
 
 /* A FRAME OF `s` OPENED. Its first, and it stands, and whatever `sender` held
  * before goes; one of a session this host asked, and the one it replaced goes,
- * as `sender` has moved. One of a replaced session confirms nothing. */
+ * as `sender` has moved. One of a replaced session confirms nothing. Of two asked
+ * at once, one by each end, the one whose ask is the lower stands at both. */
 void fzn_node_sessions_confirm(fzn_node_sessions_t *t, fzn_node_session_t *s);
 
 /* `s` WIPED AND ITS SLOT FREE. */

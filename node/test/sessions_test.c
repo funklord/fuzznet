@@ -227,21 +227,32 @@ static void test_a_host_asks_a_host(void)
 }
 
 /* B'S WORD IN `b_end`, opened at A's table by its handle, and the session it opened in. */
-static fzn_node_session_t *heard_at(fzn_node_sessions_t *a_table, fzn_session_end_t *b_end)
+static fzn_node_session_t *word_heard(fzn_node_sessions_t *a_table, uint32_t handle, uint8_t *frame, size_t n)
 {
-	uint8_t frame[FZN_SESSION_FRAME_MAX];
 	fzn_session_opened_t got;
-	fzn_node_session_t *s;
-	size_t n = 0;
+	fzn_node_session_t *const s = fzn_node_sessions_find(a_table, handle);
 
-	if (fzn_session_frame_seal(b_end, 0u, 9u, (const uint8_t *)"w", 1u, frame, sizeof(frame), &n,
-	                           &aead)
-	            != FZN_SESSION_FRAME_OK
-	    || !(s = fzn_node_sessions_find(a_table, b_end->speaks_to))
-	    || fzn_session_frame_open(&s->end, frame, n, &aead, &got) != FZN_SESSION_FRAME_OK)
+	if (!s || fzn_session_frame_open(&s->end, frame, n, &aead, &got) != FZN_SESSION_FRAME_OK)
 		return NULL;
 	fzn_node_sessions_confirm(a_table, s);
 	return s;
+}
+
+static size_t word_said(fzn_session_end_t *end, uint8_t frame[FZN_SESSION_FRAME_MAX])
+{
+	size_t n = 0;
+
+	return fzn_session_frame_seal(end, 0u, 9u, (const uint8_t *)"w", 1u, frame, FZN_SESSION_FRAME_MAX, &n, &aead) == FZN_SESSION_FRAME_OK
+	               ? n
+	               : 0u;
+}
+
+static fzn_node_session_t *heard_at(fzn_node_sessions_t *a_table, fzn_session_end_t *b_end)
+{
+	uint8_t frame[FZN_SESSION_FRAME_MAX];
+	const size_t n = word_said(b_end, frame);
+
+	return n ? word_heard(a_table, b_end->speaks_to, frame, n) : NULL;
 }
 
 /* A ASKS ANEW, sec 2005, of a B that was only silent: B speaks in the session it had until A's
@@ -315,6 +326,68 @@ static void test_asked_anew(void)
 	CHECK(!heard_at(&a_table, &b_second), "a session replaced twice over is still heard in");
 	fzn_node_sessions_release(&a_table);
 	fzn_node_sessions_release(&b_table);
+}
+
+/* BOTH ASK AT ONCE, sec 2390, as two do whose way to each other comes back: each takes the grant
+ * of its own ask before it hears a word in the other's. Each speaks, in whichever order, and is
+ * heard, and both end in the one session. Each used to let go of the one the other spoke in. */
+static void test_both_ask_at_once(void)
+{
+	uint8_t key[2][FZN_PUBKEY_LEN], to[4] = { 1, 2, 3, 4 };
+	uint8_t ask[2][FZN_SESSION_ASK_LEN], g[2][FZN_SESSION_GRANT_LEN];
+	size_t turn, i;
+	int lower_first[2] = { 0, 0 };
+
+	memset(key[0], 0xAA, FZN_PUBKEY_LEN);
+	memset(key[1], 0xBB, FZN_PUBKEY_LEN);
+	for (turn = 0; turn < 40u; turn++) {
+		static fzn_node_sessions_t at[2];
+		const size_t speaks = turn % 2u, hears = 1u - speaks;
+		fzn_node_session_t *s;
+
+		for (i = 0; i < 2u; i++)
+			CHECK(fzn_node_sessions_ask(&at[i], key[1u - i], capability, root, &rng, ask[i]), "fixture: an ask");
+		for (i = 0; i < 2u; i++)
+			CHECK(fzn_node_sessions_grant(&at[1u - i], key[i], capability, root, ask[i], 1000u, &hash, &rng, g[i]), "fixture: a grant");
+		for (i = 0; i < 2u; i++)
+			CHECK(fzn_node_sessions_asked(&at[i], key[1u - i], g[i], &hash, to, sizeof(to)), "fixture: a grant taken");
+		lower_first[memcmp(ask[speaks], ask[hears], FZN_SESSION_ASK_LEN) < 0]++;
+		/* A WORD EACH WAY, sent before the other's is there. */
+		if (turn / 2u % 2u) {
+			uint8_t frame[2][FZN_SESSION_FRAME_MAX];
+			uint32_t to_handle[2] = { 0, 0 };
+			size_t n[2] = { 0, 0 };
+
+			for (i = 0; i < 2u; i++)
+				if ((s = fzn_node_sessions_of(&at[i], key[1u - i])) != NULL) {
+					n[i] = word_said(&s->end, frame[i]);
+					to_handle[i] = s->end.speaks_to;
+				}
+			for (i = 0; i < 2u; i++)
+				CHECK(n[i] && word_heard(&at[1u - i], to_handle[i], frame[i], n[i]), "of two words sent at once, one is not heard");
+		}
+		/* THREE WORDS EACH WAY, one end beginning. */
+		for (i = 0; i < 6u; i++) {
+			const size_t from = i % 2u ? hears : speaks;
+
+			s = fzn_node_sessions_of(&at[from], key[1u - from]);
+			CHECK(s && heard_at(&at[1u - from], &s->end), "of two that asked each other at once, one is not heard");
+		}
+		{
+			const fzn_node_session_t *const a = fzn_node_sessions_of(&at[0], key[1]), *const b = fzn_node_sessions_of(&at[1], key[0]);
+
+			CHECK(a && b && memcmp(a->ask, b->ask, FZN_SESSION_ASK_LEN) == 0, "two that asked each other at once speak in a session each");
+		}
+		for (i = 0; i < 2u; i++) {
+			size_t j, kept = 0;
+
+			for (j = 0; j < at[i].cap; j++)
+				kept += at[i].table[j].used;
+			CHECK(kept == 1u, "the session that did not stand is kept on");
+			fzn_node_sessions_release(&at[i]);
+		}
+	}
+	CHECK(lower_first[0] && lower_first[1], "fixture: one order of the two was never met");
 }
 
 int main(void)
@@ -415,6 +488,7 @@ int main(void)
 	CHECK(!table.table && !table.cap, "a table let go still holds");
 	test_a_host_asks_a_host();
 	test_asked_anew();
+	test_both_ask_at_once();
 	test_a_key_for_the_session_alone();
 	printf("sessions_test: %d checks, %d failure(s)\n", checks, failures);
 	return failures ? 1 : 0;

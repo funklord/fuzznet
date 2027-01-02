@@ -269,8 +269,18 @@ fzn_node_session_t *fzn_node_sessions_of(fzn_node_sessions_t *t,
 	return NULL;
 }
 
+/* THE ONE THIS HOST SPEAKS IN, asked by it as the other end asked `s`, where that
+ * one stands and `s` does not: NULL where they did not cross, or `s` stands. */
+static fzn_node_session_t *stands_over(fzn_node_sessions_t *t, const fzn_node_session_t *s)
+{
+	fzn_node_session_t *own = s->crossed && !s->confirmed ? fzn_node_sessions_of(t, s->sender) : NULL;
+
+	return own && own->initiator && memcmp(own->ask, s->ask, FZN_SESSION_ASK_LEN) < 0 ? own : NULL;
+}
+
 void fzn_node_sessions_confirm(fzn_node_sessions_t *t, fzn_node_session_t *s)
 {
+	fzn_node_session_t *own;
 	size_t i;
 	int keep;
 
@@ -279,6 +289,19 @@ void fzn_node_sessions_confirm(fzn_node_sessions_t *t, fzn_node_session_t *s)
 	 * moves nothing: the sender has not heard of the new one yet. */
 	if (!t || !s || (s->confirmed && !s->replaced))
 		return;
+	/* BOTH ENDS ASKED AT ONCE, sec 2390, and this host's stands: the other end, which
+	 * speaks in its own until it hears this one, is heard in that meanwhile. Each
+	 * taking up the other's let its own go, and neither heard a word. */
+	if ((own = stands_over(t, s)) != NULL) {
+		for (i = 0; i < t->cap; i++)
+			if (t->table[i].used && t->table[i].old && memcmp(t->table[i].sender, s->sender, FZN_PUBKEY_LEN) == 0)
+				fzn_node_sessions_drop(&t->table[i]);
+		s->confirmed = 1;
+		s->old = 1;
+		s->renew_ms = 0;
+		own->replaced = 1;
+		return;
+	}
 	/* A GRANT TO THIS HOST'S ASK, taken: the sender speaks in the session it had
 	 * until a frame of this one reaches it, so that one is heard in yet. */
 	keep = !s->confirmed && s->initiator;
@@ -294,9 +317,16 @@ void fzn_node_sessions_confirm(fzn_node_sessions_t *t, fzn_node_session_t *s)
 			s->replaced = 1;
 			continue;
 		}
+		/* ASKED BY THE OTHER END MEANWHILE, and not spoken in yet. */
+		if (keep && !other->confirmed && !other->initiator) {
+			other->crossed = 1;
+			s->replaced = 1;
+			continue;
+		}
 		/* THE SENDER HAS MOVED: what this one replaced goes, and an ask of its
-		 * own granted meanwhile is left to its own first frame. */
-		if (s->confirmed && !other->old)
+		 * own that crossed this one; one granted since is left to its own first
+		 * frame. */
+		if (s->confirmed && !other->old && !other->crossed)
 			continue;
 		fzn_node_sessions_drop(other);
 	}

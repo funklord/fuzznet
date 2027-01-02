@@ -38188,6 +38188,20 @@ SABOTAGES = [
 		"one machine's alarm gone meanwhile, and those after it are not marked; alarms_view_test -- sec 2355",
 	),
 	(
+		"sessions-crossed-each-in-its-own",
+		"node/sessions.c",
+		"\treturn own && own->initiator && memcmp(own->ask, s->ask, FZN_SESSION_ASK_LEN) < 0 ? own : NULL;\n",
+		"\treturn NULL;\n",
+		"two that ask each other for keys at once each speak in a session the other let go, unheard for 15 s; sessions_test -- sec 2390",
+	),
+	(
+		"sessions-crossed-let-go",
+		"node/sessions.c",
+		"\t\tif (keep && !other->confirmed && !other->initiator) {\n",
+		"\t\tif (0) {\n",
+		"the keys the other end asked for, granted, go as this host's own ask is answered; sessions_test -- sec 2390",
+	),
+	(
 		"asker-cookie-not-sent",
 		"node/daemon.c",
 		"\t\tf->cookie = shown;\n",
@@ -45576,14 +45590,14 @@ SABOTAGES = [
 	(
 		"sessions-replaced-outlives-the-move",
 		"node/sessions.c",
-		"\t\tif (s->confirmed && !other->old)\n\t\t\tcontinue;\n",
+		"\t\tif (s->confirmed && !other->old && !other->crossed)\n\t\t\tcontinue;\n",
 		"\t\tif (s->confirmed)\n\t\t\tcontinue;\n",
 		"a replaced session is heard in for good, its keys kept after the other end has moved -- sec 2005",
 	),
 	(
 		"sessions-replaced-move-takes-an-ask",
 		"node/sessions.c",
-		"\t\tif (s->confirmed && !other->old)\n\t\t\tcontinue;\n\t\tfzn_node_sessions_drop(other);\n",
+		"\t\tif (s->confirmed && !other->old && !other->crossed)\n\t\t\tcontinue;\n\t\tfzn_node_sessions_drop(other);\n",
 		"\t\tfzn_node_sessions_drop(other);\n",
 		"the other end's move drops an ask of its own granted meanwhile, whose words then go nowhere -- sec 2005",
 	),
