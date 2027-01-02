@@ -4552,6 +4552,18 @@ static void import_text_file(fzn_notes_import_run_t *run, const char *path, cons
 	free(data);
 }
 
+/* WHETHER THE FILE AT `path` IS READ AS AN MBOX, whatever it is called: its first five bytes. */
+static int begins_as_mbox(const char *path)
+{
+	char first[5];
+	const int fd = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW);
+	const int is = fd >= 0 && read(fd, first, sizeof(first)) == (ssize_t)sizeof(first) && memcmp(first, "From ", sizeof(first)) == 0;
+
+	if (fd >= 0)
+		close(fd);
+	return is;
+}
+
 /* WHAT A DIRECTORY'S IMPORT READS, and the order: bytes, not the locale's. */
 static int importable(const struct dirent *e)
 {
@@ -4822,12 +4834,14 @@ static int import_directory(fzn_node_notes_t *n, fzn_notes_import_run_t *run, st
 		/* PAST THE PAGE, the rest is the next request's; BEFORE IT, a
 		 * Keep note is one entry whatever it holds, so it is counted
 		 * and not read (sec 991). A calendar is read, its entries
-		 * being its own. */
+		 * being its own; so is a message saved as an mbox is, in
+		 * which a line may begin another (sec 2420). */
 		if (run->stopped || run->waiting) {
 			free(entries[i]);
 			continue;
 		}
-		if (run->seen < run->from && !ends_with(name, ".ics") && !ends_with(name, ".vcf") && !ends_with(name, ".mbox")) {
+		if (run->seen < run->from && !ends_with(name, ".ics") && !ends_with(name, ".vcf") && !ends_with(name, ".mbox")
+		    && !(ends_with(name, ".eml") && k > 0 && (size_t)k < sizeof(file) && begins_as_mbox(file))) {
 			run->seen++;
 			free(entries[i]);
 			continue;

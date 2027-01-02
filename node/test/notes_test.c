@@ -5087,7 +5087,33 @@ static void test_import(void)
 			CHECK(unlink(one) == 0, "cleanup: a note of the ten");
 		}
 		snprintf(one, sizeof(one), "%s/z.ics", sub);
-		CHECK(unlink(one) == 0 && rmdir(sub) == 0, "cleanup: the ordered directory");
+		CHECK(unlink(one) == 0, "cleanup: the calendar among them");
+		/* A PAGE BEGUN PAST A MESSAGE READ AS TWO, sec 2420: counted as one, a note after it was
+		 * in no page and in no list of what was refused. */
+		{
+			static const char two[] = "From anna@example.org Tue Dec  3 12:00:00 2024\nFrom: Anna <anna@example.org>\nSubject: One\nMessage-ID: <p1@example.org>\n"
+			                          "Date: Tue, 3 Dec 2024 12:00:00 +0000\n\nsaid\n\n"
+			                          "From what I hear: nothing\nSubject: two\n\nmore\n";
+
+			snprintf(one, sizeof(one), "%s/a.eml", sub);
+			CHECK(put_file(one, two, sizeof(two) - 1u), "fixture: a message with a line that begins as an mbox's does");
+			snprintf(one, sizeof(one), "%s/b.txt", sub);
+			CHECK(put_file(one, "bee", 3u), "fixture: a note after it");
+			snprintf(one, sizeof(one), "%s/c.txt", sub);
+			CHECK(put_file(one, "sea", 3u), "fixture: another");
+			CHECK(ask("add folder top Paged") == FZN_REPLY_OK, "fixture: a folder");
+			take_id(names);
+			snprintf(line, sizeof(line), "add import %s 2 %s", names, sub);
+			CHECK(ask(line) == FZN_REPLY_OK && !strncmp(detail_of(), "2 0 0 0", 7u),
+			      "a page begun past a message read as two passed over the note after it");
+			for (i = 0; i < 3u; i++) {
+				static const char *const NAMES[] = { "a.eml", "b.txt", "c.txt" };
+
+				snprintf(one, sizeof(one), "%s/%s", sub, NAMES[i]);
+				CHECK(unlink(one) == 0, "cleanup: a page's file");
+			}
+		}
+		CHECK(rmdir(sub) == 0, "cleanup: the ordered directory");
 	}
 
 	/* PAST THE BOUND, REFUSED AND NAMED BY ITS FILE, never cut. */

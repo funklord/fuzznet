@@ -38811,6 +38811,13 @@ SABOTAGES = [
 		"a contact's tick of a shared list, changed on two devices apart, lets one device's items go everywhere; notes_test -- sec 2420",
 	),
 	(
+		'import-page-counts-mbox-eml-as-one',
+		'node/notes.c',
+		'k > 0 && (size_t)k < sizeof(file) && begins_as_mbox(file))',
+		'0)',
+		'a folder of more than a page loses the notes after a message that was read as two; notes_test -- sec 2420',
+	),
+	(
 		"asker-cookie-not-sent",
 		"node/daemon.c",
 		"\t\tf->cookie = shown;\n",
