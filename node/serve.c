@@ -615,21 +615,22 @@ static void serve_session_frame(fzn_node_state_t *state, uint8_t *frame, size_t 
 	held = *found;
 	if (fzn_session_frame_open(&s->end, frame, flen, state->aead, &got) != FZN_SESSION_FRAME_OK)
 		return;
-	fzn_node_sessions_confirm(sessions, s);
-	s->heard_ms = monotonic_ms();
-	if (from->len <= sizeof(s->from)) {
-		memcpy(s->from, from->storage, from->len);
-		s->from_len = from->len;
-	}
 	now = state->clock ? state->clock() : 0u;
 	/* THE FULL FRAME'S EXPIRY, read after the seal as it was sealed: a frame
 	 * held back and let go later is refused as one would be. The counter
-	 * has done the replay's work. */
+	 * has done the replay's work. BEFORE IT SAYS ANYTHING of the session: one held
+	 * back says neither which one the other end speaks in, nor where it is. */
 	if (!state->replay || got.expires_at <= now || got.expires_at > now + state->replay->max_ahead) {
 		if (state->on_stale && state->replay)
 			state->on_stale(state->on_stale_ctx, held.sender, got.expires_at, now,
 			                state->replay->max_ahead);
 		return;
+	}
+	fzn_node_sessions_confirm(sessions, s, got.expires_at);
+	s->heard_ms = monotonic_ms();
+	if (from->len <= sizeof(s->from)) {
+		memcpy(s->from, from->storage, from->len);
+		s->from_len = from->len;
 	}
 	/* HELD BY VALUE, as a handler may grow nothing here but may reload peers,
 	 * and the table is read again by slot when the answer goes. */

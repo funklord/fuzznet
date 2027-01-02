@@ -73,6 +73,8 @@ typedef struct fzn_node_session {
 	uint8_t old, answered;
 	/* THE ORDER IT WAS MADE IN among this table's. */
 	uint64_t made;
+	/* THE LATEST EXPIRY of a frame of it, by the other end's clock: when that last spoke. */
+	uint32_t said_until;
 	/* THIS HOST ASKED IT, sec 1018, of another host: `root` is then the key this
 	 * host sends under, and it stands once the grant is taken. */
 	uint8_t initiator;
@@ -165,8 +167,13 @@ int fzn_node_sessions_asked_once(fzn_node_sessions_t *t, const uint8_t peer[FZN_
  * before is left, and heard in yet. A frame of one left moves nothing where that
  * came before the one spoken in, and where it came after, this host goes back to it:
  * both ends tell alike which that is, so in whatever order grants and words pass
- * each other the two end in the same one (sec 2391). */
-void fzn_node_sessions_confirm(fzn_node_sessions_t *t, fzn_node_session_t *s);
+ * each other the two end in the same one (sec 2391).
+ *
+ * BUT WHERE THE OTHER END HAS ONE NO MORE, as after its program was started again, the
+ * later may be that one: a frame said before what was last heard in the session spoken in
+ * moves nothing, and one said some seconds after it does. `expires_at` is the frame's, by
+ * the other end's clock, and the caller has judged it: one past it is not passed here. */
+void fzn_node_sessions_confirm(fzn_node_sessions_t *t, fzn_node_session_t *s, uint32_t expires_at);
 
 /* `s` WIPED AND ITS SLOT FREE. */
 void fzn_node_sessions_drop(fzn_node_session_t *s);

@@ -329,6 +329,23 @@ int fzn_live_takes(size_t place, uint64_t quiet_ms, size_t answered, size_t hear
 /* OF TWO THAT CARRY ONE CALL, whether the first is the senior. */
 int fzn_live_senior(uint32_t turn, uint16_t index, uint32_t other_turn, uint16_t other_index);
 
+/* ONE THAT SAYS *COME HERE* to a host that carries the call, as the `turn`th that did and with the
+ * number `index`, sec 2391; `here`, `mine` are that host's own. */
+typedef struct fzn_live_stand {
+	uint32_t turn, here, former; /* `former` that of the one this host went with last */
+	uint16_t index, mine;
+	int others;   /* another than itself says too that it carries the call */
+	int led;      /* this host went with it before, as the `led_turn`th */
+	int led_done; /* and it said since that it carries it no more */
+	uint32_t led_turn;
+} fzn_live_stand_t;
+
+/* WHETHER IT STANDS OVER THIS HOST, which then sends its people there and follows: where another
+ * says so too, and it is one this host went with, which carries it since; or whose turn to take
+ * it over came before this host's, and after that of who carried it then; or the lower number of
+ * two that took the same. Not one who handed the call on and goes back to the turn it had. */
+int fzn_live_stands_over(const fzn_live_stand_t *s);
+
 /* WHAT ONE THAT CARRIES A CALL DOES where another says it does too: `with` the people in it
  * here, `heard` those of them heard from since, `ms` since it was first said, `senior` this
  * one. */

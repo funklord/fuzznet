@@ -28,16 +28,23 @@ a second into the call, and what each hears of each other is timed.
     o  who took it over hangs up: the others go on
     p  cut in two, who took it over leaves, and the next has it when the two meet: one call
        again, ann's
-    q  dan rings a call and says that ann rang it: ann, started again since, is offered none
+    q  dan rings a call and says that ann rang it: ann, started again since, is offered none; and
+       with the id of a call of ann's that he was in, it is offered as dan's and not as ann's own
+    r  cut in two, with two on one side: one of the two hangs up as the halves meet, and whichever
+       it is, the other of them goes on in ann's
+    s  ann leaves and comes back, and says that she carries the call as she did, and eve says so
+       with her: nobody goes there
     k  bob, who blocked eve, is not who takes it over though the first in number, as
        eve would be out of it: cat does, and both are in it as they were in ann's. Nor
-       is bob handed it where cat leaves. Bob's device says nothing of the call to eve's all the while
+       is bob handed it where cat leaves. Bob's device says nothing of the call to eve's all the
+       while, and not where it is the one that carries it on, as it reaches the most of the others
     l  fay and gus, contacts of ann's and dan's and never heard of by each other, are rung by
        ann: the two go on by dan's machine, which relays and is not in the call, and ann comes
        back to them; and where she leaves, one of them is handed it. Neither is told where the
        other is, and nothing is left of it afterwards
     m  dan's relays nothing: the two do not hear each other, one of them not letting its address
-       be told; both letting it, they go on
+       be told; both letting it, they go on. Ann's tells no address that is not one they said
+       hello from
     n  gus, who blocked fay, makes no keys with them
 
 A call's record afterwards, in the group's history of each: once, rung by ann, answered, and as
@@ -60,7 +67,7 @@ from live_rejoin import command, daemon  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 1700.0
+live_trim.DEADLINE = time.monotonic() + 2500.0
 WHO = ("ann", "bob", "cat", "dan", "eve")
 # AND TWO OF NO GROUP, sec 2391, contacts of ann's and of dan's, who never heard of each other.
 STRANGERS = ("fay", "gus")
@@ -314,7 +321,8 @@ def killed(p):
 	p.started["ann"].stop()
 	p.up("ann", "ann-again")
 	p.until("a: ann is not offered her call", lambda: call in p.standing("ann"), 60.0)
-	if p.standing("ann")[call][1] != p.user["ann"]:
+	# AS THE CALL OF WHOSE DEVICE SAYS SO: that it is ann's own is the word of another.
+	if p.standing("ann")[call][1] != p.user[by]:
 		raise failed("a: ann is offered it as %r" % p.standing("ann")[call])
 	p.does("ann", "set call %s answer" % call)
 	p.says["ann"].into(call)
@@ -323,9 +331,6 @@ def killed(p):
 		raise failed("a: ann came back as another: %r" % numbered(p, "dan", call))
 	p.over(call)
 	once_kept(p, call, WHO, "a")
-
-
-NUMBERS = {}
 
 
 def numbered(p, who, call):
@@ -387,6 +392,9 @@ def left(p):
 	if carrier(p, by, call)[3] != "2":
 		raise failed("d: %s says of who carries it %r" % (by, carrier(p, by, call)))
 	p.does("ann", "set call %s leave" % call)  # the answer to the first lost, and said again
+	p.does("ann", "set call %s hangup" % call)  # or in the other word for it
+	if any(p.state(w, call) != "up" for w in WHO[1:]):
+		raise failed("d: ann hung up a call she had left, and it is over for the others")
 	p.does("ann", "set call %s answer" % call)
 	p.says["ann"].into(call)
 	whole(p, call, WHO, time.monotonic(), what="d, ann back")
@@ -619,9 +627,103 @@ def claimed(p):
 		raise failed("q: the call did not go on without ann")
 	print("live_call_carried: q: dan said that ann rang dan's call: ann was offered nothing for it", flush=True)
 	p.over(call)
+	# AND BY THE ID OF ONE ANN DID RING.
+	names = ("ann",) + STRANGERS + ("dan",)
+	old = p.ring(names)
+	p.over(old)
+	p.started["dan"].stop()
+	p.up("dan", "dan-claims-old", tune="FZN_TUNE_CALL_NAMES_OTHER=1 FZN_TUNE_CALL_ID=%d" % int(old, 16))
+	p.until("q: dan is not up", lambda: ask(p.socks["dan"], "get identity").startswith("ok"))
+	back(p, "ann-before-old")
+	for who in STRANGERS:
+		p.started[who].stop()
+		p.up(who, who + "-before-old")
+		p.until("q: %s is not up" % who, lambda: ask(p.socks[who], "get identity").startswith("ok"))
+	time.sleep(5.0)
+	call = p.ring(names, by="dan")
+	if call != old:
+		raise failed("q: dan's call is %s and not by the id of ann's, %s" % (call, old))
+	p.says["ann"].into(None)
+	p.does("ann", "set call %s hangup" % call)
+	back(p, "ann-claimed-old")
+	p.until("q: ann is not offered the call dan carries", lambda: call in p.standing("ann"), 30.0)
+	if p.standing("ann")[call][1] != p.user["dan"]:
+		raise failed("q: ann is offered a call of dan's as %r" % p.standing("ann")[call])
+	print("live_call_carried: q: dan said so by the id of a call ann had rung: ann is offered it as dan's", flush=True)
+	p.over(call)
 	p.started["dan"].stop()
 	p.up("dan", "dan-after-q")
 	p.until("q: dan is not up again", lambda: ask(p.socks["dan"], "get identity").startswith("ok"))
+	time.sleep(5.0)
+
+
+def one_goes_as_they_meet(p):
+	"""Cut in two, bob and cat on one side; and whole again, one of the two hangs up at once."""
+	near, far = ("ann", "dan", "eve"), ("bob", "cat")
+	for stays_on in (True, False):
+		call = p.ring(WHO)
+		time.sleep(FIRST_S)
+		t0 = time.monotonic()
+		cut(near, far, "add")
+		try:
+			p.until("r: nobody was silent", lambda: p.says["cat"].gap("ann", t0)[1] > 1.0, 10.0, 0.05)
+			whole(p, call, far, t0, what="r, the two")
+			by = one_carrier(p, call, far, far, "r")
+			# THE THREE OF ANN'S HALF WAITED FOR NO MORE: that is 8 s.
+			time.sleep(9.0)
+			other = [w for w in far if w != by][0]
+			was = len(p.log(by))
+			# THE ONE WHO CARRIES IT STAYS, or goes and leaves the other, which has heard nothing
+			# of ann's half by itself then.
+			goes, stays = (other, by) if stays_on else (by, other)
+			back_now = far if stays_on else (by,)
+			cut(near, back_now, "del")
+			far = tuple(w for w in far if w not in back_now)
+			p.until("r: %s never heard of ann's half" % by, lambda: "is carried by %s as well" % p.key["ann"][:8] in p.log(by)[was:], 30.0, 0.02)
+			p.says[goes].into(None)
+			p.does(goes, "set call %s hangup" % call)
+			if not stays_on:
+				time.sleep(2.0)
+		finally:
+			cut(near, far, "del")
+			far = ("bob", "cat")
+		t1 = time.monotonic()
+		whole(p, call, near + (stays,), t1, gap=40.0, within=40.0, what="r, %s gone as they met" % goes)
+		one_carrier(p, call, near + (stays,), ("ann",), "r, %s gone" % goes)
+		p.until("r: %s is not offered the call they left" % goes, lambda: call in p.standing(goes), 30.0)
+		print("live_call_carried: r: %s, who %s it in the half of two, hung up as the halves met: %s was in ann's after %.1f s"
+		      % (goes, "carried" if goes == by else "did not carry", stays, time.monotonic() - t1), flush=True)
+		p.over(call)
+
+
+def called_back(p):
+	for who, n in (("ann", 1), ("eve", 2)):
+		p.started[who].stop()
+		p.up(who, who + "-calls-back", tune="FZN_TUNE_CALL_CALLS_BACK=%d" % n)
+		p.until("s: %s is not up" % who, lambda: ask(p.socks[who], "get identity").startswith("ok"))
+	time.sleep(5.0)
+	call = p.ring(WHO)
+	time.sleep(FIRST_S)
+	p.says["ann"].into(None)
+	p.does("ann", "set call %s leave" % call)
+	p.until("s: ann is not offered the call, carried by another", lambda: p.standing("ann").get(call, [""] * 6)[5] == "0", 30.0)
+	by = one_carrier(p, call, ("bob", "cat", "dan"), what="s")
+	p.does("ann", "set call %s answer" % call)
+	p.says["ann"].into(call)
+	whole(p, call, WHO, time.monotonic(), what="s, ann back")
+	t0 = time.monotonic()
+	p.until("s: nobody called the others back to ann's", lambda: "is carried by %s as well" % p.key["ann"][:8] in p.log(by), 20.0)
+	time.sleep(12.0)
+	if one_carrier(p, call, ("bob", "cat", "dan"), what="s") != by:
+		raise failed("s: %s carried the call, and it is another's since ann called it back" % by)
+	gap = whole(p, call, ("bob", "cat", "dan"), t0, gap=2.5, what="s")
+	print("live_call_carried: s: ann, who had left it to %s, said that she carries the call, and eve with her: nobody went there, nobody "
+	      "silent for longer than %.1f s" % (by, gap), flush=True)
+	p.over(call)
+	for who in ("ann", "eve"):
+		p.started[who].stop()
+		p.up(who, who + "-after-s")
+		p.until("s: %s is not up again" % who, lambda: ask(p.socks[who], "get identity").startswith("ok"))
 	time.sleep(5.0)
 
 
@@ -652,7 +754,7 @@ def blocked(p):
 	if out.returncode:
 		raise failed("k: bob could not block eve: %r" % (out.stdout + out.stderr))
 	p.started["bob"].stop()
-	p.up("bob", "bob-before-k", tune="FZN_TUNE_CALL_LOG_HERE=1")
+	p.up("bob", "bob-before-k", tune="FZN_TUNE_CALL_LOG_SAID=1")
 	p.until("k: bob is not up", lambda: ask(p.socks["bob"], "get identity").startswith("ok"))
 	time.sleep(5.0)
 	call = p.ring(WHO)
@@ -668,13 +770,38 @@ def blocked(p):
 	p.does(by, "set call %s leave" % call)
 	time.sleep(3.0)
 	whole(p, call, tuple(w for w in WHO[1:] if w != by), time.monotonic(), what="k, %s gone" % by)
-	said = {w: p.log("bob").count("said to be here to " + p.key[w][:8]) for w in ("cat", "dan", "eve")}
-	if not said["cat"] or not said["dan"] or said["eve"]:
-		raise failed("k: bob's device said that it is here so often, and eve is blocked: %r" % said)
+	nothing_to_eve(p, "as one in it")
 	print("live_call_carried: k: bob blocked eve: %s carries the call on after %.1f s, with both in it; bob's device said nothing of it to eve's" % (by, gap), flush=True)
-	p.started["ann"].stop()
-	p.up("ann", "ann-after-k")
+	back(p, "ann-in-k")
 	p.over(call)
+	# AND WHERE IT IS BOB'S ALL THE SAME, as the others say that they reach fewer.
+	for who in ("cat", "dan", "eve"):
+		p.started[who].stop()
+		p.up(who, who + "-reaches-one", tune="FZN_TUNE_CALL_REACHES=1")
+		p.until("k: %s is not up" % who, lambda: ask(p.socks[who], "get identity").startswith("ok"))
+	time.sleep(5.0)
+	call = p.ring(WHO)
+	time.sleep(FIRST_S + 5.0)
+	t0 = time.monotonic()
+	p.sig("ann", signal.SIGKILL)
+	gap = whole_after(p, call, ("bob", "cat", "dan"), t0, "k, bob's")
+	one_carrier(p, call, ("bob", "cat", "dan"), ("bob",), "k, bob's")
+	time.sleep(12.0)
+	back(p, "ann-in-k-again")
+	p.until("k: ann is not offered her call", lambda: call in p.standing("ann"), 60.0)
+	p.over(call)
+	time.sleep(3.0)
+	nothing_to_eve(p, "carrying the call on")
+	print("live_call_carried: k: bob's carries the call on after %.1f s, and it says nothing of it to eve's" % gap, flush=True)
+
+
+def nothing_to_eve(p, what):
+	"""Bob's device, which logs each word of a call it says and to whom, said some to the others."""
+	said = {w: [ln.split("word ")[1].split()[0] for ln in p.log("bob").splitlines() if "of a call is said to " + p.key[w][:8] in ln]
+	        for w in ("cat", "dan", "eve")}
+	if not said["cat"] or not said["dan"] or said["eve"]:
+		raise failed("k: bob's device, %s, said so many words of it to each, and to eve, who is blocked, those of kinds %r: %r"
+		             % (what, said["eve"], {w: len(v) for w, v in said.items()}))
 
 
 def back(p, tag):
@@ -709,6 +836,15 @@ def strangers(p):
 	time.sleep(FIRST_S)
 	if told_where(p, call):
 		raise failed("l: where they are was told, with a relay that both know")
+	# ONE WHO GOES OUT OF IT, whom no list names any more: no keys with them are kept.
+	p.does("gus", "set call %s hangup" % call)
+	p.says["gus"].into(None)
+	p.until("l: gus is gone, and fay keeps the keys made with them", lambda: "call %s no more: the keys made" % call[:8] in p.log("fay"), 20.0)
+	p.until("l: gus is not offered the call", lambda: call in p.standing("gus"), 20.0)
+	p.does("gus", "set call %s answer" % call)
+	p.says["gus"].into(call)
+	whole(p, call, names, time.monotonic(), what="l, gus back")
+	time.sleep(FIRST_S)
 	t0 = time.monotonic()
 	p.sig("ann", signal.SIGKILL)
 	gap = whole_after(p, call, STRANGERS, t0, "l")
@@ -763,8 +899,21 @@ def no_way(p):
 	p.over(call)
 	nothing_kept(p, call, "m")
 	p.does("gus", "set setting host call/address-to-strangers on")
+	# ONE THAT HEARD NO HELLO of theirs, as of those who come by a relay, says no address.
+	p.started["ann"].stop()
+	p.up("ann", "ann-hears-no-hello", tune="FZN_TUNE_HELLOS_UNHEARD=1")
+	p.until("m: ann is not up", lambda: ask(p.socks["ann"], "get identity").startswith("ok"))
+	time.sleep(5.0)
 	call = p.ring(names)
 	time.sleep(FIRST_S + 5.0)
+	if told_where(p, call):
+		raise failed("m: ann's told an address as where one of them is, and had no word from there but the call's")
+	p.over(call)
+	back(p, "ann-before-told")
+	call = p.ring(names)
+	time.sleep(FIRST_S + 5.0)
+	if not told_where(p, call):
+		raise failed("m: both let it be told where they are, and ann's told neither")
 	t0 = time.monotonic()
 	p.sig("ann", signal.SIGKILL)
 	gap = whole_after(p, call, STRANGERS, t0, "m")
@@ -799,7 +948,8 @@ def not_let(p):
 # THE DEVICES HAVE SAID TO EACH OTHER that they are here, twelve seconds in.
 FIRST_S = 15.0
 PHASES = {"a": killed, "b": stood_still, "c": moved, "d": left, "e": apart, "f": hijacked, "g": older, "h": brought, "i": again, "j": no_group,
-          "l": strangers, "m": no_way, "o": hung_up, "p": apart_for_long, "q": claimed, "k": blocked, "n": not_let}
+          "l": strangers, "m": no_way, "o": hung_up, "p": apart_for_long, "q": claimed, "r": one_goes_as_they_meet,
+          "s": called_back, "k": blocked, "n": not_let}
 
 
 def main(argv):

@@ -409,6 +409,40 @@ static void test_carry(void)
 
 	CHECK(fzn_live_senior(1, 9, 2, 0) && !fzn_live_senior(2, 0, 1, 9) && fzn_live_senior(1, 2, 1, 3) && !fzn_live_senior(1, 3, 1, 2),
 	      "of two carriers the earlier, then the lower number, is not the senior");
+	{
+		/* OF ONE THAT SAYS COME HERE, sec 2391: this host took the call as the 2nd after the first. */
+		const fzn_live_stand_t led = { .turn = 0, .here = 2, .former = 1, .index = 0, .mine = 3, .others = 1, .led = 1, .led_turn = 0 };
+		fzn_live_stand_t s = led;
+
+		CHECK(fzn_live_stands_over(&s), "who carried the call before, and does since, does not stand");
+		s.led_done = 1;
+		CHECK(!fzn_live_stands_over(&s), "who handed the call on calls it back with the turn it had");
+		s = led;
+		s.others = 0;
+		CHECK(!fzn_live_stands_over(&s), "who carried the call before has it back by its own word alone");
+		s = led;
+		s.led_turn = 1;
+		CHECK(!fzn_live_stands_over(&s), "who carried the call stands with a turn before the one it had last");
+		s = led;
+		s.led = 0;
+		CHECK(!fzn_live_stands_over(&s), "one this host never went with stands with a turn that was another's");
+		s.turn = s.former = 1;
+		CHECK(!fzn_live_stands_over(&s), "one with the turn of who carried it before stands");
+		s.turn = 2;
+		CHECK(fzn_live_stands_over(&s), "of two that took the same turn the lower number does not stand");
+		s.index = 4;
+		CHECK(!fzn_live_stands_over(&s), "of two that took the same turn the higher number stands");
+		s.here = 4;
+		CHECK(fzn_live_stands_over(&s), "who took it before this host does not stand");
+		s.others = 0;
+		CHECK(!fzn_live_stands_over(&s), "who says that it took it before this host stands by its own word alone");
+		s.others = 1;
+		s.led = s.led_done = 1;
+		s.led_turn = 1;
+		CHECK(fzn_live_stands_over(&s), "who handed it on, and took it again since, does not stand");
+		s.turn = 5;
+		CHECK(!fzn_live_stands_over(&s), "who took it after this host stands");
+	}
 	CHECK(fzn_live_meets(1, 0, 0, 0) == FZN_LIVE_MEET_JOIN && fzn_live_meets(0, 0, 0, 0) == FZN_LIVE_MEET_WAIT
 	              && fzn_live_meets(0, 0, 0, FZN_LIVE_MEET_JUNIOR_MS) == FZN_LIVE_MEET_JOIN,
 	      "of two carriers that nobody is with, not one alone goes to the other at once");

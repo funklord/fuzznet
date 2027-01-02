@@ -32,6 +32,7 @@ int fzn_call_link_take(fzn_call_link_t *l, const uint8_t me[FZN_PUBKEY_LEN], con
 	const uint8_t *ask, *answer;
 	fzn_session_end_t end;
 	size_t at = sizeof(DOMAIN);
+	unsigned i;
 	int first, made;
 
 	if (!l || !me || !theirs || !hash || !hash->hash || !agree || !agree->agree)
@@ -41,6 +42,11 @@ int fzn_call_link_take(fzn_call_link_t *l, const uint8_t me[FZN_PUBKEY_LEN], con
 		return -1;
 	if (l->up && memcmp(l->theirs, theirs, FZN_CALL_LINK_HALF_LEN) == 0)
 		return 0;
+	for (i = 0; i < l->n_taken; i++)
+		if (memcmp(l->taken[i], theirs + FZN_SESSION_ASK_LEN, sizeof(l->taken[i])) == 0)
+			return -1;
+	if (l->n_taken == FZN_CALL_LINK_HALVES)
+		return -1;
 	first = first < 0;
 	ask = first ? l->mine : theirs;
 	answer = first ? theirs : l->mine;
@@ -60,6 +66,7 @@ int fzn_call_link_take(fzn_call_link_t *l, const uint8_t me[FZN_PUBKEY_LEN], con
 		end.sent = l->end.sent;
 		l->end = end;
 		memcpy(l->theirs, theirs, FZN_CALL_LINK_HALF_LEN);
+		memcpy(l->taken[l->n_taken++], theirs + FZN_SESSION_ASK_LEN, sizeof(l->taken[0]));
 		l->up = 1;
 	}
 	fzn_wipe(root, sizeof(root));

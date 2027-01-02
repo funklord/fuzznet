@@ -10,6 +10,9 @@
 
 #define HANDLE_AT FZN_SESSION_RANDOM_LEN
 #define FIRST_CAP 8u
+/* HOW MUCH LATER, in seconds by its own clock, the other end spoke in a session than in the one
+ * spoken in, for it to have that one no more: asks that crossed are over by then. */
+#define ALONE_S 2u
 
 void fzn_node_sessions_drop(fzn_node_session_t *s)
 {
@@ -244,6 +247,22 @@ static int comes_after(const fzn_node_session_t *a, const fzn_node_session_t *b)
 	return memcmp(a->ask, b->ask, FZN_SESSION_ASK_LEN) > 0;
 }
 
+/* WHETHER TO SPEAK IN `s`, a frame of it opened, and not in `spoken`. */
+static int gone_to(const fzn_node_session_t *s, const fzn_node_session_t *spoken)
+{
+	/* ONE EACH END ASKED, sec 2391: known at both, the later is spoken in. But the other end may have
+	 * no more of one than this host does of the other, as after its program was started again; so
+	 * a frame said before what was last heard in the one spoken in moves nothing, having
+	 * been held back on its way, and somebody who goes on speaking in the other alone is followed. */
+	if (s->initiator != spoken->initiator && s->said_until) {
+		if (s->said_until < spoken->said_until)
+			return 0;
+		if (spoken->said_until && s->said_until > spoken->said_until + ALONE_S)
+			return 1;
+	}
+	return !s->confirmed || comes_after(s, spoken);
+}
+
 /* `s` STANDS: a frame of it opened, or the grant of this host's ask was taken. */
 static void stands(fzn_node_sessions_t *t, fzn_node_session_t *s)
 {
@@ -254,17 +273,19 @@ static void stands(fzn_node_sessions_t *t, fzn_node_session_t *s)
 	if (s->confirmed && !s->old)
 		return;
 	spoken = fzn_node_sessions_of(t, s->sender);
-	/* HEARD IN ONE THIS HOST LEFT: said before the other end moved, or it chose that one as
-	 * this host chose the other. Both are known at both ends, so the later is spoken in. */
-	if (s->confirmed && spoken && !comes_after(s, spoken))
+	if (!spoken || gone_to(s, spoken)) {
+		if (spoken) {
+			spoken->old = 1;
+			spoken->renew_ms = 0;
+		}
+		s->old = 0;
+		s->renew_ms = 0;
+	} else if (!s->confirmed) {
+		s->old = 1;
+	} else {
 		return;
-	if (spoken) {
-		spoken->old = 1;
-		spoken->renew_ms = 0;
 	}
 	s->confirmed = 1;
-	s->old = 0;
-	s->renew_ms = 0;
 	/* THOSE LEFT ARE HEARD IN YET, what was said in them being on its way: the last few. */
 	for (;;) {
 		for (i = n = 0, first = NULL; i < t->cap; i++) {
@@ -336,11 +357,13 @@ fzn_node_session_t *fzn_node_sessions_of(fzn_node_sessions_t *t,
 	return NULL;
 }
 
-void fzn_node_sessions_confirm(fzn_node_sessions_t *t, fzn_node_session_t *s)
+void fzn_node_sessions_confirm(fzn_node_sessions_t *t, fzn_node_session_t *s, uint32_t expires_at)
 {
 	if (!t || !s)
 		return;
 	s->answered = 1;
+	if (expires_at > s->said_until)
+		s->said_until = expires_at;
 	stands(t, s);
 }
 

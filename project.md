@@ -116736,10 +116736,11 @@ Decides: read-before-sent
 
 Found by reading the pages of secs 2320 to 2355 before they went out, and each shown by steps that did it.
 
-- **"End for everyone" never worked once one had left the call.** Whoever rang it, out of it while their device carried it on, was
-  refused: "the call ended: left". The only way was to join it again. The node ends it now for whoever's host carries it. And as
-  leaving may be asked again where its answer did not come, the second is answered as the first and no window follows an
-  unanswered leaving with a hang-up, which would now end the call for everybody.
+- **"End for everyone" never worked once one had left the call.** Whoever rang it, out of it while their device carried it on,
+  was refused: "the call ended: left". The only way was to join it again. The node ends it now for whoever's host carries it.
+  And as leaving may be asked again where its answer did not come, the second is answered as the first and no window follows
+  an unanswered leaving with a hang-up, which would now end the call for everybody. Where another's device has the call by
+  then (sec 2390), a hang-up is answered as a second leaving is: it ends nothing.
 - **One missed ask turned Leave into Hang up**, which for whoever rang it ends it for all: the people were forgotten before they were
   asked for. They stand until an answer comes.
 - **A file ready to send was gone without a word, and the words went without it**, where the node refused its list or gave one cut
@@ -116755,9 +116756,10 @@ Two tests of a window that goes on while its node is slow measured time, and fai
 ask now which thread waited, and one that waited 5 s for the view to be done waits a minute: 40 runs of 40 at once on three
 processors, where 7 of 120 had crashed on a view of the case before.
 
-**Tests:** `call_bar_test`, `conversation_view_test`, `contacts_view_test`, `live_group_call` l. Sabotage: `call-left-never-ended`,
-`call-left-twice-refused`, `call-leaving-unanswered-hung-up`, `call-people-gone-at-a-miss`, `call-strangers-named-each-time`,
-`staged-refused-is-none`, `staged-unread-is-none`, `card-name-kept-past-its-card`, `block-first-of-the-name`.
+**Tests:** `call_bar_test`, `conversation_view_test`, `contacts_view_test`, `live_group_call` l. Sabotage:
+`call-left-never-ended`, `call-left-twice-refused`, `call-leaving-unanswered-hung-up`, `call-people-gone-at-a-miss`,
+`call-strangers-named-each-time`, `call-hung-up-again-refused`, `staged-refused-is-none`, `staged-unread-is-none`,
+`card-name-kept-past-its-card`, `block-first-of-the-name`.
 
 ## 2355. Three hundred hosts in charge of: quick, found, and asked many at once, 2027-01-02 {#hundreds-in-charge}
 
@@ -117120,17 +117122,22 @@ list and says to them that it does. When they hear of each other, the one whose 
 stands, where somebody is with it, and the other sends its people there and follows. One whom everybody left joins the other
 at once: that is how the device that came back is one in the call and not a second call. Each keeps every device it went with
 in the call, as the one that took it over may have left again before the two halves meet: it remembered only the last, did not
-follow the caller's, and the call stayed two for as long as anybody watched.
+follow the caller's, and the call stayed two for as long as anybody watched. **A half with one left in it is not over while
+the other is known**: of two people, one hung up as the halves met and the other fell out of the call, and was offered it no
+more.
 
 **Nobody can draw the others to itself.** A word of this kind counts from a device in the call's list alone, in its session
 with this host. One that says it carries the call is followed only where the one that did has been silent here for 2.5 s, or
 said itself that it stops; else it is told who does. Of two that meet, only one that carried the call before, or one whose
-turn came earlier, can say *come here*; of two with one turn the lower number, where another than itself says too that it
-carries the call. A device whose user blocked somebody in the call counts them as not heard, and so comes after the others:
-the call goes on through a third, with both in it as they were in the caller's. Nothing of the call is said to them. Should
-it be that device all the same, it does not take them along, let them in or ring them. Left with whoever is in the call: one
-of them whose turn it is can be believed when it says that it hears nothing, as it could have recorded and passed on what it
-heard anyway.
+turn came earlier, can say *come here*, or of two with one turn the lower number; **and each only where another than itself
+says too that it carries the call**. One that handed the call on, or sent this device to another, or joined what another
+carries, is done with the turn it had, and has to take the call anew to have one: who had left a call could say at any later
+time that they carry it, and everybody was sent to them (`fzn_live_stands_over`). A device whose user blocked somebody in the
+call counts them as not heard, and so comes after the others: the call goes on through a third, with both in it as they were
+in the caller's. Nothing of the call is said to them. Should it be that device all the same, it does not take them along, let
+them in or ring them, and says nothing to them: not that the call goes on, nor who is in it, nor that it is over. Nor does it
+go where one of them carries a half of it: the two stay two. Left with whoever is in the call: one of them whose turn it is
+can be believed when it says that it hears nothing, as it could have recorded and passed on what it heard anyway.
 
 **Leaving.** The caller's Leave hands the call to the first of the list where that one hears all the others, each of their
 builds can follow and it is no worse for power, in one exchange and no silence; else their device carries it on as before
@@ -117148,9 +117155,12 @@ rings a stranger to them. **At the word of another somebody is rung three times 
 and not once they turned it down or left: one in the call could have them rung ten times in 40 s, in the caller's name.
 Whoever carries the call may ring them again as before. Somebody whose program was started again has not left, and may be.
 
-**A call is offered as this user's own where this device placed it.** Started again it knows nothing of its calls, and took
-the word of whoever carries one that this user rang it. A call's id now ends in three bytes that only this device can tell
-from the other five.
+**A call this user rang is offered to them by its id, and as the call of whoever carries it.** Started again a device knows
+nothing of its calls, and took the word of whoever carries one that this user rang it. A call's id now ends in three bytes
+that only this device can tell from the other five. But whoever was ever rung by this user has such an id, and could ring a
+call of their own by it: so the offer names whose device it comes from, and *Join* is a yes to them. Come back to, it is in
+the history as the call this user rang. *Rejected:* keeping on disk which calls are not over, for the one word it would
+change.
 
 **On the wire**, four kinds of word more, which a program from before passes over (`node/call.situ`): CARRIERS (15) the
 list, HERE (16) what one hears, CARRIED (17) who carries it and why, BRING (18). And `get call ID carrier` to this user's
@@ -117175,7 +117185,19 @@ each, the two deaf at the end, by how often each end asks and what the way does:
 **Now a session left is not let go but heard in yet**, two of them at most, and **of any two the later is spoken in**,
 which both ends read alike from the grants (`node/sessions.c`). A host that hears the other end in one it had left, and
 later than the one it speaks in, goes back to it. A grant says a later time than any the other end granted this one, so
-clocks that differ change nothing. The keys of one left go 5 s after the other end was heard in the one after it, or a
+clocks that differ change nothing.
+
+**But the other end may have one of them no more**, its program started again or its table gone, and then the later can be the
+one that is gone: a word of it held back on its way took this host back to it, and it was deaf until its session was doubted,
+15 s later. So where each end asked one, a word said before what was last heard in the one spoken in moves nothing, and an end
+that goes on for more than two seconds in the other alone is followed there; both by its own clock, as its frames' expiry has
+it. And no word past its expiry says anything of a session, neither which is spoken in nor where its sender is: it was taken
+for both, and then refused. *Proposed and wrong:* not to go back once the later-made session was heard in. That is what two
+that crossed need to do: of 5,000 runs with one ask each and all in order, 1,161 ended deaf with it. In the simulator one end
+is now started again at any moment, and one word in four held back until the two have a session again: of 5,000 such runs 20
+ended deaf before, and of 40,000 none do, with two asks each or one, in order or not.
+
+The keys of one left go 5 s after the other end was heard in the one after it, or a
 minute after if it never is: until now they went at that first word. With a word lost for good the numbers hold where
 the ask is sent again, as it is.
 
@@ -117201,14 +117223,24 @@ than a minute away.
   when the two meet it does not follow. Read in the code.
 - **One in the call who always says that it hears the device that is gone** keeps the others from taking it over: it ends
   after 30 s, as it did for everybody before.
+- **In the first second of a call** nobody knows yet who can take it over, and it is over with the caller's device. The list
+  is said again as soon as a device first says that it can, where it was up to 2 s later. Seen once in
+  a run of phase a and passed six times of six since; no sabotage entry sees it reliably.
+- **Two in the call who agree on it** can draw it to one of them where it was carried on before, by a turn none took: each
+  word for the other counts.
+- **Where this user blocked the one other in the half that came first**, nobody says for the one who carries it that it does:
+  the halves stay two, unless one of them has nobody left.
+- **Which program was started again while it asked for a session** cannot be told from the frames: it is noticed 15 s later.
 
-**Tests:** `live_test`, `sessions_test`, `rpc_test`, `call_bar_test`, `live_sibling_call` i, and `live_call_carried`, a
-to k and o to q: killed and started again; still for 10 and 40 s; another address; left; cut in two and whole again; one
-that says it carries the call while ann does; a build from before; somebody rung in again by another, and not over and
-over; killed and started at once; a call of no group; one of them blocked by another, and told nothing; who took it over
-hangs up; cut in two, and who took it over gone when the two meet; a call that another says ann rang. `live_group_call`
-has the hand-over off, as it tests a call carried on by who left it. Not tried: phones. Sabotage: `carry-*`,
-`sessions-crossed-*`, `sessions-left-*`, `sessions-clock*`, `rpc-call-carrier-rings-lost`, `call-bar-moved-unsaid`,
+**Tests:** `live_test`, `sessions_test`, `serve_test`, `rpc_test`, `call_bar_test`, `live_sibling_call` i, and
+`live_call_carried`, a to k and o to s: killed and started again; still for 10 and 40 s; another address; left; cut in two and
+whole again; one that says it carries the call while ann does; a build from before; somebody rung in again by another, and not
+over and over; killed and started at once; a call of no group; one of them blocked by another, and told nothing; who took it
+over hangs up; cut in two, and who took it over gone when the two meet; a call that another says ann rang, by an id of his own
+and by one of ann's; one of two who hangs up as the halves meet; who handed it on and calls it back. `live_group_call` has the
+hand-over off, as it tests a call carried on by who left it. Not tried: phones. Sabotage: `carry-*`, `sessions-crossed-*`,
+`sessions-left-*`, `sessions-clock*`, `sessions-held-back-word`, `sessions-other-has-no-more`,
+`sessions-back-from-one-just-asked`, `sessions-stale-frame-*`, `rpc-call-carrier-rings-lost`, `call-bar-moved-unsaid`,
 `call-bar-ends-anothers`, `call-bar-contact-offered`.
 
 ## 2391. Two in a call who never met go on when the device between them goes off, 2027-01-02 {#call-strangers}
@@ -117227,10 +117259,12 @@ what the two keys for once agree on (`node/call_link.c`), so the device that pas
 later by having heard them. It could have put itself between them, as it is between them already: for this call both trust it.
 
 **A link is no session, and is kept apart from them.** It names no peer and no capability, and answers nothing. What comes by
-it is a word of its own call, or is dropped and logged: no ring either. It is in memory alone, and goes with the call:
-20 s after this user is out of it and it is offered no more, so somebody who left can come back. No contact, no device and no
-name comes of it. *Rejected:* a row among the peers with a capability that allows little, as the peers are read in some
-twenty places as those who may ask something, and each would have to know better.
+it is a word of its own call, or is dropped and logged: no ring either. It is in memory alone, and goes with the call: 20 s
+after this user is out of it and it is offered no more, so somebody who left can come back. And with its other end: one whom
+the call's list names no more has no link, so there are never more than the list has devices, whatever who carries the call
+lists one after another. Of one other end eight halves are taken and none twice, as a half of before would have what was said
+under it heard again. No contact, no device and no name comes of it. *Rejected:* a row among the peers with a capability that
+allows little, as the peers are read in some twenty places as those who may ask something, and each would have to know better.
 
 **By a machine both know, and where neither is told where the other is.** Any host of a friend of both -- the caller's own
 server, a friend who is not in the call -- that relays is asked as sec 1905 asks, and carries the frames unread: they are a
@@ -117238,13 +117272,14 @@ session's to look at, so a relay of any build does it. Not the device that carri
 It learns that the two speak, and each of them that it knows the other, as with any two.
 
 **An address is told only where both let it be, and only where there is no such machine:** `call/address-to-strangers`, off.
-An address says roughly where somebody is and who their provider is, and cannot be taken back; being rung by Ann is no word
-of Bob's that Carl may have it (sec 2284 decides the same for a contact passed on). It has to be told while all is well, in
-every such call, for the one in which a device goes off. On at both, and with no relay found in 5 s, each says so with its
-half and who carries the call adds where it hears them from. No sound or picture is sent to an address so told before the
-one meant was heard from it, as whoever carries a call could name anybody's. *Followed:* Signal, which relays a call with
-somebody who is no contact. *Rejected:* telling by default, which makes three phones with nothing else go on, at that
-price; and the address sealed until it is needed, as nobody is left then to open it.
+An address says roughly where somebody is and who their provider is, and cannot be taken back; being rung by Ann is no word of
+Bob's that Carl may have it (sec 2284 decides the same for a contact passed on). It has to be told while all is well, in every
+such call, for the one in which a device goes off. On at both, and with no relay found in 5 s, each says so with its half and
+who carries the call adds where it hears them from, where they said hello from there themselves: what comes by a relay has the
+relay's address, and who was asked for a session by one is not told that it is so. No sound or picture is sent to an address
+so told before the one meant was heard from it, as whoever carries a call could name anybody's. *Followed:* Signal, which
+relays a call with somebody who is no contact. *Rejected:* telling by default, which makes three phones with nothing else go
+on, at that price; and the address sealed until it is needed, as nobody is left then to open it.
 
 **Somebody blocked** is given no keys and asked for none, either way round.
 
@@ -117263,7 +117298,8 @@ side: what that side lacks is that they were rung, and its caller's word that th
 - Read in the code and not tried: one who carries a call and names a false address; two behind NATs that go on directly.
 
 **Tests:** `call_link_test`, `live_test`, and `live_call_carried` l, m and n: by a machine both know, left and come back to,
-handed over; with none, one telling, both telling; one blocked by the other. Sabotage: `strangers-*`.
+handed over, and no keys kept with one who left; with none, one telling, both telling, and nothing told of one who said no
+hello; one blocked by the other. Sabotage: `strangers-*`.
 
 ## 2400. A connection paid by amount: large files wait for Wi-Fi, 2027-01-02 {#metered}
 

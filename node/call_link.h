@@ -31,12 +31,17 @@
 
 /* WHAT EACH DRAWS: a random, the handle it hears under, and a one-time key's public half. */
 #define FZN_CALL_LINK_HALF_LEN FZN_SESSION_ASK_MAX
+/* HOW MANY HALVES of the other's one call takes: its program started again so often in it. */
+#define FZN_CALL_LINK_HALVES 8u
 
 typedef struct fzn_call_link {
 	uint8_t call[FZN_LIVE_CALL_LEN];
 	uint8_t host[FZN_PUBKEY_LEN]; /* the other device */
 	uint8_t mine[FZN_CALL_LINK_HALF_LEN], secret[FZN_AGREE_SECRET_LEN];
 	uint8_t theirs[FZN_CALL_LINK_HALF_LEN];
+	/* THE ONE-TIME KEYS TAKEN, in this link's life: none a second time. */
+	uint8_t taken[FZN_CALL_LINK_HALVES][FZN_AGREE_PUBLIC_LEN];
+	unsigned n_taken;
 	int up; /* both halves here, and `end` made of them */
 	fzn_session_end_t end;
 } fzn_call_link_t;
@@ -47,7 +52,9 @@ int fzn_call_link_begin(fzn_call_link_t *l, const uint8_t call[FZN_LIVE_CALL_LEN
 
 /* THE OTHER'S HALF, and the keys made; `me` this device's key. 1 where the link is made or made
  * anew, 0 where it is the half it has already, -1 for one refused. Made anew, as where the other
- * end was started again, it counts on from where it was: no key and counter are used twice. */
+ * end was started again, it counts on from where it was: no key and counter are used twice. A half
+ * taken before is refused once another was since, as what was heard under it is not remembered any
+ * more and would be heard again; and so is any past FZN_CALL_LINK_HALVES, for the same. */
 int fzn_call_link_take(fzn_call_link_t *l, const uint8_t me[FZN_PUBKEY_LEN], const uint8_t theirs[FZN_CALL_LINK_HALF_LEN],
                        const fzn_hash_ops_t *hash, const fzn_agree_ops_t *agree);
 

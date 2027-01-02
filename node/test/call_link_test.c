@@ -60,6 +60,7 @@ static void test_made(void)
 	uint8_t frame[FZN_SESSION_FRAME_MAX], low[FZN_CALL_LINK_HALF_LEN];
 	size_t len = 0;
 	uint32_t sent;
+	unsigned i;
 
 	CHECK(fzn_call_link_begin(&a, CALL, gus, &RNG, &agree) && fzn_call_link_begin(&b, CALL, fay, &RNG, &agree), "no half was drawn");
 	CHECK(!a.up && memcmp(a.mine, b.mine, sizeof(a.mine)) != 0, "two drew one half, or one is up with no other");
@@ -77,6 +78,7 @@ static void test_made(void)
 	c = a;
 	memset(c.secret, 0x55, sizeof(c.secret));
 	c.up = 0;
+	c.n_taken = 0;
 	CHECK(fzn_call_link_take(&c, fay, b.mine, &hash, &agree) == 1, "a link was not made of two halves and another's secret");
 	(void)says(&b, &a, "between the two", frame, &len);
 	CHECK(says(&b, &c, NULL, frame, &len) != FZN_SESSION_FRAME_OK, "who passed the halves on reads what is said");
@@ -89,8 +91,16 @@ static void test_made(void)
 	      "the other's new half was not taken");
 	CHECK(a.end.sent == sent && sent, "a link made anew counts from 0");
 	CHECK(says(&a, &b, "again", frame, &len) == FZN_SESSION_FRAME_OK, "the two do not read each other again");
-	/* AND BACK TO THE HALF BEFORE, by one who has it still: the keys are the same, the count is not. */
-	CHECK(fzn_call_link_take(&a, fay, old.mine, &hash, &agree) == 1 && a.end.sent > sent, "a counter is used a second time under its key");
+	/* AND NOT BACK TO THE HALF BEFORE: what was said under it could be played again. */
+	CHECK(fzn_call_link_take(&a, fay, old.mine, &hash, &agree) == -1 && memcmp(a.theirs, b.mine, sizeof(a.theirs)) == 0,
+	      "a half left for another was taken a second time, and all said under it is heard again");
+	CHECK(says(&a, &b, "still", frame, &len) == FZN_SESSION_FRAME_OK, "a half that was refused undid the link");
+	/* NOR ONE AFTER ANOTHER WITHOUT END, as each has to be remembered. */
+	for (i = 2u; i < FZN_CALL_LINK_HALVES; i++)
+		CHECK(fzn_call_link_begin(&b, CALL, fay, &RNG, &agree) && fzn_call_link_take(&a, fay, b.mine, &hash, &agree) == 1,
+		      "half %u of a call was not taken", i + 1u);
+	CHECK(fzn_call_link_begin(&old, CALL, fay, &RNG, &agree) && fzn_call_link_take(&a, fay, old.mine, &hash, &agree) == -1,
+	      "more halves were taken than are remembered");
 
 	/* ONE OF ANOTHER CALL, and keys that are none. */
 	CHECK(fzn_call_link_begin(&c, OTHER, fay, &RNG, &agree), "no half was drawn");

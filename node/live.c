@@ -305,6 +305,15 @@ int fzn_live_senior(uint32_t turn, uint16_t index, uint32_t other_turn, uint16_t
 	return turn != other_turn ? turn < other_turn : index < other_index;
 }
 
+int fzn_live_stands_over(const fzn_live_stand_t *s)
+{
+	if (!s || !s->others || s->turn > s->here)
+		return 0;
+	if (s->led && s->turn <= s->led_turn)
+		return s->turn == s->led_turn && !s->led_done;
+	return s->turn > s->former && fzn_live_senior(s->turn, s->index, s->here, s->mine);
+}
+
 fzn_live_meet_t fzn_live_meets(int senior, size_t with, size_t heard, uint64_t ms)
 {
 	if (with ? !heard && ms >= FZN_LIVE_MEET_MS : senior || ms >= FZN_LIVE_MEET_JUNIOR_MS)

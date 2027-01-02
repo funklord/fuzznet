@@ -10812,7 +10812,7 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@# THE SECRET, three words and an hour's work, sec 1938.
 	@timeout 400 python3 tool/live_secret.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# A CALL OF SEVERAL GOES ON when the device that carries it goes off, sec 2390.
-	@TMPDIR=/dev/shm timeout 1790 python3 tool/live_call_carried.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
+	@TMPDIR=/dev/shm timeout 2590 python3 tool/live_call_carried.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@timeout 590 python3 tool/live_call_path.py $(BUILD_DIR)/faults/fuzznetd
 	@# A CALLEE WHOSE MAPPING CHANGES WHILE IT IS RUNG, rung at its new way, sec 2014.
 	@TMPDIR=/dev/shm timeout 430 python3 tool/live_ring_ways.py $(BUILD_DIR)/faults/fuzznetd

@@ -445,11 +445,13 @@ static void test_run_once_session(void)
 	fzn_random_ops_t rng;
 	fzn_session_end_t asker;
 	fzn_session_opened_t got;
-	fzn_udp_addr_t to, to_asker, from;
+	fzn_udp_addr_t to, to_asker, to_other, from;
 	uint8_t ask[FZN_SESSION_ASK_LEN], grant[FZN_SESSION_GRANT_LEN];
 	uint8_t frame[FZN_SESSION_FRAME_MAX], back[FZN_SESSION_FRAME_MAX];
 	size_t n = 0, back_len = 0;
-	int ufd = -1, sfd = -1;
+	uint8_t from_peer[sizeof(((fzn_node_session_t *)0)->from)];
+	size_t from_peer_len = 0;
+	int ufd = -1, sfd = -1, other = -1;
 
 	fzn_hash_monocypher_init(&hash);
 	fzn_aead_monocypher_init(&aead);
@@ -462,7 +464,7 @@ static void test_run_once_session(void)
 	memset(ask, 0x54, sizeof(ask));
 	memset(&remoted, 0, sizeof(remoted));
 	said_calls = 0;
-	if (!bound(&ufd, &to) || !bound(&sfd, &to_asker)) {
+	if (!bound(&ufd, &to) || !bound(&sfd, &to_asker) || !bound(&other, &to_other)) {
 		ok(0, "the datagram sockets would not bind");
 		goto out;
 	}
@@ -484,6 +486,11 @@ static void test_run_once_session(void)
 	state.sessions = &sessions;
 	state.on_remote = session_remote;
 	state.on_said = session_said;
+
+	/* HELD BACK PAST ITS EXPIRY, a frame does not begin the session, sec 2391. */
+	session_send(sfd, &to, &asker, 8u, 1000u, &aead, frame, &n);
+	(void)fzn_node_run_once(&state, 1000);
+	ok(!fzn_node_sessions_of(&sessions, peer.sender), "a frame past its expiry made its session the one spoken in");
 
 	/* OPENS, AND THE CAPABILITY SAYS NO. */
 	session_send(sfd, &to, &asker, 9u, 1030u, &aead, frame, &n);
@@ -514,12 +521,27 @@ static void test_run_once_session(void)
 	(void)fzn_node_run_once(&state, 200);
 	ok(remoted.calls == 2, "a frame played back was served");
 
-	/* EXPIRED, AND PAST THE HORIZON. */
-	session_send(sfd, &to, &asker, 11u, 1000u, &aead, frame, &n);
+	{
+		const fzn_node_session_t *const s = fzn_node_sessions_of(&sessions, peer.sender);
+
+		ok(s && s->from_len, "where the peer is is not known");
+		if (s) {
+			from_peer_len = s->from_len;
+			memcpy(from_peer, s->from, sizeof(from_peer));
+		}
+	}
+	/* EXPIRED, AND PAST THE HORIZON; and said from elsewhere, where the peer is not for that. */
+	session_send(other, &to, &asker, 11u, 1000u, &aead, frame, &n);
 	(void)fzn_node_run_once(&state, 1000);
-	session_send(sfd, &to, &asker, 12u, 1061u, &aead, frame, &n);
+	session_send(other, &to, &asker, 12u, 1061u, &aead, frame, &n);
 	(void)fzn_node_run_once(&state, 1000);
 	ok(remoted.calls == 2, "an expiry past its window was served");
+	{
+		const fzn_node_session_t *const s = fzn_node_sessions_of(&sessions, peer.sender);
+
+		ok(s && s->from_len == from_peer_len && memcmp(s->from, from_peer, from_peer_len) == 0,
+		   "a frame past its expiry moved the peer to where it came from");
+	}
 
 	/* WORDS, FROM ONE WHOSE CAPABILITY FAILS, are told to nobody. */
 	session_send(sfd, &to, &asker, 0u, 1030u, &aead, frame, &n);
@@ -558,6 +580,8 @@ out:
 		fzn_udp_close(ufd);
 	if (sfd >= 0)
 		fzn_udp_close(sfd);
+	if (other >= 0)
+		fzn_udp_close(other);
 	fzn_node_serve_release(&state);
 }
 
