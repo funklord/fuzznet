@@ -8073,6 +8073,14 @@ static void test_note_writes_in_binary(void)
 	CHECK(fzn_rpc_note_item(&c, id, FZN_RPC_NOTE_ITEM_TICK, 3u, NULL, 0) == FZN_RPC_ERR_STORAGE_IO
 	              && strstr(c.error, "no such note"),
 	      "a refused item was not said in the node's words");
+	/* WHOSE LIST, sec 2440, goes with the item; a node from before is asked as it reads. */
+	ok.at = 0;
+	bon(&c, &ok);
+	CHECK(fzn_rpc_note_item_of(&c, got, id, FZN_RPC_NOTE_ITEM_TICK, 3u, NULL, 0) == FZN_RPC_OK && ok.asked[0][1] == 0xb5
+	              && !memcmp(ok.asked[0] + 2, got, 32) && !memcmp(ok.asked[0] + 34, id, 32) && ok.asked[0][66] == 2,
+	      "a tick in another's list did not say whose it is");
+	CHECK(fzn_rpc_note_item_of(&c, got, id, FZN_RPC_NOTE_ITEM_REMOVE, 3u, NULL, 0) != FZN_RPC_OK && strstr(c.error, "not changed"),
+	      "an item was taken out of another's list");
 	{
 		struct script s = { { "ok" }, 0, 1, 0, { { 0 } } };
 

@@ -57,6 +57,7 @@ enum op : u8 {
 	person_row = 178, // an answer: one entry
 	note_at  = 179, // one version of a note, whole, as `get note ID row N` (sec 2023)
 	add_asked = 180, // a note made as `add` makes one, under the caller's asked id (sec 2027)
+	item_of  = 181, // `item` in the list a named contact shares (sec 2440)
 	default  = error,
 }
 
@@ -190,6 +191,18 @@ struct change {
 struct item {
 	u8   id[32];
 	u8   what [min = 1, max = 4];
+	u16  index;
+	u16  text_len [max = 7900];
+	u8   text[text_len];
+}
+
+// AN ITEM OF THE LIST `SHARER` SHARES WITH THIS USER, sec 2440: an `item`,
+// and whose the list is, as two people can give lists under one id and a
+// tick is for the one on the screen. WHAT 1 to 3. A STATUS answers it.
+struct item_of {
+	u8   sharer[32];
+	u8   id[32];
+	u8   what [min = 1, max = 3];
 	u16  index;
 	u16  text_len [max = 7900];
 	u8   text[text_len];
@@ -586,6 +599,7 @@ struct message {
 		case op.person_row: person_row person_row;
 		case op.note_at:  note_at_ask note_at;
 		case op.add_asked: add_asked add_asked;
+		case op.item_of: item_of  item_of;
 		default: error;
 	}
 }

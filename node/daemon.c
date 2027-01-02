@@ -58951,6 +58951,7 @@ static const char *binary_write_subject(const uint8_t *msg, size_t len)
 		return msg[1] == FZN_NOTES_LOCAL_OP_ADD || msg[1] == FZN_NOTES_LOCAL_OP_ADD_ASKED
 		                       || msg[1] == FZN_NOTES_LOCAL_OP_CHANGE
 		                       || msg[1] == FZN_NOTES_LOCAL_OP_ITEM || msg[1] == FZN_NOTES_LOCAL_OP_TEXT
+		                       || msg[1] == FZN_NOTES_LOCAL_OP_ITEM_OF
 		                       || msg[1] == FZN_NOTES_LOCAL_OP_SHARE || msg[1] == FZN_NOTES_LOCAL_OP_TRASH_EMPTY
 		                       || msg[1] == FZN_NOTES_LOCAL_OP_ATTACH || msg[1] == FZN_NOTES_LOCAL_OP_OCCURRENCE
 		                       || msg[1] == FZN_NOTES_LOCAL_OP_WHOLE || msg[1] == FZN_NOTES_LOCAL_OP_ITEM_WORDS

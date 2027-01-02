@@ -1533,6 +1533,11 @@ int fzn_rpc_note_set_at(fzn_rpc_t *c, const uint8_t id[32], const fzn_rpc_note_a
                         const uint8_t *value, size_t value_len);
 int fzn_rpc_note_item(fzn_rpc_t *c, const uint8_t id[32], int what, unsigned index, const char *text,
                       size_t text_len);
+/* THE SAME IN THE LIST `sharer` SHARES with this user, by its key, sec 2440:
+ * _ADD, _TICK and _UNTICK, for that one of the lists two people give under one
+ * id. NULL is fzn_rpc_note_item, and so is what a node from before reads. */
+int fzn_rpc_note_item_of(fzn_rpc_t *c, const uint8_t *sharer, const uint8_t id[32], int what, unsigned index,
+                         const char *text, size_t text_len);
 /* A NOTE'S TEXT, sec 1219: in pieces in binary, saved once the last is in;
  * through a staged file and `set note ID file` where the node reads none. */
 int fzn_rpc_note_set_text(fzn_rpc_t *c, const uint8_t id[32], const char *text, size_t text_len);

@@ -280,6 +280,12 @@ size_t fzn_node_notes_admit_members(fzn_node_notes_t *notes, const uint8_t (*key
  * note changed on two devices apart; 0 here for none named. Set for one
  * request, and the author's `row` with it. */
 static size_t chosen_row;
+/* WHOSE LIST THIS REQUEST'S ITEM IS IN, where it says so, sec 2440; NULL unsaid. */
+static const uint8_t *item_sharer;
+/* WHAT IS DONE TO AN ITEM, the op's WHAT. */
+#define ITEM_ADD 1u
+#define ITEM_TICK 2u
+#define ITEM_UNTICK 3u
 
 /* The claim on `id` to show: the version a request named, else this node's
  * own where the view shows it, else the first. */
@@ -5963,6 +5969,22 @@ static int binary_write(fzn_node_notes_t *n, situ_view_t v, fzn_node_notes_put_t
 		r = set(n, arg, used, reply, sizeof(reply));
 		return verb_status(put, put_ctx, reply, r);
 	}
+	/* AN ITEM OF A NAMED SHARER'S LIST, sec 2440, as the verb does one with
+	 * the sharer held beside it. */
+	if (op == FZN_NOTES_LOCAL_OP_ITEM_OF) {
+		if (fzn_notes_local_message_body_item_of_view(v, &b) != SITU_OK)
+			return binary_status(put, put_ctx, FZN_STATUS_MALFORMED, "not an item");
+		if ((r = no_content_store(n, reply, sizeof(reply))) != 0)
+			return verb_status(put, put_ctx, reply, r);
+		if ((fzn_notes_local_item_of_what_get(b) == ITEM_ADD) != (fzn_notes_local_item_of_text_len(b) > 0u))
+			return binary_status(put, put_ctx, FZN_STATUS_ERROR, "an item added has its text, and a tick none");
+		item_sharer = fzn_notes_local_item_of_sharer_ptr(b);
+		r = shared_item(n, fzn_notes_local_item_of_id_ptr(b), fzn_notes_local_item_of_what_get(b),
+		                fzn_notes_local_item_of_index_get(b), fzn_notes_local_item_of_text_ptr(b),
+		                fzn_notes_local_item_of_text_len(b), reply, sizeof(reply));
+		item_sharer = NULL;
+		return verb_status(put, put_ctx, reply, r);
+	}
 	/* AN ITEM: `add item ID TEXT`, `set note ID item INDEX check|uncheck`,
 	 * `remove item ID INDEX`. */
 	if (fzn_notes_local_message_body_item_view(v, &b) != SITU_OK)
@@ -6348,6 +6370,7 @@ static int answer_binary(fzn_node_notes_t *n, fzn_origin_t origin, const uint8_t
 	    || fzn_notes_local_message_op_get(v) == FZN_NOTES_LOCAL_OP_ADD_ASKED
 	    || fzn_notes_local_message_op_get(v) == FZN_NOTES_LOCAL_OP_CHANGE
 	    || fzn_notes_local_message_op_get(v) == FZN_NOTES_LOCAL_OP_ITEM
+	    || fzn_notes_local_message_op_get(v) == FZN_NOTES_LOCAL_OP_ITEM_OF
 	    || fzn_notes_local_message_op_get(v) == FZN_NOTES_LOCAL_OP_TEXT
 	    || fzn_notes_local_message_op_get(v) == FZN_NOTES_LOCAL_OP_SHARE
 	    || fzn_notes_local_message_op_get(v) == FZN_NOTES_LOCAL_OP_TRASH_EMPTY
@@ -9173,9 +9196,6 @@ struct fzn_node_notes_asked {
 	uint8_t words[];
 };
 
-#define ITEM_ADD 1u
-#define ITEM_TICK 2u
-#define ITEM_UNTICK 3u
 #define ITEM_WORDS_MAX 7900u
 #define ITEM_ROW_MAX (FZN_TREE_ID_LEN + 1u + 2u + 2u + ITEM_WORDS_MAX)
 /* A ROW KEPT: whose list (the schema's own question for a note), then the request as it
@@ -9443,24 +9463,35 @@ static const uint8_t *items_over(fzn_node_notes_t *n, const uint8_t sharer[FZN_P
 }
 
 /* THE LIST `id` ANOTHER SHARES, its sharer in `sharer` and its items in `items_buf` as
- * the sharer has them: 0, or no such list, or why not. */
-static int shared_list(fzn_node_notes_t *n, const uint8_t id[FZN_TREE_ID_LEN], uint8_t sharer[FZN_PUBKEY_LEN],
-                       size_t *items_len)
+ * the sharer has them: 1, 0 for no such list, or -1 where its items are not here yet.
+ * With `of`, of that sharer and no other, sec 2440; without, -2 where more than one
+ * gives a list by this id: the first answered was believed, so whoever shared a list
+ * under another's id took the ticks meant for it. */
+static int shared_list(fzn_node_notes_t *n, const uint8_t *of, const uint8_t id[FZN_TREE_ID_LEN],
+                       uint8_t sharer[FZN_PUBKEY_LEN], size_t *items_len)
 {
 	static uint8_t sharers[NOTES_SEARCH_SHARERS][FZN_PUBKEY_LEN];
 	static char why[FZN_REPLY_MAX];
 	fzn_notes_store_t store;
 	size_t count = 0, i, idx = 0;
 	fzn_note_t note;
+	int found = 0;
 
-	if (fzn_notes_received_sharers(n->store.ops, sharers, NOTES_SEARCH_SHARERS, &count) != FZN_NOTES_OK)
+	if (of) {
+		memcpy(sharer, of, FZN_PUBKEY_LEN);
+		found = 1;
+	} else if (fzn_notes_received_sharers(n->store.ops, sharers, NOTES_SEARCH_SHARERS, &count) != FZN_NOTES_OK) {
 		return 0;
+	}
 	for (i = 0; i < count; i++)
 		if (open_shared(n, sharers[i], &store) && fzn_notes_view_load(&store, view) == FZN_NOTES_OK && find(n, id, &idx)) {
+			if (found++)
+				return -2;
 			memcpy(sharer, sharers[i], FZN_PUBKEY_LEN);
-			return open_list(n, &store, id, NULL, &note, items_len, why, sizeof(why)) ? -1 : 1;
 		}
-	return 0;
+	if (!found || !open_shared(n, sharer, &store) || fzn_notes_view_load(&store, view) != FZN_NOTES_OK || !find(n, id, &idx))
+		return 0;
+	return open_list(n, &store, id, NULL, &note, items_len, why, sizeof(why)) ? -1 : 1;
 }
 
 /* `what` OF ITEM `which`, or TEXT ADDED, where the list `id` is another's: 0 where it is
@@ -9475,11 +9506,14 @@ static size_t shared_item(fzn_node_notes_t *n, const uint8_t id[FZN_TREE_ID_LEN]
 	fzn_note_item_t item = { 0 };
 	int found, there = 0;
 
-	if (fzn_notes_view_load(&n->store, view) != FZN_NOTES_OK || find(n, id, &idx))
+	if (!item_sharer && (fzn_notes_view_load(&n->store, view) != FZN_NOTES_OK || find(n, id, &idx)))
 		return 0;
-	found = shared_list(n, id, sharer, &items_len);
+	found = shared_list(n, item_sharer, id, sharer, &items_len);
+	/* NAMED AND NOT THERE is no list of this user's own by the same id. */
 	if (!found)
-		return 0;
+		return item_sharer ? say(reply, cap, FZN_REPLY_ERROR, "no such list of theirs here") : 0u;
+	if (found == -2)
+		return say(reply, cap, FZN_REPLY_ERROR, "two people here share a list by this id: open the one meant and change it there");
 	if (found < 0)
 		return say(reply, cap, FZN_REPLY_ERROR, "the items are not here yet");
 	if (what != ITEM_ADD && what != ITEM_TICK && what != ITEM_UNTICK)
@@ -9535,6 +9569,7 @@ int fzn_node_notes_ask_next(fzn_node_notes_t *n, size_t at, uint8_t key[FZN_PUBK
 		/* A TICK OF WHAT WAS ADDED waits for that. */
 		for (k = 0; a->what != ITEM_ADD && k < n->asked_count; k++)
 			if (n->asked[k]->what == ITEM_ADD && !n->asked[k]->taken_ms && n->asked[k]->words_len == a->words_len
+			    && !memcmp(n->asked[k]->sharer, a->sharer, FZN_PUBKEY_LEN)
 			    && !memcmp(n->asked[k]->id, a->id, FZN_TREE_ID_LEN) && !memcmp(n->asked[k]->words, a->words, a->words_len))
 				break;
 		if (a->what != ITEM_ADD && k < n->asked_count)
@@ -9587,7 +9622,7 @@ size_t fzn_node_notes_asks_settle(fzn_node_notes_t *n)
 	asked_load(n);
 	for (i = n->asked_count; i-- > 0u;) {
 		const struct fzn_node_notes_asked *a = n->asked[i];
-		const int here = shared_list(n, a->id, sharer, &items_len);
+		const int here = shared_list(n, a->sharer, a->id, sharer, &items_len);
 		int done;
 
 		if (here < 0)

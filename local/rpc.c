@@ -11093,6 +11093,27 @@ int fzn_rpc_note_item(fzn_rpc_t *c, const uint8_t id[32], int what, unsigned ind
 	return node_ack(c, "set", arg, n);
 }
 
+int fzn_rpc_note_item_of(fzn_rpc_t *c, const uint8_t *sharer, const uint8_t id[32], int what, unsigned index,
+                         const char *text, size_t text_len) {
+	uint8_t row[32 + 32 + 1 + 2 + 2 + 7900], msg[sizeof row + 8];
+	uint32_t row_len = 0, msg_len = 0;
+	int tx = 0;
+	if (!sharer) return fzn_rpc_note_item(c, id, what, index, text, text_len);
+	/* THE SHARER'S ALONE, and not asked by the id: that may be a list of this user's own. */
+	if (what == FZN_RPC_NOTE_ITEM_REMOVE || what == FZN_RPC_NOTE_ITEM_WORDS)
+		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "somebody else shares this list: its items can be ticked and added to, not changed");
+	if (!id || what < 1 || what > 3 || index > 0xffffu || text_len > 7900 || (!text && text_len)
+	    || (what == FZN_RPC_NOTE_ITEM_ADD) != (text_len > 0))
+		return encode_failed(c);
+	if (fzn_notes_local_item_of_build(row, sizeof row, sharer, id, (uint8_t)what, (uint16_t)index, (const uint8_t *)text,
+	                                  (uint32_t)text_len, &row_len) != SITU_OK
+	    || fzn_notes_local_message_build_item_of(msg, sizeof msg, (uint8_t)FZN_CMD_NOTES, row, row_len, &msg_len)
+	               != SITU_OK)
+		return encode_failed(c);
+	const int rc = write_binary(c, msg, msg_len, 0, NULL, &tx);
+	return tx ? fzn_rpc_note_item(c, id, what, index, text, text_len) : rc;
+}
+
 int fzn_rpc_note_set_text(fzn_rpc_t *c, const uint8_t id[32], const char *text, size_t text_len) {
 	return fzn_rpc_note_set_text_at(c, id, NULL, text, text_len);
 }

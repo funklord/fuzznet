@@ -83,6 +83,14 @@ struct item size=37..7937 mutate=Shifting repr=ValueConverted atomic=NonAtomic
   item.text_len                          offset=AbsoluteStatic(0x23) size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
   item.text                              offset=AbsoluteStatic(0x25) size=Bounded(0, 7900) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
 
+struct item_of size=69..7969 mutate=Shifting repr=ValueConverted atomic=NonAtomic
+  item_of.sharer                         offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+  item_of.id                             offset=AbsoluteStatic(0x20) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+  item_of.what                           offset=AbsoluteStatic(0x40) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  item_of.index                          offset=AbsoluteStatic(0x41) size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  item_of.text_len                       offset=AbsoluteStatic(0x43) size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  item_of.text                           offset=AbsoluteStatic(0x45) size=Bounded(0, 7900) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+
 struct item_words size=37..7936 mutate=Shifting repr=ValueConverted atomic=NonAtomic
   item_words.id                          offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
   item_words.index                       offset=AbsoluteStatic(0x20) size=Fixed(2) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
@@ -344,6 +352,13 @@ struct message size=2..8100 mutate=Shifting address=Unstable repr=ValueConverted
   message.body.add_asked.content_type    offset=AbsoluteStatic(0x32) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
   message.body.add_asked.title_len       offset=AbsoluteStatic(0x34) size=Fixed(1) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord
   message.body.add_asked.title           offset=AbsoluteStatic(0x35) size=Bounded(0, 255) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+  message.body.item_of                   offset=AbsoluteStatic(0x02) size=Bounded(69, 7969) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting
+  message.body.item_of.sharer            offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.item_of.id                offset=AbsoluteStatic(0x22) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.item_of.what              offset=AbsoluteStatic(0x42) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  message.body.item_of.index             offset=AbsoluteStatic(0x43) size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  message.body.item_of.text_len          offset=AbsoluteStatic(0x45) size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  message.body.item_of.text              offset=AbsoluteStatic(0x47) size=Bounded(0, 7900) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
 
 struct meta_row size=6..1030 mutate=Shifting repr=ValueConverted atomic=NonAtomic
   meta_row.colour                        offset=AbsoluteStatic(0x00) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord

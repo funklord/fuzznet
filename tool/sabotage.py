@@ -39637,6 +39637,27 @@ SABOTAGES = [
 		'a newest version whose head is damaged refuses every pull into the store -- sec 2440',
 	),
 	(
+		'item-of-the-first-sharer',
+		'node/notes.c',
+		'\t\t\tif (found++)\n\t\t\t\treturn -2;\n',
+		'\t\t\tif (found++)\n\t\t\t\tbreak;\n',
+		'whoever shares a list under the id of another takes the ticks meant for it; notes_test -- sec 2440',
+	),
+	(
+		'item-of-unheard',
+		'node/notes.c',
+		'\t\titem_sharer = fzn_notes_local_item_of_sharer_ptr(b);\n',
+		'',
+		"a tick made in one person's list is asked by the id alone; notes_test -- sec 2440",
+	),
+	(
+		'asks-settled-by-any-list',
+		'node/notes.c',
+		'shared_list(n, a->sharer, a->id, sharer, &items_len);',
+		'shared_list(n, NULL, a->id, sharer, &items_len);',
+		"what one sharer took is judged by another's list of the same id; notes_test -- sec 2440",
+	),
+	(
 		"asker-cookie-not-sent",
 		"node/daemon.c",
 		"\t\tf->cookie = shown;\n",

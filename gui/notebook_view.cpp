@@ -2395,10 +2395,13 @@ int fzn_notebook_view::note_item(int what, int index, const QString &text, QStri
 {
 	const QByteArray idb = QByteArray::fromHex(m_open.toLatin1());
 	const QByteArray t = text.toUtf8();
+	/* WHOSE LIST IT IS goes with it, sec 2440: another's may have its id. */
+	const QByteArray whose = shared() ? QByteArray::fromHex(m_sharer_keys.value(m_tree, m_tree).toLatin1()) : QByteArray();
 
 	if (idb.size() != 32
-	    || fzn_rpc_note_item(&m_rpc->c, reinterpret_cast<const uint8_t *>(idb.constData()), what,
-	                         (unsigned)index, t.constData(), (size_t)t.size())
+	    || fzn_rpc_note_item_of(&m_rpc->c, whose.size() == 32 ? reinterpret_cast<const uint8_t *>(whose.constData()) : nullptr,
+	                            reinterpret_cast<const uint8_t *>(idb.constData()), what, (unsigned)index, t.constData(),
+	                            (size_t)t.size())
 	               != FZN_RPC_OK) {
 		m_answered = m_rpc->c.answered;
 		*why = idb.size() != 32 ? QStringLiteral("no such note") : refused_words(m_rpc);

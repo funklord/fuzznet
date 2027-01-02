@@ -2522,6 +2522,90 @@ static void test_ticked_in_anothers_list(void)
 	      "a host of hers that is gone kept a tick waiting for ever");
 }
 
+/* `item_of` ASKED: `what` of item `index` in `sharer`'s list `id`, its status. */
+static int item_of(const uint8_t sharer[FZN_PUBKEY_LEN], const uint8_t id[FZN_TREE_ID_LEN], uint8_t what, uint16_t index,
+                   const char *text)
+{
+	uint8_t row[256], msg[264];
+	uint32_t row_len = 0, msg_len = 0;
+
+	CHECK(fzn_notes_local_item_of_build(row, sizeof(row), sharer, id, what, index, (const uint8_t *)text,
+	                                    (uint32_t)strlen(text), &row_len) == SITU_OK
+	              && fzn_notes_local_message_build_item_of(msg, sizeof(msg), 8u, row, row_len, &msg_len) == SITU_OK,
+	      "fixture: an item of a sharer's list built");
+	n_said = 0;
+	(void)fzn_node_notes_binary(&notes, FZN_ORIGIN_SAME_USER, msg, msg_len, bput, NULL);
+	return n_said == 1u && status_at(0, FZN_STATUS_OK) ? (int)FZN_STATUS_OK
+	       : n_said == 1u && status_at(0, FZN_STATUS_ERROR) ? (int)FZN_STATUS_ERROR : -1;
+}
+
+/* TWO WHO SHARE A LIST BY ONE ID, sec 2440: whoever takes another's id had the ticks meant
+ * for that list. Each is asked by the sharer it was done for, whichever is found first. */
+static void test_two_lists_by_one_id(void)
+{
+	static const uint8_t first_bytes[] = { 0x01, 0xee };
+	static uint8_t record[FZN_RECORD_MAX_LEN];
+	uint8_t carol[FZN_PUBKEY_LEN], mallory[FZN_PUBKEY_LEN], id[FZN_TREE_ID_LEN], own[FZN_TREE_ID_LEN];
+	uint8_t key[FZN_PUBKEY_LEN], whose[FZN_PUBKEY_LEN], request[FZN_NODE_NOTES_ASK_MAX], wrap[FZN_NOTE_WRAP_KEY_LEN];
+	size_t record_len = 0, len = 0, k;
+	char list[65], line[200];
+
+	for (k = 0; k < sizeof(first_bytes); k++) {
+		fzn_notes_received_t seam[2];
+		fzn_persist_ops_t ops[2];
+		fzn_notes_store_t tree[2];
+		int wrote = 0;
+
+		setup(0);
+		memset(carol, 0xc4, sizeof(carol));
+		memset(mallory, first_bytes[k], sizeof(mallory));
+		CHECK(ask("add list top shopping") == FZN_REPLY_OK, "fixture: a list");
+		take_id(list);
+		hex_id(list, id);
+		snprintf(line, sizeof(line), "add item %s milk", list);
+		CHECK(ask(line) == FZN_REPLY_OK
+		              && fzn_notes_get(&notes.store, id, SELF, record, sizeof(record), &record_len) == FZN_NOTES_OK
+		              && fzn_notes_wrap_get(&notes.store, id, wrap) == FZN_NOTES_OK,
+		      "fixture: milk");
+		setup(0);
+		for (size_t i = 0; i < 2u; i++)
+			CHECK(fzn_contact_add(&OPS, i ? mallory : carol, i ? "mallory" : "carol", i ? 7u : 5u, 1u) == FZN_CONTACT_OK
+			              && fzn_notes_received_ops(&seam[i], &OPS, &HASH, i ? mallory : carol, &ops[i]) == FZN_NOTES_OK
+			              && fzn_notes_store_init(&tree[i], &ops[i], &HASH) == FZN_NOTES_OK
+			              && fzn_notes_put(&tree[i], record, record_len, notes.author.policy, &SIGN, &wrote, NULL)
+			                         == FZN_NOTES_OK
+			              && fzn_notes_wrap_put(&tree[i], id, wrap) == FZN_NOTES_OK,
+			      "fixture: the list in both their trees");
+		snprintf(line, sizeof(line), "set note %s item 0 check", list);
+		CHECK(ask(line) == FZN_REPLY_ERROR && has("two people")
+		              && !fzn_node_notes_ask_next(&notes, 0u, key, whose, request, sizeof(request), &len),
+		      "a tick that names nobody was given to one of the two");
+		CHECK(item_of(carol, id, 2u, 0u, "") == (int)FZN_STATUS_OK
+		              && fzn_node_notes_ask_next(&notes, 0u, key, whose, request, sizeof(request), &len)
+		              && !memcmp(whose, carol, sizeof(carol))
+		              && !fzn_node_notes_ask_next(&notes, 1u, key, whose, request, sizeof(request), &len),
+		      "a tick in carol's list was not asked of her alone");
+		snprintf(line, sizeof(line), "get shared mallory %s items", list);
+		CHECK(ask(line) == FZN_REPLY_OK && has("0,milk") && !has("129,milk"), "and was shown in the other's");
+		/* HERS IS THE ONE LOOKED IN once she took it: still hers, and kept. */
+		CHECK(fzn_node_notes_asks_settle(&notes) == 1u, "a tick was let go for what the other's list says");
+		CHECK(item_of(mallory, id, 1u, 0u, "gin") == (int)FZN_STATUS_OK
+		              && fzn_node_notes_ask_next(&notes, 1u, key, whose, request, sizeof(request), &len)
+		              && !memcmp(whose, mallory, sizeof(mallory)),
+		      "an item for the other's list was not asked of them");
+		/* NOT THERE, and not this user's own by that id. */
+		CHECK(ask("add list top mine") == FZN_REPLY_OK, "fixture: a list of this user's own");
+		take_id(list);
+		hex_id(list, own);
+		CHECK(item_of(mallory, own, 1u, 0u, "gin") == (int)FZN_STATUS_ERROR, "a list nobody shares was added to");
+		snprintf(line, sizeof(line), "get note %s items", list);
+		CHECK(ask(line) == FZN_REPLY_OK && !has("gin"), "and was this user's own");
+		/* HERS TAKEN AWAY: what was asked of her is over, and the other's list keeps none of it. */
+		CHECK(fzn_notes_received_forget(&OPS, &HASH, carol, NULL) == FZN_NOTES_OK && fzn_node_notes_asks_settle(&notes) == 1u,
+		      "what was asked in a list taken away was kept for another's by the same id");
+	}
+}
+
 static void test_shared_reads(void)
 {
 	uint8_t carol[FZN_PUBKEY_LEN], hid[FZN_TREE_ID_LEN], gid[FZN_TREE_ID_LEN];
@@ -6952,6 +7036,7 @@ int main(void)
 	test_shared_reads();
 	test_a_contact_ticks_and_adds();
 	test_ticked_in_anothers_list();
+	test_two_lists_by_one_id();
 	test_list_in_binary();
 	test_writes_in_binary();
 	test_text_in_pieces();
