@@ -169,7 +169,7 @@ fzn_library_view::fzn_library_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 		for (int k = 0; k < 4; k++) {
 			m_keep[k] = new qtkit_wrapping_check(tr(words[k]), m_keep_panel);
 			ticks->addWidget(m_keep[k]);
-			connect(m_keep[k], &QCheckBox::toggled, [this](bool) { write_keep(); });
+			connect(m_keep[k], &QCheckBox::toggled, [this, k](bool) { write_keep(k); });
 		}
 		m_keep[0]->setToolTip(tr("Every tune, with its lyrics, tracklist and beatmap"));
 		m_keep[3]->setToolTip(tr("Every file of the library"));
@@ -1883,21 +1883,31 @@ void fzn_library_view::weigh_keep()
 
 QString fzn_library_view::keep_weighed() const { return m_keep_weigh->text(); }
 
-void fzn_library_view::write_keep()
+/* THE ONE TICK THAT CHANGED, put into the setting as it is NOW, sec 2440: the ticks as this window
+ * last read them were written whole, and took back what another window or device had set since. A
+ * word this build does not know stays too. */
+void fzn_library_view::write_keep(int which)
 {
-	QStringList words;
+	const QString word = QString::fromLatin1(keep_words[which]);
+	fzn_rpc_config_get_resp_t got;
+	QStringList words, was;
 	int rc;
 
 	if (m_keep_reading)
 		return;
-	if (m_keep_unread) {
+	memset(&got, 0, sizeof got);
+	if (m_keep_unread || fzn_rpc_config_get(&m_rpc->c, "library.keep", 12, &got) != FZN_RPC_OK) {
 		m_confirm->say(tr("Not changed: what this device keeps could not be read, so a tick would write over it."));
 		read_keep();
 		return;
 	}
+	was = QString::fromUtf8(got.value, (int)got.value_len).split(QLatin1Char(' '), Qt::SkipEmptyParts);
 	for (int k = 0; k < 4; k++)
-		if (m_keep[k]->isChecked())
+		if (k == which ? m_keep[k]->isChecked() : was.contains(QString::fromLatin1(keep_words[k])))
 			words << QString::fromLatin1(keep_words[k]);
+	for (const QString &w : was)
+		if (w != word && !words.contains(w))
+			words << w;
 	/* EVERYTHING stands for the rest. */
 	if (words.contains(QStringLiteral("all")))
 		words = QStringList({ QStringLiteral("all") });

@@ -888,6 +888,22 @@ int main(int argc, char **argv)
 	CHECK(!strcmp(set_said, "remove setting host library/keep") && !v.keeps(1),
 	      "nothing kept did not clear the setting");
 	CHECK(v.refresh() && !v.keeps(0) && !v.keeps(3), "the ticks did not show the setting as read again");
+	/* SET ELSEWHERE SINCE THIS WINDOW READ IT, sec 2440: one tick adds its own word to what is there,
+	 * a later build's word kept, and never writes the others as they stood here. */
+	snprintf(keep, sizeof keep, "video books");
+	v.tick_keep(0, true);
+	CHECK(!strcmp(set_said, "set setting host library/keep music video books") && v.keeps(0) && v.keeps(1),
+	      "a tick took back what another window had set since");
+	snprintf(keep, sizeof keep, "music");
+	v.tick_keep(1, false);
+	CHECK(!strcmp(set_said, "set setting host library/keep music") && v.keeps(0) && !v.keeps(1),
+	      "a tick taken out put back what another window had taken out");
+	snprintf(keep, sizeof keep, "photos");
+	v.tick_keep(1, true);
+	CHECK(!strcmp(set_said, "set setting host library/keep video photos") && !v.keeps(0) && v.keeps(2),
+	      "a tick put in put back what another window had taken out");
+	v.tick_keep(1, false);
+	v.tick_keep(2, false);
 	/* WHAT THIS DEVICE KEEPS NOT READ IS NOT NOTHING, sec 2025: shown as
 	 * nothing, one tick wrote "music" over "video". */
 	snprintf(keep, sizeof keep, "video");

@@ -39658,6 +39658,13 @@ SABOTAGES = [
 		"what one sharer took is judged by another's list of the same id; notes_test -- sec 2440",
 	),
 	(
+		'keep-tick-writes-the-window',
+		'gui/library_view.cpp',
+		'if (k == which ? m_keep[k]->isChecked() : was.contains(QString::fromLatin1(keep_words[k])))',
+		'if (m_keep[k]->isChecked())',
+		'a tick of what a device keeps takes back what was set since the window read it; library_view_test -- sec 2440',
+	),
+	(
 		"asker-cookie-not-sent",
 		"node/daemon.c",
 		"\t\tf->cookie = shown;\n",
@@ -50245,8 +50252,8 @@ SABOTAGES = [
 	(
 		'library-view-keep-unread-written',
 		'gui/library_view.cpp',
-		'\tif (m_keep_unread) {\n',
-		'\tif (0) {\n',
+		'\tif (m_keep_unread || fzn_rpc_config_get(&m_rpc->c, "library.keep", 12, &got) != FZN_RPC_OK) {\n',
+		'\tif (fzn_rpc_config_get(&m_rpc->c, "library.keep", 12, &got) != FZN_RPC_OK && 0) {\n',
 		"what this device keeps, not read, is shown as nothing and one tick writes over it; library_view_test -- sec 2025",
 	),
 	(

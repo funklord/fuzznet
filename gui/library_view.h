@@ -236,7 +236,7 @@ private:
 	bool m_keep_unread = false; /* library.keep not read: the ticks wait, sec 2025 */
 	void read_keep();
 	void weigh_keep();
-	void write_keep();
+	void write_keep(int which);
 
 public:
 	/* The keep ticks, for a test: music, video, photos, everything. */
