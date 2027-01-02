@@ -21590,6 +21590,7 @@ static uint8_t take_line_disown(void *ctx, const uint8_t *group, const uint8_t i
 }
 
 static size_t meet_remote(const uint8_t owner[FZN_PUBKEY_LEN], const uint8_t *msg, size_t len, uint8_t *reply, size_t cap);
+static size_t pass_remote(const uint8_t from[FZN_PUBKEY_LEN], const uint8_t *msg, size_t len, uint8_t *reply, size_t cap);
 static int meet_waits(const uint8_t contact[FZN_PUBKEY_LEN]);
 static int meet_due; /* something to ask or to carry, at the loop's next turn */
 
@@ -21626,8 +21627,11 @@ static size_t contact_devices_remote(void *ctx, const uint8_t *owner, const uint
 	if (n)
 		return n;
 	if (!owner) {
-		n = fzn_contact_revoked_answer(request, request_len, kept_revocation_at, NULL, reply,
-		                               reply_cap);
+		n = running_admin && running_admin->contact_devices_member
+		            ? pass_remote(running_admin->contact_devices_member, request, request_len, reply, reply_cap)
+		            : 0u;
+		if (!n)
+			n = fzn_contact_revoked_answer(request, request_len, kept_revocation_at, NULL, reply, reply_cap);
 		if (!n)
 			n = fzn_contact_rows_answer(request, request_len, kept_row_at, NULL, reply,
 			                            reply_cap);
@@ -23876,14 +23880,11 @@ static size_t meet_next(const uint8_t contact[FZN_PUBKEY_LEN], const uint8_t hos
 	return 0;
 }
 
-/* `host` ANSWERED IT, or did not. */
-static void meet_told(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t nonce[FZN_CONTACT_REQUEST_NONCE_LEN], const uint8_t *reply, size_t reply_len)
+/* WHAT `host` SAID of the request `nonce`, and that it was now. */
+static void meet_told_note(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t nonce[FZN_CONTACT_REQUEST_NONCE_LEN], int said)
 {
-	const int said = reply ? fzn_contact_met_read(reply, reply_len) : -1;
 	size_t i;
 
-	if (!reply)
-		return;
 	for (i = 0; i < n_meets_told
 	            && (memcmp(meets_told[i].host, host, FZN_PUBKEY_LEN) != 0 || memcmp(meets_told[i].nonce, nonce, sizeof(meets_told[i].nonce)) != 0);
 	     i++)
@@ -23897,6 +23898,17 @@ static void meet_told(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t nonce[FZ
 	}
 	meets_told[i].said = said;
 	meets_told[i].at_ms = mono_ms();
+}
+
+/* `host` ANSWERED IT, or did not. */
+static void meet_told(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t nonce[FZN_CONTACT_REQUEST_NONCE_LEN], const uint8_t *reply, size_t reply_len)
+{
+	const int said = reply ? fzn_contact_met_read(reply, reply_len) : -1;
+	size_t i;
+
+	if (!reply)
+		return;
+	meet_told_note(host, nonce, said);
 	for (i = 0; said == (int)FZN_CONTACT_MET_THERE && i < n_meets_carried; i++)
 		if (memcmp(meets_carried[i].nonce, nonce, sizeof(meets_carried[i].nonce)) == 0)
 			meets_carried[i].there = 1;
@@ -24062,6 +24074,185 @@ static size_t meet_remote(const uint8_t owner[FZN_PUBKEY_LEN], const uint8_t *ms
 	return 0;
 }
 
+/* ---- a request made to one device, on the others of this user's, sec 2335 -------------
+ *
+ * A CARD names one host, and who asks by it knows no other: the request stood on the phone whose
+ * card it was and on nothing else. So whichever device holds one passes it on to the others of
+ * this user's, in the message by which a contact brings one (sec 2284). It is signed for the
+ * host it was made to, which each of them knows for this user's. One brought by a contact goes
+ * to each of them from that contact, with who introduced them, and one that says the two are
+ * contacts already is of that device alone (sec 2192): neither is passed on.
+ *
+ * BOUNDED, as a stranger has it sent: the first REQUESTS_PASSED that wait for an answer, each to
+ * a device once; and by a device it was not made to, to REQUESTS_ONWARD that have it, or a
+ * thousand devices would each tell a thousand. */
+#define REQUESTS_PASSED_MAX 64u
+#define REQUESTS_PASSED FZN_TUNE("REQUESTS_PASSED", REQUESTS_PASSED_MAX, REQUESTS_PASSED_MAX)
+#define REQUESTS_ONWARD FZN_TUNE("REQUESTS_ONWARD", 16u, 1000u)
+/* A DEVICE FROM BEFORE, which refuses it, is asked again after this long. */
+#define REQUEST_REFUSED_AGAIN_MS 21600000u
+
+static struct passing {
+	uint8_t root[FZN_PUBKEY_LEN], nonce[FZN_CONTACT_REQUEST_NONCE_LEN];
+	uint64_t received_at;
+	int made_here; /* to this very device */
+} passed_on[REQUESTS_PASSED_MAX];
+static size_t n_passed_on;
+
+static int request_over(const fzn_contact_request_t *r);
+
+/* BROUGHT HERE BY A CONTACT, sec 2284, and not asked by a card. Not told by whom it is signed
+ * for, this user's root: the device that made the estate is its root, and its card asks for that. */
+static int brought(const fzn_contact_request_t *r)
+{
+	static fzn_contact_meet_t met;
+
+	return fzn_contact_meet_get(node_apply.store, r->card.host.owner, 1, &met) && memcmp(met.nonce, r->nonce, sizeof(met.nonce)) == 0;
+}
+
+struct passing_walk {
+	uint64_t now;
+	size_t waiting, n_over;
+	uint8_t over[32][FZN_PUBKEY_LEN];
+};
+
+/* THE FIRST OF THEM, in the order they came. */
+static int passing_one(void *ctx, const fzn_contact_request_held_t *held)
+{
+	const fzn_contact_request_t *const r = &held->request;
+	struct passing_walk *w = ctx;
+	struct passing *p;
+	size_t i;
+
+	if (r->knows || r->expires_at < w->now || !ours(r->target) || brought(r))
+		return 1;
+	for (i = n_passed_on; i > 0u && held->received_at < passed_on[i - 1u].received_at; i--)
+		;
+	if (i < REQUESTS_PASSED && request_over(r)) {
+		if (w->n_over < sizeof(w->over) / sizeof(w->over[0]))
+			memcpy(w->over[w->n_over++], r->card.host.owner, FZN_PUBKEY_LEN);
+		return 1;
+	}
+	w->waiting++;
+	if (i >= REQUESTS_PASSED)
+		return 1;
+	if (n_passed_on < REQUESTS_PASSED)
+		n_passed_on++;
+	memmove(&passed_on[i + 1u], &passed_on[i], (n_passed_on - 1u - i) * sizeof(passed_on[0]));
+	p = &passed_on[i];
+	memcpy(p->root, r->card.host.owner, sizeof(p->root));
+	memcpy(p->nonce, r->nonce, sizeof(p->nonce));
+	p->received_at = held->received_at;
+	p->made_here = memcmp(r->target, contact_id->pubkey, FZN_PUBKEY_LEN) == 0;
+	return 1;
+}
+
+static void passing_read(uint64_t now)
+{
+	static int said;
+	static struct passing_walk w;
+	size_t i;
+
+	w.now = now;
+	w.waiting = w.n_over = 0;
+	n_passed_on = 0;
+	if (!loop_pulls || !loop_npulls || !*loop_npulls)
+		return;
+	if (fzn_contact_request_each(node_apply.store, passing_one, &w) != FZN_CONTACT_REQUEST_OK)
+		say(FZN_ENTRY_WARNING, "contact/request", "the contact requests held would not read: this user's other devices are told of none");
+	/* ANSWERED ON ANOTHER DEVICE, and nobody has listed them here since: forgotten as the list does. */
+	for (i = 0; i < w.n_over; i++)
+		(void)fzn_contact_request_refuse(node_apply.store, w.over[i]);
+	if (w.waiting > REQUESTS_PASSED && !said)
+		say(FZN_ENTRY_NOTE, "contact/request",
+		    "%zu contact requests wait here: the first %zu are passed on to this user's other devices, and the rest as those are answered",
+		    w.waiting, n_passed_on);
+	said = w.waiting > REQUESTS_PASSED;
+}
+
+/* WHETHER `host` IS STILL TO BE TOLD of `p`. */
+static int pass_is_due(const uint8_t host[FZN_PUBKEY_LEN], const struct passing *p)
+{
+	const uint64_t ms = mono_ms();
+	size_t i, have = 0;
+
+	for (i = 0; i < n_meets_told; i++) {
+		const struct meet_told *const t = &meets_told[i];
+
+		if (memcmp(t->nonce, p->nonce, sizeof(t->nonce)) != 0)
+			continue;
+		have += t->said == (int)FZN_CONTACT_MET_THERE;
+		if (memcmp(t->host, host, FZN_PUBKEY_LEN) == 0
+		    && ms - t->at_ms < (t->said < 0 ? REQUEST_REFUSED_AGAIN_MS : meet_again_ms(t->said)))
+			return 0;
+	}
+	return p->made_here || have < REQUESTS_ONWARD;
+}
+
+/* THE NEXT REQUEST FOR `host`, a device of this user's: its length, its nonce in `nonce`. */
+static size_t pass_next(const uint8_t host[FZN_PUBKEY_LEN], uint8_t nonce[FZN_CONTACT_REQUEST_NONCE_LEN], uint8_t *out, size_t cap)
+{
+	static fzn_contact_request_held_t held;
+	static uint8_t bytes[FZN_CONTACT_REQUEST_MAX];
+	size_t i, len = 0, at;
+
+	for (i = 0; i < n_passed_on; i++) {
+		if (!pass_is_due(host, &passed_on[i]) || fzn_contact_request_get(node_apply.store, passed_on[i].root, &held) != FZN_CONTACT_REQUEST_OK
+		    || memcmp(held.request.nonce, passed_on[i].nonce, sizeof(held.request.nonce)) != 0
+		    /* THE DEVICE IT WAS MADE TO has it from whoever asks. */
+		    || memcmp(held.request.target, host, FZN_PUBKEY_LEN) == 0
+		    || fzn_contact_request_encode(&held.request, bytes, sizeof(bytes), &len) != FZN_CONTACT_REQUEST_OK
+		    || !(at = fzn_contact_meet_bring(bytes, len, out, cap)))
+			continue;
+		memcpy(nonce, passed_on[i].nonce, FZN_CONTACT_REQUEST_NONCE_LEN);
+		return at;
+	}
+	return 0;
+}
+
+/* `host`, a device of this user's, ANSWERED IT, or did not. */
+static void pass_told(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t nonce[FZN_CONTACT_REQUEST_NONCE_LEN], const uint8_t *reply, size_t reply_len)
+{
+	const int said = reply ? fzn_contact_met_read(reply, reply_len) : -1;
+
+	if (!reply)
+		return;
+	meet_told_note(host, nonce, said);
+	say(said < 0 ? FZN_ENTRY_NOTE : FZN_ENTRY_INFO, "contact/request", "%02x%02x%02x%02x, a device of this user's, was passed a contact request, and %s",
+	    host[0], host[1], host[2], host[3],
+	    said == (int)FZN_CONTACT_MET_THERE ? "has it"
+	    : said < 0                         ? "knows no such thing, as a build of before does"
+	                                       : "did not take it");
+}
+
+/* PASSED ON BY `from`, another device of this user's: 0 where it is no request. */
+static size_t pass_remote(const uint8_t from[FZN_PUBKEY_LEN], const uint8_t *msg, size_t len, uint8_t *reply, size_t cap)
+{
+	static fzn_contact_request_t r;
+	static fzn_contact_request_held_t held;
+	const uint64_t now = wall_clock();
+	const uint8_t *request = NULL;
+	size_t n = 0;
+	int had;
+
+	if (!fzn_contact_meet_bring_read(msg, len, &request, &n))
+		return 0;
+	if (!running_admin || !contact_id || !node_apply.store || !node_apply.capability
+	    || fzn_contact_request_decode(request, n, &r) != FZN_CONTACT_REQUEST_OK || r.knows || !ours(r.target)) {
+		say(FZN_ENTRY_NOTE, "contact/request", "%02x%02x%02x%02x, a device of this user's, passed on what is no contact request to them: not taken",
+		    from[0], from[1], from[2], from[3]);
+		return fzn_contact_met_write(FZN_CONTACT_MET_NO, reply, cap);
+	}
+	/* IT HAS WHAT IT PASSES ON, and is not told of it in turn. */
+	meet_told_note(from, r.nonce, (int)FZN_CONTACT_MET_THERE);
+	/* THE LATER OF TWO, and of one asking the one that came by itself: that says where whoever
+	 * asks is, and one asked afresh since would be lost to what they asked before. */
+	had = fzn_contact_request_get(node_apply.store, r.card.host.owner, &held) == FZN_CONTACT_REQUEST_OK && held.request.expires_at >= now;
+	if (had && (held.request.expires_at > r.expires_at || memcmp(held.request.nonce, r.nonce, sizeof(r.nonce)) == 0))
+		return fzn_contact_met_write(FZN_CONTACT_MET_THERE, reply, cap);
+	return fzn_contact_met_write(request_came(&r, r.target, now) ? FZN_CONTACT_MET_THERE : FZN_CONTACT_MET_NO, reply, cap);
+}
+
 /* WHO WAS ASKED FOR THROUGH ANOTHER has answered: their own host speaks to this one. */
 static void meet_over(const uint8_t root[FZN_PUBKEY_LEN])
 {
@@ -24141,7 +24332,7 @@ static struct meet_talk {
 	struct meter m;
 	uint8_t contact[FZN_PUBKEY_LEN], host[FZN_PUBKEY_LEN], nonce[FZN_CONTACT_REQUEST_NONCE_LEN];
 	uint8_t request[FZN_CONTACT_MEET_ASK_MAX];
-	int live;
+	int live, sibling; /* with a device of this user's, sec 2335 */
 } *meet_talks;
 
 static int meet_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, uint8_t *request, size_t cap, size_t *request_len)
@@ -24149,8 +24340,12 @@ static int meet_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, uin
 	struct meet_talk *t = ctx;
 
 	meter_answer(&t->m, reply, reply_len);
-	meet_told(t->host, t->nonce, reply, reply_len);
-	if (!reply || !(*request_len = meet_next(t->contact, t->host, t->nonce, request, cap)))
+	if (t->sibling)
+		pass_told(t->host, t->nonce, reply, reply_len);
+	else
+		meet_told(t->host, t->nonce, reply, reply_len);
+	if (!reply
+	    || !(*request_len = t->sibling ? pass_next(t->host, t->nonce, request, cap) : meet_next(t->contact, t->host, t->nonce, request, cap)))
 		return 0;
 	meter_asked(&t->m, *request_len);
 	return 1;
@@ -24165,37 +24360,54 @@ static void meet_talk_over(void *ctx)
 	t->live = 0;
 }
 
+/* WHAT IS DUE FOR `pt`, a host of `contact`'s, or with NULL a device of this user's. 0 where as
+ * many are asked as are at once. */
+static int meet_talk_go(const struct pull_target *pt, const uint8_t *contact, uint64_t now)
+{
+	struct meet_talk *t;
+	size_t j, k, len;
+
+	for (k = 0; k < MEET_TALKS && meet_talks[k].live; k++)
+		;
+	if (k == MEET_TALKS)
+		return 0;
+	t = &meet_talks[k];
+	/* ONE ASKED ALREADY is not asked twice at once. */
+	for (j = 0; j < MEET_TALKS && !(meet_talks[j].live && memcmp(meet_talks[j].host, pt->pairing.node, FZN_PUBKEY_LEN) == 0); j++)
+		;
+	if (j < MEET_TALKS
+	    || !(len = contact ? meet_next(contact, pt->pairing.node, t->nonce, t->request, sizeof(t->request))
+	                       : pass_next(pt->pairing.node, t->nonce, t->request, sizeof(t->request))))
+		return 1;
+	if (contact)
+		memcpy(t->contact, contact, FZN_PUBKEY_LEN);
+	memcpy(t->host, pt->pairing.node, FZN_PUBKEY_LEN);
+	t->sibling = !contact;
+	t->live = 1;
+	if (!talk_start_bounded(&t->talk, &t->m, pt, now, meet_talk_step, meet_talk_over, t, t->request, sizeof(t->request), len))
+		t->live = 0;
+	return 1;
+}
+
 static void meets_go(uint64_t now)
 {
-	size_t i, j, k = 0, len;
+	size_t i;
 
 	meet_due = 0;
 	if (!running_admin || !contact_id || !node_apply.store)
 		return;
 	meets_tidy(now);
-	if ((!n_meets_out && !n_meets_carried) || (!meet_talks && !(meet_talks = calloc(MEET_TALKS, sizeof(*meet_talks)))))
+	passing_read(now);
+	if ((!n_meets_out && !n_meets_carried && !n_passed_on) || (!meet_talks && !(meet_talks = calloc(MEET_TALKS, sizeof(*meet_talks)))))
 		return;
-	for (i = 0; i < ncontact_targets; i++) {
-		const struct contact_target *ct = &contact_targets[i];
-		struct meet_talk *t;
-
-		for (; k < MEET_TALKS && meet_talks[k].live; k++)
-			;
-		if (k == MEET_TALKS)
+	for (i = 0; (n_meets_out || n_meets_carried) && i < ncontact_targets; i++)
+		if (contact_targets[i].pt.port && !host_quiet_now(&contact_targets[i].pt)
+		    && !meet_talk_go(&contact_targets[i].pt, contact_targets[i].contact, now))
 			return;
-		t = &meet_talks[k];
-		/* ONE ASKED ALREADY is not asked twice at once. */
-		for (j = 0; j < MEET_TALKS && !(meet_talks[j].live && memcmp(meet_talks[j].host, ct->pt.pairing.node, FZN_PUBKEY_LEN) == 0); j++)
-			;
-		if (j < MEET_TALKS || !ct->pt.port || host_quiet_now(&ct->pt)
-		    || !(len = meet_next(ct->contact, ct->pt.pairing.node, t->nonce, t->request, sizeof(t->request))))
-			continue;
-		memcpy(t->contact, ct->contact, FZN_PUBKEY_LEN);
-		memcpy(t->host, ct->pt.pairing.node, FZN_PUBKEY_LEN);
-		t->live = 1;
-		if (!talk_start_bounded(&t->talk, &t->m, &ct->pt, now, meet_talk_step, meet_talk_over, t, t->request, sizeof(t->request), len))
-			t->live = 0;
-	}
+	/* THIS USER'S OTHER DEVICES, those of this round's turn. */
+	for (i = 0; n_passed_on && i < *loop_npulls; i++)
+		if (!silent_peer(&loop_pulls[i]) && peer_in_estate(&loop_pulls[i]) && !meet_talk_go(&loop_pulls[i], NULL, now))
+			return;
 }
 
 /* A CONTACT REQUEST TO THIS USER, signed for `self` -- this host, or their root where a contact
@@ -24450,6 +24662,13 @@ static int refused_elsewhere(const fzn_contact_request_t *r)
 	return l.refused;
 }
 
+/* ANSWERED ALREADY, on this device or another of this user's: let in, blocked or refused. */
+static int request_over(const fzn_contact_request_t *r)
+{
+	return (running_admin && fzn_node_admin_contact_stands(running_admin, r->card.host.owner)) || blocked_is(r->card.host.owner)
+	       || refused_elsewhere(r);
+}
+
 static int request_came(const fzn_contact_request_t *r, const uint8_t self[FZN_PUBKEY_LEN], uint64_t now)
 {
 	char hex[2u * FZN_PUBKEY_LEN + 1u];
@@ -24544,6 +24763,8 @@ static int request_came(const fzn_contact_request_t *r, const uint8_t self[FZN_P
 	say(FZN_ENTRY_INFO, "contact/request", "a contact request from %.16s, waiting%s", hex,
 	    r->knows ? ": they say that they are a contact already" : "");
 	publish("request", hex);
+	/* AND ON THIS USER'S OTHER DEVICES, sec 2335, now and not a round later. */
+	meet_due = 1;
 	return 1;
 }
 
@@ -24973,8 +25194,7 @@ static int requests_list(size_t *n)
 	 * member's devices is asked, and the contact came by the estate. Forgotten as an answered
 	 * one is, or the asker's rounds would put it here again were the contact removed. */
 	for (i = 0, kept = 0; i < *n; i++) {
-		if ((running_admin && fzn_node_admin_contact_stands(running_admin, requests_held[i].request.card.host.owner))
-		    || blocked_is(requests_held[i].request.card.host.owner) || refused_elsewhere(&requests_held[i].request)) {
+		if (request_over(&requests_held[i].request)) {
 			(void)fzn_contact_request_refuse(node_apply.store, requests_held[i].request.card.host.owner);
 			continue;
 		}
@@ -25147,8 +25367,10 @@ static int request_grant(const uint8_t root[FZN_PUBKEY_LEN], const char *name, s
 		return -4;
 	}
 	/* ONE A CONTACT BROUGHT, sec 2284, knows no host of this user's, and is answered by a
-	 * request back, which their host takes as it has this user for a contact already. */
-	if (fzn_contact_meet_get(node_apply.store, root, 1, &met) && memcmp(met.nonce, one.request.nonce, sizeof(met.nonce)) == 0) {
+	 * request back, which their host takes as it has this user for a contact already. AND ONE
+	 * MADE TO ANOTHER DEVICE of this user's, sec 2335, knows that one and not this. */
+	if ((fzn_contact_meet_get(node_apply.store, root, 1, &met) && memcmp(met.nonce, one.request.nonce, sizeof(met.nonce)) == 0)
+	    || !contact_id || memcmp(one.request.target, contact_id->pubkey, FZN_PUBKEY_LEN) != 0) {
 		static char said[256];
 		const char *word;
 

@@ -10193,6 +10193,8 @@ endif
 	  "livecheck: a member asked to be a contact SKIPPED -- this build has no groups")
 	@# ONE CONTACT INTRODUCED TO ANOTHER, sec 2284.
 	@TMPDIR=/dev/shm timeout 900 python3 tool/live_meet.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
+	@# A CARD'S REQUEST ON EVERY DEVICE of whoever's card it is, sec 2335.
+	@TMPDIR=/dev/shm timeout 900 python3 tool/live_card_devices.py $(BUILD_DIR)/faults/fuzznetd
 	@# WHAT STAYS BEHIND ONCE SOMEBODY IS GONE, sec 2286.
 	@$(if $(GROUPS_ON),TMPDIR=/dev/shm timeout 900 python3 tool/live_left_behind.py $(FUZZNETD) $(BUILD_DIR)/fuzznet,echo \
 	  "livecheck: what stays behind SKIPPED -- this build has no groups")

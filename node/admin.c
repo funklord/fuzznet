@@ -3208,9 +3208,11 @@ size_t fzn_node_admin_remote(void *ctx, fzn_node_remote_result_t result,
 	/* THE CONTACT DEVICES ANOTHER MEMBER KEPT, sec 614, asked so what one
 	 * member learned reaches the rest. Contacts never reach here. */
 	if (admin->contact_devices && req->payload) {
-		size_t n = admin->contact_devices(admin->contact_devices_ctx, NULL, req->payload,
-		                                  req->payload_len, reply, reply_cap);
+		size_t n;
 
+		admin->contact_devices_member = req->sender;
+		n = admin->contact_devices(admin->contact_devices_ctx, NULL, req->payload, req->payload_len, reply, reply_cap);
+		admin->contact_devices_member = NULL;
 		if (n)
 			return n;
 	}

@@ -36384,8 +36384,8 @@ SABOTAGES = [
 	(
 		"blocked-here-alone",
 		"node/daemon.c",
-		"\t\t    || blocked_is(requests_held[i].request.card.host.owner) || refused_elsewhere",
-		"\t\t    || refused_elsewhere",
+		"r->card.host.owner)) || blocked_is(r->card.host.owner)\n",
+		"r->card.host.owner))\n",
 		"blocked on the phone, somebody asks on the tablet still; live_member_contact g -- sec 2293",
 	),
 	(
@@ -36599,10 +36599,45 @@ SABOTAGES = [
 		"a key cut short is read past its end; schema_test -- sec 2293",
 	),
 	(
+		"card-request-one-device",
+		"node/daemon.c",
+		"\tpassing_read(now);\n",
+		"\t(void)passing_read;\n",
+		"who asks by a card is seen on the one device whose card it was; live_card_devices a -- sec 2335",
+	),
+	(
+		"card-request-to-the-root-untold",
+		"node/daemon.c",
+		"!ours(r->target) || brought(r))\n",
+		"!ours(r->target) || memcmp(r->target, node_apply.root, FZN_PUBKEY_LEN) == 0 || brought(r))\n",
+		"the device that made the estate passes on nothing, as its card asks for the root; live_card_devices a -- sec 2335",
+	),
+	(
+		"card-request-answered-by-a-stranger",
+		"node/daemon.c",
+		"\t    || !contact_id || memcmp(one.request.target, contact_id->pubkey, FZN_PUBKEY_LEN) != 0) {\n",
+		"\t    || !contact_id) {\n",
+		"let in on a device the card was not of, and whoever asked never hears of it; live_card_devices b -- sec 2335",
+	),
+	(
+		"card-request-not-onward",
+		"node/daemon.c",
+		"\treturn p->made_here || have < REQUESTS_ONWARD;\n",
+		"\treturn p->made_here;\n",
+		"with the phone off, a device that was off as it came never has it; live_card_devices e -- sec 2335",
+	),
+	(
+		"card-request-no-bound",
+		"node/daemon.c",
+		"#define REQUESTS_PASSED FZN_TUNE(\"REQUESTS_PASSED\", REQUESTS_PASSED_MAX, REQUESTS_PASSED_MAX)\n",
+		"#define REQUESTS_PASSED REQUESTS_PASSED_MAX\n",
+		"a stranger with a card has each device send and store all they can think of; live_card_devices f -- sec 2335",
+	),
+	(
 		"request-refused-here-alone",
 		"node/daemon.c",
-		" || refused_elsewhere(&requests_held[i].request)) {\n",
-		") {\n",
+		"\t       || refused_elsewhere(r);\n",
+		"\t       || 0;\n",
 		"a contact request refused on the phone asks on the tablet until it runs out; live_member_contact f -- sec 2292",
 	),
 	(
@@ -36615,8 +36650,8 @@ SABOTAGES = [
 	(
 		"member-ask-answered-elsewhere-stays",
 		"node/daemon.c",
-		"\t\tif ((running_admin && fzn_node_admin_contact_stands(running_admin, requests_held[i].request.card.host.owner))\n",
-		"\t\tif (0\n",
+		"\treturn (running_admin && fzn_node_admin_contact_stands(running_admin, r->card.host.owner)) || blocked_is(",
+		"\treturn blocked_is(",
 		"one let in on a phone asks on the tablet for ever; live_member_contact b -- sec 2266",
 	),
 	(

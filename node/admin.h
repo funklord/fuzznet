@@ -330,6 +330,9 @@ typedef struct fzn_node_admin {
 	void *contact_devices_ctx;
 	/* THE HOST that hook is answering, while it is, when `owner` is a contact. */
 	const uint8_t *contact_devices_from;
+	/* AND WHEN IT IS A MEMBER of this estate, `owner` NULL: a request passed on between a
+	 * person's own devices says by it who has it already (sec 2335). */
+	const uint8_t *contact_devices_member;
 	/* A FRAME TO RELAY, sec 622: forwarded or refused by the hook, which
 	 * holds the switch, the quota and where the target was seen. Asked of
 	 * any peer granted, member or contact; 0 for what is not one. */

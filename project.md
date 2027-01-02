@@ -44405,9 +44405,13 @@ agreement and several signatures, and anybody may send one.
 lets the request go. Then sec 614's round does the rest, and that is why
 fuzzypickles' separate response message is not needed: this host pairs
 the asker's host and offers its devices, and the asker -- which kept this
-host when it asked -- takes the offer. **An offer, or an answered
+host when it asked -- takes the offer. (Let in on another device of
+this user's, a request goes back to the asker instead: sec 2335.) **An offer, or an answered
 exchange, from a user asked is the answer**: the request is marked so and
 sent no more.
+
+(Since sec 2335 the host asked passes the request on to this user's other
+devices, and any of them answers it.)
 
 ### Not yet after sec 619
 
@@ -115466,7 +115470,7 @@ Status:  settled 2027-01-01
 Decides: refused-everywhere
 
 **Somebody refused on the phone asked on the tablet still**, for the week a request lasts. Since secs 2266 and 2284 a request
-reaches every device of a person's; yes on one was heard by all, as the contact comes by the estate, and no was not.
+reaches every device of a person's, and one by a card since sec 2335; yes on one was heard by all, as the contact comes by the estate, and no was not.
 
 - **A refusal is a setting of the device it was made on**, `contact/refused/ROOT`: `until T`, the time the request refused runs
   out. Each of the person's devices reads them all, drops what one covers, and does not show or tell of it when it comes later.
@@ -116271,3 +116275,41 @@ here. All within the 3 s that a call has.
 two programs is the face is an accident of which was started first.
 
 **Tests:** `live_ext` b4. Sabotage: `forward-ask-to-the-socket`, `forward-within-forward`.
+
+## 2335. A request made by a card is on every device of whoever's card it is, 2027-01-02 {#card-request-everywhere}
+
+Status:  settled 2027-01-02
+Decides: card-request-everywhere
+
+**Somebody who asked by a card was seen on one device alone**: the phone whose card it was. On the tablet nobody asked, and the
+phone lost, off or in another room was a request nobody answered. One from a group (sec 2266) and one through a contact (sec 2284)
+came to every device already, as whoever sends those knows them; a card names one host, and who asks by it knows no other.
+
+**Whichever device holds one passes it on to the others**, in the message a contact brings one in (sec 2284), between a person's
+own devices: nothing new on the wire or in a store.
+
+- **It is signed for the host it was made to**, and each of the person's devices knows that one for theirs: that is what it is
+  held good by, and not that a device passed it on.
+- **Any of them answers.** Let in on a device whoever asked has never heard of, they get a request back by that device's card, as one
+  introduced does, which their host takes as it has this person for a contact already. A refusal and a block are heard by all (secs
+  2292, 2293), and what was answered elsewhere is neither passed on nor shown when it comes.
+- **Of two from one person the later stands**, and of one asking the one that came by itself.
+- **What a stranger can have sent is bounded**: the first 64 that wait, each to each device once; and a device it was not made to
+  passes it to no more than 16 that have it. What came past the 64 follows as those are answered, and the log says so.
+- **Not passed on**: one a contact brought, which each device has from them, with who introduced them; and one that says the two
+  are contacts already, which is of a device that came back from a backup (sec 2192).
+- **A device from before refuses it**, and is asked again six hours on: there a request stands on the device asked
+  alone, as it did.
+
+*Rejected:* the person's other hosts on the card, so that whoever asks sends to each: every card would say how many devices
+somebody has and where, and one given last year would name none got since. The request written in the estate's settings, as a
+refusal is: what a stranger wrote would be kept and carried by every host of the estate.
+
+*Measured* over loopback: on the tablet within 4 s; let in on the tablet with the phone off, and whoever asked told in 12 to 18 s; on
+a device that was off as it came, 12 s after it is back, with the phone off by then.
+
+*Left:* who asks is told of nothing else than before: they wait as they did. That each request goes to a device once, that a
+device passes it to 16 at most, and that the later of two stands are read in the code and not pinned by a test.
+
+**Tests:** `live_card_devices`. Sabotage: `card-request-*`, and `request-refused-here-alone`, `blocked-here-alone` and
+`member-ask-answered-elsewhere-stays`, which now break the one place that is asked whether a request is over.
