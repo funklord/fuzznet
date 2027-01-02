@@ -45358,6 +45358,33 @@ static void say_once_no_decoder(void)
 	    why ? why : "no reason given");
 }
 
+/* ANOTHER ACOUSTID KEY, sec 2307: what was asked with the one before, or with none, is asked again
+ * now. The sweep rested up to an hour over it, and after a key refused a turn of 20 minutes. */
+static void sound_key_look(void)
+{
+	static struct read_from from;
+	static char was[sizeof(sound_key)];
+	static int read;
+	static uint64_t next_ms; /* once a second: the loop turns more often than a person sets a key */
+	const int had = read;
+
+	if (mono_ms() < next_ms)
+		return;
+	next_ms = mono_ms() + 1000u;
+	if (settings_unmoved(&from, mono_ms(), SOUND_REST_MS))
+		return;
+	(void)sound_key_set();
+	read = 1;
+	if (strcmp(was, sound_key) == 0)
+		return;
+	memcpy(was, sound_key, sizeof(was));
+	if (!had || !sound_key[0])
+		return;
+	say(FZN_ENTRY_INFO, "sound", "another AcoustID key is set: the tunes nobody has named are asked after with it");
+	sound_unnamed_ms = 0;
+	sound_sweeping.resting = 0;
+}
+
 static void sound_sweep(void)
 {
 	const uint64_t now = wall_clock();
@@ -45366,6 +45393,7 @@ static void sound_sweep(void)
 	if (!sound_sweeping.passing) {
 		size_t held = 0;
 
+		sound_key_look();
 		if ((sound_sweeping.resting && node_catalog.changed == sound_sweeping.changed
 		     && (!sound_due || wall_ms() < sound_due) && mono_ms() - sound_sweeping.ended < SOUND_REST_MS
 		     && fzn_revocation_generation(node_apply.revocations) == sound_sweeping.cuts)

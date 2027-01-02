@@ -115932,3 +115932,20 @@ Measured after: the file in 0.5 s, the picture in 0.3 to 0.5 s.
 came by the picture after it was asked says nothing of it, and is asked at the next turn.
 
 **Tests:** `person_picture_test`, `live_no_ends` file and picture. Sabotage: `back-files-left-to-the-round`, `back-picture-*`.
+
+## 2307. An AcoustID key set or put right is used at once, 2027-01-02 {#acoustid-key-used}
+
+Status:  settled 2027-01-02
+Decides: acoustid-key-used
+
+**Whoever set the key saw nothing named for up to an hour.** The sweep that looks for tunes to ask after rests an hour once it has
+found nothing to do (sec 1704), until the catalogue moves, and with no key there was nothing to do. In 260 s after a key was set for
+a tune heard before, AcoustID was asked nothing. A key with a letter wrong held it besides: an AcoustID that gives no answer is
+asked no more for 20 minutes, and that the key was another by then did not count.
+
+**Another key ends both**, on every host of the estate as the setting comes to it; the log says so. Asked within 2 s of the key being
+set, and after a wrong one was put right the tune was named within 25 s, the sweep beginning each 30 s at most.
+
+*Left:* a lookup under way with the old key as the new one is set begins the 20 minutes again. `add sound ROOT` asks at once, as ever.
+
+**Tests:** `live_no_ends` key. Sabotage: `sound-key-*`.

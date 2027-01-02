@@ -37922,6 +37922,20 @@ SABOTAGES = [
 		"no round is begun for a picture long wanted; person_picture_test -- sec 2306",
 	),
 	(
+		"sound-key-set-rested-on",
+		"node/daemon.c",
+		"\tsound_unnamed_ms = 0;\n\tsound_sweeping.resting = 0;\n",
+		"\tsound_unnamed_ms = 0;\n",
+		"an AcoustID key set names nothing held for an hour; live_no_ends key -- sec 2307",
+	),
+	(
+		"sound-key-put-right-rested-on",
+		"node/daemon.c",
+		"\tsound_unnamed_ms = 0;\n\tsound_sweeping.resting = 0;\n",
+		"\tsound_sweeping.resting = 0;\n",
+		"a wrong AcoustID key put right is tried in 20 minutes; live_no_ends key -- sec 2307",
+	),
+	(
 		"tcp-way-moved-rests",
 		"node/tcp_way.c",
 		"\tw->tcp_at = 0;\n\tw->tcp_gap = 0;\n}\n",

@@ -11,27 +11,54 @@ they run side by side.
     picture  A chooses a picture for the group and is off before B has its bytes; C has them
              not either, and both ask in vain: A back, it is there at once, where each asking
              in vain had doubled the wait, to eight minutes
+    key      a tune heard with no AcoustID key set is named once one is set, and one refused
+             for a wrong key once that is put right, each without being asked for
 
 Every wait ends: 700 s for each phase. Daemons are ended by the script and die with it.
 """
 
+import http.server
 import os
 import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+import urllib.parse
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from live_rejoin import command, daemon, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 from live_group_picture import give, jpeg, picture_of  # noqa: E402
+from live_sound import write_tune  # noqa: E402
 import live_trim  # noqa: E402
 
-PHASES = {"file": "ab", "picture": "abc"}
+PHASES = {"file": "ab", "picture": "abc", "key": "a"}
 # AT MOST THIS LONG from being back, or from the cause being gone.
-WITHIN = {"file": 25.0, "picture": 45.0}
+WITHIN = {"file": 25.0, "picture": 45.0, "key": 100.0}
+
+
+class acoustid(http.server.BaseHTTPRequestHandler):
+	"""One recording for the right key, and an error for any other."""
+	asked = []
+
+	def do_POST(self):
+		body = urllib.parse.parse_qs(self.rfile.read(int(self.headers.get("Content-Length", "0"))).decode())
+		acoustid.asked.append(body.get("client", [""])[0])
+		out = (b'{"status": "ok", "results": [{"id": "0b1cf1a2-2222-4b4b-8c8c-000000000002", "score": 0.93, "recordings": '
+		       b'[{"id": "bbbbbbbb-0000-4000-8000-000000000002", "title": "Night Drive", "artists": [{"name": "Mira"}]}]}]}'
+		       if acoustid.asked[-1] == "right-key" else
+		       b'{"status": "error", "error": {"code": 4, "message": "invalid API key"}}')
+		self.send_response(200)
+		self.send_header("Content-Type", "application/json")
+		self.send_header("Content-Length", str(len(out)))
+		self.end_headers()
+		self.wfile.write(out)
+
+	def log_message(self, *args):
+		pass
 
 
 def phase(fuzznetd, which):
@@ -46,6 +73,7 @@ def phase(fuzznetd, which):
 	within = WITHIN[which]
 	base = free_slot(52000 + 1000 * list(PHASES).index(which), 3, 300, 3)
 	port = {k: str(base + i) for i, k in enumerate(who)}
+	server = None
 	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
 	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:
 		run.scratch = scratch
@@ -119,6 +147,12 @@ def phase(fuzznetd, which):
 			for host in who:
 				os.mkdir(dirs[host])
 				command(run, ["--fuzznet-dir=" + dirs[host], "--new-root"], None)
+			if which == "key":
+				server = http.server.HTTPServer(("127.0.0.1", 0), acoustid)
+				threading.Thread(target=server.serve_forever, daemon=True).start()
+				os.environ["FZN_TEST_ACOUSTID_URL"] = "http://127.0.0.1:%d/v2/lookup" % server.server_port
+			if which == "name":
+				os.environ["FZN_TUNE_ASKER_ROOM_KB"], os.environ["FZN_TUNE_ASKER_ROOM_A_SECOND"] = "4", "200"
 			for host in who:
 				start(host)
 				does(host, "set setting host net/address 127.0.0.1 " + port[host])
@@ -133,7 +167,7 @@ def phase(fuzznetd, which):
 				start("a")
 				tell("the file came", until("the file was not with B", lambda: whole("b", ref), within))
 
-			else:
+			elif which == "picture":
 				befriend("b", "a")
 				befriend("c", "a")
 				befriend("c", "b")
@@ -169,9 +203,43 @@ def phase(fuzznetd, which):
 				start("a")
 				tell("the picture came", until("the picture was not with B", lambda: picture_of(socks["b"], group), within))
 
+			else:
+				def says(ref, what):
+					rows, n = [], 0
+					while True:
+						reply = said("a", "list catalog %s %d" % (ref[:64], n)).split()
+						rows += reply[3:]
+						n += len(reply[3:])
+						if len(reply) <= 3 or n >= int(reply[1]):
+							return any(row.split(",")[1] == what for row in rows)
+
+				def tune(name, more):
+					path = os.path.join(scratch, name + ".wav")
+					write_tune(path)
+					with open(path, "ab") as f:
+						f.write(b"\0" * more)
+					ref = does("a", "put file " + path).split()[1]
+					does("a", "add catalog %s kind audio/wav" % ref[:64])
+					return ref
+
+				first = tune("first", 16)
+				if said("a", "add sound " + first[:64]).startswith("error this host was built with no decoder"):
+					print("livecheck: key: SKIP -- this fuzznetd was built with no decoder")
+					return
+				until("the tune was not heard", lambda: says(first, "heard"), 120.0)
+				time.sleep(65.0) # A SWEEP that finds nothing to do, and rests
+				if acoustid.asked:
+					raise failed("key: AcoustID was asked with no key")
+				does("a", "set setting estate media/acoustid wrong-key")
+				tell("asked with the key set", until("AcoustID was not asked", lambda: "wrong-key" in acoustid.asked, within))
+				time.sleep(5.0)
+				does("a", "set setting estate media/acoustid right-key")
+				tell("named with the key put right", until("the tune was not named", lambda: says(first, "identified"), within))
 		finally:
 			for d in up.values():
 				d.stop()
+			if server:
+				server.shutdown()
 
 
 def main(argv):
