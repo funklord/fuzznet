@@ -38132,6 +38132,41 @@ SABOTAGES = [
 		"asked by the verb, more ids than a request line has room for; rpc_test -- sec 2360",
 	),
 	(
+		"heard-at-once",
+		"gui/conversation_view.cpp",
+		"#define HEARD_MS 3000\n",
+		"#define HEARD_MS 1\n",
+		"a voice message begun by a slip counts as heard; conversation_view_test -- sec 2360",
+	),
+	(
+		"heard-short-never",
+		"gui/conversation_view.cpp",
+		"\t\tsay_heard();\n\t\tplay_next();\n",
+		"\t\tplay_next();\n",
+		"one shorter than three seconds is never heard; conversation_view_test -- sec 2360",
+	),
+	(
+		"heard-old-said-new",
+		"gui/conversation_view.cpp",
+		"\t                     && l->stime >= FZN_ATTACHMENT_HEARD_SINCE_MS / 1000u && voice_came(l);",
+		"\t                     && voice_came(l);",
+		"every voice message from before this was kept is shown as not heard; conversation_view_test -- sec 2360",
+	),
+	(
+		"heard-elsewhere-played-on",
+		"gui/conversation_view.cpp",
+		" && !m_heard_lines.contains(line) && !m_lines_heard.contains(line))\n",
+		" && !m_heard_lines.contains(line))\n",
+		"one heard on another device is played on to; conversation_view_test -- sec 2360",
+	),
+	(
+		"heard-asked-at-each-tick",
+		"gui/conversation_view.cpp",
+		"\tif (row < 0 || line == m_heard_told || line.size()",
+		"\tif (row < 0 || line.size()",
+		"a host that refuses is asked at every tick; conversation_view_test -- sec 2360",
+	),
+	(
 		"heard-unsaid-by-the-command",
 		"cli/node_cli.c",
 		"\treturn silent || heard ? \"\" : \"  (not heard yet)\";",
@@ -41375,8 +41410,8 @@ SABOTAGES = [
 	(
 		"voice-next-not-played",
 		"gui/conversation_view.cpp",
-		"\telse if (!m_voice->paused() && m_voice->ended())\n\t\tplay_next();\n",
-		"",
+		"\t\tsay_heard();\n\t\tplay_next();\n",
+		"\t\tsay_heard();\n",
 		"five messages in a row are five taps; conversation_view_test -- sec 2321",
 	),
 	(

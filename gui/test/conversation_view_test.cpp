@@ -427,6 +427,47 @@ static int voice_fetched;
  * words; one of them taken back, and the files let go of here. */
 static int vox_gone, vox_let_go;
 #define PIC_E PIC("eeeeeeee")
+/* UMA'S, sec 2360: one that came before whether it was heard was kept, one since, one of this user's
+ * and two more that came. `uma_on` 2 a node of before, 3 one that does not take it. */
+#define UMA_KEY "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
+static int uma_on, uma_told;
+static QByteArray uma_heard, uma_said;
+
+static size_t uma_node(const char *line, char *reply, size_t cap)
+{
+	if (!uma_on)
+		return 0;
+	if (!strcmp(line, "list contact 0"))
+		return (size_t)snprintf(reply, cap, "ok 1 0 uma," UMA_KEY "\n");
+	if (!strcmp(line, "list message uma 0") || !strcmp(line, "list message " UMA_KEY " 0")) {
+		size_t n = (size_t)snprintf(reply, cap, "ok 0 5 0");
+		for (int i = 5; i >= 1; i--)
+			n += (size_t)snprintf(reply + n, cap - n,
+			                      " " UMA_KEY ",uma,%s,%s,%s%d0000,%s%d0000,1,fzn:file/" PIC_E "/" PIC_E "/%lld%%20voice-12s.opus",
+			                      QByteArray(32, (char)('0' + i)).constData(), i == 3 ? "out,delivered" : "in,read",
+			                      i == 1 ? "17000056" : "17988481", i, i == 1 ? "17000056" : "17988481", i,
+			                      (long long)voice_put.size());
+		return n + (size_t)snprintf(reply + n, cap - n, "\n");
+	}
+	if (!strncmp(line, "list message heard " UMA_KEY " ", 19 + 65)) {
+		QByteArray of;
+		if (uma_on == 2)
+			return (size_t)snprintf(reply, cap, "malformed list message [WHO] [FROM]\n");
+		for (const QByteArray &id : QByteArray(line + 19 + 65).split(' '))
+			if (uma_heard.contains(id))
+				of += " " + id;
+		return (size_t)snprintf(reply, cap, "ok%s\n", of.constData());
+	}
+	if (!strncmp(line, "set message ", 12) && strstr(line, " heard ")) {
+		uma_told++;
+		uma_said = line;
+		if (uma_on == 3)
+			return (size_t)snprintf(reply, cap, "error not now\n");
+		uma_heard += " " + QByteArray(strstr(line, " heard ") + 7);
+		return (size_t)snprintf(reply, cap, "ok\n");
+	}
+	return 0;
+}
 
 static size_t voice_node(const char *line, char *reply, size_t cap)
 {
@@ -1146,6 +1187,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (const size_t said = pictures_node(line, reply, cap))
 		return said;
 	if (const size_t said = pix_node(line, reply, cap))
+		return said;
+	if (const size_t said = uma_node(line, reply, cap))
 		return said;
 	if (const size_t said = voice_node(line, reply, cap))
 		return said;
@@ -4347,6 +4390,110 @@ int main(int argc, char **argv)
 				for (int i = 0; i < 600; i++)
 					made.tick();
 				voice_put = made.finish();
+			}
+			/* HEARD OR NOT YET, sec 2360. */
+			{
+				fzn_conversation_view u(node, nullptr);
+				fzn_voice_message *its = u.voice();
+				its->set_test_io([](int16_t *, size_t) { return (size_t)0; }, [](const int16_t *, size_t) {});
+				const auto plays = [&](int row) { return u.play_voice(row) && pictures_until([&]() { return its->playing(); }); };
+				const auto ticks = [&](int n) {
+					for (int i = 0; i < n && its->playing(); i++)
+						its->tick();
+				};
+				const auto fresh = [&]() {
+					QString rows;
+					for (const QString &line : u.lines())
+						rows += line.endsWith(QLatin1String(" (not heard yet)")) ? QLatin1Char('n') : QLatin1Char('-');
+					return rows;
+				};
+				QListWidget *list = u.findChild<QListWidget *>();
+
+				uma_on = voice_fetched = 1;
+				u.resize(900, 600);
+				u.show();
+				CHECK(u.open("uma") && u.refresh() && fresh() == "-n-nn",
+				      "what was not heard yet is not said, or is of one's own or of one from before it was kept");
+				CHECK(QAccessible::queryAccessibleInterface(list)->child(1)->text(QAccessible::Name).contains("not heard yet"),
+				      "a screen reader is not told that it was not heard yet");
+				for (const bool dark : { false, true }) {
+					const QPalette was = u.palette();
+					if (dark) {
+						QPalette p;
+						p.setColor(QPalette::Window, QColor(0x22, 0x24, 0x28));
+						p.setColor(QPalette::Base, QColor(0x1a, 0x1c, 0x20));
+						p.setColor(QPalette::Button, QColor(0x30, 0x33, 0x38));
+						p.setColor(QPalette::AlternateBase, QColor(0x31, 0x36, 0x3b));
+						for (const auto role : { QPalette::WindowText, QPalette::Text, QPalette::ButtonText })
+							p.setColor(role, QColor(0xe8, 0xe8, 0xe8));
+						u.setPalette(p);
+					}
+					for (const QSize &size : { QSize(320, 560), QSize(640, 360), QSize(900, 600) }) {
+						u.set_touch(size.width() < 900);
+						u.resize(size);
+						pictures_settle(50);
+						CHECK(u.width() == size.width(), "what was not heard made the window wider than a phone");
+						if (!shots.isEmpty())
+							(void)u.grab().save(QStringLiteral("%1/voice_heard-%2x%3%4.png")
+							                            .arg(shots)
+							                            .arg(size.width())
+							                            .arg(size.height())
+							                            .arg(dark ? "-dark" : ""));
+					}
+					u.setPalette(was);
+				}
+				u.set_touch(0);
+
+				/* A START IS NOT HEARING IT; three seconds are, said once. */
+				CHECK(plays(1), "the second did not play");
+				ticks(125);
+				CHECK(!uma_told && its->position_ms() > 2000 && fresh() == "-n-nn", "two seconds of it were taken for hearing it");
+				ticks(75);
+				CHECK(uma_told == 1 && uma_said == "set message " UMA_KEY " heard " ID2 && its->playing() && fresh() == "---nn",
+				      "one listened to was not said to be, or is shown as not heard yet");
+				ticks(50);
+				CHECK(uma_told == 1, "it was said more than once");
+				its->stop();
+				/* NOT TAKEN: said again as it is played again, and not at each tick. */
+				uma_on = 3;
+				CHECK(plays(3), "the fourth did not play");
+				ticks(250);
+				CHECK(uma_told == 2 && fresh() == "---nn", "one not taken was asked at every tick, or is shown as heard");
+				its->stop();
+				uma_on = 1;
+				/* SHORTER THAN THAT, all of it; and the next goes on, not heard yet. */
+				{
+					const QByteArray whole = voice_put;
+					voice_put = sent;
+					CHECK(plays(3), "the fourth did not play again");
+					ticks(300);
+					CHECK(uma_told == 3 && fresh() == "----n", "a short one played to its end is not heard");
+					CHECK(pictures_until([&]() { return its->playing(); }) && u.line_actions(4).contains("Pause"),
+					      "one not heard yet did not play after it");
+					its->stop();
+					voice_put = whole;
+				}
+				/* HEARD ON ANOTHER DEVICE, as the node then says: shown so, and not played on to, in a
+				 * window that never played it. */
+				uma_heard += " " ID5;
+				CHECK(u.refresh() && fresh() == "-----", "one heard on another device is not shown so");
+				fzn_conversation_view w(node, nullptr);
+				w.voice()->set_test_io([](int16_t *, size_t) { return (size_t)0; }, [](const int16_t *, size_t) {});
+				w.show();
+				CHECK(w.open("uma") && w.refresh() && w.play_voice(3) && pictures_until([&]() { return w.voice()->playing(); }),
+				      "the fourth did not play in another window");
+				w.voice()->seek(w.voice()->length_ms() - 200);
+				for (int i = 0; i < 200 && w.voice()->playing(); i++)
+					w.voice()->tick();
+				pictures_settle(300);
+				CHECK(!w.voice()->playing() && uma_told == 3, "one heard on another device was played on to, or one heard said again");
+				/* A NODE OF BEFORE keeps none: nothing is said of any. */
+				uma_on = 2;
+				uma_heard.clear();
+				fzn_conversation_view old(node, nullptr);
+				CHECK(old.open("uma") && old.refresh() && old.lines().size() == 5 && !old.lines().join(' ').contains("not heard yet"),
+				      "a node that keeps no such thing had them all said to be new");
+				uma_on = voice_fetched = 0;
 			}
 			/* ON AN OLDER PAGE, which goes as the conversation is opened anew: it plays on. */
 			{

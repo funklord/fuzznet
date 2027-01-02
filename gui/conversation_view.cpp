@@ -180,6 +180,8 @@ extern "C" {
 #define ROLE_BODY_WORDS (Qt::UserRole + 49)
 /* HOW MUCH OF A ROW is when, who and what, before where it has got to. */
 #define ROLE_ROW_SAYS (Qt::UserRole + 50)
+/* A VOICE MESSAGE NOBODY HAS LISTENED TO YET, sec 2360: the line in bold, and it says so. */
+#define ROLE_UNHEARD (Qt::UserRole + 67)
 
 /* A PICTURE'S SIZE AS DRAWN, sec 1767, in the view's own pixels. */
 #define ROLE_PICTURE (Qt::UserRole + 43)
@@ -339,8 +341,18 @@ private:
 	static QVector<QTextLayout::FormatRange> styles_of(const QModelIndex &index, int role, const QString &text)
 	{
 		const QVariant from = index.data(role);
+		auto styles = from.isValid() ? fzn_line_styles(text, from.toInt()) : QVector<QTextLayout::FormatRange>();
 
-		return from.isValid() ? fzn_line_styles(text, from.toInt()) : QVector<QTextLayout::FormatRange>();
+		/* STILL TO BE HEARD, sec 2360: all of it bold, as a mail not read is. */
+		if (index.data(ROLE_UNHEARD).toBool()) {
+			QTextLayout::FormatRange all;
+
+			all.start = 0;
+			all.length = text.size();
+			all.format.setFontWeight(QFont::Bold);
+			styles.prepend(all);
+		}
+		return styles;
 	}
 	/* HOW MUCH TALLER A DESKTOP'S ROW IS for the emphasis in it, sec 2273: bold words are wider
 	 * and wrap sooner than the style, which knows of none, measures. */
@@ -406,7 +418,7 @@ private:
 			m_measured_font = font;
 			m_measured_width = width;
 		}
-		const QString key = styles.isEmpty() ? body : body + QChar::Null;
+		const QString key = styles.isEmpty() ? body : body + QChar::Null + QString::number(styles.size());
 		const auto had = m_measured.constFind(key);
 		if (had != m_measured.constEnd())
 			return *had;
@@ -642,6 +654,9 @@ QString fzn_conversation_view::state_said(bool outgoing, unsigned state, unsigne
  * so rather than quoting it. */
 /* WHAT WAITS TO BE SENT LOOKED AT AGAIN, in looks of the watch: some 10 s (sec 2186). */
 #define LATER_LOOK_EVERY 5
+/* WHAT COUNTS AS HEARD, sec 2360: so much of a voice message, or all of one that is shorter. One
+ * begun by a slip and stopped is still to be heard. */
+#define HEARD_MS 3000
 /* HOW LONG A LOOK at the files waited for may hold the window, past the one it is at. */
 #define LAND_MS 50
 
@@ -670,6 +685,9 @@ struct about_lines {
 	bool group = false;
 	/* THE LINES THIS USER KEEPS, sec 2185, by their ids. */
 	QSet<QByteArray> kept;
+	/* AND THE VOICE MESSAGES HEARD, sec 2360, where the node keeps which were. */
+	QSet<QByteArray> heard;
+	bool says_heard = false;
 	/* THOSE THAT WENT AFTER THE TIME CHOSEN, sec 2186, by their ids: when they were to go. */
 	QHash<QByteArray, qint64> late;
 	qint64 now_ms = 0;
@@ -1360,7 +1378,10 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	m_strip->left = [this]() { m_lines->setFocus(Qt::OtherFocusReason); };
 	m_strip->failed = [this]() { say_voice_trouble(); };
 	m_voice->on_change([this]() { voice_changed(); });
-	m_voice->on_moved([this]() { m_strip->show_place(); });
+	m_voice->on_moved([this]() {
+		m_strip->show_place();
+		heard_so_far();
+	});
 	col->addWidget(m_strip);
 	col->addWidget(m_notice);
 	col->addWidget(m_picker);
@@ -2217,6 +2238,16 @@ bool fzn_conversation_view::show_named()
 /* ONE THE LISTING NAMES BY THE DIGITS OF A KEY is no contact. */
 static bool by_digits(const QByteArray &writer) { return writer.size() == 16 && QByteArray::fromHex(writer).size() == 8; }
 
+/* WHETHER A LINE IS A VOICE MESSAGE THAT CAME IN. */
+static bool voice_came(const fzn_rpc_inbox_entry_t *l)
+{
+	fzn_attachment_t file;
+	size_t len = 0;
+	const char *own = l->outgoing ? nullptr : fzn_message_own_text(l->text, l->text_len, &len);
+
+	return own && fzn_attachment_parse(own, len, &file) && fzn_attachment_voice(file.name, file.name_len);
+}
+
 /* ONE LINE'S ROW: its words, a reply's quote and its reactions from what
  * is held, who wrote it -- this user, the contact, or a group's member --
  * and where it has got to. */
@@ -2237,11 +2268,15 @@ QListWidgetItem *fzn_conversation_view::line_item(const fzn_rpc_group_line_t &h,
 	const QString said = blocked ? fzn_blocked_people::said(true) : shown_words(l, about, &words_at);
 	const QByteArray raw = raw_of(l, about);
 	const bool kept = about.kept.contains(id_of(l));
+	/* NOT HEARD YET, sec 2360, in words too. Of one that came before that was kept nothing is
+	 * known, and nothing said. */
+	const bool unheard = about.says_heard && !blocked && !about.heard.contains(id_of(l))
+	                     && l->stime >= FZN_ATTACHMENT_HEARD_SINCE_MS / 1000u && voice_came(l);
 	/* KEPT, said after where it has got to, by a word a screen reader reads too. */
 	const qint64 due = l->outgoing ? about.late.value(id_of(l)) : 0;
 	const QString state = state_words(l, about.group ? h.read_by : 0u)
 	                      + (due ? tr(" (was to go %1)").arg(fzn_due_words(due, about.now_ms)) : QString())
-	                      + (kept ? tr(" (kept)") : QString());
+	                      + (kept ? tr(" (kept)") : QString()) + (unheard ? tr(" (not heard yet)") : QString());
 	/* A DEVICE TAKEN OUT IS NOT "You", sec 2043: what it sent in this user's name is said as its. */
 	const bool taken_out = l->outgoing && l->state == FZN_RPC_LINE_TAKEN_OUT;
 	auto *item = new QListWidgetItem(QStringLiteral("%1 %2: %3")
@@ -2269,6 +2304,7 @@ QListWidgetItem *fzn_conversation_view::line_item(const fzn_rpc_group_line_t &h,
 	}
 	item->setData(ROLE_TAKEN_OUT, taken_out);
 	item->setData(ROLE_KEPT, kept);
+	item->setData(ROLE_UNHEARD, unheard);
 	if (about.group && !l->outgoing && l->sender_name_len) {
 		item->setData(ROLE_WRITER, QByteArray(l->sender_name, (int)l->sender_name_len));
 		/* ONE WHO SAID NO NAME is called what the group's own page calls them. */
@@ -2331,6 +2367,8 @@ bool fzn_conversation_view::draw_held(bool mark, uint32_t now)
 
 	about.hidden = m_hidden_file_words;
 	about.kept = m_lines_kept;
+	about.heard = m_lines_heard;
+	about.says_heard = m_says_heard;
 	about.late = m_later->late();
 	about.now_ms = m_later->now_ms();
 	gather_held(m_held->lines, group, &about);
@@ -3226,6 +3264,7 @@ bool fzn_conversation_view::fill_lines()
 	}
 	if (m_held->counted)
 		m_held->go = false;
+	read_heard(0);
 	if (!draw_held(mark, now)) {
 		m_follow = false;
 		m_mark_owed = true;
@@ -4325,6 +4364,61 @@ void fzn_conversation_view::read_kept()
 	for (size_t i = 0; i < count; i++)
 		m_lines_kept.insert(QByteArray((const char *)rows[i].id, (int)sizeof rows[i].id));
 	free(rows);
+}
+
+/* WHICH VOICE MESSAGES OF THE LINES HELD, from `from` on, WERE HEARD, sec 2360, on this device or another of this
+ * user's: asked of those not known to be, as one that was stays so. A node of before keeps none,
+ * and then nothing is said of any. */
+void fzn_conversation_view::read_heard(int from)
+{
+	const QByteArray key = typing_key();
+	QByteArray ids;
+
+	if (key.size() != (int)FZN_PUBKEY_LEN)
+		return;
+	for (int i = from; i < m_held->lines.size(); i++) {
+		const fzn_rpc_inbox_entry_t *l = &m_held->lines[i].line;
+
+		if (voice_came(l) && !m_lines_heard.contains(id_of(l)))
+			ids += id_of(l);
+	}
+	if (ids.isEmpty())
+		return;
+	const int n = ids.size() / (int)FZN_MESSAGE_ID_LEN;
+	QByteArray heard(n, '\0');
+	m_says_heard = fzn_rpc_heard_in(&m_rpc->c, (const uint8_t *)key.constData(),
+	                                reinterpret_cast<const uint8_t(*)[FZN_MESSAGE_ID_LEN]>(ids.constData()), (size_t)n,
+	                                reinterpret_cast<uint8_t *>(heard.data()))
+	               == FZN_RPC_OK;
+	for (int i = 0; m_says_heard && i < n; i++)
+		if (heard.at(i))
+			m_lines_heard.insert(ids.mid(i * (int)FZN_MESSAGE_ID_LEN, (int)FZN_MESSAGE_ID_LEN));
+}
+
+/* ENOUGH OF IT HEARD, or all there is. */
+void fzn_conversation_view::heard_so_far()
+{
+	if (m_voice->playing() && m_voice->position_ms() >= HEARD_MS)
+		say_heard();
+}
+
+/* THE ONE THAT PLAYS WAS LISTENED TO: said to the node, which says it to this user's other devices
+ * and to nobody else. Once for each playing of it, so that a host that does not answer is not
+ * asked at every tick; it is said again as it is played again. */
+void fzn_conversation_view::say_heard()
+{
+	const int row = voice_row();
+	const QByteArray line = m_playing_line, who = open_who();
+
+	if (row < 0 || line == m_heard_told || line.size() != (int)FZN_MESSAGE_ID_LEN || !m_lines->item(row)->data(ROLE_IN).toBool()
+	    || m_lines_heard.contains(line))
+		return;
+	m_heard_told = line;
+	if (fzn_rpc_message_heard(&m_rpc->c, who.constData(), (size_t)who.size(), (const uint8_t *)line.constData()) != FZN_RPC_OK)
+		return;
+	m_lines_heard.insert(line);
+	if (m_lines->item(row)->data(ROLE_UNHEARD).toBool())
+		refresh();
 }
 
 bool fzn_conversation_view::keep(const QByteArray &id, bool came, bool on)
@@ -6090,12 +6184,15 @@ bool fzn_conversation_view::show_older()
 	m_held->lines += page;
 	m_held->place = place;
 	m_held->more = more != 0;
+	read_heard(had);
 	about_lines about;
 	uint8_t quoted[FZN_MESSAGE_ID_LEN];
 	size_t at = 0;
 
 	about.hidden = m_hidden_file_words;
 	about.kept = m_lines_kept;
+	about.heard = m_lines_heard;
+	about.says_heard = m_says_heard;
 	about.late = m_later->late();
 	about.now_ms = m_later->now_ms();
 	gather_held(m_held->lines, group, &about);
@@ -7228,8 +7325,10 @@ void fzn_conversation_view::voice_changed()
 		m_notice->say_briefly(m_voice->trouble());
 	else if (!m_voice->trouble().isEmpty())
 		say_voice_trouble();
-	else if (!m_voice->paused() && m_voice->ended())
+	else if (!m_voice->paused() && m_voice->ended()) {
+		say_heard();
 		play_next();
+	}
 }
 
 /* WHAT STOPPED A RECORDING, and where the platform refused the microphone
@@ -7441,6 +7540,7 @@ bool fzn_conversation_view::begin_voice(int row, bool asked)
 		        m_playing_line = line;
 		        m_playing_at = written;
 		        m_heard_lines.insert(line);
+		        m_heard_told.clear();
 		        /* ITS OFFER TO PLAY, answered. */
 		        if (asked && m_notice->offering() && !working())
 			        m_notice->clear();
@@ -7468,8 +7568,8 @@ bool fzn_conversation_view::voice_gone(const QByteArray &ref)
 }
 
 /* THE ONE AFTER, where somebody said what they had to say in several: the next line, if it is a
- * voice message that came, is here, and was not heard in this window. Anything else between them
- * ends it, and so does the conversation not being looked at. */
+ * voice message that came, is here, and was not heard yet, in this window or anywhere (sec
+ * 2360). Anything else between them ends it, and so does the conversation not being looked at. */
 void fzn_conversation_view::play_next()
 {
 	const int row = voice_row(), next = row + 1;
@@ -7478,7 +7578,8 @@ void fzn_conversation_view::play_next()
 	if (row < 0 || next >= m_lines->count() || !isVisible() || !m_lines->item(row)->data(ROLE_IN).toBool())
 		return;
 	const QListWidgetItem *item = m_lines->item(next);
-	if (item->data(ROLE_IN).toBool() && !m_heard_lines.contains(item->data(ROLE_ID).toByteArray()))
+	const QByteArray line = item->data(ROLE_ID).toByteArray();
+	if (item->data(ROLE_IN).toBool() && !m_heard_lines.contains(line) && !m_lines_heard.contains(line))
 		(void)begin_voice(next, false);
 }
 

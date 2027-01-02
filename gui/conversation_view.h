@@ -628,7 +628,15 @@ private:
 	class fzn_voice_strip *m_strip = nullptr;
 	QByteArray m_playing_line;       /* whose message plays or is held */
 	qulonglong m_playing_at = 0;     /* and when that was written */
-	QSet<QByteArray> m_heard_lines;  /* played in this window */
+	QSet<QByteArray> m_heard_lines;  /* begun in this window */
+	/* THOSE LISTENED TO ON ANY OF THIS USER'S DEVICES, sec 2360, by their ids: once heard is
+	 * always heard, so only the others are asked about. `m_heard_told` the one just said. */
+	QSet<QByteArray> m_lines_heard;
+	QByteArray m_heard_told;
+	bool m_says_heard = false; /* the node keeps which were */
+	void read_heard(int from);
+	void heard_so_far();
+	void say_heard();
 	int m_tapped_row = -1;
 	std::function<void(std::function<void(const QString &)>)> m_take_photo;
 	qint64 m_tapped_at = 0;
