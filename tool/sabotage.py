@@ -53128,6 +53128,13 @@ SABOTAGES = [
 		"scope_rows_moved + store_delta.writes",
 		"an event made on one device never rings on another, its text having come after its record; live_text_late a -- sec 2340",
 	),
+	(
+		"shares-with-the-unknown-forgotten",
+		"node/daemon.c",
+		"n_files == seen_files && !tell && !shares_known_now())",
+		"n_files == seen_files && !tell && !(shares_known_now() && 0))",
+		"what is shared with a group as it is made is served by one device alone, the other having gathered the shares before it knew the group; live_before_known a -- sec 2340",
+	),
 ]
 
 

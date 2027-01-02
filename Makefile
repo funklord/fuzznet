@@ -10095,6 +10095,8 @@ else
 	@TMPDIR=/dev/shm timeout 400 python3 tool/live_claimed.py $(BUILD_DIR)/faults/fuzznetd
 	@# A NOTE'S TEXT AFTER ITS RECORD: its alarm rings, its list is joined, sec 2340.
 	@TMPDIR=/dev/shm timeout 320 python3 tool/live_text_late.py $(BUILD_DIR)/faults/fuzznetd
+	@# GIVEN TO SOMEBODY A DEVICE HAS NOT HEARD OF YET, sec 2340.
+	@TMPDIR=/dev/shm timeout 420 python3 tool/live_before_known.py $(BUILD_DIR)/faults/fuzznetd
 	@TMPDIR=/dev/shm timeout 960 python3 tool/live_later.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# A HOST OFF, ASLEEP OR CUT OFF hears the others before it acts, sec 2214.
 	@TMPDIR=/dev/shm timeout 1140 python3 tool/live_away.py $(BUILD_DIR)/faults/fuzznetd

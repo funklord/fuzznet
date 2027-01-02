@@ -116413,5 +116413,16 @@ comes now moves the stamp as a record does** (`notes_open`), so each of them is 
 
 *Left:* whether a file that no readable note names may go, while a note here has no text yet, is answered without that note.
 
-**Tests:** `live_text_late` a for the alarm and b for the list; the picture and the notebook by reading alone, which ask by the
-same stamp. Sabotage: `notes-stamp-without-texts`.
+**Tests:** `live_text_late` a for the alarm. Its b, a list changed on two devices apart, is joined three times of three with the
+stamp as it was too, another record coming after; the picture and the notebook are by reading alone, which ask by the same stamp.
+Sabotage: `notes-stamp-without-texts`.
+
+### A group made and shared with in one breath was served by one device {#shared-before-known}
+
+A share is a setting, and a round takes the settings some steps before the groups' acts. The other device gathered the shares in
+between, found nobody by that key, and made no row of its own, "until there is" -- but looked again only where a setting or the
+number of files changed. Of four groups so made in a trial, one had its folder from the device it was made on alone: that off, its
+members got nothing (sec 1885 promises it of every device). **Whoever a share names and nobody here knows is kept, and asked
+about each second**, two rows of the store each; once one is known the shares are gone through again.
+
+**Tests:** `live_before_known` a. Sabotage: `shares-with-the-unknown-forgotten`.

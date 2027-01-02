@@ -28069,15 +28069,64 @@ static size_t shares_here(int tell)
 	return told;
 }
 
-/* ONCE A SECOND, where a setting or the files here changed since. */
+/* WHOM A SHARE STANDS FOR AND NOBODY HERE KNOWS, sec 2340: a group made and shared with in one
+ * breath, whose setting came a step of the round before its acts. Kept, and asked about each pass:
+ * once one is known the shares are gone through again, where nothing else would say so. */
+static uint8_t (*shares_unknown)[FZN_PUBKEY_LEN];
+static size_t n_shares_unknown, shares_unknown_cap;
+
+static int share_whom_known(const uint8_t whom[FZN_PUBKEY_LEN])
+{
+	fzn_contact_t contact;
+	char name[FZN_CONTACT_NAME_MAX + 1u];
+	size_t len = 0;
+
+	return !memcmp(whom, FZN_NODE_FILES_EVERY_CONTACT, FZN_PUBKEY_LEN)
+	       || fzn_contact_get(node_apply.store, whom, &contact) == FZN_CONTACT_OK
+	       || fzn_node_group_name(node_apply.store, whom, name, &len) == FZN_CONTACT_OK;
+}
+
+static int shares_known_now(void)
+{
+	size_t i;
+
+	for (i = 0; i < n_shares_unknown; i++)
+		if (share_whom_known(shares_unknown[i])) {
+			say(FZN_ENTRY_INFO, "node/share", "%02x%02x%02x%02x, whom something is shared with, is known here now: it is served too",
+			    shares_unknown[i][0], shares_unknown[i][1], shares_unknown[i][2], shares_unknown[i][3]);
+			return 1;
+		}
+	return 0;
+}
+
+/* ONE MORE, or 0 for no memory. */
+static int share_unknown_add(const uint8_t whom[FZN_PUBKEY_LEN])
+{
+	size_t i;
+
+	for (i = 0; i < n_shares_unknown; i++)
+		if (!memcmp(shares_unknown[i], whom, FZN_PUBKEY_LEN))
+			return 1;
+	if (n_shares_unknown == shares_unknown_cap) {
+		const size_t cap = shares_unknown_cap ? shares_unknown_cap * 2u : 8u;
+		uint8_t(*more)[FZN_PUBKEY_LEN] = realloc(shares_unknown, cap * sizeof(*more));
+
+		if (!more)
+			return 0;
+		shares_unknown = more;
+		shares_unknown_cap = cap;
+	}
+	memcpy(shares_unknown[n_shares_unknown++], whom, FZN_PUBKEY_LEN);
+	return 1;
+}
+
+/* ONCE A SECOND, where a setting or the files here changed since, or somebody is known now. */
 static void shares_pass(int alone)
 {
 	static uint64_t next_ms, seen;
 	static size_t seen_files, carried = 1u;
 	static struct shares_said all;
-	fzn_contact_t contact;
-	char name[FZN_CONTACT_NAME_MAX + 1u];
-	size_t i, n_files = 0, len = 0, made = 0;
+	size_t i, n_files = 0, made = 0;
 	uint64_t stamp, began;
 	const int tell = carried && (alone || node_idle.caught_up);
 
@@ -28089,7 +28138,7 @@ static void shares_pass(int alone)
 		(void)fzn_node_files_list(&files, NULL, 0u, &n_files);
 #endif
 	stamp = node_settings.store->stamp(node_settings.store->ctx, FZN_PERSIST_SETTING);
-	if (stamp && stamp == seen && n_files == seen_files && !tell)
+	if (stamp && stamp == seen && n_files == seen_files && !tell && !shares_known_now())
 		return;
 	seen = stamp;
 	seen_files = n_files;
@@ -28102,15 +28151,17 @@ static void shares_pass(int alone)
 	if (fzn_node_settings_each(&node_settings, share_gathered, &all) != FZN_NODE_SETTINGS_OK)
 		return;
 	next_ms = walk_again(began, 1000u);
+	n_shares_unknown = 0;
 	for (i = 0; i < all.n; i++) {
 		const struct share_said *r = &all.rows[i];
 
 		/* WITH NOBODY KNOWN HERE, a group left or a contact not yet heard of: no row,
 		 * until there is. */
-		if (memcmp(r->whom, FZN_NODE_FILES_EVERY_CONTACT, FZN_PUBKEY_LEN) != 0
-		    && fzn_contact_get(node_apply.store, r->whom, &contact) != FZN_CONTACT_OK
-		    && fzn_node_group_name(node_apply.store, r->whom, name, &len) != FZN_CONTACT_OK)
+		if (!share_whom_known(r->whom)) {
+			if (!share_unknown_add(r->whom))
+				all.short_of_room = 1;
 			continue;
+		}
 		if (!r->file && notes_on) {
 			fzn_notes_share_t one;
 			const int ok = fzn_notes_share_add(&node_notes.store, r->what, r->whom, r->since) == FZN_NOTES_OK
