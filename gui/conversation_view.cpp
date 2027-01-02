@@ -5209,18 +5209,24 @@ void fzn_conversation_view::ask_delete_several()
 bool fzn_conversation_view::delete_several()
 {
 	const QByteArray who = open_who();
+	const QList<int> rows = ticked();
 	QString refused;
 	int gone = 0;
 
-	for (const int row : ticked()) {
+	for (const int row : rows) {
 		const QListWidgetItem *item = m_lines->item(row);
 		const QByteArray id = item->data(ROLE_ID).toByteArray();
 
 		if (fzn_rpc_message_let_go(&m_rpc->c, who.constData(), (size_t)who.size(), item->data(ROLE_IN).toBool() ? 0 : 1,
 		                           (const uint8_t *)id.constData())
 		    != FZN_RPC_OK) {
-			refused = failed_words(m_rpc);
-			break;
+			/* ONE REFUSED, as one that has gone since, is passed by, sec 2420: the lines after
+			 * it stayed, and nothing said that those before it had gone. */
+			if (refused.isEmpty())
+				refused = failed_words(m_rpc);
+			if (fzn_gui_rpc_unanswered(m_rpc))
+				break;
+			continue;
 		}
 		m_held->let_go.insert(id);
 		m_ticked.remove(choice_key(item));
@@ -5230,7 +5236,8 @@ bool fzn_conversation_view::delete_several()
 		choose_no_more();
 	refresh();
 	if (!refused.isEmpty())
-		m_notice->say(refused);
+		m_notice->say(gone ? tr("%1 of %2 lines deleted for you. The rest were not: %3").arg(gone).arg(rows.size()).arg(refused)
+		                   : refused);
 	else
 		m_notice->say_briefly(tr("%n line(s) deleted for you. Your other devices follow as they are heard from.", nullptr, gone));
 	return refused.isEmpty() && gone;

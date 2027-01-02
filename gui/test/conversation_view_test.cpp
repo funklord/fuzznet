@@ -789,8 +789,15 @@ static size_t hebrew_or_none(void *, const char *line, char *reply, size_t cap)
 
 static bool bob_checked;
 
+/* A LINE ANSWERED WITH A REFUSAL, by how it begins. */
+static const char *refuse_line;
+
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
+	if (ask_lines && refuse_line && !strncmp(line, refuse_line, strlen(refuse_line))) {
+		asked_of_lines << line;
+		return (size_t)snprintf(reply, cap, "error no line here has that id\n");
+	}
 	/* WHOM THIS USER COMPARED NUMBERS WITH, sec 2410. */
 	if (!strncmp(line, "get contact-check ", 18))
 		return (size_t)snprintf(reply, cap, "ok 012345678901234567890123456789012345678901234567890123456789 %s\n",
@@ -6768,6 +6775,17 @@ int main(int argc, char **argv)
 		              && asked_of_lines.value(1) == "remove message hal here out " ID2 && !bar->choosing()
 		              && n.status().startsWith("2 line(s) deleted for you."),
 		      qPrintable("several were deleted as " + asked_of_lines.join('|') + ": " + n.status()));
+		/* ONE OF THEM REFUSED, sec 2420, as one gone since is: the other is deleted, and both said. */
+		n.choose_several(0);
+		(void)n.tick(1);
+		asked_of_lines.clear();
+		refuse_line = "remove message hal here in ";
+		press("Delete for me");
+		CHECK(n.take_offer() && asked_of_lines.size() == 2 && n.ticked().size() == 1
+		              && n.status().startsWith("1 of 2 lines deleted for you. The rest were not: ") && n.status().contains("no line here"),
+		      qPrintable("one line refused, and the others: " + asked_of_lines.join('|') + ": " + n.status()));
+		refuse_line = nullptr;
+		n.choose_no_more();
 		ask_lines = false;
 		n.hide();
 	}

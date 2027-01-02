@@ -38825,6 +38825,13 @@ SABOTAGES = [
 		'one card that will not merge keeps every one after it from being merged; people_view_test -- sec 2420',
 	),
 	(
+		'delete-several-stops-at-one-refused',
+		'gui/conversation_view.cpp',
+		'\t\t\tif (fzn_gui_rpc_unanswered(m_rpc))\n\t\t\t\tbreak;\n\t\t\tcontinue;\n\t\t}\n\t\tm_held->let_go',
+		'\t\t\tbreak;\n\t\t}\n\t\tm_held->let_go',
+		'of several lines chosen, one gone since keeps those after it from being deleted; conversation_view_test -- sec 2420',
+	),
+	(
 		"asker-cookie-not-sent",
 		"node/daemon.c",
 		"\t\tf->cookie = shown;\n",
