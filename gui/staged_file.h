@@ -69,6 +69,14 @@ inline bool fzn_open_picked(QFile &file, QIODevice::OpenMode mode)
 	       && fzn_picked_opener()(file, mode);
 }
 
+/* WHETHER THERE IS A FILE HERE that can be read, a picked one by being opened. */
+inline bool fzn_picked_readable(const QString &path)
+{
+	QFile probe(path);
+
+	return fzn_picked_uri(path) ? fzn_open_picked(probe, QIODevice::ReadOnly) : QFileInfo(path).isFile();
+}
+
 /* A template for a staged file in this app's cache, the directory made. */
 inline QString fzn_staged_template(const char *what)
 {

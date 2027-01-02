@@ -37,6 +37,7 @@
 #include "../open_way.h"
 #include "../compact.h"
 #include "draft_node.h"
+#include "find_keys.h"
 #include "../draft_keeper.h"
 #include "../rpc_ask.h"
 #include "shot.h"
@@ -4963,6 +4964,13 @@ int main(int argc, char **argv)
 		CHECK(!f.send() && f.status() == "That is too long to go with a file, by 1 letter(s).", "a change too long was sent, or not said");
 		f.set_text("");
 		CHECK(f.send() && strstr(last_add, "fzn:edit/" ID2 "%20fzn:file/") && !strstr(last_add, "%0a"), "a file's words cannot be taken away");
+		/* WHAT ANOTHER PROGRAM SHARES MEANWHILE, sec 2320, is a line of its own. */
+		f.set_text("before");
+		CHECK(f.edit_line(QByteArray::fromHex(ID2)), "fixture: changed a third time");
+		f.set_text("half a change");
+		CHECK(f.share_in("bea", {}, "and this") && f.text() == "before\nand this" && f.status() == "The line you were changing is left as it was.",
+		      "words shared were put into a line being changed");
+		f.set_text("");
 		f.unstage();
 
 		/* BY THE BUTTON AND THE CAMERA, staged too. */
@@ -5063,7 +5071,7 @@ int main(int argc, char **argv)
 			CHECK(pictures_until([&]() { return row->edit_button(beach); }) && row->edit_button(card) && !row->edit_button(words) && row->picture(words).isNull()
 			              && !row->picture(card).isNull() && row->edit_button(beach)->accessibleName() == "Edit the picture beach.jpg",
 			      "the pictures staged are not shown, or a list of words is");
-			CHECK(row->picture(card).width() > row->picture(card).height() && row->edit_button(card)->x() < row->edit_button(beach)->x(),
+			CHECK(row->picture(card).width() > row->picture(card).height() && row->edit_button(card)->mapTo(row, QPoint()).x() < row->edit_button(beach)->mapTo(row, QPoint()).x(),
 			      "a small picture is not the picture, or stands in another's place");
 			shots("picture_staged");
 
@@ -5209,6 +5217,179 @@ int main(int argc, char **argv)
 		}
 		for (const QString &path : made)
 			CHECK(!QFile::exists(path) && !QFileInfo::exists(QFileInfo(path).path()), "a changed picture is on the disk after its view");
+	}
+
+	/* ONE OF SEVERAL TAKEN OUT, what another program shares, and what is kept of both, sec 2320. */
+	{
+		QTemporaryDir dir;
+		QStringList over;
+		const QString beach = dir.filePath("beach.png"), lake = dir.filePath("lake.png"), plan = dir.filePath("the plan for the whole of next summer.txt");
+		const auto drop = [&over](const QString &path) {
+			over << path.section(QLatin1Char('/'), -1);
+			QFile::remove(path);
+		};
+		const auto files_of = [](const char *name) { return draft_rows.value(kept_at(name).replace("chat/", "files/")); };
+		{
+			QImage img(400, 300, QImage::Format_RGB32);
+			QFile text(plan);
+			img.fill(QColor(200, 150, 90));
+			CHECK(img.save(beach), "fixture: a picture");
+			img.fill(QColor(90, 140, 200));
+			CHECK(img.save(lake) && text.open(QIODevice::WriteOnly) && text.write("at ten") == 6, "fixture: two files more");
+		}
+		people = EVERYBODY;
+		draft_rows.clear();
+		sends_to_look_at = 1;
+		{
+			fzn_conversation_view f(node, nullptr);
+			fzn_staged_bar *row = f.staged_row();
+			QStringList &heard = fzn_test_heard();
+			const auto shots = [&f](const char *name) {
+				const QString to = qEnvironmentVariable("FZN_SHOT_DIR");
+
+				for (const QSize &size : { QSize(320, 560), QSize(360, 640), QSize(640, 360), QSize(800, 600) }) {
+					if (to.isEmpty())
+						return;
+					/* TWICE: the row goes beside its words once it is that wide. */
+					for (int i = 0; i < 4; i++) {
+						f.resize(size);
+						QCoreApplication::processEvents();
+					}
+					(void)f.grab().save(QStringLiteral("%1/%2-%3.png").arg(to, QLatin1String(name)).arg(size.width()));
+				}
+				f.resize(360, 640);
+				QCoreApplication::processEvents();
+			};
+
+			f.resize(360, 640);
+			f.show();
+			f.activateWindow();
+			QCoreApplication::processEvents();
+			CHECK(f.open("bob") && f.stage_files({ beach }) && pictures_until([&]() { return row->edit_button(beach); }) && !row->take_button(beach),
+			      "one file alone has two things that remove it");
+			CHECK(f.stage_files({ plan, lake }) && pictures_until([&]() { return row->edit_button(lake); }) && row->take_button(beach) && row->take_button(plan)
+			              && row->take_button(plan)->accessibleName() == "Take out the plan for the whole of next summer.txt" && row->button()->text() == "Remove all",
+			      "of several files one cannot be taken out");
+			QCoreApplication::processEvents();
+			CHECK(row->take_button(beach)->isVisible() && row->take_button(beach)->mapTo(row, QPoint()).x() < row->take_button(plan)->mapTo(row, QPoint()).x()
+			              && row->take_button(plan)->mapTo(row, QPoint()).x() < row->take_button(lake)->mapTo(row, QPoint()).x(),
+			      "the files stand in another order than they go");
+			shots("staged_several");
+			/* BY THE KEYBOARD, along the row and out of it. */
+			row->edit_button(beach)->setFocus();
+			CHECK(row->edit_button(beach)->nextInFocusChain() == row->take_button(beach) && row->take_button(beach)->nextInFocusChain() == row->take_button(plan)
+			              && row->take_button(plan)->nextInFocusChain() == row->edit_button(lake),
+			      "Tab does not go along the row");
+			heard.clear();
+			fzn_test_press(row->edit_button(beach), Qt::Key_Delete);
+			CHECK(f.staged() == QStringList({ plan, lake }) && QApplication::focusWidget() == row->take_button(plan) && QFile::exists(beach)
+			              && heard.contains("beach.png is taken out. 2 file(s) are ready to send. What you write goes with the first."),
+			      "Delete took another out, or said nothing, or left the keyboard nowhere");
+			/* BY A PRESS; the last one's is Remove's own. */
+			row->take_button(lake)->click();
+			CHECK(f.staged() == QStringList({ plan }) && !row->take_button(plan) && QApplication::focusWidget() == row->button()
+			              && f.staged_said().startsWith("the plan for the whole of next summer.txt, 6 bytes, is ready"),
+			      "one taken out by its button went, or took the rest");
+			QCoreApplication::processEvents();
+			row->button()->click();
+			CHECK(f.staged().isEmpty() && !f.unstage(plan) && !draft_rows.contains(kept_at("bob").replace("chat/", "files/")) + files_of("bob").isEmpty(),
+			      "files removed are kept to be sent");
+			/* WITH A FINGER, the line being written keeps the keyboard. */
+			{
+				fzn_test_touch finger;
+				f.set_touch(true);
+				(void)f.stage_files({ beach, plan, lake });
+				CHECK(pictures_until([&]() { return row->edit_button(lake) && row->edit_button(beach); }), "fixture: staged for a finger");
+				shots("staged_touch");
+				for (int i = 0; i < 5; i++)
+					QCoreApplication::processEvents();
+				CHECK(row->edit_button(beach)->height() >= row->edit_button(beach)->sizeHint().height()
+				              && row->edit_button(beach)->visibleRegion().boundingRect().height() == row->edit_button(beach)->height(),
+				      "the pictures in the row are cut off for a finger");
+				/* HELD SIDEWAYS, all of it on the screen still. */
+				const QSize upright = f.size();
+				f.resize(640, 360);
+				for (int i = 0; i < 5; i++)
+					QCoreApplication::processEvents();
+				f.resize(640, 360);
+				CHECK(f.height() == 360, "files staged push Send off a phone held sideways");
+				f.resize(upright);
+				for (int i = 0; i < 5; i++)
+					QCoreApplication::processEvents();
+				CHECK(row->take_button(beach)->width() >= FZN_NOTICE_LINE_TOUCH_PX && row->take_button(beach)->height() >= FZN_NOTICE_LINE_TOUCH_PX
+				              && row->take_button(beach)->focusPolicy() == Qt::TabFocus,
+				      "a finger has no room to take one out, or shuts the keyboard by it");
+				f.set_touch(-1);
+			}
+			f.unstage();
+
+			/* SHARED IN: after what is typed there, nothing sent, and its copies told of. */
+			f.set_text("for bob");
+			(void)f.open("dan");
+			f.set_text("here it is");
+			(void)f.open("bob");
+			sent_names.clear();
+			last_add[0] = '\0';
+			CHECK(!f.share_in("dan", {}, " ") && !f.share_in("dan", { dir.filePath("gone.png") }, QString()), "nothing at all was shared in");
+			CHECK(f.share_in("dan", { beach, lake }, "https://example.org/walk", drop) && f.current_conversation() == "dan" && f.staged() == QStringList({ beach, lake })
+			              && f.text() == "here it is\nhttps://example.org/walk" && !f.working() && !last_add[0] && sent_names.isEmpty(),
+			      "what another program shared was sent unseen, or is not in its conversation");
+			CHECK(pictures_until([&]() { return row->edit_button(beach) && row->edit_button(lake); }), "a picture shared in cannot be changed");
+			/* ALL OF EACH, and not its upper half. */
+			for (int i = 0; i < 5; i++)
+				QCoreApplication::processEvents();
+			CHECK(row->edit_button(beach)->visibleRegion().boundingRect().height() == row->edit_button(beach)->sizeHint().height(), "the pictures in the row are cut off");
+			shots("shared_in");
+			CHECK(f.unstage(lake) && over == QStringList({ "lake.png" }) && !QFile::exists(lake), "a copy taken out was not told of");
+			CHECK(f.send() && pictures_until([&]() { return !f.working(); }) && sent_names == "beach.png " && strstr(last_add, " beach.png words here%20it%20is")
+			              && over == QStringList({ "lake.png", "beach.png" }) && f.open("bob") && f.text() == "for bob" && f.staged().isEmpty(),
+			      "what was shared did not go as one line with the words, or its copy is still wanted");
+			f.set_text("");
+		}
+
+		/* THE WINDOW CLOSED with files ready to go, and opened again. */
+		{
+			QImage img(400, 300, QImage::Format_RGB32);
+			img.fill(Qt::darkGreen);
+			CHECK(img.save(beach) && img.save(lake), "fixture: the pictures again");
+			over.clear();
+			fzn_conversation_view f(node, nullptr);
+			QMimeData pasted;
+			pasted.setImageData(img);
+			CHECK(f.open("bob") && f.stage_files({ plan }) && f.offer_dropped(&pasted) && f.staged().size() == 2, "fixture: one file, and one pasted");
+			f.set_text("see this");
+			CHECK(f.share_in("dan", { lake }, QString(), drop), "fixture: shared in to dan");
+		}
+		CHECK(over == QStringList({ "lake.png" }) && !QFile::exists(lake), "a copy made for a share is on the disk after the view");
+		{
+			fzn_conversation_view f(node, nullptr);
+			CHECK(f.open("bob") && f.staged() == QStringList({ plan }) && f.text() == "see this" && f.status().startsWith("picture-")
+			              && f.status().endsWith(".png was ready to be sent and is no longer here. Choose it again to send it."),
+			      "files ready to go were lost with the window, or nobody told of the one that was");
+			CHECK(f.share_in("dan", {}, "look") && f.staged().isEmpty() && f.status() == "lake.png was ready to be sent and is no longer here. Choose it again to send it.",
+			      "a copy that went with its window is still offered");
+			CHECK(f.open("bob") && f.staged() == QStringList({ plan }) && !f.status().contains("no longer"), "it was said twice");
+			(void)f.open("dan");
+			f.set_text("");
+		}
+		/* A NODE THAT DID NOT SAY what was kept is not written over. */
+		{
+			fzn_conversation_view f(node, nullptr);
+			draft_silent = 1;
+			(void)f.open("bob");
+			/* ONE CHOSEN MEANWHILE is here, and goes beside what was kept once that is said. */
+			const QString reef = QFileInfo(beach).dir().filePath("reef.png");
+			CHECK(QFile::copy(beach, reef) && f.staged().isEmpty() && f.stage_files({ reef }) && f.staged() == QStringList({ reef }),
+			      "fixture: silent");
+			draft_silent = 0;
+			CHECK(f.stage_files({ beach }) && f.staged() == QStringList({ plan, reef, beach }) && files_of("bob").contains("summer.txt") && files_of("bob").contains("beach.png"),
+			      "files kept were written over by one chosen before the node answered");
+			sent_names.clear();
+			CHECK(f.send() && pictures_until([&]() { return sent_names.count(' ') >= 3 && !f.working(); }) && files_of("bob").isEmpty(), "files sent are still kept to be sent");
+		}
+		sends_to_look_at = 0;
+		people.clear();
+		draft_rows.clear();
 	}
 
 	/* SEVERAL LINES AND LONG ONES, sec 1775. */

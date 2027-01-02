@@ -167,6 +167,7 @@ static int dan_asked;
 /* KEPT BY THE KEY, sec 2162: bob's, and `ghost` for one kept by the name of bob
  * beside it, or alone where two are called bob. */
 static int drafts_keyed, two_bobs, drafts_let_go;
+static int files_wait; /* sec 2320: two files for bob, or from 2 a list of none */
 
 /* PUT AWAY, sec 2168: the keys, and what was asked. */
 static QStringList put_away, away_asked;
@@ -177,6 +178,10 @@ static size_t drafts_and_mutes(const char *line, char *reply, size_t cap)
 	if (two_bobs && !strcmp(line, "list contact 0"))
 		return (size_t)snprintf(reply, cap, "ok 2 0 bob," BOB " bob," DAN "\n");
 	drafts_let_go += strstr(line, " draft chat/") && strncmp(line, "get ", 4) != 0;
+	if (files_wait && !strcmp(line, "list draft 0"))
+		return (size_t)snprintf(reply, cap, "ok 1 0 files/" BOB ",7,11\n");
+	if (files_wait && !strcmp(line, "get draft files/" BOB " 0"))
+		return (size_t)snprintf(reply, cap, files_wait > 1 ? "ok none\n" : "ok 7 11 0 [\"/a\",\"/b\"]\n");
 	if (drafts_keyed && !strcmp(line, "list draft 0"))
 		return (size_t)snprintf(reply, cap, "ok %d 0 chat/bob,7,5%s\n", two_bobs ? 1 : 2, two_bobs ? "" : " chat/" BOB ",7,3");
 	if (drafts_keyed && !strcmp(line, "get draft chat/bob 0"))
@@ -733,6 +738,12 @@ int main(int argc, char **argv)
 	      "an empty draft was shown as one");
 	drafts_blank = 0;
 	drafts_wait = 0;
+	/* FILES CHOSEN AND NOT SENT, sec 2320, as words are. */
+	files_wait = 1;
+	CHECK(v.refresh() && v.shown().value(1) == "  bob -- Draft: 2 file(s) -- 23:50 (2 unread)", "files that wait to be sent were not said on their row");
+	files_wait = 2;
+	CHECK(v.refresh() && !v.shown().value(1).contains("Draft"), "no files were said to wait");
+	files_wait = 0;
 	drafts_keyed = 1;
 	CHECK(v.refresh() && v.shown().value(1) == "  bob -- Draft: his -- 23:50 (2 unread)",
 	      "a draft kept by the key was not on its row");

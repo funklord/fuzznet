@@ -24,6 +24,7 @@
 #include <qtkit/qtkit_refill.h>
 
 #include "rpc_ask.h"
+#include "staged_kept.h"
 #include "voice_words.h"
 #include "hidden_file_words.h"
 
@@ -1434,9 +1435,18 @@ bool fzn_conversations_view::refresh()
 			waits.resize((int)found);
 			rc = fzn_rpc_draft_list(&m_rpc->c, waits.data(), (size_t)waits.size(), &found);
 		}
+		QHash<QString, int> files;
 		if (rc == FZN_RPC_OK)
 			for (size_t k = 0; k < found && k < (size_t)waits.size(); k++) {
 				const QByteArray place(waits[(int)k].place, (int)waits[(int)k].place_len);
+				/* FILES CHOSEN AND NOT SENT, sec 2320, wait as words do. */
+				if (place.startsWith(FZN_STAGED_PLACE)) {
+					QStringList paths;
+
+					(void)fzn_staged_read(&m_rpc->c, QByteArray::fromHex(place.mid((int)strlen(FZN_STAGED_PLACE))), &paths);
+					if (!paths.isEmpty())
+						files.insert(QString::fromUtf8(place.mid((int)strlen(FZN_STAGED_PLACE))), (int)paths.size());
+				}
 				char text[256];
 				size_t len = 0;
 				if (!place.startsWith("chat/"))
@@ -1452,6 +1462,9 @@ bool fzn_conversations_view::refresh()
 				/* A LONG ONE IS MARKED without its words. */
 				drafts.insert(QString::fromUtf8(place.mid(5)), words);
 			}
+		for (auto it = files.cbegin(); it != files.cend(); ++it)
+			if (!drafts.contains(it.key()))
+				drafts.insert(it.key(), tr("%n file(s)", nullptr, it.value()));
 		/* AND WHAT IS KEPT AT THE TOP OR MARKED UNREAD, sec 2145, alike. */
 		static constexpr int AWAY = -1, MUTED_HERE = -2, KEPT_QUIET = -3;
 		auto keys_of = [&](int which, QSet<QByteArray> *out) {

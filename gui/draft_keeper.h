@@ -151,6 +151,8 @@ class fzn_draft_keeper : public QObject {
 	void on_resolve(std::function<QString(const QString &place, QString *before)> resolve) { m_resolve = std::move(resolve); }
 	/* HOW OFTEN WHAT IS HELD IS TRIED AGAIN, 15 s unless a test says. */
 	void set_again_ms(int ms) { m_again.setInterval(ms); }
+	/* Whether the node did not say what was typed in the place shown. */
+	bool unread() const { return m_unread.contains(m_place); }
 	/* Whether anything typed is held here and not yet the node's. */
 	bool holding() const { return !m_unkept.isEmpty(); }
 
