@@ -1209,6 +1209,18 @@ int main(int argc, char **argv)
 		              && v.status() == "Opened talk.webm.",
 		      "a file asked for to be opened was not handed on once it was here");
 		talk_here = 0;
+		/* A NAME THAT RUNS THE OTHER WAY is set apart from the words around it, sec 2370. */
+		snprintf(talk_name, sizeof talk_name, "%s", "\xd7\xa1\xd7\xa8\xd7\x98");
+		CHECK(v.refresh() && (v.select(2), true) && v.open_file(FZN_OPEN_VIEW)
+		              && v.status() == "Asked for " + (QChar(0x2068) + QString::fromUtf8(talk_name) + QChar(0x2069))
+		                                       + ". It is opened when it arrives.",
+		      "a file's name in Hebrew was not set apart where it is said");
+		talk_here = 1;
+		CHECK(v.open_landed() && (settle(v), true) && handed == 4 && name == QString::fromUtf8(talk_name)
+		              && v.status() == "Opened " + (QChar(0x2068) + name + QChar(0x2069)) + ".",
+		      "a file named in Hebrew was handed on by other than its name, or not said with it set apart");
+		talk_here = 0;
+		handed = 3;
 		/* NOTHING THAT WOULD RUN, sec 2038: a launcher by its name, not even
 		 * asked for; a program by what its copy is, the copy gone; Save
 		 * offered for each; a song still opened, and shared whatever it is. */

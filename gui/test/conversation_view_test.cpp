@@ -245,6 +245,7 @@ static QByteArray picture_png, picture_bmp;
 static QString pictures_fetched;
 /* A CONNECTION PAID BY AMOUNT, sec 2400, and how each picture was asked for over it. */
 static int on_mobile_data;
+static const char *mine_name = "mine.jpg";
 static QString metered_asked;
 static int picture_arrived, pictures_off, picture_reads, bmp_reads;
 #define PIC(c) c c c c c c c c
@@ -310,7 +311,7 @@ static size_t pictures_node(const char *line, char *reply, size_t cap)
 		                        "ok 0 2 0 " BOB ",mia," ID2 ",out,delivered,1700005900000,1700005900000,1,fzn:file/" PIC_D
 		                        "/" PIC_D "/9000000%%20big.jpg " BOB ",mia," ID1
 		                        ",out,delivered,1700005800000,1700005800000,1,fzn:file/" PIC_C "/" PIC_C
-		                        "/3000000%%20mine.jpg\n");
+		                        "/3000000%%20%s\n", mine_name);
 	/* VIC'S VIDEOS, the first here and the second not. */
 	if (!strcmp(line, "list message vic 0"))
 		return (size_t)snprintf(reply, cap,
@@ -329,7 +330,7 @@ static size_t pictures_node(const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
 	if (on_mobile_data && !strcmp(line, "rrpc jobs"))
-		return (size_t)snprintf(reply, cap, "ok waiting%%200%%203%%20leaves%%200%%20root=" PIC_C "%%20mine.jpg%%0a\n");
+		return (size_t)snprintf(reply, cap, "ok waiting%%200%%203%%20leaves%%200%%20root=" PIC_C "%%20%s%%0a\n", mine_name);
 	if (on_mobile_data && !strcmp(line, "get file " PIC_C))
 		return (size_t)snprintf(reply, cap, "ok 0 3 3000000 fetching private 0\n");
 	if (!strncmp(line, "fetch file " PIC_C, 75) || !strncmp(line, "fetch file " PIC_D, 75)) {
@@ -5264,6 +5265,17 @@ int main(int argc, char **argv)
 			CHECK(w.status() == "mine.jpg, 2.9 MB, waits for Wi-Fi." && w.offered() == "Get it now" && w.take_offer()
 			              && metered_asked == "asked,",
 			      "a picture that waits was not said to, or not asked for by the person who chose it");
+			/* A NAME THAT RUNS THE OTHER WAY is set apart from the words around it, sec 2370. */
+			mine_name = "\xd7\xa1\xd7\xa8\xd7\x98";
+			{
+				fzn_conversation_view o(node, nullptr);
+
+				o.set_now(1700005950u);
+				CHECK(o.open("mia") && (o.select_line(1), o.select_line(0), true)
+				              && o.status() == QChar(0x2068) + QString::fromUtf8(mine_name) + QChar(0x2069) + ", 2.9 MB, waits for Wi-Fi.",
+				      "a picture's name in Hebrew was not set apart where it waits");
+			}
+			mine_name = "mine.jpg";
 			on_mobile_data = 0;
 			metered_asked.clear();
 			pictures_fetched.clear();

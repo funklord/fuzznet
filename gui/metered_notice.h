@@ -96,6 +96,7 @@ public:
 	    : fzn_notice_line(parent), m_c(c), m_acted(std::move(acted))
 	{
 		setObjectName(QStringLiteral("metered_line"));
+		name_dismiss(QObject::tr("Dismiss what is said of files that wait"));
 	}
 
 	void refresh()

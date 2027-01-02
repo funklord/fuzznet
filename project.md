@@ -117306,11 +117306,12 @@ out, all refused at once: none counts as the silence that ends a pull.
 **A person's Now** is for one file -- it is fetched as asked for -- or for all: `set metered now` holds until the connection
 is one that is not paid for, and is not remembered for the next.
 
-**Said where files and work are:** the estate's work lists each that waits ("holiday.mp4 waits for Wi-Fi", "boat.mp4 waits for
-the Wi-Fi of the device that has it"), not counted as work, with *Get it now*; a line over it and over the library says how
-many and how large, with *Get them now*; a conversation says once that large pictures wait, and of the one chosen that it
-does. Under the legs stand what the system says, *Always* and *Never*. `metered-show`, `metered-set` and `metered-now` in the
-command; `catalog-pull` says why it stands still.
+**Said where files and work are:** the estate's work lists each that waits ("holiday.mp4 waits for Wi-Fi", "boat.mp4 waits
+for the Wi-Fi of the device that has it"), not counted as work, with *Get it now*; a line over it and over the library says
+how many and how large, with *Get them now*, and its *Dismiss* is heard as that of the files that wait, since the library
+has another notice beside it; a conversation says once that large pictures wait, and of the one chosen that it does. Under
+the legs stand what the system says, *Always* and *Never*. `metered-show`, `metered-set` and `metered-now` in the command;
+`catalog-pull` says why it stands still.
 
 **A file that is on the phone alone** waits with it, and a phone that is never on Wi-Fi is never copied. A host keeps since
 when its siblings have been refused, and after three days the line says it there, with *Copy them now*. Which files they are
@@ -117373,7 +117374,7 @@ own): a small comes and a large waits, b in person, c for a window and across st
 the other end metered, g its word forgotten, h a program's word, i a catalog's pull from either side, j 150 waiting for the
 other end, k 400 that nobody has, l one asked for and then named, m each that nobody has tried in its turn. Looked at: 320
 by 560, 640 by 360 and a desktop's, light and dark. Sabotage: `metered-*`, `netman-*`, `fetch-person-in-the-row`,
-`fetch-one-place-for-both`, `root-index-*`.
+`fetch-one-place-for-both`, `root-index-*`, `*-name-not-apart`.
 
 ## 2410. Checked on a phone, in person, and seen where it matters, 2027-01-02 {#checked-where-it-matters}
 

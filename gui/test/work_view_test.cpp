@@ -40,6 +40,7 @@ static int laptop_asked, idle, laptop_gone, next_added, adding, cancelled, fetch
 /* WHAT THE CONNECTION COSTS, sec 2400, as the node says it: empty for a node from before. */
 static char metered[256], metered_said[64];
 static int files_wait, fetched;
+static const char *wait_name = "holiday.mp4";
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
@@ -56,8 +57,9 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	}
 	if (!strcmp(line, "rrpc jobs") && files_wait)
 		return (size_t)snprintf(reply, cap, "ok waiting%%200%%203%%20files%%200%%20copies%%20of%%20the%%20library's%%20files%%0a"
-		                                    "waiting%%200%%205%%20leaves%%200%%20root=" SONG "%%20holiday.mp4%%0a"
-		                                    "waiting-there%%200%%205%%20leaves%%200%%20root=" SONG "%%20boat.mp4%%0a\n");
+		                                    "waiting%%200%%205%%20leaves%%200%%20root=" SONG "%%20%s%%0a"
+		                                    "waiting-there%%200%%205%%20leaves%%200%%20root=" SONG "%%20boat.mp4%%0a\n",
+		                        wait_name);
 	if (!strcmp(line, "remove put now")) {
 		cancelled++;
 		return (size_t)snprintf(reply, cap, "ok\n");
@@ -216,8 +218,20 @@ int main(int argc, char **argv)
 	if (failures)
 		for (const QString &r : v.rows())
 			fprintf(stderr, "    %s\n", r.toUtf8().constData());
+	/* A NAME THAT RUNS THE OTHER WAY is set apart from the words around it, sec 2370. */
+	wait_name = "\xd7\xa1\xd7\xa8\xd7\x98";
+	CHECK(looked(v, v.refresh())
+	              && v.rows().value(2) == "  " + (QChar(0x2068) + QString::fromUtf8(wait_name) + QChar(0x2069)) + " waits for Wi-Fi | 0%",
+	      "a file's name in Hebrew was not set apart in what waits");
+	wait_name = "holiday.mp4";
+	CHECK(looked(v, v.refresh()), "what waits was not read again");
 	CHECK(line && line->text() == "4 file(s) wait for Wi-Fi, 9.0 MB in all." && line->action() == "Get them now",
 	      "how much waits for Wi-Fi was not said over the list, with its Now");
+	/* HEARD AS ITS OWN, beside a view's other notice. */
+	bool own = false;
+	for (QPushButton *b : line ? line->findChildren<QPushButton *>() : QList<QPushButton *>())
+		own = own || b->accessibleName() == "Dismiss what is said of files that wait";
+	CHECK(own, "the Dismiss of what waits is heard as any other notice's");
 	fzn_test_shot(&v, "work_view_waits");
 	fzn_test_shots([]() {
 		auto *w = new fzn_work_view(node, nullptr);

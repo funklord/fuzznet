@@ -4667,9 +4667,9 @@ void fzn_conversation_view::offer_for(QListWidgetItem *item)
 		 * though nothing were under way -- asked again only where it stands
 		 * still. */
 		else if (const int waits = st.known && !st.why[0] ? fzn_metered_file_waits(&m_rpc->c, ref.left(32)) : 0)
-			m_notice->offer(waits == 1 ? tr("%1, %2, waits for Wi-Fi.").arg(name, fzn_size_words(file_size(ref)))
+			m_notice->offer(waits == 1 ? tr("%1, %2, waits for Wi-Fi.").arg(fzn_own_way(name), fzn_size_words(file_size(ref)))
 			                           : tr("%1, %2, waits until your device that has it is on Wi-Fi.")
-			                                     .arg(name, fzn_size_words(file_size(ref))),
+			                                     .arg(fzn_own_way(name), fzn_size_words(file_size(ref))),
 			                tr("Get it now"), [this]() { (void)fetch(); });
 		else if (st.known) {
 			QString where;

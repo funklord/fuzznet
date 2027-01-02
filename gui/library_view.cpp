@@ -13,6 +13,7 @@
 #include "space_view.h"
 #include "span_words.h"
 #include "plain_label.h"
+#include "own_way.h"
 #include "menu_exec.h"
 #include "clock_words.h"
 #include <qtkit/qtkit_sheet.h>
@@ -436,7 +437,7 @@ int fzn_library_view::add_step()
 		if (added || !j->failed)
 			line << tr("Added %1 to the library.").arg(fzn_count_words(added, "file", "files"));
 		if (j->failed)
-			line << tr("%1 was not added: %2").arg(j->failed_name, j->why);
+			line << tr("%1 was not added: %2").arg(fzn_own_way(j->failed_name), j->why);
 		if (j->failed > 1)
 			line << tr("Nor were %n more.", nullptr, j->failed - 1);
 		if (left > 0)
@@ -475,7 +476,7 @@ int fzn_library_view::add_step()
 		if (!chunk.isEmpty() && j->staged->write(chunk) != chunk.size())
 			return end(tr("its copy could not be written."));
 		if (!j->from->atEnd() && !chunk.isEmpty()) {
-			m_status->setText(tr("Adding %1: copying, %2...").arg(j->name, fzn_size_words((uint64_t)j->staged->size())));
+			m_status->setText(tr("Adding %1: copying, %2...").arg(fzn_own_way(j->name), fzn_size_words((uint64_t)j->staged->size())));
 			return FZN_WORK_MORE;
 		}
 		j->staged->flush();
@@ -510,9 +511,9 @@ int fzn_library_view::add_step()
 			return end(tr("the node let it go before it was added"));
 		/* WAITING ITS TURN behind another add, sec 1709: its place said. */
 		if (p.state == FZN_RPC_BLOB_ADD_QUEUED)
-			m_status->setText(tr("Adding %1: waiting, %2 in line...").arg(j->name).arg(p.place));
+			m_status->setText(tr("Adding %1: waiting, %2 in line...").arg(fzn_own_way(j->name)).arg(p.place));
 		else
-			m_status->setText(tr("Adding %1: %2%...").arg(j->name).arg(p.total ? p.done * 100u / p.total : 0u));
+			m_status->setText(tr("Adding %1: %2%...").arg(fzn_own_way(j->name)).arg(p.total ? p.done * 100u / p.total : 0u));
 		/* A SMALL ONE IS IN WITHIN MILLISECONDS, sec 2205: each photograph waited a tenth of
 		 * a second to be asked after. */
 		return j->begun.elapsed() < FZN_WORK_WAIT_MS ? FZN_WORK_MORE : FZN_WORK_WAIT;
@@ -553,7 +554,7 @@ void fzn_library_view::add_cancelled()
 	m_stop->hide();
 	if (j->added)
 		refresh();
-	say(tr("Stopped adding %1; %2 added before it.").arg(j->name, fzn_count_words(j->added, "file", "files")));
+	say(tr("Stopped adding %1; %2 added before it.").arg(fzn_own_way(j->name), fzn_count_words(j->added, "file", "files")));
 }
 
 bool fzn_library_view::working() const { return m_work->running(); }
@@ -1083,7 +1084,7 @@ bool fzn_library_view::fetch()
 		say(failed_words(m_rpc));
 		return false;
 	}
-	say(tr("Asked for %1. It arrives in the background.").arg(m_table->item(row, 0)->text()));
+	say(tr("Asked for %1. It arrives in the background.").arg(fzn_own_way(m_table->item(row, 0)->text())));
 	m_fetching_said = m_status->text();
 	m_fetching->follow(root, m_table->item(row, 0)->text());
 	return true;
@@ -1120,7 +1121,7 @@ bool fzn_library_view::chosen_again(const QByteArray &root, const QString &name)
 		return false;
 	if (chosen_root() == root || select_root(root))
 		return true;
-	say(tr("%1 is no longer listed; nothing was done with it.").arg(name));
+	say(tr("%1 is no longer listed; nothing was done with it.").arg(fzn_own_way(name)));
 	return false;
 }
 
@@ -1217,8 +1218,8 @@ bool fzn_library_view::share(const QString &to)
 		return false;
 	}
 	read_shares();
-	say(to.isEmpty() ? tr("%1 is shared with every contact.").arg(chosen_name())
-	                               : tr("%1 is shared with %2.").arg(chosen_name(), to));
+	say(to.isEmpty() ? tr("%1 is shared with every contact.").arg(fzn_own_way(chosen_name()))
+	                               : tr("%1 is shared with %2.").arg(fzn_own_way(chosen_name()), to));
 	return true;
 }
 
@@ -1233,8 +1234,8 @@ bool fzn_library_view::unshare(const QString &to)
 		return false;
 	}
 	read_shares();
-	say(to.isEmpty() ? tr("%1 is no longer shared with every contact.").arg(chosen_name())
-	                               : tr("%1 is no longer shared with %2.").arg(chosen_name(), to));
+	say(to.isEmpty() ? tr("%1 is no longer shared with every contact.").arg(fzn_own_way(chosen_name()))
+	                               : tr("%1 is no longer shared with %2.").arg(fzn_own_way(chosen_name()), to));
 	return true;
 }
 
@@ -1292,7 +1293,7 @@ bool fzn_library_view::save_whole(const QByteArray &root, const QString &path, c
 		        st->at = next;
 		        if (next) {
 			        m_status->setText(tr("Saving %1: %2 of %3...")
-			                                  .arg(st->name, fzn_size_words(next), fzn_size_words(out.byte_len)));
+			                                  .arg(fzn_own_way(st->name), fzn_size_words(next), fzn_size_words(out.byte_len)));
 			        return (int)FZN_WORK_MORE;
 		        }
 		        m_stop->hide();
@@ -1307,8 +1308,8 @@ bool fzn_library_view::save_whole(const QByteArray &root, const QString &path, c
 	        [this, st]() {
 		        m_stop->hide();
 		        QFile::remove(st->path);
-		        say(st->how ? tr("Stopped getting %1 ready to open; nothing was kept.").arg(st->name)
-		                    : tr("Stopped saving %1; nothing was kept.").arg(st->name));
+		        say(st->how ? tr("Stopped getting %1 ready to open; nothing was kept.").arg(fzn_own_way(st->name))
+		                    : tr("Stopped saving %1; nothing was kept.").arg(fzn_own_way(st->name)));
 	        });
 	return true;
 }
@@ -1338,7 +1339,7 @@ bool fzn_library_view::open_file(int how)
 	m_open_look->start();
 	say((how == FZN_OPEN_SHARE ? tr("Asked for %1. It is shared when it arrives.")
 	                           : tr("Asked for %1. It is opened when it arrives."))
-	            .arg(name));
+	            .arg(fzn_own_way(name)));
 	return true;
 }
 
@@ -1352,7 +1353,7 @@ bool fzn_library_view::open_copy(const QByteArray &root, const QString &name, in
 		m_copies = new QTemporaryDir(fzn_staged_template("open"));
 	const QString path = fzn_open_copy_path(*m_copies, root, name);
 	if (path.isEmpty()) {
-		say(tr("%1 could not be opened: no room for a copy of it here.").arg(name));
+		say(tr("%1 could not be opened: no room for a copy of it here.").arg(fzn_own_way(name)));
 		return false;
 	}
 	/* A COPY HANDED ON BEFORE is written again: the node writes only a new
@@ -1376,7 +1377,7 @@ bool fzn_library_view::open_landed()
 	    || !st.complete) {
 		if (QDateTime::currentSecsSinceEpoch() - m_open_at >= FZN_LIBRARY_OPEN_WAIT_S) {
 			say(tr("%1 did not arrive within a day and is no longer waited for; open it again to ask once more.")
-			            .arg(m_open_name));
+			            .arg(fzn_own_way(m_open_name)));
 			m_open_root.clear();
 			m_open_look->stop();
 		}
@@ -1422,10 +1423,10 @@ void fzn_library_view::hand_on(const QByteArray &root, int how, const QString &p
 	if (how == FZN_OPEN_VIEW && refused_open(root, path, name))
 		return;
 	if (fzn_open_file(how, path, name))
-		say(how == FZN_OPEN_SHARE ? tr("%1 handed on to share.").arg(name) : tr("Opened %1.").arg(name));
+		say(how == FZN_OPEN_SHARE ? tr("%1 handed on to share.").arg(fzn_own_way(name)) : tr("Opened %1.").arg(fzn_own_way(name)));
 	else
-		say(how == FZN_OPEN_SHARE ? tr("Nothing here took %1 to share.").arg(name)
-		                          : tr("Nothing here opens %1; save it instead.").arg(name));
+		say(how == FZN_OPEN_SHARE ? tr("Nothing here took %1 to share.").arg(fzn_own_way(name))
+		                          : tr("Nothing here opens %1; save it instead.").arg(fzn_own_way(name)));
 }
 
 /* THE PLAYABLE PART, in order from the start, until the read catches the
@@ -1473,21 +1474,21 @@ bool fzn_library_view::save_slices(const QByteArray &root, const QString &path)
 		        if (slice->underrun || !slice->data_len) {
 			        const bool whole = !slice->underrun && slice->complete;
 			        if (!st->at)
-				        return ended(tr("Nothing of %1 has arrived to save yet.").arg(st->name));
+				        return ended(tr("Nothing of %1 has arrived to save yet.").arg(fzn_own_way(st->name)));
 			        return ended(whole ? tr("Saved %1 to %2.").arg(fzn_size_words(st->at), st->path)
 			                           : tr("Saved the %1 that has arrived to %2; the rest is still coming.")
 			                                     .arg(fzn_size_words(st->at), st->path));
 		        }
 		        /* HOW MUCH IS SAVED, slice by slice (sec 1705): in its own
 		         * status, not the host's notice -- a count, not an act. */
-		        m_status->setText(tr("Saving %1: %2 so far...").arg(st->name, fzn_size_words(st->at)));
+		        m_status->setText(tr("Saving %1: %2 so far...").arg(fzn_own_way(st->name), fzn_size_words(st->at)));
 		        return (int)FZN_WORK_MORE;
 	        },
 	        [this, st]() {
 		        st->out.close();
 		        st->out.remove();
 		        m_stop->hide();
-		        say(tr("Stopped saving %1; nothing was kept.").arg(st->name));
+		        say(tr("Stopped saving %1; nothing was kept.").arg(fzn_own_way(st->name)));
 	        });
 	return true;
 }
@@ -1502,7 +1503,7 @@ void fzn_library_view::say(const QString &line)
 void fzn_library_view::ask_remove()
 {
 	if (chosen_arriving(m_table)) {
-		m_confirm->offer(tr("Stop getting %1? What has arrived is let go.").arg(chosen_name()),
+		m_confirm->offer(tr("Stop getting %1? What has arrived is let go.").arg(fzn_own_way(chosen_name())),
 		                 tr("Stop"), [this]() { (void)remove(); });
 		return;
 	}
@@ -1514,10 +1515,10 @@ void fzn_library_view::ask_remove()
 	const bool known = fzn_rpc_library_else(&m_rpc->c, (const uint8_t *)chosen_root().constData(), &other) == FZN_RPC_OK;
 	const int others = known ? (int)other.others : 0;
 	QString ask =
-	        !known      ? tr("Remove this device's copy of %1? Whether another device has it could not be read.").arg(chosen_name())
+	        !known      ? tr("Remove this device's copy of %1? Whether another device has it could not be read.").arg(fzn_own_way(chosen_name()))
 	        : others > 0 ? tr("Remove this device's copy of %1? %n other device(s) of yours have it.", nullptr, others)
-	                               .arg(chosen_name())
-	                     : tr("Remove %1? None of your other devices has it: it will be gone.").arg(chosen_name());
+	                               .arg(fzn_own_way(chosen_name()))
+	                     : tr("Remove %1? None of your other devices has it: it will be gone.").arg(fzn_own_way(chosen_name()));
 
 	/* A COPY ON A DEVICE NOT HEARD OF, sec 2216: said, as it may be all there is to count on. */
 	if (others && other.heard_s > 86400)
@@ -1758,8 +1759,8 @@ void fzn_library_view::ask_share(const QString &to)
 {
 	if (!chosen_here(m_table))
 		return;
-	m_confirm->offer(to.isEmpty() ? tr("Share %1 with every contact?").arg(chosen_name())
-	                              : tr("Share %1 with %2?").arg(chosen_name(), to),
+	m_confirm->offer(to.isEmpty() ? tr("Share %1 with every contact?").arg(fzn_own_way(chosen_name()))
+	                              : tr("Share %1 with %2?").arg(fzn_own_way(chosen_name()), to),
 	                 tr("Share"), [this, to]() { (void)share(to); });
 }
 
@@ -1968,7 +1969,7 @@ bool fzn_library_view::verify()
 			        }
 			        st->from = out.next_index;
 			        m_status->setText(
-			                tr("Checking %1: %2 of %3 pieces...").arg(st->name).arg(st->from).arg(out.leaf_count));
+			                tr("Checking %1: %2 of %3 pieces...").arg(fzn_own_way(st->name)).arg(st->from).arg(out.leaf_count));
 			        return (int)FZN_WORK_MORE;
 		        }
 		        m_stop->hide();
@@ -1981,7 +1982,7 @@ bool fzn_library_view::verify()
 	        },
 	        [this, st]() {
 		        m_stop->hide();
-		        say(tr("Stopped checking %1 after %2 pieces.").arg(st->name).arg(st->from));
+		        say(tr("Stopped checking %1 after %2 pieces.").arg(fzn_own_way(st->name)).arg(st->from));
 	        });
 	return true;
 }
@@ -1999,7 +2000,7 @@ bool fzn_library_view::remove()
 	}
 	refresh();
 	/* OTHER DEVICES' COPIES STAY, so it can be fetched again from one. */
-	say(arriving ? tr("Stopped getting %1.").arg(name) : tr("%1 is removed from this device.").arg(name));
+	say(arriving ? tr("Stopped getting %1.").arg(fzn_own_way(name)) : tr("%1 is removed from this device.").arg(fzn_own_way(name)));
 	return true;
 }
 

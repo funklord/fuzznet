@@ -39259,6 +39259,34 @@ SABOTAGES = [
 		"the last file is not found as another goes; root_index_test -- sec 2400",
 	),
 	(
+		"work-name-not-apart",
+		"gui/work_view.cpp",
+		"\tconst QString what = fzn_own_way(said);\n",
+		"\tconst QString what = said;\n",
+		"a file's Hebrew name turns the words beside it round; work_view_test -- sec 2400",
+	),
+	(
+		"library-name-not-apart",
+		"gui/library_view.cpp",
+		"tr(\"Opened %1.\").arg(fzn_own_way(name))",
+		"tr(\"Opened %1.\").arg(name)",
+		"a file's Hebrew name turns the words beside it round; library_view_test -- sec 2400",
+	),
+	(
+		"metered-dismiss-as-any",
+		"gui/metered_notice.h",
+		"\t\tname_dismiss(QObject::tr(\"Dismiss what is said of files that wait\"));\n",
+		"",
+		"two buttons of the library are heard alike; work_view_test, qttycheck -- sec 2400",
+	),
+	(
+		"waits-name-not-apart",
+		"gui/conversation_view.cpp",
+		"tr(\"%1, %2, waits for Wi-Fi.\").arg(fzn_own_way(name), ",
+		"tr(\"%1, %2, waits for Wi-Fi.\").arg(name, ",
+		"a picture's Hebrew name turns its size round; conversation_view_test -- sec 2400",
+	),
+	(
 		"asker-cookie-not-sent",
 		"node/daemon.c",
 		"\t\tf->cookie = shown;\n",
@@ -44617,7 +44645,7 @@ SABOTAGES = [
 	(
 		"library-view-save-silent",
 		"gui/library_view.cpp",
-		"\t\t        m_status->setText(tr(\"Saving %1: %2 so far...\").arg(st->name, fzn_size_words(st->at)));\n",
+		"\t\t        m_status->setText(tr(\"Saving %1: %2 so far...\").arg(fzn_own_way(st->name), fzn_size_words(st->at)));\n",
 		"",
 		"a long save stands silent between its slices -- sec 1705",
 	),
@@ -44680,7 +44708,7 @@ SABOTAGES = [
 	(
 		"library-view-add-silent",
 		"gui/library_view.cpp",
-		"\t\t\tm_status->setText(tr(\"Adding %1: %2%...\").arg(j->name).arg(p.total ? p.done * 100u / p.total : 0u));\n",
+		"\t\t\tm_status->setText(tr(\"Adding %1: %2%...\").arg(fzn_own_way(j->name)).arg(p.total ? p.done * 100u / p.total : 0u));\n",
 		"\t\t\t;\n",
 		"a file being added says nothing of how far it has got -- sec 1707",
 	),

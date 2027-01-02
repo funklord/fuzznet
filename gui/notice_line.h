@@ -95,6 +95,8 @@ public:
 		m_brief_text = text;
 		m_brief->start();
 	}
+	/* WHAT THE DISMISS BESIDE IT IS HEARD AS, where a view has two such lines. */
+	void name_dismiss(const QString &words) { m_dismiss->setAccessibleName(words); }
 	/* A TEST'S OWN WAIT, rather than six seconds. */
 	void set_brief_ms(int ms) { m_brief->setInterval(ms); }
 

@@ -8,6 +8,7 @@
 #include "metered_notice.h"
 #include "phone_layout.h"
 #include "plain_label.h"
+#include "own_way.h"
 #include <qtkit/qtkit_list.h>
 #include "rpc_ask.h"
 
@@ -101,8 +102,10 @@ fzn_work_view::~fzn_work_view()
 /* A KIND OF WORK in a person's words, its own words where this client does
  * not know it. ADDING AND CHECKING WORDED TOO, sec 1721: an add read as its
  * file's bare name, saying nothing of what was done to it. */
-static QString kind_words(const char *kind, const char *unit, const QString &what)
+static QString kind_words(const char *kind, const char *unit, const QString &said)
 {
+	const QString what = fzn_own_way(said);
+
 	if (!strcmp(kind, "adding"))
 		return !strcmp(unit, "files") ? QObject::tr("Files waiting to be added")
 		                              : QObject::tr("Adding %1").arg(what);
@@ -119,7 +122,7 @@ static QString kind_words(const char *kind, const char *unit, const QString &wha
 	/* FOR A CONNECTION, sec 2400: this device's, or that of the one that has the file. ITS NAME
 	 * FIRST, as a phone's width cuts the end. */
 	if (!strcmp(kind, "waiting"))
-		return !strcmp(unit, "files") && what == QLatin1String("copies of the library's files")
+		return !strcmp(unit, "files") && said == QLatin1String("copies of the library's files")
 		               ? QObject::tr("Copies of the library's files wait for Wi-Fi")
 		               : QObject::tr("%1 waits for Wi-Fi").arg(what);
 	if (!strcmp(kind, "waiting-there"))
