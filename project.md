@@ -115617,7 +115617,7 @@ each other for them for ever, and a device whose clock was wrong for an evening 
 never had is found by a search if a member's host finds it.
 
 **Tests:** `records_test`, `contact_request_test`, `messages_test`, `conversations_view_test`, `conversation_view_test`,
-`live_quiet` i, `live_member_contact` h. Sabotage: `said-ahead-stands`, `blocked-still-named`, `blocked-pins`, `blocked-found*`,
+`live_quiet` j, `live_member_contact` h. Sabotage: `said-ahead-stands`, `blocked-still-named`, `blocked-pins`, `blocked-found*`,
 `hold-at-the-end-of-time`, `passed-over-takes-the-fresh`.
 
 ## 2298. The command says a group's member by what they call themselves, 2027-01-01 {#member-names-in-words}
@@ -116185,3 +116185,17 @@ a long message is what one cannot find again. Going on by itself after the call,
 `voice-packet-frames-uncounted`, `voice-two-at-once`, `voice-stopped-untold`, `voice-speaker-gone-unheld`,
 `voice-place-from-where-it-was-put`, `voice-next-not-played`, `voice-heard-played-again`, `voice-read-over-a-call`,
 `voice-taken-back-played-on`, `voice-let-go-said-damaged`, `voice-over-the-ring`, `voice-over-a-device-looked-for`.
+
+## 2322. A call-watch line for a call to be rung without a sound, 2027-01-02 {#call-watch-hushed}
+
+Status:  settled 2027-01-02
+Decides: call-watch-hushed
+
+**`call-watch` said that a call rings and not that its caller is kept quiet** (sec 2288), so whoever rings by it rang through the
+night: fuzzypickles' phone service and its desktop's watch did, where the call bar here does not (their report, 2027-01-02).
+
+It prints `hushed ID` after the `ring` line now, and `aloud ID` where the quiet ends while the call rings, asked as the call bar
+asks: for the group of a group's call, else for who calls. **Lines of their own**, as `ringing` is (sec 2089), so a reader from
+before passes over them. Put on the `ring` line they would be read as the end of the caller's name.
+
+**Tests:** `live_quiet` i. Sabotage: `call-watch-not-hushed`, `call-watch-hushed-for-good`.

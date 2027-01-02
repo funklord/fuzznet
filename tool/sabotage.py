@@ -36393,7 +36393,7 @@ SABOTAGES = [
 		"node/daemon.c",
 		"\treturn at > now + 86400u;\n",
 		"\treturn 0;\n",
-		"one word in years to come decides whether everybody is quiet, for good; live_quiet i -- sec 2297",
+		"one word in years to come decides whether everybody is quiet, for good; live_quiet j -- sec 2297",
 	),
 	(
 		"blocked-still-named",
@@ -37675,6 +37675,20 @@ SABOTAGES = [
 		"\t    && !fzn_asker_room_has(&asker_room, owner, now)) {",
 		"\t    && !fzn_asker_room_has(&asker_room, owner, now) && !now) {",
 		"a stranger in a group is answered without end at any address; live_group_picture -- sec 2283",
+	),
+	(
+		"call-watch-not-hushed",
+		"cli/node_cli.c",
+		"\t\t\tsay_hushed(c, &now[i], &now_hushed[i]);\n",
+		"",
+		"a phone's service rings through the night; live_quiet i -- sec 2322",
+	),
+	(
+		"call-watch-hushed-for-good",
+		"cli/node_cli.c",
+		"\tif (now != *hushed) printf(\"%s %s\\n\", now ?",
+		"\tif (now > *hushed) printf(\"%s %s\\n\", now ?",
+		"a call rings on unheard once the quiet is over; live_quiet i -- sec 2322",
 	),
 	(
 		"asker-cookie-not-sent",

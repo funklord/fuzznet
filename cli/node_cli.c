@@ -813,6 +813,8 @@ static const char *const usage_pieces[] = {
 	      "                 one stops ringing here for any other reason -- answered\n"
 	      "                 or turned away here or on another device -- `quiet` when\n"
 	      "                 none rings any more; a group's call says `NAME in GROUP`;\n"
+	      "                 `hushed ID` after `ring` where who calls is kept quiet\n"
+	      "                 here, `aloud ID` where that ends while it rings;\n"
 	      "                 every name\n"
 	      "                 in double quotes where it holds a space, is `also` or\n"
 	      "                 begins with `+` (`\"Bo in Town\" in Cabin`), a `\"` or\n"
@@ -1926,7 +1928,8 @@ static int do_notes_import(const char *path, const char *label) {
  * [NAME]` when one stops ringing without being answered or turned away,
  * `over ID` after it and whenever any other one stops ringing here, for
  * whatever reason (sec 2096), and `quiet` once none rings any more, until
- * it is killed. For a phone's daemon service, which turns the first into
+ * it is killed. `hushed ID` after a ring line says to ring for it without a
+ * sound (sec 2322). For a phone's daemon service, which turns the first into
  * the incoming-call notification and the second into taking it down.
  *
  * Woken by the node's `event call`, and read every two seconds as well:
@@ -2025,12 +2028,24 @@ static void say_missed(fzn_rpc_t *c, const fzn_rpc_entry_t *e, const char *why) 
 	printf("missed %s %s%s\n", e->id, why, who);
 }
 
+/* `hushed ID` after a call's `ring` line where its caller, or its group, is kept
+ * quiet here (secs 2288, 2322), and `aloud ID` where that ends while it rings. A host that
+ * does not say, an older one, keeps nobody quiet, and one that gave no answer changes nothing. */
+static void say_hushed(fzn_rpc_t *c, const fzn_rpc_entry_t *e, int *hushed) {
+	fzn_rpc_quiet_t q;
+	const int rc = fzn_rpc_quiet(c, e->has_group ? e->group : e->has_user ? e->user : NULL, &q);
+	const int now = rc == FZN_RPC_OK ? q.why != FZN_RPC_QUIET_HEARD : *hushed;
+	if (now != *hushed) printf("%s %s\n", now ? "hushed" : "aloud", e->id);
+	*hushed = now;
+}
+
 static int do_call_watch(void) {
 	fzn_rpc_t *c = &g_call;
 	static fzn_rpc_entry_t had[FZN_RPC_CALLS_MAX], now[FZN_RPC_CALLS_MAX];
 	/* WHO ELSE EACH CALL RINGING IN WAS SAID TO RING, by its place in `had`
 	 * and then `now` (sec 2089). */
 	static char had_said[FZN_RPC_CALLS_MAX][WATCH_OTHERS_MAX], now_said[FZN_RPC_CALLS_MAX][WATCH_OTHERS_MAX];
+	static int had_hushed[FZN_RPC_CALLS_MAX], now_hushed[FZN_RPC_CALLS_MAX];
 	size_t had_n = 0, n = 0;
 	if (fzn_rpc_calls(c, had, FZN_RPC_CALLS_MAX, &had_n) != FZN_RPC_OK) {
 		say("%s\n", c->error);
@@ -2041,6 +2056,8 @@ static int do_call_watch(void) {
 		had_said[i][0] = '\0';
 		if (had[i].state != FZN_RPC_RINGING_IN) continue;
 		say_ring(c, &had[i], had_said[i]);
+		had_hushed[i] = 0;
+		say_hushed(c, &had[i], &had_hushed[i]);
 		ringing = 1;
 	}
 	fflush(stdout);
@@ -2096,15 +2113,19 @@ static int do_call_watch(void) {
 				if (strcmp(had[j].id, now[i].id) == 0 && had[j].state == FZN_RPC_RINGING_IN) known = j;
 			if (known == had_n) {
 				say_ring(c, &now[i], now_said[i]);
+				now_hushed[i] = 0;
 			} else {
+				now_hushed[i] = had_hushed[known];
 				memcpy(now_said[i], had_said[known], sizeof now_said[i]);
 				say_ringing(c, &now[i], now_said[i]);
 			}
+			say_hushed(c, &now[i], &now_hushed[i]);
 		}
 		if (ringing && !rings) printf("quiet\n");
 		ringing = rings;
 		memcpy(had, now, n * sizeof now[0]);
 		memcpy(had_said, now_said, n * sizeof now_said[0]);
+		memcpy(had_hushed, now_hushed, n * sizeof now_hushed[0]);
 		had_n = n;
 		fflush(stdout);
 	}
