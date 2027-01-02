@@ -38804,6 +38804,13 @@ SABOTAGES = [
 		'a disk full for a minute, and the group lines of that minute are never shown here; live_stolen_group b -- sec 2420',
 	),
 	(
+		'contact-item-over-two-versions',
+		'node/notes.c',
+		'\tif (versions_of(id, 0u, &which) > 1u)\n',
+		'\tif (0)\n',
+		"a contact's tick of a shared list, changed on two devices apart, lets one device's items go everywhere; notes_test -- sec 2420",
+	),
+	(
 		"asker-cookie-not-sent",
 		"node/daemon.c",
 		"\t\tf->cookie = shown;\n",

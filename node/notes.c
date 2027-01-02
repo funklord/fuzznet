@@ -9619,6 +9619,11 @@ static size_t take_item(fzn_node_notes_t *n, const uint8_t *sender, const uint8_
 	}
 	if (n->items_taken >= ITEMS_A_MINUTE)
 		return fzn_status_write(reply, reply_cap, FZN_STATUS_BUSY, NULL);
+	/* IN TWO VERSIONS, changed on two of this user's devices apart, sec 2420: written over
+	 * both, a contact's tick let the other's items go from every device. It asks again. */
+	if (versions_of(id, 0u, &which) > 1u)
+		return fzn_status_write(reply, reply_cap, FZN_STATUS_BUSY, NULL);
+	which = 0;
 	if (open_list(n, &n->store, id, NULL, &note, &items_len, said, sizeof(said)))
 		return fzn_status_write(reply, reply_cap, FZN_STATUS_ERROR, "not a list that can be read here");
 	if (what == ITEM_ADD) {

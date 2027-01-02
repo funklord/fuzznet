@@ -1365,6 +1365,8 @@ static size_t items_of(const char *list, uint8_t *text, size_t cap)
 	return used;
 }
 
+static int item_from(const uint8_t *who, const char *list, uint8_t what, uint16_t index, const char *words);
+
 /* A LIST CHANGED ON TWO DEVICES APART, sec 2195: made one of both where that can be. */
 static void test_lists_joined(void)
 {
@@ -1438,6 +1440,19 @@ static void test_lists_joined(void)
 		      "fixture: the other's comes here");
 		snprintf(line, sizeof(line), "get note %s", list);
 		CHECK(ask(line) == FZN_REPLY_OK && has(" 1 1 "), "fixture: two versions");
+		/* A CONTACT'S TICK MEANWHILE, sec 2420, is asked for again: written, it let the other
+		 * device's items go from every one. */
+		{
+			static const uint8_t carol[FZN_PUBKEY_LEN] = { 0xc4 };
+
+			if (!c)
+				CHECK(fzn_contact_add(&OPS, carol, "carol", 5u, 1u) == FZN_CONTACT_OK, "fixture: the contact carol");
+			snprintf(line, sizeof(line), "add share %s carol", list);
+			CHECK(ask(line) == FZN_REPLY_OK, "fixture: shared with carol");
+			CHECK(item_from(carol, list, 1u, 0u, "salt") == (int)FZN_STATUS_BUSY, "a contact's item was written over two versions");
+			snprintf(line, sizeof(line), "get note %s", list);
+			CHECK(ask(line) == FZN_REPLY_OK && has(" 1 1 "), "a contact settled which of this user's versions stands");
+		}
 		(void)fzn_node_notes_lists_joined(&notes);
 		CHECK(fzn_node_notes_lists_joined(&notes) == (joined ? 1u : 0u), "how many lists were made one was not so");
 		CHECK(ask(line) == FZN_REPLY_OK && has(joined ? " 1 0 " : " 1 1 "), "whether the list is one now was not so");
