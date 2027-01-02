@@ -9489,7 +9489,13 @@ static int shared_list(fzn_node_notes_t *n, const uint8_t *of, const uint8_t id[
 				return -2;
 			memcpy(sharer, sharers[i], FZN_PUBKEY_LEN);
 		}
-	if (!found || !open_shared(n, sharer, &store) || fzn_notes_view_load(&store, view) != FZN_NOTES_OK || !find(n, id, &idx))
+	if (!found || !open_shared(n, sharer, &store))
+		return 0;
+	/* A STORE THAT WILL NOT LIST THEM just now says nothing of the list: what was asked in it
+	 * was let go for that. */
+	if (fzn_notes_view_load(&store, view) != FZN_NOTES_OK)
+		return -1;
+	if (!find(n, id, &idx))
 		return 0;
 	return open_list(n, &store, id, NULL, &note, items_len, why, sizeof(why)) ? -1 : 1;
 }

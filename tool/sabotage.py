@@ -39910,6 +39910,13 @@ SABOTAGES = [
 		"a log whose naming row could not be read for a moment is left out of its mended bucket for good; buckets_test -- sec 2440",
 	),
 	(
+		"item-asked-let-go-as-the-store-fails",
+		"node/notes.c",
+		"\tif (fzn_notes_view_load(&store, view) != FZN_NOTES_OK)\n\t\treturn -1;\n\tif (!find(n, id, &idx))\n",
+		"\tif (fzn_notes_view_load(&store, view) != FZN_NOTES_OK)\n\t\treturn 0;\n\tif (!find(n, id, &idx))\n",
+		"a tick asked of another is let go of as the store fails to list for a moment; notes_test -- sec 2440",
+	),
+	(
 		"asker-cookie-not-sent",
 		"node/daemon.c",
 		"\t\tf->cookie = shown;\n",

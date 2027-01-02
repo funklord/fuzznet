@@ -117696,6 +117696,8 @@ What `#many-and-stale-hunt` left, each met in a test first, and the same two sha
   will not answer just now still ends the pass: that is not damage, and the next pass begins again. A bucket is made again
   from the pieces that fit and its items' own rows; where one of those rows cannot be read just now, not until it can: made
   without it, the bucket was whole, never looked at again, and the line in no list another device was given.
+  Nor is a tick or an item asked of another (sec 2420) let go of as the store fails to list their notes: only once it lists
+  them and the list is not among them.
 - **A device's record** ends that device's lines only, and its stream is read there at once: another's is set back to before
   it and asked for, this host's own is said lost in its slot (sec 2178).
 - **The disowned** are asked on from a place kept for each host. **A file** goes from the first sixteen hosts to the next,

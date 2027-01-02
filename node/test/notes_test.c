@@ -2589,6 +2589,12 @@ static void test_two_lists_by_one_id(void)
 		CHECK(ask(line) == FZN_REPLY_OK && has("0,milk") && !has("129,milk"), "and was shown in the other's");
 		/* HERS IS THE ONE LOOKED IN once she took it: still hers, and kept. */
 		CHECK(fzn_node_notes_asks_settle(&notes) == 1u, "a tick was let go for what the other's list says");
+		/* A STORE THAT CANNOT LIST HER NOTES just now is no list taken away. */
+		snprintf(line, sizeof(line), "get shared mallory %s items", list);
+		CHECK(ask(line) == FZN_REPLY_OK, "fixture: the other's notes read last");
+		fail_list = FZN_PERSIST_SHARED_NOTE;
+		CHECK(fzn_node_notes_asks_settle(&notes) == 1u, "a tick was let go as the store failed to list");
+		fail_list = (fzn_persist_slot_t)0;
 		CHECK(item_of(mallory, id, 1u, 0u, "gin") == (int)FZN_STATUS_OK
 		              && fzn_node_notes_ask_next(&notes, 1u, key, whose, request, sizeof(request), &len)
 		              && !memcmp(whose, mallory, sizeof(mallory)),
