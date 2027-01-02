@@ -468,7 +468,7 @@ static int run_lines(void *ctx, const fzn_search_query_t *q, const uint8_t *aske
 	char group_name[FZN_CONTACT_NAME_MAX + 1u];
 	size_t group_len = 0;
 	uint64_t c;
-	int r = 1;
+	int r = 1, there;
 
 	/* A LISTING NOT OF LINES, sec 2144 -- the library's music by genre: nothing
 	 * here is at what it asks, and every line would be read to find that out. */
@@ -500,7 +500,9 @@ static int run_lines(void *ctx, const fzn_search_query_t *q, const uint8_t *aske
 	else if (!asker)
 		r = walk_lines(&w, NULL);
 	else
-		for (c = 0; r > 0 && fzn_messages_conversation(&nm->m, c, key); c++) {
+		for (c = 0; r > 0 && (there = fzn_messages_conversation(&nm->m, c, key)) != 0; c++) {
+			if (there < 0)
+				continue;
 			reach_of(nm, asker, key, fzn_node_group_name(nm->m.store, key, group_name, &group_len) == FZN_CONTACT_OK,
 			         &w.r);
 			if (w.r.open)

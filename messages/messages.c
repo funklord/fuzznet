@@ -5297,7 +5297,9 @@ fzn_messages_err_t fzn_messages_page_after(const fzn_messages_t *m, const uint8_
 
 int fzn_messages_conversation(const fzn_messages_t *m, uint64_t i, uint8_t contact[FZN_PUBKEY_LEN])
 {
-	return ready(m) && contact && i < load_number(m, "convs", NOBODY) && conversation_at(m, i, contact);
+	if (!ready(m) || !contact || i >= load_number(m, "convs", NOBODY))
+		return 0;
+	return conversation_at(m, i, contact) ? 1 : -1;
 }
 
 /* How many chunks one walk for what is owed reads, but for those passed. */

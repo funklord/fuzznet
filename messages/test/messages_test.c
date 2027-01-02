@@ -2351,6 +2351,44 @@ static void test_every_line_told(void)
 }
 
 /* THE RULE THAT HOLDS A MONTH HERE, sec 2136, for whose load its lines' fetching is. */
+/* A ROW OF CONVERSATIONS THAT WILL NOT READ, sec 2440, ends no walk over them: the lines of every
+ * one after it that were to go after a time stayed. */
+static void test_a_walk_over_conversations(void)
+{
+	uint8_t who[FZN_PUBKEY_LEN];
+	uint64_t c;
+	size_t i, read = 0, bad = 0;
+	int there, ok = 1;
+
+	setup();
+	for (i = 0; i < 40u; i++) {
+		memset(who, 0, sizeof(who));
+		who[0] = 0x40;
+		who[1] = (uint8_t)(i + 1u);
+		ok = ok && write_line(&A, who, FZN_MESSAGE_OUT, 1u, "x");
+	}
+	for (c = 0; (there = fzn_messages_conversation(&A.m, c, who)) > 0; c++)
+		read++;
+	CHECK(ok && read == 40u && there == 0, "fixture: forty conversations");
+	memset(who, 0, sizeof(who));
+	who[0] = 0x40;
+	who[1] = 1u;
+	for (i = 0; i < ROWS && !(A.store.rows[i].used && A.store.rows[i].slot == FZN_PERSIST_MESSAGE_INDEX
+	                          && A.store.rows[i].len == 16u * FZN_PUBKEY_LEN
+	                          && memcmp(A.store.rows[i].bytes, who, sizeof(who)) == 0); i++)
+		;
+	CHECK(i < ROWS, "fixture: the row of the first of them");
+	if (i == ROWS)
+		return;
+	A.store.rows[i].len = 1u;
+	for (c = read = 0; (there = fzn_messages_conversation(&A.m, c, who)) != 0; c++)
+		if (there > 0)
+			read++;
+		else
+			bad++;
+	CHECK(bad && read && bad + read == 40u, "a row of conversations that will not read ended the walk over them");
+}
+
 static void test_the_rule_that_holds_a_month(void)
 {
 	fzn_retain_rule_t r[3], held;
@@ -7365,6 +7403,7 @@ int main(void)
 	test_trimming_by_age();
 	test_a_damaged_row_ends_no_walk();
 	test_a_trim_told_what_it_let_go();
+	test_a_walk_over_conversations();
 	test_the_rule_that_holds_a_month();
 	test_every_line_told();
 	test_the_store_outlives_the_journal();

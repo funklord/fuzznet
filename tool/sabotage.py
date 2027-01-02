@@ -39588,6 +39588,13 @@ SABOTAGES = [
 		"a device's lines stop at a record that will not read until its stream's weekly reading -- sec 2440",
 	),
 	(
+		'conversations-end-at-one-unread',
+		'messages/messages.c',
+		'conversation_at(m, i, contact) ? 1 : -1;',
+		'conversation_at(m, i, contact);',
+		'lines that go after a time stay in every conversation past a row that will not read -- sec 2440',
+	),
+	(
 		"asker-cookie-not-sent",
 		"node/daemon.c",
 		"\t\tf->cookie = shown;\n",

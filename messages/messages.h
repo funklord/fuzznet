@@ -728,7 +728,8 @@ fzn_messages_err_t fzn_messages_place_past(const fzn_messages_t *m, const uint8_
                                            fzn_messages_place_t *place);
 
 /* THE CONVERSATION AT `i`, sec 2006, in the order this store first held a
- * line of each: 1 with its key in `contact`, 0 past the last. */
+ * line of each: 1 with its key in `contact`, 0 past the last, -1 for one whose row
+ * will not read, which the walk goes past (sec 2440). */
 int fzn_messages_conversation(const fzn_messages_t *m, uint64_t i, uint8_t contact[FZN_PUBKEY_LEN]);
 
 /*

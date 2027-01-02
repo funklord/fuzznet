@@ -13453,8 +13453,11 @@ static void fading_look(uint64_t now)
 	struct fading_one one;
 	size_t kept = 0, i;
 	uint64_t c;
+	int there;
 
-	for (c = 0; fzn_messages_conversation(&node_messages.m, c, contact); c++) {
+	for (c = 0; (there = fzn_messages_conversation(&node_messages.m, c, contact)) != 0; c++) {
+		if (there < 0)
+			continue;
 		memset(&one, 0, sizeof(one));
 		if (!fade_said(NULL, contact, one.t, &one.n))
 			continue;
