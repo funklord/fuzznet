@@ -35840,6 +35840,9 @@ struct contact_talk {
 	fzn_messages_place_t lines_next;
 	uint8_t lines_id[FZN_MESSAGE_ID_LEN];
 	size_t lines_sent;
+	/* DEVICES, AND DEVICES WITH THEIR GROUPS, whose lines were refused there in this talk, sec
+	 * 2420: the first so many of those still to tell, passed over for the ones after them. */
+	size_t lines_refused, group_lines_refused;
 	/* THE HEAD SHOWN BACK THAT THIS DEVICE NEVER HELD, its id, sec 2064: said so next. */
 	uint8_t twin_id[FZN_RECORD_ID_LEN];
 	/* AND IN A GROUP, sec 2062: the group, and the line's own id, told as the one asked. */
@@ -35942,7 +35945,7 @@ static int lines_device_pick(struct contact_talk *ct)
 	static struct devices_room room;
 	const struct pull_target *pt = ct->hosts[ct->at];
 	fzn_contact_device_err_t err;
-	size_t n = 0, i;
+	size_t n = 0, i, passed = 0;
 
 	if (!messages_on || !node_apply.store || !contact_hash_ops || worded_target(pt) || !devices_grow(&room, 8u))
 		return 0;
@@ -35956,7 +35959,8 @@ static int lines_device_pick(struct contact_talk *ct)
 
 		if (memcmp(room.at[i].owner, ct->contact, FZN_PUBKEY_LEN) != 0
 		    || memcmp(key, pt->pairing.node, FZN_PUBKEY_LEN) == 0
-		    || !fzn_contact_lines_told_get(node_apply.store, contact_hash_ops, key, &ct->lines_t) || ct->lines_t.done)
+		    || !fzn_contact_lines_told_get(node_apply.store, contact_hash_ops, key, &ct->lines_t) || ct->lines_t.done
+		    || passed++ < ct->lines_refused)
 			continue;
 		memcpy(ct->lines_device, key, FZN_PUBKEY_LEN);
 		return 1;
@@ -36000,7 +36004,7 @@ static int group_lines_pick(struct contact_talk *ct)
 	static fzn_group_held_t held;
 	uint8_t (*ids)[FZN_GROUP_ID_LEN] = NULL;
 	const struct pull_target *pt = ct->hosts[ct->at];
-	size_t n = 0, n_groups = 0, i, k;
+	size_t n = 0, n_groups = 0, i, k, passed = 0;
 
 	if (!messages_on || !node_apply.store || !contact_hash_ops || worded_target(pt) || !heard_of(ct->contact, &room, &n)
 	    || !groups_held(&held, &ids, &n_groups))
@@ -36012,7 +36016,7 @@ static int group_lines_pick(struct contact_talk *ct)
 			continue;
 		for (k = 0; k < n_groups; k++) {
 			if (!fzn_contact_group_lines_told_get(node_apply.store, contact_hash_ops, key, ids[k], &ct->lines_t)
-			    || ct->lines_t.done)
+			    || ct->lines_t.done || passed++ < ct->group_lines_refused)
 				continue;
 			memcpy(ct->lines_device, key, FZN_PUBKEY_LEN);
 			memcpy(ct->lines_group, ids[k], FZN_PUBKEY_LEN);
@@ -36653,7 +36657,9 @@ static int contact_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, 
 			    ct->contact[2], ct->contact[3], outcome < 0 ? "not understood there" : "refused there");
 			ct->lines_on = 0;
 			/* A HOST OF BEFORE THIS is told no group's either, nor asked to disown. */
-			ct->phase = outcome < 0 ? CONTACT_OFFER : CONTACT_GROUP_LINES;
+			if (outcome < 0)
+				ct->phase = CONTACT_OFFER;
+			ct->lines_refused++;
 		}
 	} else if (ct->phase == CONTACT_GROUP_LINES) {
 		/* A GROUP'S LINE TOLD BACK, sec 2062, answered as a line between the two is. */
@@ -36672,7 +36678,12 @@ static int contact_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, 
 			    ct->lines_group[0], ct->lines_group[1], ct->lines_group[2], ct->lines_group[3], ct->contact[0],
 			    ct->contact[1], ct->contact[2], ct->contact[3], outcome < 0 ? "not understood there" : "refused there");
 			ct->group_lines_on = 0;
-			ct->phase = outcome < 0 ? CONTACT_OFFER : CONTACT_DISOWN;
+			/* REFUSED OF THIS GROUP, sec 2420, as one this user has left: the next is told. This
+			 * was the first at every talk, and what the device wrote in another was never
+			 * heard of by the one it was stolen from. */
+			if (outcome < 0)
+				ct->phase = CONTACT_OFFER;
+			ct->group_lines_refused++;
 		}
 	} else if (ct->phase == CONTACT_DISOWN) {
 		/* A LINE ASKED TO BE MARKED AS NOT THIS USER'S, sec 2062, answered. Marked, now or before,
@@ -36913,6 +36924,8 @@ static int contact_talk_begin(struct contact_talk *ct)
 		ct->group_lines_on = 0;
 		ct->disown_at = 0;
 		ct->disown_sent = 0;
+		ct->lines_refused = 0;
+		ct->group_lines_refused = 0;
 		/* A HOST TAKEN ON ITS CARD'S WORD IS OFFERED NOTHING, sec 1995: this user's devices
 		 * are told only to one known to be the contact's. */
 		ct->offered = worded_target(pt) ? n_contact_own : 0u;

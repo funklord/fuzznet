@@ -13,7 +13,9 @@ funk's, who makes the group family and puts funk in it.
        drops F3. F3 off first, as a thief keeps it: F1 started beside it takes its journal in
        before it is out, the line with it, as funk's own -- 41f9f598 listed it `out,delivered`
     d  the thief's line is at F1 too, in the group's conversation, marked as sent from a
-       device taken out -- never as funk's own -- and readable, and B holds it still
+       device taken out -- never as funk's own -- and readable, and B holds it still. In a
+       group B has left since, the first it tells of, its line is refused, and that one is
+       told after it all the same (sec 2420)
     e  funk says it was not his, at F1: B marks it as not funk's and keeps its text
 
 No fight over who is in charge, as live_stolen_friend's: F3 never takes F1 out. Every wait
@@ -98,14 +100,14 @@ def main(argv):
 				raise failed("%s at %s ended %d: %r" % (args[0], who, r.returncode, (r.stdout + r.stderr)[:300]))
 			return r.stdout
 
-		def group_name(who):
-			"""The group's name at `who`, once it holds it and its epoch's secret."""
-			words = said(who, "list group").split()
-			if len(words) < 4 or words[0] != "ok":
-				return None
-			name = words[3].split(",")[0]
-			got = said(who, "get epoch " + name).split()
-			return name if len(got) == 3 and got[2] == "held" else None
+		def group_name(who, called="family"):
+			"""The name at `who` of the group B calls `called`, once it is held with its epoch's secret."""
+			for row in said(who, "list group").split()[3:]:
+				name = row.split(",")[0]
+				if called in name:
+					got = said(who, "get epoch " + name).split()
+					return name if len(got) == 3 and got[2] == "held" else None
+			return None
 
 		def line_state(who, text):
 			"""DIRECTION,STATE of the line saying `text` in the group's conversation at `who`: its
@@ -140,8 +142,20 @@ def main(argv):
 			until("a: funk's request never reached B", lambda: funk in said("b", "list request"), 60.0)
 			does("b", "grant request %s funk" % funk)
 			until("a: B never kept F1 and F3 as funk's", lambda: devices() == "f1f3", 180.0)
+			# THE GROUP BOB LEAVES is to be told before family is: as B lists them, so it is
+			# made over until it stands first.
 			does("b", "add group family")
+			for i in range(12):
+				does("b", "add group old%d" % i)
+				if said("b", "list group").split()[3].startswith("old%d," % i):
+					break
+			else:
+				raise failed("a: none of twelve groups came before family: %r" % said("b", "list group")[:300])
+			left = "old%d" % i
 			does("b", "add member family funk")
+			does("b", "add member %s funk" % left)
+			for who in ("f1", "f3"):
+				until("a: %s never held the other group and its secret" % who, lambda: group_name(who, left), 240.0)
 			for who in WHO:
 				until("a: %s never held the group and its secret" % who, lambda: group_name(who), 240.0)
 				names[who] = group_name(who)
@@ -153,6 +167,9 @@ def main(argv):
 			stolen = time.time()
 			time.sleep(2.0)
 			does("f3", "add message @%s out %s night_group" % (names["f3"], "05" * 16))
+			does("f3", "add message @%s out %s night_left" % (group_name("f3", left), "06" * 16))
+			until("b: the thief's line in the other group never reached B",
+			      lambda: "night_left" in said("b", "list message @" + left), 180.0)
 			until("b: the thief's group line never reached B", lambda: (line_state("b", "night_group") or "").startswith("in,"),
 			      180.0)
 			print("livecheck: b: the thief wrote into the group from F3, and B has the line as funk's")
@@ -160,6 +177,11 @@ def main(argv):
 			# c: THE MORNING. The thief's phone is off; F1 starts; funk takes F3 out; B drops it.
 			down("f3")
 			up("f1")
+			there = group_name("f1", left)
+			does("b", "add admin %s funk" % left)
+			does("b", "remove group " + left)
+			until("c: F1 never heard that bob left the other group",
+			      lambda: key["b"] not in said("f1", "list member " + there), 180.0)
 			cli("f1", "host-lost", "--host", key["f3"], "--seconds", str(int(time.time() - stolen) + 1))
 			out = cli("f1", "host-gone", "--host", key["f3"])
 			if "taken out for all your devices" not in out:
@@ -174,6 +196,8 @@ def main(argv):
 			if not (line_state("b", "night_group") or "in,disowned").startswith("in,") \
 			   or line_state("b", "night_group") == "in,disowned":
 				raise failed("d: B has the thief's group line as %r" % line_state("b", "night_group"))
+			if "told of a line in group" not in started["f1"].log():
+				raise failed("d: F1 refused nothing of the group bob left: the one after it was not put to the test")
 			print("livecheck: d: the thief's line is at F1 in the group's conversation, marked, %.0f s after B dropped F3"
 			      % (time.monotonic() - dropped))
 

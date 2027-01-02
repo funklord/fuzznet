@@ -38790,6 +38790,13 @@ SABOTAGES = [
 		"a line somebody numbered for another's host stays, and the host's own never come; groups_test -- sec 2420",
 	),
 	(
+		'told-back-stops-at-a-refused-group',
+		'node/daemon.c',
+		'ct->lines_t.done || passed++ < ct->group_lines_refused)',
+		'ct->lines_t.done || passed++ < ct->group_lines_refused * 999u)',
+		'a group this user has left is the first told of at every talk, and what a stolen device wrote in another is never heard of; live_stolen_group d -- sec 2420',
+	),
+	(
 		"asker-cookie-not-sent",
 		"node/daemon.c",
 		"\t\tf->cookie = shown;\n",
