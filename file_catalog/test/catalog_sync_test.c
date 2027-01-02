@@ -1200,6 +1200,66 @@ static void test_delta_pull(void)
 	fzn_file_catalog_pull_end(&p);
 }
 
+/* ONE BYTE of a version's file changed, a store's for a damaged one. */
+static int damage(const char *store_rel, uint64_t number, off_t at_byte)
+{
+	fzn_file_catalog_store_t st;
+	char path[512];
+	struct stat sb;
+	uint8_t b = 0;
+	int fd = -1, ok = 0;
+
+	if (!open_store(&st, store_rel))
+		return 0;
+	if (fzn_file_catalog_version_path(&st, path, sizeof(path), number) && chmod(path, 0600) == 0
+	    && (fd = open(path, O_RDWR)) >= 0 && fstat(fd, &sb) == 0) {
+		if (at_byte < 0)
+			at_byte = sb.st_size / 2;
+		ok = pread(fd, &b, 1, at_byte) == 1;
+		b ^= 1u;
+		ok = ok && pwrite(fd, &b, 1, at_byte) == 1;
+	}
+	if (fd >= 0)
+		(void)close(fd);
+	fzn_file_catalog_store_close(&st);
+	return ok;
+}
+
+/* THE VERSION UNDER A DELTA DAMAGED, sec 2440, at either end: every pull after
+ * it failed. The version comes whole instead. */
+static void test_a_damaged_base(void)
+{
+	static fzn_file_catalog_pull_t p;
+	char root[512];
+	uint64_t a, b;
+	run_t r;
+
+	(void)snprintf(root, sizeof(root), "%s", at("src"));
+	for (int end = 0; end < 3; end++) {
+		put("src/many08", 3900u + (unsigned)end, 120u + (unsigned)end);
+		CHECK((a = scan_into("source")) != 0, "fixture: a version to be damaged");
+		memset(&r, 0, sizeof(r));
+		CHECK(pull_of(&p, "into", root, 0) == FZN_FILE_CATALOG_OK, "fixture: its pull");
+		drive(&p, &serve, &grants, &r);
+		CHECK(p.stage == FZN_FILE_CATALOG_PULL_DONE && p.number == a, p.why[0] ? p.why : "fixture: its pull was not done");
+		fzn_file_catalog_pull_end(&p);
+		put("src/many09", 4000u + (unsigned)end, 130u + (unsigned)end);
+		CHECK((b = scan_into("source")) == a + 1u, "fixture: the version after");
+		/* 0 THE PULLER'S, 1 THE PULLER'S HEAD, 2 THE SOURCE'S. */
+		CHECK(damage(end < 2 ? "into" : "source", a, end == 1 ? 8 : -1), "fixture: the version was not damaged");
+		if (end == 2) {
+			/* The version asked must read at the source without it. */
+			CHECK((b = scan_into("source")) == a + 2u, "the source's damaged version was not replaced");
+		}
+		memset(&r, 0, sizeof(r));
+		CHECK(pull_of(&p, "into", root, 0) == FZN_FILE_CATALOG_OK, "a store whose newest version is damaged took no pull");
+		drive(&p, &serve, &grants, &r);
+		CHECK(p.stage == FZN_FILE_CATALOG_PULL_DONE && p.number == b && !p.delta && same_versions("source", b, "into", b),
+		      p.why[0] ? p.why : "a version was not pulled whole over a damaged one");
+		fzn_file_catalog_pull_end(&p);
+	}
+}
+
 /* A SOURCE WHOSE CATALOG IS BEGUN AGAIN, sec 2222: its store lost, and its next scans numbered from 1.
  * Its versions 1 to 3 were called held already by a store that has others of those numbers, so what
  * was pulled each night stood still while the pulls said all was well. */
@@ -1455,6 +1515,7 @@ int main(void)
 	test_small_pieces();
 	test_list_steps();
 	test_delta_pull();
+	test_a_damaged_base();
 	test_a_catalog_begun_again();
 	test_held_by_its_head();
 	fzn_file_catalog_serve_close(&serve);

@@ -9,6 +9,7 @@
 #define _GNU_SOURCE
 
 #include "../file_catalog.h"
+#include "../journal.h"
 #include "../version.h"
 
 #include <dirent.h>
@@ -1080,6 +1081,65 @@ static void test_part(void)
 	fzn_file_catalog_store_close(&s);
 }
 
+/* ONE LETTER OF `name` CHANGED in a version's file, which every frame's own
+ * checks let pass. */
+static int damage(const char *version, const char *name)
+{
+	static uint8_t all[1 << 20];
+	uint8_t *hit = NULL;
+	ssize_t n;
+	int fd;
+
+	(void)chmod(at(version), 0600);
+	if ((fd = open(at(version), O_RDWR)) < 0)
+		return 0;
+	n = pread(fd, all, sizeof(all), 0);
+	if (n > 0 && (hit = memmem(all, (size_t)n, name, strlen(name)))) {
+		*hit ^= 1u;
+		if (pwrite(fd, hit, 1, hit - all) != 1)
+			hit = NULL;
+	}
+	(void)close(fd);
+	return hit != NULL;
+}
+
+/* THE LAST VERSION DAMAGED, sec 2440: every scan after it failed, or wrote a
+ * delta nobody could read; now the next is whole, and the one after it goes on
+ * from there. */
+static void test_a_damaged_last(void)
+{
+	fzn_file_catalog_store_t d, w;
+	fzn_file_catalog_scan_result_t rd, rw;
+	fzn_file_catalog_restore_result_t rr;
+	fzn_file_catalog_err_t err;
+	uint64_t entries = 0;
+	char name[64];
+
+	CHECK(mkdir(at("dl"), 0755) == 0, "the damaged tree would not be made");
+	for (int i = 0; i < 40; i++) {
+		(void)snprintf(name, sizeof(name), "dl/file%02d", i);
+		put(name, name, strlen(name));
+	}
+	CHECK(open_store(&d, "dlstore") && open_store(&w, "dlwhole"), "the damaged tree's stores would not open");
+	CHECK(scan(&d, "dl", 0, &err, &rd) == 1, "the damaged tree's first scan");
+	CHECK(damage("dlstore/versions/000000000001", "file39"), "the last version would not be damaged");
+	put("dl/file05", "other bytes", 11);
+	CHECK(scan(&d, "dl", 0, &err, &rd) == 2 && err == FZN_FILE_CATALOG_OK && !rd.delta
+	              && rd.walk_why == FZN_FILE_CATALOG_WALK_DAMAGED,
+	      "a scan after a damaged version made no whole one, or did not say why");
+	CHECK(scan(&w, "dl", 0, &err, &rw) == 1 && same_but_atime(&d, 2, &w, 1, &entries) && entries == 41u,
+	      "the version after a damaged one is not what a first scan writes");
+	CHECK(fzn_file_catalog_restore(&d, 2, at("dl-back"), NULL, NULL, &rr) == FZN_FILE_CATALOG_OK,
+	      "the version after a damaged one was not restored");
+	put("dl/file06", "other bytes", 11);
+	CHECK(scan(&d, "dl", 0, &err, &rd) == 3 && rd.delta && rd.depth == 1, "no delta stands on the whole version written");
+	/* DAMAGED WITH NOTHING CHANGED in the tree: still replaced. */
+	CHECK(damage("dlstore/versions/000000000002", "file20"), "the whole version would not be damaged");
+	CHECK(scan(&d, "dl", 0, &err, &rd) == 4 && !rd.delta, "a damaged version under the last was not replaced");
+	fzn_file_catalog_store_close(&d);
+	fzn_file_catalog_store_close(&w);
+}
+
 static void test_deltas(void)
 {
 	fzn_file_catalog_store_t d, w;
@@ -1368,6 +1428,7 @@ int main(void)
 	test_a_scan_that_waited();
 	test_own_store();
 	test_deltas();
+	test_a_damaged_last();
 	test_part();
 	test_refusals();
 #ifdef FZN_FLOG_ON

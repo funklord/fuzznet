@@ -2535,8 +2535,8 @@ SABOTAGES = [
 	(
 		"file-catalog-pull-delta-gone-unsaid",
 		"file_catalog/sync.c",
-		"\t\twhile (s->base_has && item_order(&s->base_item, &moved) < 0)\n\t\t\tif (!fzn_file_catalog_writer_gone(&s->writer, &s->base_item) || base_next(s) < 0)\n",
-		"\t\twhile (s->base_has && item_order(&s->base_item, &moved) < 0)\n\t\t\tif (base_next(s) < 0)\n",
+		'\t\t\tif (!fzn_file_catalog_writer_gone(&s->writer, &s->base_item))\n\t\t\t\treturn -1;\n',
+		'',
 		"a path removed since the asker's version is not said gone in the delta sent, and the version pulled still has it; catalog_sync_test -- sec 2104",
 	),
 	(
@@ -39607,6 +39607,34 @@ SABOTAGES = [
 		'\tif (p->lacked) {\n',
 		'\tif (0) {\n',
 		'a version with a piece missing is put in the store as whole; catalog_sync_test -- sec 2440',
+	),
+	(
+		'scan-stands-on-a-damaged-version',
+		'file_catalog/scan.c',
+		'\tif (!s->failed && s->prev_damaged) {',
+		'\tif (0) {',
+		'a damaged last version ends every scan after it, or has a delta nobody can read written on it -- sec 2440',
+	),
+	(
+		'pull-ends-at-a-damaged-base',
+		'file_catalog/sync.c',
+		'\tif (!p->have || p->whole_only)\n\t\treturn 0;\n\tSYNC_LOG',
+		'\tif (p)\n\t\treturn 0;\n\tSYNC_LOG',
+		'a damaged version held here ends every pull of a delta on it -- sec 2440',
+	),
+	(
+		'serve-ends-at-a-damaged-base',
+		'file_catalog/sync.c',
+		'\treturn -3;\n}\n\n/* A DELTA FOR THE ASKER',
+		'\treturn -1;\n}\n\n/* A DELTA FOR THE ASKER',
+		'a damaged version at the source, which the asker holds, refuses it every one after -- sec 2440',
+	),
+	(
+		'pull-root-from-a-damaged-head',
+		'file_catalog/sync.c',
+		'!= FZN_FILE_CATALOG_OK)\n\t\t\tcontinue;\n\t\t(void)snprintf(out, cap',
+		'!= FZN_FILE_CATALOG_OK)\n\t\t\treturn 0;\n\t\t(void)snprintf(out, cap',
+		'a newest version whose head is damaged refuses every pull into the store -- sec 2440',
 	),
 	(
 		"asker-cookie-not-sent",

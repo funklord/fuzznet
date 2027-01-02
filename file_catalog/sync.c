@@ -476,12 +476,22 @@ static int item_order(const fzn_file_catalog_entry_t *a, const fzn_file_catalog_
 	return c ? c : a->step - b->step;
 }
 
+/* THE ASKER'S VERSION DOES NOT READ HERE, sec 2440: no reason to refuse the
+ * one it asks for, which goes whole. */
+static int base_damaged(const fzn_file_catalog_serve_t *s)
+{
+	SYNC_LOG(s->log, "file_catalog/serve", FLOG_WARN,
+	         "version %llu of %s, which the asker holds, does not read to its end here: version %llu sent whole",
+	         (unsigned long long)s->have, s->root, (unsigned long long)s->number);
+	return -3;
+}
+
 /* A DELTA FOR THE ASKER, a slice further (sec 2104): the version asked read
  * beside the one the asker holds, a path written where any item of it
  * differs, and said gone where only the asker's has it. 1 when written, 0
  * when there is more, -1 on a failure, -2 where the part is no directory
  * of the version, -3 where the delta holds past the store's share of the
- * paths and the version is to be sent whole. */
+ * paths, or the asker's does not read, and the version is to be sent whole. */
 static int delta_slice(fzn_file_catalog_serve_t *s)
 {
 	const uint64_t until = s->reader.at + s->slice;
@@ -498,19 +508,27 @@ static int delta_slice(fzn_file_catalog_serve_t *s)
 		if (rc < 0)
 			return -1;
 		/* THE ASKER'S ITEMS BEFORE IT are in no version it is sent. */
-		while (s->base_has && item_order(&s->base_item, &moved) < 0)
-			if (!fzn_file_catalog_writer_gone(&s->writer, &s->base_item) || base_next(s) < 0)
+		while (s->base_has && item_order(&s->base_item, &moved) < 0) {
+			if (!fzn_file_catalog_writer_gone(&s->writer, &s->base_item))
 				return -1;
+			if (base_next(s) < 0)
+				return base_damaged(s);
+		}
 		was = s->base_has && item_order(&s->base_item, &moved) == 0 ? &s->base_item : NULL;
-		if (!fzn_file_catalog_writer_item(&s->writer, &moved, was) || (was && base_next(s) < 0))
+		if (!fzn_file_catalog_writer_item(&s->writer, &moved, was))
 			return -1;
+		if (was && base_next(s) < 0)
+			return base_damaged(s);
 	}
 	s->done = s->reader.at;
 	if (rc != 0)
 		return 0;
-	while (s->base_has)
-		if (!fzn_file_catalog_writer_gone(&s->writer, &s->base_item) || base_next(s) < 0)
+	while (s->base_has) {
+		if (!fzn_file_catalog_writer_gone(&s->writer, &s->base_item))
 			return -1;
+		if (base_next(s) < 0)
+			return base_damaged(s);
+	}
 	fzn_file_catalog_reader_close(&s->reader);
 	fzn_file_catalog_reader_close(&s->base);
 	s->reading = s->base_reading = 0;
@@ -1295,11 +1313,16 @@ static int kept_root(fzn_file_catalog_pull_t *p, char *out, size_t cap)
 	out[0] = '\0';
 	if (!p->into.latest)
 		return 1;
-	if (fzn_file_catalog_reader_open(&p->into, p->into.latest, &r) != FZN_FILE_CATALOG_OK)
-		return 0;
-	(void)snprintf(out, cap, "%s", r.root);
-	fzn_file_catalog_reader_close(&r);
-	return 1;
+	/* THE NEWEST THAT OPENS, sec 2440: each of the store's is of one root, and
+	 * a newest whose head is damaged refused every pull after it. */
+	for (uint64_t n = p->into.latest; n; n--) {
+		if (fzn_file_catalog_reader_open(&p->into, n, &r) != FZN_FILE_CATALOG_OK)
+			continue;
+		(void)snprintf(out, cap, "%s", r.root);
+		fzn_file_catalog_reader_close(&r);
+		return 1;
+	}
+	return 0;
 }
 
 /* THE VERSION HELD, and every version under it, linked into `incoming`
@@ -1441,6 +1464,30 @@ static void lay_step(fzn_file_catalog_pull_t *p)
 	p->laid += n;
 }
 
+/* A DELTA THAT DOES NOT READ beside the version held, sec 2440: that one is
+ * damaged, and every pull ended so from then on. The source is asked for the
+ * version whole, once: 1, or 0 where it was. */
+static int whole_instead(fzn_file_catalog_pull_t *p, const char *why)
+{
+	char path[FZN_FILE_CATALOG_DIR_MAX + 64u];
+
+	if (!p->have || p->whole_only)
+		return 0;
+	SYNC_LOG(p->log, "file_catalog/pull", FLOG_WARN,
+	         "version %llu of %s does not read beside the version %llu held here (%s): asked for whole",
+	         (unsigned long long)p->number, p->root, (unsigned long long)p->have, why);
+	if (fzn_file_catalog_version_path(&p->incoming, path, sizeof(path), p->number))
+		(void)unlink(path);
+	(void)base_link(p, 0);
+	p->whole_only = 1;
+	p->delta = 0;
+	p->n_pieces = p->next = 0;
+	p->held = p->bytes = p->laid = 0;
+	p->waiting_since_ms = p->ask_at_ms = 0;
+	p->stage = FZN_FILE_CATALOG_PULL_ASKING;
+	return 1;
+}
+
 /* THE VERSION'S FILE, all of it here: opened for its list. */
 static void version_laid(fzn_file_catalog_pull_t *p)
 {
@@ -1451,10 +1498,17 @@ static void version_laid(fzn_file_catalog_pull_t *p)
 		(void)chmod(path, 0400);
 	/* A DELTA ON THE VERSION HELD is read beside it (sec 2104). */
 	if (p->have && !p->whole_only && !base_link(p, 1)) {
+		const int why = errno;
+
+		if (whole_instead(p, strerror(why)))
+			return;
+		errno = why;
 		pull_fail(p, "the version held here could not be read beside the one pulled: %s", strerror(errno));
 		return;
 	}
 	if ((err = fzn_file_catalog_reader_open(&p->incoming, p->number, &p->reader)) != FZN_FILE_CATALOG_OK) {
+		if (whole_instead(p, fzn_file_catalog_err_str(err)))
+			return;
 		pull_fail(p, "the version pulled does not read: %s", fzn_file_catalog_err_str(err));
 		return;
 	}
@@ -1521,6 +1575,8 @@ static void list_step(fzn_file_catalog_pull_t *p)
 		return;
 	fzn_file_catalog_reader_close(&p->reader);
 	p->reading = 0;
+	if (rc < 0 && p->delta && whole_instead(p, fzn_file_catalog_err_str((fzn_file_catalog_err_t)rc)))
+		return;
 	if (rc < 0) {
 		pull_fail(p, "the version pulled is damaged: %s", fzn_file_catalog_err_str((fzn_file_catalog_err_t)rc));
 		return;

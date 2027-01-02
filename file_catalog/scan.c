@@ -1564,6 +1564,7 @@ fzn_file_catalog_err_t fzn_file_catalog_scan_stepped(fzn_file_catalog_store_t *s
 	scan_t *s;
 	struct stat st;
 	int root_fd, lock_fd, have_journal = 0, journaled = 0;
+	fzn_file_catalog_scan_result_t begun;
 
 	if (!store || !root || root[0] != '/' || !result || strlen(root) > 4096u)
 		return FZN_FILE_CATALOG_ERR_MALFORMED;
@@ -1680,9 +1681,8 @@ fzn_file_catalog_err_t fzn_file_catalog_scan_stepped(fzn_file_catalog_store_t *s
 	}
 	s->writing = 1;
 	result->delta = s->w.delta;
+	begun = *result;
 	if (journaled) {
-		const fzn_file_catalog_scan_result_t before = *result;
-
 		CATALOG_LOG(store->log, "file_catalog/scan", FLOG_INFO,
 		            "scanning %s into %s after the version %llu by its journal: %zu marks%s", root, store->dir,
 		            (unsigned long long)store->latest, n_marks, digest_only ? ", digests only" : "");
@@ -1697,9 +1697,12 @@ fzn_file_catalog_err_t fzn_file_catalog_scan_stepped(fzn_file_catalog_store_t *s
 				err = FZN_FILE_CATALOG_ERR_STORE;
 				goto out;
 			}
+			/* The last version damaged: walked below. */
+			if (rc == -2)
+				break;
 			/* WRITTEN AGAIN, read again from its start, the touches kept: a
 			 * name of a touched inode is read again wherever it falls. */
-			*result = before;
+			*result = begun;
 			reset_links(s);
 			free(s->copied);
 			s->copied = NULL;
@@ -1715,11 +1718,11 @@ fzn_file_catalog_err_t fzn_file_catalog_scan_stepped(fzn_file_catalog_store_t *s
 				goto out;
 			}
 			s->writing = 1;
-			if (rc == -2 || round == 1) {
-				/* The last version damaged, or touched late again: the
-				 * tree's links moved while it was read. */
+			if (round == 1) {
+				/* Touched late again: the tree's links moved while it was
+				 * read. */
 				journaled = 0;
-				result->walk_why = rc == -2 ? FZN_FILE_CATALOG_WALK_DAMAGED : FZN_FILE_CATALOG_WALK_RELINKED;
+				result->walk_why = FZN_FILE_CATALOG_WALK_RELINKED;
 				CATALOG_LOG(store->log, "file_catalog/scan", FLOG_INFO, "scanning %s into %s, after the version %llu%s: %s",
 				            root, store->dir, (unsigned long long)store->latest, digest_only ? ", digests only" : "",
 				            fzn_file_catalog_walk_why_str(result->walk_why, result->lost));
@@ -1740,6 +1743,37 @@ fzn_file_catalog_err_t fzn_file_catalog_scan_stepped(fzn_file_catalog_store_t *s
 		result->removed++;
 		result->changed++;
 		prev_next(s);
+	}
+	/* THE LAST VERSION DAMAGED, sec 2440: nothing may stand on it. A delta on it
+	 * could not be read, and one past its share is written out whole by reading
+	 * it, which failed at every scan from then on: one bad byte ended the
+	 * backups of a tree for good. Nor is what it says of a file believed, as
+	 * only its end tells which byte is wrong. So the tree is walked as though
+	 * there were no version before, into a whole one. */
+	if (!s->failed && s->prev_damaged) {
+		CATALOG_LOG(store->log, "file_catalog/scan", FLOG_WARN,
+		            "the version %llu is damaged, so nothing is built on it: %s is read again into a whole version",
+		            (unsigned long long)store->latest, root);
+		if (s->writing)
+			fzn_file_catalog_writer_abandon(&s->w);
+		s->writing = 0;
+		fzn_file_catalog_reader_close(&s->prev);
+		s->have_prev = 0;
+		*result = begun;
+		reset_links(s);
+		free(s->copied);
+		s->copied = NULL;
+		s->copied_bits = 0;
+		s->copies = 0;
+		journaled = 0;
+		result->walk_why = FZN_FILE_CATALOG_WALK_DAMAGED;
+		if (!fzn_file_catalog_writer_open_after(&s->w, store, store->latest + 1u, now_us(), s->root_device, root, 0u)) {
+			err = FZN_FILE_CATALOG_ERR_STORE;
+			goto out;
+		}
+		s->writing = 1;
+		result->delta = s->w.delta;
+		visit(s, root_fd, NULL, 0);
 	}
 	if (s->failed) {
 		fzn_file_catalog_writer_abandon(&s->w);
