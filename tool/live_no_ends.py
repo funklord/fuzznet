@@ -41,7 +41,7 @@ import live_trim  # noqa: E402
 
 PHASES = {"file": "ab", "picture": "abc", "name": "abc", "key": "a"}
 # AT MOST THIS LONG from being back, or from the cause being gone.
-WITHIN = {"file": 25.0, "picture": 45.0, "name": 150.0, "key": 100.0}
+WITHIN = {"file": 25.0, "picture": 12.0, "name": 150.0, "key": 100.0}
 
 
 class acoustid(http.server.BaseHTTPRequestHandler):

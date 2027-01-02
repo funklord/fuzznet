@@ -4989,13 +4989,6 @@ int main(int argc, char **argv)
 		/* KEPT FOR WHOM IT WAS CHOSEN FOR, and put away by Remove. */
 		CHECK(f.open("bob") && f.staged().isEmpty() && f.staged_said().isEmpty() && f.open("bea") && f.staged().size() == 1,
 		      "a file chosen for one conversation followed to another, or was lost");
-		/* A NODE THAT REFUSES ITS LIST, or gives one that does not read: what is ready stays ready. */
-		draft_refused = 1;
-		CHECK(f.refresh() && f.staged().size() == 1 && !f.staged_said().isEmpty(), "a list refused emptied the row");
-		draft_refused = 0;
-		draft_damaged = 1;
-		CHECK(f.refresh() && f.staged().size() == 1, "a list that does not read emptied the row");
-		draft_damaged = 0;
 		f.unstage();
 		f.set_text("");
 		CHECK(f.staged().isEmpty() && f.staged_said().isEmpty() && QFile::exists(us), "Remove kept the file, or deleted the person's own");
@@ -5436,6 +5429,14 @@ int main(int argc, char **argv)
 			CHECK(!draft_silent_gets, "fixture: and asked of both times");
 			CHECK(f.stage_files({ beach }) && f.staged() == QStringList({ plan, reef, beach }) && files_of("bob").contains("summer.txt") && files_of("bob").contains("beach.png"),
 			      "files kept were written over by one chosen before the node answered");
+			/* NOR ONE THAT REFUSES ITS LIST, or gives one that does not read, taken to have none: what is ready
+			 * stays so, and is asked of again. */
+			draft_refused = 1;
+			CHECK(f.refresh() && f.staged() == QStringList({ plan, reef, beach }) && !f.staged_said().isEmpty(), "a list refused emptied the row");
+			draft_refused = 0;
+			draft_damaged = 1;
+			CHECK(f.refresh() && f.staged() == QStringList({ plan, reef, beach }), "a list that does not read emptied the row");
+			draft_damaged = 0;
 			sent_names.clear();
 			CHECK(f.send() && pictures_until([&]() { return sent_names.count(' ') >= 3 && !f.working(); }) && files_of("bob").isEmpty(), "files sent are still kept to be sent");
 		}
