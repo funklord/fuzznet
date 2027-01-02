@@ -53163,6 +53163,20 @@ SABOTAGES = [
 		"\t\tif (age < span / 2u || span)\n\t\t\treturn;",
 		"A device that joins an estate older than the journal's window learns no other device's key: it pairs with none of them (live_join_late a).",
 	),
+	(
+		"trims-wait-for-nobody",
+		"node/daemon.c",
+		"\tconst int go = !trims_wait();\n",
+		"\tconst int go = 1;\n",
+		"A rule to let messages go, taken back while a device was off, lets every month of its conversations go as it starts (live_trim_unheard a).",
+	),
+	(
+		"trims-wait-for-ever",
+		"node/daemon.c",
+		"\t\t\twait = heard && (now < heard || now - heard < most) && !host_out(hosts[i])\n",
+		"\t\t\twait = heard && !host_out(hosts[i])\n",
+		"A device whose owner's other one is gone for good never lets anything go by a rule again (live_trim_unheard d).",
+	),
 ]
 
 

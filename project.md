@@ -112764,8 +112764,9 @@ too, as what is asked in the moment of waking comes before the loop looks.
 
 - *A group's new key after a member is taken out*: a host waking makes one at once, and another may have. The log
   forks and settles, at the cost of a key; waiting would leave the group with the old key for longer.
-- *Lines let go by age* go by the rule as known before the sleep, so a rule made longer meanwhile is heard too
-  late for the lines due that minute. Waiting would show lines past their time instead. Not decided here.
+- ~~*Lines let go by age* go by the rule as known before the sleep, so a rule made longer meanwhile is heard too
+  late for the lines due that minute. Waiting would show lines past their time instead. Not decided here.~~ They
+  wait since sec 2340: what goes is gone for good, and what stays too long goes an hour later.
 - *A second change to one setting within its window* (sec 1034), held as the lid shuts, is written on waking, over
   what another device wrote meanwhile. It is what the person did last here; its time is wrong. Not mended.
 - *What a fallback signed alone* stands after a week unanswered (sec 1939), a week off among it. An answer heard
@@ -116466,3 +116467,40 @@ years ahead as it put its key in puts in no other until then.
 
 **Tests:** `live_join_late` a and b. That a host which is never started again does it at a cut is by reading alone. Sabotage:
 `prekey-carried-once`.
+
+### A rule taken back while a device was off let its lines go all the same {#rule-taken-back}
+
+A rule to let messages go after a day, tried and taken back at the phone. The desktop had heard the rule and not that it was
+gone, and its first round after a start, which asks the others and applies what it knows at once, let every month of every
+conversation go. The phone gave none of it back: a device does not take what it has let go of. **Nothing goes by a retention rule
+-- messages, attachments, records, streams -- until the records of another of this person's devices have been had since this one
+started or woke** (`trims_wait`). Undone is then what it is at the phone, and the same holds for a keep put beside a prune.
+
+It waits only for a device heard within a week. One lost for good would otherwise hold the rules off for ever, and a machine on
+for an hour a day, if the wait were counted from its start. One that answers and never gets to its records is waited for an hour.
+
+*Decided, and could be otherwise:* lines may stand up to a week past their time on a device that is alone. A rule about age is
+housekeeping; what two people agreed is to go after a time (a fade) waits for nobody, as before.
+
+*Left:* the host's own logs go by the rules as known. A device put away for more than a week goes by what it knew, if it is
+started with no other on. And a rule taken back after the others have obeyed it brings nothing back.
+
+**Tests:** `live_trim_unheard` a to d, for messages; that attachments, records and streams wait is by reading, all behind the
+one question. Sabotage: `trims-wait-for-nobody`, `trims-wait-for-ever`.
+
+### Gone through and left {#came-first-left}
+
+- *A contact's line that comes late and stands above what was read* is never counted unread. Each host knows when it filed a line
+  itself and not when another did, so a mend by that alone would call lines unread that were read on the desktop long ago.
+- *A member's word that a group's lines fade*, come before the act that put them in charge, is passed over for good. The act is
+  the older, and comes with the same host's answer.
+- *Somebody accepted on one device and blocked on another* ends as both, everywhere. Which of the two a person meant is not in it.
+- *A device off for longer than the window* keeps notes purged meanwhile; not followed to its end.
+- *A tune and its lyrics fetched apart by hand* are not linked as two fetched by a rule are (sec 1478).
+- *A duplicate removed by the estate's word* is not fetched back where that word is taken back; sec 1704 has it so.
+
+Sound, as each looks again or compares by a stamp of the act's own: edits, reactions, votes, pins, read marks and replies against
+their line; a line against its key; a group's line against its secret, its writer's host and its acts; settings of several ranks;
+sealed values; grants, roots and votes against who signs them; contacts' names and pictures; notes against their base, parent,
+writer and key, and a purge against its note; files against references, catalogue, claims and grants; streams after a backup. Not
+gone through: introductions, mutes and quiet hours, standing orders, and a group's code on the side of who makes it.

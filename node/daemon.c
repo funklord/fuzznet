@@ -13329,17 +13329,23 @@ static void keys_next_peer(struct keys_talk *kt)
 	}
 }
 
+static int trims_wait(void);
+
 /* THE MESSAGES' ROUND: what came absorbed and trimmed, then the keys with
  * each peer not silent, in turn. */
 static void messages_round(struct pull_target *pulls, size_t npulls, uint64_t now)
 {
 	size_t p;
+	const int go = !trims_wait();
 
-	records_trim(now);
-	streams_trim(now);
+	if (go) {
+		records_trim(now);
+		streams_trim(now);
+	}
 	if (!messages_absorb())
 		return;
-	messages_trim(now);
+	if (go)
+		messages_trim(now);
 	keys_talk.n = keys_talk.at = 0;
 	keys_talk.now = now;
 	/* THE LAST HEARD FIRST, sec 2234: what one takes need be given to no other. */
@@ -21215,6 +21221,43 @@ static int others_there(void)
 
 	(void)later_wait(&others);
 	return others != 0;
+}
+
+/* A RULE THAT LETS GO WAITS TO HEAR WHETHER IT STILL STANDS, sec 2340. What goes by a rule goes for
+ * good, and a device that was off has the rules of when it went: one withdrawn since, or a keep set
+ * beside it, came after the first round had let months of a conversation go. So nothing goes by a
+ * rule until the records of another device of this user's have been had since this one started or
+ * woke. Only of one HEARD WITHIN A WEEK: a phone that is gone for good would hold every rule off,
+ * and counted from the start instead, a machine on for an hour a day would wait for ever. One that
+ * answers and never gets as far as its records is waited for an hour. */
+#define FZND_TRIM_UNHEARD_S 604800u
+#define FZND_TRIM_RECORDS_MS 3600000u
+static int trims_wait(void)
+{
+	static struct key_room room;
+	static int told;
+	const uint64_t now = wall_ms();
+	const uint64_t most = FZN_TUNE("TRIM_UNHEARD_S", FZND_TRIM_UNHEARD_S, FZND_TRIM_UNHEARD_S) * 1000u;
+	uint8_t (*hosts)[FZN_PUBKEY_LEN] = NULL;
+	const int had = back_records == just_back.times
+	                || (just_back.heard && (!node_records.b || boot_ms() - just_back.since >= FZND_TRIM_RECORDS_MS));
+	size_t n = 0, i;
+	int wait = 0;
+
+	if (!had && contact_id && siblings_list(&room, &hosts, &n, 0u) == FZN_NODE_SIBLINGS_OK)
+		for (i = 0; i < n && !wait; i++) {
+			const uint64_t heard = memcmp(hosts[i], contact_id->pubkey, FZN_PUBKEY_LEN) != 0 ? peer_heard_ms(hosts[i]) : 0u;
+
+			wait = heard && (now < heard || now - heard < most) && !host_out(hosts[i])
+			       && !fzn_node_siblings_unlinked(node_apply.store, hosts[i], NULL);
+		}
+	if (wait != told)
+		say(FZN_ENTRY_INFO, "log/rules", "%s", wait
+		    ? "what goes by a rule waits for another device to answer: a rule may have changed while this one was off"
+		    : had ? "another device has answered: what goes by a rule goes"
+		    : "no other device has been heard of late: what goes by a rule goes by those known here");
+	told = wait;
+	return wait;
 }
 
 static void messages_later_tick(void)

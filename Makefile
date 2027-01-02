@@ -10101,6 +10101,8 @@ else
 	@TMPDIR=/dev/shm timeout 420 python3 tool/live_unsend_apart.py $(BUILD_DIR)/faults/fuzznetd
 	@# A DEVICE THAT JOINS TWO of over sixty days ago knows both, sec 2340.
 	@TMPDIR=/dev/shm timeout 420 python3 tool/live_join_late.py $(BUILD_DIR)/faults/fuzznetd
+	@# A RULE TO LET LINES GO, taken back while a device was off, sec 2340.
+	@TMPDIR=/dev/shm timeout 420 python3 tool/live_trim_unheard.py $(BUILD_DIR)/faults/fuzznetd
 	@TMPDIR=/dev/shm timeout 960 python3 tool/live_later.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# A HOST OFF, ASLEEP OR CUT OFF hears the others before it acts, sec 2214.
 	@TMPDIR=/dev/shm timeout 1140 python3 tool/live_away.py $(BUILD_DIR)/faults/fuzznetd
