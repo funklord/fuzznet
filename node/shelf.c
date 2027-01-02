@@ -1240,11 +1240,19 @@ fzn_node_shelf_err_t fzn_node_shelf_want(fzn_node_shelf_t *shelf,
 		if (!shelf->wants[i].live && free_slot == FZN_NODE_SHELF_WANTS)
 			free_slot = i;
 	}
+	/* ONE THAT WAS ASKED FOR AND NOT HAD GIVES ITS PLACE, sec 2420: sixteen texts that nobody
+	 * has any more held every place, and no other text was fetched again. */
+	for (i = 0; i < FZN_NODE_SHELF_WANTS && free_slot == FZN_NODE_SHELF_WANTS; i++)
+		if (shelf->wants[i].missed) {
+			free_slot = i;
+			shelf->passed++;
+		}
 	if (free_slot == FZN_NODE_SHELF_WANTS)
 		return FZN_NODE_SHELF_ERR_FULL;
 	memcpy(shelf->wants[free_slot].root, root, FZN_BLOB_HASH_LEN);
 	shelf->wants[free_slot].length = length;
 	shelf->wants[free_slot].live = 1;
+	shelf->wants[free_slot].missed = 0;
 	shelf->wants[free_slot].span = FZN_NODE_SHELF_SPAN;
 	shelf->fresh = 1;
 	return FZN_NODE_SHELF_OK;
@@ -1260,11 +1268,18 @@ size_t fzn_node_shelf_fetch_wants(fzn_node_shelf_t *shelf, fzn_node_shelf_ask_t 
 	for (i = 0; i < FZN_NODE_SHELF_WANTS; i++) {
 		fzn_node_shelf_want_t *w = &shelf->wants[i];
 
+		fzn_node_shelf_err_t err;
+
+		if (!w->live)
+			continue;
 		/* EACH WANT ITS OWN SPAN, carried from round to round (sec 839). */
-		if (w->live && fetch_with(shelf, w->root, w->length, ask, ask_ctx, &w->span)
-		                       == FZN_NODE_SHELF_OK) {
+		err = fetch_with(shelf, w->root, w->length, ask, ask_ctx, &w->span);
+		if (err == FZN_NODE_SHELF_OK) {
 			w->live = 0;
 			done++;
+		} else if (err == FZN_NODE_SHELF_ERR_ABSENT || err == FZN_NODE_SHELF_ERR_SHAPE
+		           || err == FZN_NODE_SHELF_ERR_UNVERIFIED) {
+			w->missed = 1;
 		}
 	}
 	return done;

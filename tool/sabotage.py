@@ -38727,6 +38727,20 @@ SABOTAGES = [
 		'of two files that waited, the one not sent is said over by the next; conversation_view_test -- sec 2420',
 	),
 	(
+		'shelf-missed-want-keeps-its-place',
+		'node/shelf.c',
+		'\t\tif (shelf->wants[i].missed) {\n',
+		'\t\tif (0) {\n',
+		'sixteen texts nobody has hold every place, and no other is fetched again; shelf_test -- sec 2420',
+	),
+	(
+		'shelf-silence-loses-a-place',
+		'node/shelf.c',
+		'\t\t} else if (err == FZN_NODE_SHELF_ERR_ABSENT || err == FZN_NODE_SHELF_ERR_SHAPE\n\t\t           || err == FZN_NODE_SHELF_ERR_UNVERIFIED) {\n',
+		'\t\t} else {\n',
+		'a peer that says nothing for a moment has the texts asked of it forgotten; shelf_test -- sec 2420',
+	),
+	(
 		"asker-cookie-not-sent",
 		"node/daemon.c",
 		"\t\tf->cookie = shown;\n",

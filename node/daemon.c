@@ -14011,6 +14011,8 @@ static void notes_before_peers(void)
  * at the end of the tree, or when a batch brings nothing, or with the next round's fill. */
 static size_t want_texts(const fzn_notes_view_t *v, size_t from)
 {
+	const unsigned long passed = shelf.passed;
+
 	for (; from < v->count; from++) {
 		fzn_note_blob_ref_t ref;
 
@@ -14018,12 +14020,21 @@ static size_t want_texts(const fzn_notes_view_t *v, size_t from)
 		    && fzn_node_shelf_want(&shelf, ref.root, ref.length) == FZN_NODE_SHELF_ERR_FULL)
 			break;
 	}
+	/* NOT HAD BY WHOM THEY WERE ASKED OF, sec 2420, and wanted again at the next fill. */
+	if (shelf.passed != passed)
+		say(FZN_ENTRY_DEBUG, "shelf/fetch", "%lu text(s) asked for and not had give their places to others",
+		    shelf.passed - passed);
 	return from;
 }
+
+/* HOW MANY TEXTS NOT HAD a fill goes past, sec 2420: each is asked for, and a tree can name
+ * as many as it likes. */
+#define FZND_TEXTS_PASSED_MAX 256u
 
 static struct {
 	int on;
 	size_t at;
+	unsigned long passed; /* `shelf.passed` as the fill began */
 } own_texts;
 #endif
 
@@ -14049,6 +14060,7 @@ static void notes_after_peers(void)
 	    && fzn_notes_view_load(&node_notes.store, node_notes.author.view) == FZN_NOTES_OK) {
 		const fzn_notes_view_t *v = node_notes.author.view;
 
+		own_texts.passed = shelf.passed;
 		own_texts.at = want_texts(v, 0);
 		own_texts.on = own_texts.at < v->count;
 	}
@@ -19861,6 +19873,7 @@ static struct share_talk share_talks[FZND_SHARE_TALKS_MAX];
 static struct share_texts {
 	uint8_t sharer[FZN_PUBKEY_LEN];
 	size_t at;
+	unsigned long passed; /* `shelf.passed` as it began, sec 2420 */
 } share_texts[FZND_SHARE_TALKS_MAX];
 static size_t n_share_texts;
 #endif
@@ -20014,6 +20027,7 @@ static void shares_settle(void)
 			const fzn_notes_view_t *v = node_notes.author.view;
 			struct peer_asking asking = { &target->pt->caller, wall_clock(), target->host,
 			                               target->pt, 0 };
+			const unsigned long passed = shelf.passed;
 			size_t k = want_texts(v, 0), count = v->count, got;
 
 			got = fzn_node_shelf_fetch_wants(&shelf, peer_ask, &asking);
@@ -20021,11 +20035,13 @@ static void shares_settle(void)
 			if (got)
 				say(FZN_ENTRY_INFO, "notes/received", "%zu shared text(s) from %s", got,
 				        target->host);
-			if (got && k < count && n_share_texts < FZND_SHARE_TALKS_MAX) {
+			/* THOSE PAST THE WANTS, also where it had none of these, sec 2420. */
+			if (k < count && !silent_peer(target->pt) && n_share_texts < FZND_SHARE_TALKS_MAX) {
 				struct share_texts *more = &share_texts[n_share_texts++];
 
 				memcpy(more->sharer, target->sharer, FZN_PUBKEY_LEN);
 				more->at = k;
+				more->passed = passed;
 			}
 		}
 #endif
@@ -83332,7 +83348,8 @@ static void texts_more(void)
 		}
 		own_texts.at = want_texts(v, from);
 		/* NO ROOM MADE is wants that did not come: the next round asks again. */
-		own_texts.on = own_texts.at < v->count && own_texts.at != from;
+		own_texts.on = own_texts.at < v->count && own_texts.at != from
+		               && shelf.passed - own_texts.passed < FZND_TEXTS_PASSED_MAX;
 		return;
 	}
 	if (n_share_texts) {
@@ -83341,7 +83358,7 @@ static void texts_more(void)
 		fzn_persist_ops_t ops;
 		fzn_notes_store_t tree;
 		struct share_ref target;
-		size_t count, got;
+		size_t count, got, was = more->at;
 
 		if (!share_target(more->sharer, &target)
 		    || fzn_notes_received_ops(&seam, node_notes.store.ops, node_notes.store.hash,
@@ -83364,7 +83381,8 @@ static void texts_more(void)
 		if (got)
 			say(FZN_ENTRY_INFO, "notes/received", "%zu shared text(s) from %s", got,
 			        target.host);
-		if (!got || more->at >= count)
+		if ((!got && (more->at == was || silent_peer(target.pt) || shelf.passed - more->passed >= FZND_TEXTS_PASSED_MAX))
+		    || more->at >= count)
 			n_share_texts--;
 	}
 }

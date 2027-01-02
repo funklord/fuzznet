@@ -102,6 +102,9 @@ typedef struct fzn_node_shelf_want {
 	 * pieces, which at 20 per cent loss arrive together about one time in
 	 * fifty; 0 reads as FZN_NODE_SHELF_SPAN. */
 	uint32_t span;
+	/* ASKED FOR AND NOT HAD by one that answered, sec 2420: its place goes to another text
+	 * where every place is taken. */
+	int missed;
 } fzn_node_shelf_want_t;
 
 struct fzn_node_shelf_ram;
@@ -116,6 +119,8 @@ typedef struct fzn_node_shelf {
 	 * fetch now instead; the caller clears it. A text somebody just asked
 	 * for should not wait out a pull period. */
 	int fresh;
+	/* Texts whose place went to another, one having been asked for them and not had them. */
+	unsigned long passed;
 	/* Where the scrub left off, sec 452: the root it checked last. */
 	uint8_t scrub_after[FZN_BLOB_HASH_LEN];
 	/* THE TEXT A FETCH IS ASKING FOR, sec 2193, all zero for none. */

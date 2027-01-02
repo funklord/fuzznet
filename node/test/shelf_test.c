@@ -849,6 +849,19 @@ static void test_a_want_asks_less_of_a_lossy_peer(void)
 	CHECK(rmdir(dir_l) == 0, "L's directory empties");
 }
 
+/* A PEER THAT ANSWERS and has none of it. */
+static int ask_absent(void *ctx, const uint8_t *request, size_t request_len, uint8_t *reply, size_t reply_cap, size_t *reply_len)
+{
+	(void)ctx;
+	(void)request;
+	(void)request_len;
+	if (!reply_cap)
+		return 0;
+	reply[0] = 0xffu;
+	*reply_len = 1u;
+	return 1;
+}
+
 static void test_wants_are_remembered_until_fetched(void)
 {
 	peer_t p = { &A, 0, 0, 0, 0, 0 };
@@ -885,6 +898,39 @@ static void test_wants_are_remembered_until_fetched(void)
 		memset(other, 0xee, sizeof(other));
 		CHECK(fzn_node_shelf_want(&W, other, small.length) == FZN_NODE_SHELF_ERR_FULL,
 		      "and past the last place the shelf says it is full");
+		/* ASKED OF ONE THAT SAYS NOTHING, no place is given up; asked of one that has none of
+		 * them, sec 2420, the next text takes a place -- sixteen that nobody had held every
+		 * one, and no other text came again. */
+		p.quiet_after = p.asked;
+		if (!p.quiet_after)
+			p.quiet_after = p.asked = 1;
+		CHECK(fzn_node_shelf_fetch_wants(&W, ask, &p) == 0u
+		              && fzn_node_shelf_want(&W, other, small.length) == FZN_NODE_SHELF_ERR_FULL && W.passed == 0u,
+		      "a want gave up its place to a silence");
+		p.quiet_after = 0;
+		CHECK(fzn_node_shelf_fetch_wants(&W, ask_absent, &p) == 0u
+		              && fzn_node_shelf_want(&W, big.root, big.length) == FZN_NODE_SHELF_OK && W.passed == 1u
+		              && fzn_node_shelf_fetch_wants(&W, ask, &p) == 1u,
+		      "sixteen texts nobody has kept every other from being fetched");
+		{
+			static const char *const SUFFIX[] = { "", ".bits", ".len" };
+			size_t k;
+
+			for (k = 0; k < 3u; k++) {
+				file_of(dir_w, big.root, SUFFIX[k], path, sizeof(path));
+				(void)remove(path);
+			}
+		}
+		for (i = 0; i < FZN_NODE_SHELF_WANTS; i++) {
+			static const char *const SUFFIX[] = { "", ".bits", ".len" };
+			size_t k;
+
+			memset(other, (int)(0x40u + i), sizeof(other));
+			for (k = 0; k < 3u; k++) {
+				file_of(dir_w, other, SUFFIX[k], path, sizeof(path));
+				(void)remove(path);
+			}
+		}
 		for (i = 0; i < FZN_NODE_SHELF_WANTS; i++)
 			W.wants[i].live = 0;
 	}
