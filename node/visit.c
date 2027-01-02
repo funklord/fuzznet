@@ -483,7 +483,7 @@ int fzn_visit_host_enter(fzn_visit_host_t *h, const uint8_t *box, size_t len, co
                          fzn_visit_attempt_t *a, uint8_t *out, size_t cap, size_t *out_len)
 {
 	uint8_t plain[FZN_UDP_DATAGRAM_MAX], cookie[FZN_VISIT_COOKIE_LEN];
-	size_t n = 0, i, opened = 0;
+	size_t n = 0, i, opened = 0, name_len;
 	situ_msg_t m;
 	situ_view_t v;
 	int got = 0;
@@ -505,7 +505,8 @@ int fzn_visit_host_enter(fzn_visit_host_t *h, const uint8_t *box, size_t len, co
 	memset(a, 0, sizeof(*a));
 	memcpy(a->nonce, fzn_visit_wire_enter_nonce_ptr(v), sizeof(a->nonce));
 	memcpy(a->reply_key, fzn_visit_wire_enter_reply_key_ptr(v), sizeof(a->reply_key));
-	memcpy(a->principal, fzn_visit_wire_enter_principal_ptr(v), fzn_visit_wire_enter_principal_len(v));
+	name_len = fzn_visit_wire_enter_principal_len(v);
+	memcpy(a->principal, fzn_visit_wire_enter_principal_ptr(v), name_len);
 	a->credential_len = fzn_visit_wire_enter_credential_len(v);
 	memcpy(a->credential, fzn_visit_wire_enter_credential_ptr(v), a->credential_len);
 	a->by_key = fzn_visit_wire_enter_method_get(v) == FZN_VISIT_WIRE_METHOD_KEY;
@@ -524,7 +525,8 @@ int fzn_visit_host_enter(fzn_visit_host_t *h, const uint8_t *box, size_t len, co
 			fzn_wipe(a, sizeof(*a));
 			return *out_len ? 2 : 0;
 		}
-	if (!fzn_node_auth_principal_ok(a->principal, strlen(a->principal))
+	/* ALL OF THE NAME, sec 2430: with a nought in it, it was the name before the nought. */
+	if (!fzn_node_auth_principal_ok(a->principal, name_len)
 	    || (a->by_key && !key_signed(h, &h->door[opened], a))) {
 		fzn_wipe(a, sizeof(*a));
 		return 0;

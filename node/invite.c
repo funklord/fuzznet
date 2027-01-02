@@ -5,6 +5,7 @@
 #include "../constant_time/constant_time.h"
 #include "../hex/base32.h"
 #include "../wire/bytes.h"
+#include "../wire/drawable.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -194,6 +195,11 @@ int fzn_invite_ask_name(const uint8_t *plain, size_t len, char name[FZN_INVITE_N
 {
 	name[0] = '\0';
 	if (fzn_invite_kind(plain, len) != 1 || len == FZN_INVITE_ASK_LEN)
+		return 0;
+	/* A NAME THAT CANNOT BE SHOWN IS NONE, sec 2430, and the ask waits on a person: one
+	 * with a nought in it was taken for the name before the nought. */
+	if (!fzn_text_drawable(plain + FZN_INVITE_ASK_LEN + 1u, plain[FZN_INVITE_ASK_LEN])
+	    || fzn_text_hides(plain + FZN_INVITE_ASK_LEN + 1u, plain[FZN_INVITE_ASK_LEN]))
 		return 0;
 	memcpy(name, plain + FZN_INVITE_ASK_LEN + 1u, plain[FZN_INVITE_ASK_LEN]);
 	name[plain[FZN_INVITE_ASK_LEN]] = '\0';

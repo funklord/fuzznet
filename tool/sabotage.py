@@ -38881,6 +38881,20 @@ SABOTAGES = [
 		"one ask to ring a device is read in several spellings; ring_test, call_fuzz -- sec 2430",
 	),
 	(
+		"invite-name-to-the-nought",
+		"node/invite.c",
+		"\tif (!fzn_text_drawable(plain + FZN_INVITE_ASK_LEN + 1u, plain[FZN_INVITE_ASK_LEN])\n\t    || fzn_text_hides(plain + FZN_INVITE_ASK_LEN + 1u, plain[FZN_INVITE_ASK_LEN]))\n\t\treturn 0;\n",
+		"",
+		"a machine calling itself the right name, a nought and more is the one an invite was made for; invite_test, stranger_fuzz -- sec 2430",
+	),
+	(
+		"visit-name-to-the-nought",
+		"node/visit.c",
+		"\tif (!fzn_node_auth_principal_ok(a->principal, name_len)",
+		"\tif (!fzn_node_auth_principal_ok(a->principal, strlen(a->principal))",
+		"a name with a nought in it is tried as the name before it; visit_test, stranger_fuzz -- sec 2430",
+	),
+	(
 		"asker-cookie-not-sent",
 		"node/daemon.c",
 		"\t\tf->cookie = shown;\n",

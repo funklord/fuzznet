@@ -137,7 +137,8 @@ void fzn_invite_ask(const uint8_t secret[FZN_INVITE_SECRET_LEN],
  * invite made to go to one machine sends it (sec 1895). */
 size_t fzn_invite_ask_named(const uint8_t secret[FZN_INVITE_SECRET_LEN], const uint8_t record[FZN_PREKEY_LEN_TOTAL],
                             const char *name, uint8_t out[FZN_INVITE_ASK_NAMED_MAX]);
-/* THE NAME AN ASK CARRIES: 1 with it in `name`, 0 for an ask with none. */
+/* THE NAME AN ASK CARRIES: 1 with it in `name`, 0 for an ask with none, or with one that
+ * cannot be shown (sec 2430). */
 int fzn_invite_ask_name(const uint8_t *plain, size_t len, char name[FZN_INVITE_NAME_MAX + 1u]);
 
 /* ANSWER PART `part` of a card of `card_len` bytes, into `out`

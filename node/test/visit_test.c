@@ -268,6 +268,15 @@ static void test_bent(void)
 			}
 			plain[i] = was;
 		}
+	/* A NOUGHT IN THE NAME, sec 2430: it is not the name before the nought. */
+	for (i = 0; i + 8u < whole && memcmp(plain + i, "login:al", 8u) != 0; i++)
+		;
+	CHECK(i + 8u < whole, "the name is not in what the box holds, so nothing was tried");
+	plain[i + 7u] = '\0';
+	CHECK(fzn_box_seal(&agree, &hash, &aead, &rng, fzn_agree_secret_public(&h.door[0].secret), plain, whole, d, sizeof(d),
+	                   &dn) == FZN_BOX_OK
+	              && !fzn_visit_host_enter(&h, d, dn, HERE, sizeof(HERE), 1000u, &at, a, sizeof(a), &m),
+	      "a name with a nought in it was tried as the name before it");
 	CHECK(taken > 100u && refused > 10u, "some were taken and some were not, or this tested nothing");
 	fzn_visit_host_release(&h);
 }

@@ -104,6 +104,19 @@ static void test_exchange(void)
 	CHECK(fzn_invite_kind(ask, sizeof(ask)) == 1, "an ask is one");
 	CHECK(fzn_invite_kind(ask, sizeof(ask) - 1u) == 0, "cut short it is nothing");
 	CHECK(fzn_invite_kind((const uint8_t *)"\x01\x02\x03\x04", 4u) == 0, "nor is anything else");
+	{
+		/* THE MACHINE'S NAME, all of it, sec 2430: one with a nought in it was the name
+		 * before the nought, and so that of the machine the invite was made for. */
+		uint8_t named[FZN_INVITE_ASK_NAMED_MAX];
+		char name[FZN_INVITE_NAME_MAX + 1u];
+
+		n = fzn_invite_ask_named(secret, record, "hosts", named);
+		CHECK(n && fzn_invite_ask_name(named, n, name) && !strcmp(name, "hosts"), "the name an ask carries");
+		named[n - 1u] = '\0';
+		CHECK(!fzn_invite_ask_name(named, n, name), "a name with a nought in it is the name before it");
+		named[n - 1u] = 0x1bu;
+		CHECK(!fzn_invite_ask_name(named, n, name), "a name no screen should show is one");
+	}
 
 	n = fzn_invite_answer(secret, card, sizeof(card), 2u, answer);
 	CHECK(n == FZN_INVITE_ANSWER_HEAD + 200u && fzn_invite_kind(answer, n) == 2,
