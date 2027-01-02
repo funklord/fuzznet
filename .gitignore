@@ -432,6 +432,14 @@ __pycache__/
 /node/test/opjournal_test
 /messages/test/line_fuzz
 /messages/test/attachment_fuzz
+/node/test/stranger_fuzz
+/node/test/contact_said_fuzz
+/node/test/group_said_fuzz
+/node/test/call_fuzz
+/node/test/value_fuzz
+/messages/test/device_said_fuzz
+/media/test/media_fuzz
+/search/test/remote_fuzz
 /messages/test/messages_test
 /node/test/messages_test
 /fuzznetd

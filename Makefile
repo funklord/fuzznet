@@ -565,6 +565,14 @@ TEST_SRCS := chain/test/chain_test.c chain/test/revocation_test.c \
              node/test/reconcile_talk_fuzz.c node/test/ask_wide_fuzz.c \
              node/test/delivery_fuzz.c messages/test/line_fuzz.c \
              messages/test/attachment_fuzz.c \
+             node/test/stranger_fuzz.c \
+             node/test/contact_said_fuzz.c \
+             node/test/group_said_fuzz.c \
+             node/test/call_fuzz.c \
+             node/test/value_fuzz.c \
+             messages/test/device_said_fuzz.c \
+             media/test/media_fuzz.c \
+             search/test/remote_fuzz.c \
              node/test/keys_fuzz.c node/test/card_fuzz.c \
              node/test/votes_fuzz.c \
              node/test/pieces_fuzz.c \
@@ -1034,6 +1042,14 @@ TEST_BINS := $(BUILD_DIR)/chain/test/chain_test \
              $(BUILD_DIR)/node/test/card_fuzz \
              $(BUILD_DIR)/messages/test/line_fuzz \
              $(BUILD_DIR)/messages/test/attachment_fuzz \
+             $(BUILD_DIR)/node/test/stranger_fuzz \
+             $(BUILD_DIR)/node/test/contact_said_fuzz \
+             $(BUILD_DIR)/node/test/group_said_fuzz \
+             $(BUILD_DIR)/node/test/call_fuzz \
+             $(BUILD_DIR)/node/test/value_fuzz \
+             $(BUILD_DIR)/messages/test/device_said_fuzz \
+             $(BUILD_DIR)/media/test/media_fuzz \
+             $(BUILD_DIR)/search/test/remote_fuzz \
              $(BUILD_DIR)/state/test/setting_fuzz \
              $(BUILD_DIR)/state/test/schema_agree_fuzz \
              $(BUILD_DIR)/node/test/permit_agree_fuzz \
@@ -2762,7 +2778,7 @@ DEPS = $(OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(GUI_OBJS:.o=.d) $(GUI_TOBJ:.o=.d) $(QT
        $(PNG_OBJS:.o=.d) $(JPEG_OBJS:.o=.d) $(BUILD_DIR)/qr/test/decode_test.d \
        $(BUILD_DIR)/gui/test/screenshot.d $(QTTY_VIEW_OBJS:.o=.d)
 
-.PHONY: scale scale-gate herecheck cites model reasm-agree sticker-convert embedded livecheck-embedded livecheck-san livecheck-damage livecheck-all livecheck-mixed check runtests all test fuzz guided guided-one installcheck coverage sancheck arrangements schema qtty qrcheck livecheck livecheck-repeat livecheck-hull catalog-root-check fuzznetd-faults livecheck-faults lean livecheck-lean livecheck-versions livecheck-upgrade livecheck-out-upgrade livecheck-fzp style codegencheck ctcheck analyze sabotage reach hooks clean install install-programs
+.PHONY: scale scale-gate herecheck cites model reasm-agree sticker-convert embedded livecheck-embedded livecheck-san livecheck-damage livecheck-all livecheck-mixed check runtests all test fuzz guided guided-each guided-said guided-one installcheck coverage sancheck arrangements schema qtty qrcheck livecheck livecheck-repeat livecheck-hull catalog-root-check fuzznetd-faults livecheck-faults lean livecheck-lean livecheck-versions livecheck-upgrade livecheck-out-upgrade livecheck-fzp style codegencheck ctcheck analyze sabotage reach hooks clean install install-programs
 
 # The default build does NOT build tests -- build-and-commit.md, and the
 # discipline it buys is paid for by the dependency rules above being right.
@@ -7884,6 +7900,71 @@ $(BUILD_DIR)/node/test/ages_test: $(BUILD_DIR)/node/test/ages_test.o $(BUILD_DIR
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ -o $@
 
+# WHAT OTHERS SEND, sec 2430: each of these harnesses has its objects in a list of its own,
+# so that `make guided` can build the same sources with clang's sanitizers.
+FUZZ_SAID := \
+             node/test/stranger_fuzz \
+             node/test/contact_said_fuzz \
+             node/test/group_said_fuzz \
+             node/test/call_fuzz \
+             node/test/value_fuzz \
+             messages/test/device_said_fuzz \
+             media/test/media_fuzz \
+             search/test/remote_fuzz
+FUZZ_OBJS_stranger_fuzz = $(BUILD_DIR)/node/visit.o $(BUILD_DIR)/wire/generated/visit_wire.o $(BUILD_DIR)/node/invite.o $(BUILD_DIR)/node/offer.o \
+                     $(BUILD_DIR)/node/opening.o $(BUILD_DIR)/wire/generated/opening_wire.o $(BUILD_DIR)/session/box.o $(BUILD_DIR)/session/agree.o \
+                     $(BUILD_DIR)/node/group_code.o $(BUILD_DIR)/wire/generated/group_code_record.o $(BUILD_DIR)/node/contact_card.o $(BUILD_DIR)/wire/generated/contact_card_record.o \
+                     $(BUILD_DIR)/node/auth.o $(BUILD_DIR)/node/auth_wire.o $(BUILD_DIR)/wire/generated/login_wire.o $(BUILD_DIR)/chain/service.o $(BUILD_DIR)/local/escape.o \
+                     $(NODE_APPLY_LINK) $(MONO_OBJS)
+FUZZ_OBJS_contact_said_fuzz = $(BUILD_DIR)/node/contact_meet.o $(BUILD_DIR)/wire/generated/contact_request_record.o $(BUILD_DIR)/wire/generated/contact_card_record.o $(BUILD_DIR)/node/contact_card.o \
+                     $(BUILD_DIR)/node/person_name.o $(BUILD_DIR)/wire/generated/person_name_record.o $(BUILD_DIR)/node/person_picture.o $(BUILD_DIR)/wire/generated/person_picture_row.o \
+                     $(NODE_APPLY_LINK)
+FUZZ_OBJS_group_said_fuzz = $(BUILD_DIR)/node/person_name.o $(BUILD_DIR)/wire/generated/person_name_record.o $(BUILD_DIR)/node/person_picture.o $(BUILD_DIR)/wire/generated/person_picture_row.o \
+                     $(NODE_APPLY_LINK)
+FUZZ_OBJS_call_fuzz = $(BUILD_DIR)/node/live.o $(BUILD_DIR)/wire/generated/call.o $(BUILD_DIR)/node/ring.o $(BUILD_DIR)/node/guard.o $(BUILD_DIR)/constant_time/constant_time.o \
+                     $(BUILD_DIR)/media/jitter.o $(BUILD_DIR)/media/conceal.o $(BUILD_DIR)/media/screen.o $(BUILD_DIR)/wire/generated/screen_wire.o $(BUILD_DIR)/wire/generated/situ.o
+FUZZ_OBJS_value_fuzz = $(BUILD_DIR)/node/load_watch.o $(BUILD_DIR)/wire/generated/load_wire.o $(BUILD_DIR)/node/named.o $(BUILD_DIR)/node/secret.o $(BUILD_DIR)/node/rule.o $(BUILD_DIR)/node/schema.o \
+                     $(NODE_APPLY_LINK)
+FUZZ_OBJS_device_said_fuzz = $(BUILD_DIR)/messages/messages.o $(BUILD_DIR)/messages/reply.o $(BUILD_DIR)/messages/names.o $(BUILD_DIR)/wire/generated/names_record.o \
+                     $(BUILD_DIR)/log/retain.o $(BUILD_DIR)/messages/line.o $(BUILD_DIR)/wire/generated/line_record.o $(BUILD_DIR)/session/random.o \
+                     $(FUZZNETD_JOURNAL_OBJS) $(BUILD_DIR)/wire/generated/situ.o \
+                     $(BUILD_DIR)/record/record.o $(BUILD_DIR)/wire/generated/record_row.o $(BUILD_DIR)/constant_time/constant_time.o $(MONO_OBJS)
+FUZZ_OBJS_media_fuzz = $(MEDIA_TAGS_OBJS) $(BUILD_DIR)/media/voice.o
+FUZZ_OBJS_remote_fuzz = $(BUILD_DIR)/search/remote.o $(BUILD_DIR)/search/filter.o $(BUILD_DIR)/facet/facet.o $(BUILD_DIR)/facet/codec.o $(BUILD_DIR)/search/search.o $(BUILD_DIR)/search/words.o \
+                     $(BUILD_DIR)/wire/generated/search_wire.o $(BUILD_DIR)/wire/generated/situ.o
+
+$(BUILD_DIR)/node/test/stranger_fuzz: $(BUILD_DIR)/node/test/stranger_fuzz.o $(sort $(FUZZ_OBJS_stranger_fuzz))
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(GUIDED_LINK) $^ -o $@
+
+$(BUILD_DIR)/node/test/contact_said_fuzz: $(BUILD_DIR)/node/test/contact_said_fuzz.o $(sort $(FUZZ_OBJS_contact_said_fuzz))
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(GUIDED_LINK) $^ -o $@
+
+$(BUILD_DIR)/node/test/group_said_fuzz: $(BUILD_DIR)/node/test/group_said_fuzz.o $(sort $(FUZZ_OBJS_group_said_fuzz))
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(GUIDED_LINK) $^ -o $@
+
+$(BUILD_DIR)/node/test/call_fuzz: $(BUILD_DIR)/node/test/call_fuzz.o $(sort $(FUZZ_OBJS_call_fuzz))
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(GUIDED_LINK) $^ -o $@
+
+$(BUILD_DIR)/node/test/value_fuzz: $(BUILD_DIR)/node/test/value_fuzz.o $(sort $(FUZZ_OBJS_value_fuzz))
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(GUIDED_LINK) $^ -o $@
+
+$(BUILD_DIR)/messages/test/device_said_fuzz: $(BUILD_DIR)/messages/test/device_said_fuzz.o $(sort $(FUZZ_OBJS_device_said_fuzz))
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(GUIDED_LINK) $^ -o $@
+
+$(BUILD_DIR)/media/test/media_fuzz: $(BUILD_DIR)/media/test/media_fuzz.o $(sort $(FUZZ_OBJS_media_fuzz))
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(GUIDED_LINK) $^ -o $@
+
+$(BUILD_DIR)/search/test/remote_fuzz: $(BUILD_DIR)/search/test/remote_fuzz.o $(sort $(FUZZ_OBJS_remote_fuzz))
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(GUIDED_LINK) $^ -o $@
+
 # The settings declared, sec 686.
 # FUZZNET'S SETTINGS AS SITU'S REGISTRY, held to the hand table, sec 1330.
 $(BUILD_DIR)/node/test/settings_registry_test: $(BUILD_DIR)/node/test/settings_registry_test.o \
@@ -8373,6 +8454,14 @@ FUZZ_BINS := $(BUILD_DIR)/chunk/test/reassembly_fuzz \
              $(BUILD_DIR)/node/test/card_fuzz \
              $(BUILD_DIR)/messages/test/line_fuzz \
              $(BUILD_DIR)/messages/test/attachment_fuzz \
+             $(BUILD_DIR)/node/test/stranger_fuzz \
+             $(BUILD_DIR)/node/test/contact_said_fuzz \
+             $(BUILD_DIR)/node/test/group_said_fuzz \
+             $(BUILD_DIR)/node/test/call_fuzz \
+             $(BUILD_DIR)/node/test/value_fuzz \
+             $(BUILD_DIR)/messages/test/device_said_fuzz \
+             $(BUILD_DIR)/media/test/media_fuzz \
+             $(BUILD_DIR)/search/test/remote_fuzz \
              $(BUILD_DIR)/state/test/setting_fuzz \
              $(BUILD_DIR)/state/test/schema_agree_fuzz \
              $(BUILD_DIR)/node/test/permit_agree_fuzz \
@@ -8554,8 +8643,10 @@ GUIDED_DIR  ?= $(BUILD_DIR)/guided
 guided:
 	@if ! echo 'int LLVMFuzzerTestOneInput(const unsigned char*d,unsigned long s){(void)d;(void)s;return 0;}' \
 	      | clang -fsanitize=fuzzer -x c - -o /dev/null 2>/dev/null; then \
-		echo "guided: no clang with libFuzzer, so it was SKIPPED"; exit 0; \
-	fi
+		echo "guided: no clang with libFuzzer, so it was SKIPPED"; \
+	else $(MAKE) --no-print-directory guided-each; fi
+
+guided-each:
 	@# Named one per line rather than discovered, so that adding a harness
 	@# here is a deliberate act and the sources each one needs are visible.
 	@$(MAKE) --no-print-directory guided-one GUIDED_NAME=reassembly \
@@ -8563,13 +8654,30 @@ guided:
 	                    constant_time/constant_time.c"
 	@$(MAKE) --no-print-directory guided-one GUIDED_NAME=chain \
 	        GUIDED_SRC="chain/test/chain_guided.c chain/chain.c chain/revocation.c \
-	                    chain/manifest.c constant_time/constant_time.c"
+	                    chain/manifest.c wire/generated/hop_record.c wire/generated/chain_wire.c \
+	                    wire/generated/revocation_record.c wire/generated/manifest_record.c \
+	                    wire/generated/situ.c constant_time/constant_time.c"
 	@$(MAKE) --no-print-directory guided-one GUIDED_NAME=record \
 	        GUIDED_SRC="record/test/record_guided.c record/record.c record/journal.c \
+	                    wire/generated/record_row.c wire/generated/situ.c \
 	                    state/state.c log/log.c constant_time/constant_time.c"
 	@$(MAKE) --no-print-directory guided-one GUIDED_NAME=freshness \
 	        GUIDED_SRC="frame/test/freshness_guided.c frame/freshness.c \
 	                    constant_time/constant_time.c"
+	@for h in $(FUZZ_SAID); do $(MAKE) --no-print-directory guided-said GUIDED_SAID=$$h || exit 1; done
+
+# One of the harnesses with seeds of their own, sec 2430: as `make test` builds it, for its
+# seeds, and again by the same rules with clang and its sanitizers, under GUIDED_DIR.
+GUIDED_CFLAGS = -O1 -g -fsanitize=fuzzer-no-link,address,undefined -DFZN_LIBFUZZER
+GUIDED_JOBS  ?= 8
+
+guided-said: $(BUILD_DIR)/$(GUIDED_SAID)
+	@mkdir -p $(GUIDED_DIR)/$(notdir $(GUIDED_SAID))
+	@$(BUILD_DIR)/$(GUIDED_SAID) --seeds $(GUIDED_DIR)/$(notdir $(GUIDED_SAID))
+	@$(MAKE) --no-print-directory -s -j$(GUIDED_JOBS) BUILD_DIR=$(GUIDED_DIR)/build CC=clang \
+	        CFLAGS="$(GUIDED_CFLAGS)" GUIDED_LINK=-fsanitize=fuzzer $(GUIDED_DIR)/build/$(GUIDED_SAID)
+	@$(MAKE) --no-print-directory guided-one GUIDED_NAME=$(notdir $(GUIDED_SAID)) \
+	        GUIDED_BIN=$(GUIDED_DIR)/build/$(GUIDED_SAID)
 
 # The least coverage a guided run may report and still be believed. A harness
 # that returns on its first line reports 1; the real ones report 112 to 209
@@ -8579,8 +8687,9 @@ GUIDED_COV_MIN ?= 20
 
 guided-one:
 	@mkdir -p $(GUIDED_DIR)/$(GUIDED_NAME)
-	@clang -O1 -g -fsanitize=fuzzer,address,undefined -DFZN_LIBFUZZER \
-	       -o $(GUIDED_DIR)/$(GUIDED_NAME)/fuzz $(GUIDED_SRC)
+	@if [ -n "$(GUIDED_BIN)" ]; then cp $(GUIDED_BIN) $(GUIDED_DIR)/$(GUIDED_NAME)/fuzz; else \
+	    clang -O1 -g -fsanitize=fuzzer,address,undefined -DFZN_LIBFUZZER \
+	       -o $(GUIDED_DIR)/$(GUIDED_NAME)/fuzz $(GUIDED_SRC); fi
 	@echo "guided: $(GUIDED_NAME) for $(GUIDED_TIME)s"
 	@# THE FUZZER'S EXIT STATUS IS READ, and until now it was thrown away.
 	@#
@@ -8605,7 +8714,7 @@ guided-one:
 	@# different check answering a different question. The check written for
 	@# crashes had to be watched failing to fire to be found.
 	@cd $(GUIDED_DIR)/$(GUIDED_NAME) && \
-	    { ./fuzz . -max_total_time=$(GUIDED_TIME) -rss_limit_mb=2048 -max_len=4096 \
+	    { ./fuzz . -max_total_time=$(GUIDED_TIME) -rss_limit_mb=2048 -timeout=5 -max_len=4096 \
 	        > run.log 2>&1; echo $$? > run.status; }; \
 	    grep -E "INITED|DONE|ERROR|SUMMARY" run.log || true; \
 	    rc=`cat run.status`; \

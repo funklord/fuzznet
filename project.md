@@ -117423,3 +117423,96 @@ trees, the alarms, the tasks, `node/mend.c` and the reconcile's rounds go on pas
 **Tests:** `shelf_test`, `admin_test`, `groups_test`, `notes_test`, `people_view_test`, `conversation_view_test`,
 `delegated_view_test`, `logins_view_test`; `live_stolen_group` (b the store refusing, d the group left), `live_rpc` k2.
 Sabotage: the entries that name this section.
+
+## 2430. What others send, read by harnesses that look for what they reach, 2027-01-02 {#what-others-send}
+
+Status:  settled 2027-01-02
+Decides: what-others-send
+
+**About two hundred functions take raw bytes, and most were in no harness.** Sorted by who can send the bytes, and the
+first two kinds first:
+
+- **A stranger**, or whoever has a code: a visit's hello and attempt, an invite's ask and a refusal of it, a group's code
+  and the ask made with it, an opening and its questions, a host heard on the local network, one of another age, a card,
+  the sealed box around most of these. And the same from the other side: what a host that lies says to one who visits it.
+- **A contact**: every question and answer of `node/contact_devices.h`, one contact brought together with another, a
+  name and a picture, a call's words, frames and shown screen, a picture, a video or music in a line (its tags, its small
+  picture, where it was made), an ask to search what is shared.
+- **A group's member**: acts, where a log stands and a part of it, lines given, who is writing, names, a picture, a call.
+- **An own device**: the bodies of messages and notes of them read, sent again, taken back or cleared; rules, hours and
+  the other settings; the load of a machine; a device rung.
+- **Only this host's store or socket**: rows read back, `*_binary` requests, prompts and verdicts. Left out, but for the
+  rows a store gives back in passing: who can write there is this user already.
+
+**Eight harnesses** feed them in the state they meet in the daemon: a name is kept and asked for, an act goes into a log
+with others, a frame's pieces into the buffer they are played from, a page of an answer into the asking for the next.
+`node/test/stranger_fuzz.c`, `contact_said_fuzz.c`, `group_said_fuzz.c`, `call_fuzz.c` and `value_fuzz.c`,
+`messages/test/device_said_fuzz.c`, `media/test/media_fuzz.c`, `search/test/remote_fuzz.c`. Begun from messages the
+modules' own writers make. Seals and signatures are stood in for, so that what is behind them is reached. Each holds that
+what reads is written back as the very same bytes; that what is handed on lies in the message; that nothing is kept of what
+was refused; that an asking moves on or ends.
+
+**One body, two ways to run it** (`wire/test/fuzz_drive.h`). In `make test` 20000 cases each, 3 s in all, the input up
+against a page that cannot be read, so that reading past it is seen without a sanitizer. `make guided`, which was there for
+four harnesses, runs these too with clang: it grows its inputs by the code they reach. Two of the four no longer linked, as
+their modules had moved to situ's layouts; they do again.
+
+**Run so**, with the address and undefined sanitizers, 5 s and 2 GB the most for an input. No read past an end, no
+overflow, no leak and no input that takes long was found in any. Edges are of the run with the most, after the mends:
+
+| harness | time | inputs | edges |
+|---|---|---|---|
+| stranger | 300 s x 3 | 9.4 M | 2137 |
+| contact_said | 75 s x 5 | 13 M | 1246 |
+| group_said | 150 s x 8, 300 s x 3 | 12.7 M | 1585 |
+| call | 300 s x 3 | 10.7 M | 1618 |
+| media | 400 s x 5 | 11 M | 1591 |
+| device_said | 120 s x 6 | 0.6 M | 1959 |
+| remote | 120 s x 5 | 10 M | 2277 |
+| value | 110 s x 5 | 46 M | 925 |
+
+Files of 512 KiB made by saying a small one over and over take 0.13 s at the most to read. The decoding of a voice message,
+with its sums put right so that they are not what refuses it, was run alone for 240 s x 3: nothing.
+
+**What was wrong, and is mended**, all of it wrong accepts:
+
+- **A name with a nought in it was the name before the nought.** By whoever has the code: a machine calling itself
+  `kitchen`, a nought and anything, counted as the `kitchen` an invite was made for (`node/invite.c`); and a visitor was
+  tried as `login:al` who had said more than that (`node/visit.c`). Neither lets anybody in who has not the code, or the
+  password; what the two ends and their logs say of it differed. An asking machine's name that cannot be shown, or hides
+  something, is now no name.
+- **An ask to search with more in it than this build knows was answered as if it did not have it** (`search/remote.c`). By a
+  contact or a member, of a later build: an ask that narrows by one thing more would have got everything the rest allows.
+  Refused now, and so is an answer with more after it, and one that begins at no hit and says how that hit stood.
+- **A group's host could let in and say why not in one answer** (`node/group_code.c`).
+- **A conversation cleared was two items**: with no head to say, the first layout is written, and the second one with no
+  head was read as well (`messages/line.c`). From an own device.
+- **More than one spelling**: a ring or a word of who is in a call, of no group and with a group in it (`node/live.c`); the
+  end of a showing with any bytes after it (`media/screen.c`), from whoever is in the call; for how long a device is rung
+  (`node/ring.c`), a load asked for and given (`node/load_watch.c`) and the steps of an estate's words (`node/secret.c`),
+  from an own device.
+- **Hours of whole days, every day, had up to eight days left**, where their header promises a week at the most
+  (`node/schema.c`).
+
+**No writer of ours made any of these**, so nothing that was sent reads otherwise now, but for an invite's ask by a machine
+whose own name cannot be shown: that waits for a yes, as one that says another name does.
+
+*Rejected:* a corpus in the tree: the writers give the seeds, and what was found is in a test by its bytes. A harness for
+each reader: most of what goes wrong is between a reader and what the code does with the answer.
+
+*Left:*
+
+- **In no harness, from a contact:** that one is writing (three bytes, each checked), the answers about shared files and a
+  shelf above the message they come in, which `transfer_fuzz` has, and the decoding of a voice message, run by hand only.
+- **From an own device:** a fork followed, a call handed over, a stage held, the filling of a journal and the entries of the
+  operations', a load of rules, notes pushed, the rounds of groups and messages. Each reads through situ's layouts.
+- **An own device's answers about files** (`file_catalog/sync.c`) still take bytes after their end: a later build may add to
+  them, and nothing is decided by it.
+- **The signatures and seals themselves**, which other harnesses have.
+
+**Tests:** the eight harnesses; `live_test`, `screen_test`, `ring_test`, `invite_test`, `visit_test`, `group_code_test`,
+`messages_test`, `remote_test`, `load_watch_test`, `secret_test` and `schema_test` each have what was mended by its bytes.
+Sabotage: `call-ring-group-unsaid`, `screen-over-and-more`, `ring-seconds-noughts`, `invite-name-to-the-nought`,
+`visit-name-to-the-nought`, `group-in-and-why-not`, `clear-headless-twice`, `search-half-of-no-cursor`,
+`search-more-than-known`, `load-and-more`, `secret-steps-noughts`, `hours-past-a-week`, `person-name-and-more`,
+`group-part-and-more`, `media-thumbnail-past-the-end`.

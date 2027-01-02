@@ -38944,6 +38944,27 @@ SABOTAGES = [
 		"hours of whole days, every day, have up to eight days left; schema_test -- sec 2430",
 	),
 	(
+		"person-name-and-more",
+		"node/person_name.c",
+		"fzn_person_name_required(bytes, (uint32_t)len, &need) != SITU_OK || need != len)",
+		"fzn_person_name_required(bytes, (uint32_t)len, &need) != SITU_OK || need > len)",
+		"what somebody calls themselves is read with any bytes after it; contact_said_fuzz -- sec 2430",
+	),
+	(
+		"group-part-and-more",
+		"node/group_log.c",
+		"fzn_group_log_part_required(bytes, (uint32_t)len, &need) != SITU_OK || need != len)",
+		"fzn_group_log_part_required(bytes, (uint32_t)len, &need) != SITU_OK || need > len)",
+		"a part of a group's log is read with any bytes after it; group_said_fuzz -- sec 2430",
+	),
+	(
+		"media-thumbnail-past-the-end",
+		"media/tags.c",
+		"offset > len || length > len - offset || ",
+		"offset > len || ",
+		"a picture that says its small one goes on past the file is read past its end; media_fuzz -- sec 2430",
+	),
+	(
 		"asker-cookie-not-sent",
 		"node/daemon.c",
 		"\t\tf->cookie = shown;\n",
