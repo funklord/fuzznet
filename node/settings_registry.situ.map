@@ -32,7 +32,7 @@ struct duration size=1.. mutate=Shifting address=Unstable repr=TextConverted ato
 
 struct flag size=0.. mutate=Shifting atomic=NonAtomic
   flag.word                              offset=AbsoluteStatic(0x00) size=Unbounded align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
-  flag.value                             let u8 = word == flag_word.on | word == flag_word.one
+  flag.value                             let u8 = (word == flag_word.on) | (word == flag_word.one)
 
 struct keep size=0.. mutate=Shifting atomic=NonAtomic
   keep.word                              offset=AbsoluteStatic(0x00) size=Unbounded align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting

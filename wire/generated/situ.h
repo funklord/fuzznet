@@ -1,4 +1,4 @@
-/* Vendored from situ's runtime/c/ at 1.26, unmodified below this
+/* Vendored from situ's runtime/c/ at 1.27, unmodified below this
  * comment. `make schema SITU_DIR=...` re-copies both files and refuses on
  * drift, so this cannot quietly diverge.
  *
@@ -3472,6 +3472,53 @@ static inline uint32_t situ_varint_bijective_put(uint8_t *p, uint32_t avail,
 		p[--i] = (uint8_t)(0x80u | (value & 0x7Fu));
 	}
 	return total;
+}
+
+/* Bytes that add up, each 255 but the last: LZ4's longer lengths, H.264's SEI
+ * type and size, Xiph's lacing. Returns bytes consumed, or 0 where the buffer
+ * ends inside it or it is past `max_bits` bits, of which there are at most
+ * 32. */
+static inline uint32_t situ_varint_lacing_get(const uint8_t *p, uint32_t avail,
+        uint32_t max_bits, uint64_t *out)
+{
+	const uint64_t most = ((uint64_t)1 << max_bits) - 1u;
+	uint64_t acc = 0;
+	uint32_t i;
+
+	for (i = 0u; i < avail; i++) {
+		acc += p[i];
+		if (acc > most) {
+			return 0;
+		}
+		if (p[i] != 0xFFu) {
+			*out = acc;
+			return i + 1u;
+		}
+	}
+	return 0;
+}
+
+/* Its only encoding's length, of a number of 32 bits. */
+static inline uint32_t situ_varint_lacing_len(uint64_t value)
+{
+	return (uint32_t)(value / 0xFFu) + 1u;
+}
+
+/* Encode one. Returns bytes written, or 0 if there is no room. */
+static inline uint32_t situ_varint_lacing_put(uint8_t *p, uint32_t avail,
+        uint64_t value)
+{
+	uint32_t i;
+
+	if (value / 0xFFu >= avail) {
+		return 0;
+	}
+	for (i = 0u; value >= 0xFFu; i++) {
+		p[i] = 0xFFu;
+		value -= 0xFFu;
+	}
+	p[i] = (uint8_t)value;
+	return i + 1u;
 }
 
 /* Base-128, low group first, whose first group is the low `prefix` bits of a
