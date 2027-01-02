@@ -39672,6 +39672,13 @@ SABOTAGES = [
 		'a tick of how duplicates are found takes back what another device set; library_view_test -- sec 2440',
 	),
 	(
+		'group-seal-from-the-newest',
+		'node/daemon.c',
+		'\tint more = 1, stop = 0;\n',
+		'\tint more = fzn_messages_last_marked(&node_messages.m, g->id, self, FZN_MESSAGE_OUT, &at) == FZN_MESSAGES_OK, stop = 0;\n',
+		'a group line whose secret came late is sent to nobody; live_held_up d -- sec 2440',
+	),
+	(
 		"asker-cookie-not-sent",
 		"node/daemon.c",
 		"\t\tf->cookie = shown;\n",

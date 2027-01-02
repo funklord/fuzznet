@@ -40286,12 +40286,12 @@ static int seal_wanted(const fzn_message_t *p, const uint8_t *self)
 /* EVERY UNSENT LINE OF THIS HOST'S, sealed oldest first -- not the newest
  * page's alone (sec 657): a page holds every member's lines, so a line of
  * this host's with twenty from others filed after it was off the page,
- * and never sealed. The walk starts at this host's newest line already
- * sealed, past which none is unsent -- a pass seals all it finds -- and
- * goes forward through the lines still owed, however deep (sec 789):
- * pages stopped at FZN_MESSAGES_WALK_MAX, so a line further back than
- * that was never sealed. Not from the owed floor alone: a group's lines
- * are delivered and never settled, so its floor never rises. */
+ * and never sealed. The walk goes forward through the lines still owed from
+ * the first, however deep (sec 789), and costs one row for 8192 that are not
+ * (sec 2170). It began at this host's newest line already sealed, on the
+ * thought that a pass seals all it finds: but a line whose epoch's secret is
+ * not here yet waits, and with a later one sealed past it nobody looked at it
+ * again. sec 2440. */
 /* EPOCH `epoch`'s SECRET AS THE GROUP COMMITTED IT, sec 1519: one drawn
  * on a fork's losing side is forgotten, not used. An epoch whose
  * commitment is no longer kept is read as held. */
@@ -40315,7 +40315,7 @@ static size_t group_seal_own(const fzn_group_t *g, const fzn_contact_device_t *o
 	size_t count = 0, i, len = 0, sealed = 0;
 	uint32_t epoch;
 	uint64_t at = 0;
-	int more = 1;
+	int more = 1, stop = 0;
 
 	if (!fzn_group_is_member(g, own->owner)
 	    || !epoch_secret(g, g->epoch, secret))
@@ -40323,26 +40323,15 @@ static size_t group_seal_own(const fzn_group_t *g, const fzn_contact_device_t *o
 	/* WHERE THIS RUN BEGAN, before anything of it is numbered, sec 2201. */
 	if (fzn_group_lines_head(&group_lines, g->id, self, &head) == FZN_GROUP_LINES_OK)
 		(void)own_lines_of(g->id, head.have);
-	/* WHETHER ANY LINE IS UNSENT AT ALL FIRST, sec 2170: that is a few rows, and
-	 * looking for the newest this host sealed is every line of a group that
-	 * others write in and this user does not. */
-	while (more && !count)
-		if (fzn_messages_owed(&node_messages.m, g->id, FZN_MESSAGES_OWED_SEND, &at, page, 1u, &count, &more)
-		    != FZN_MESSAGES_OK)
-			break;
-	more = count != 0u;
-	at = 0;
-	if (more)
-		(void)fzn_messages_last_marked(&node_messages.m, g->id, self, FZN_MESSAGE_OUT, &at);
-	while (more) {
+	while (more && !stop) {
 		if (fzn_messages_owed(&node_messages.m, g->id, FZN_MESSAGES_OWED_SEND, &at, page, FZN_MESSAGES_PAGE_MAX,
 		                      &count, &more)
 		    != FZN_MESSAGES_OK)
 			break;
-		for (i = 0; i < count; i++) {
+		for (i = 0; i < count && !stop; i++) {
 			const fzn_message_t *p = &page[i];
 
-			if (!seal_wanted(p, self)
+			if (!seal_wanted(p, self) || (i == 0u && FZN_FAULT_REFUSE("group.epoch"))
 			    || fzn_group_lines_head(&group_lines, g->id, self, &head) != FZN_GROUP_LINES_OK)
 				continue;
 			/* ITS OWN EPOCH'S SECRET, or it waits: a later epoch reaches a
@@ -40360,15 +40349,26 @@ static size_t group_seal_own(const fzn_group_t *g, const fzn_contact_device_t *o
 			line.stime = p->stime;
 			memcpy(line.text, p->text, p->text_len);
 			line.text_len = p->text_len;
+			/* ONE THAT WILL NOT SEAL is passed by, for the lines after it. */
 			if (fzn_group_line_seal(&line, epoch != g->epoch ? earlier : secret,
 			                        contact_hash_ops, contact_aead_ops, contact_rng_ops, bytes,
 			                        sizeof(bytes), &len)
-			            != FZN_GROUP_LINE_OK
-			    || fzn_group_lines_put(&group_lines, head.have + 1u, bytes, len)
+			    != FZN_GROUP_LINE_OK) {
+				static uint8_t said[FZN_MESSAGE_ID_LEN];
+
+				if (memcmp(said, p->id, sizeof(said)) != 0)
+					say(FZN_ENTRY_WARNING, "node/groups", "a line of %zu byte(s) written here to group %02x%02x%02x%02x "
+					    "would not seal, and is sent to nobody: the lines after it are", (size_t)p->text_len, g->id[0],
+					    g->id[1], g->id[2], g->id[3]);
+				memcpy(said, p->id, sizeof(said));
+				continue;
+			}
+			/* A STORE THAT WOULD NOT TAKE IT takes none now. */
+			if (fzn_group_lines_put(&group_lines, head.have + 1u, bytes, len)
 			               != FZN_GROUP_LINES_OK
 			    || fzn_group_lines_filed(&group_lines, g->id, self, head.have + 1u)
 			               != FZN_GROUP_LINES_OK) {
-				more = 0;
+				stop = 1;
 				break;
 			}
 			(void)fzn_messages_mark(&node_messages.m, g->id, FZN_MESSAGE_OUT, p->id,
