@@ -22009,8 +22009,8 @@ SABOTAGES = [
 	(
 		"messages-newest-mark-wins",
 		"messages/messages.c",
-		"\t    && len == STATE_LEN && fzn_get_be64(held + 1u) > at)",
-		"\t    && len == STATE_LEN && 0)",
+		"\tif (len == STATE_LEN && !state_stays(state) && fzn_get_be64(held + 1u) > at)\n",
+		"\tif (0)\n",
 		"a line's state is whichever mark was read last, not the newest -- sec 526",
 	),
 	(
@@ -29958,8 +29958,8 @@ SABOTAGES = [
 	(
 		"taken-out-moved",
 		"messages/messages.c",
-		"\tif (len == STATE_LEN && held[0] == FZN_MESSAGE_TAKEN_OUT)\n\t\treturn 1;\n",
-		"\tif (0)\n\t\treturn 1;\n",
+		"\treturn state == FZN_MESSAGE_UNSENT || state == FZN_MESSAGE_TAKEN_OUT || state == FZN_MESSAGE_DISOWNED;\n",
+		"\treturn state == FZN_MESSAGE_UNSENT || state == FZN_MESSAGE_DISOWNED;\n",
 		"a delivery marked after makes a line from a device taken out the person's own; messages_test -- sec 2043",
 	),
 	(
@@ -30056,8 +30056,8 @@ SABOTAGES = [
 	(
 		"disowned-moved",
 		"messages/messages.c",
-		"\tif (len == STATE_LEN && held[0] == FZN_MESSAGE_DISOWNED)\n\t\treturn 1;\n",
-		"\tif (0)\n\t\treturn 1;\n",
+		"\treturn state == FZN_MESSAGE_UNSENT || state == FZN_MESSAGE_TAKEN_OUT || state == FZN_MESSAGE_DISOWNED;\n",
+		"\treturn state == FZN_MESSAGE_UNSENT || state == FZN_MESSAGE_TAKEN_OUT;\n",
 		"a mark after a line was disowned by its writer's person moves it back; messages_test -- sec 2062",
 	),
 	(
@@ -38811,10 +38811,17 @@ SABOTAGES = [
 		"a reaction said sent that never reached the node; conversation_view_test -- sec 1282",
 	),
 	(
+		"unsent-older-than-a-mark-lost",
+		"messages/messages.c",
+		"\tif (len == STATE_LEN && !state_stays(state) && fzn_get_be64(held + 1u) > at)\n",
+		"\tif (len == STATE_LEN && fzn_get_be64(held + 1u) > at)\n",
+		"a device that marked a line delivered after it was taken back elsewhere keeps its words; messages_test -- sec 2340",
+	),
+	(
 		"unsent-not-sticky",
 		"messages/messages.c",
-		"\tif (len == STATE_LEN && held[0] == FZN_MESSAGE_UNSENT)\n\t\treturn 1;\n",
-		"",
+		"\treturn state == FZN_MESSAGE_UNSENT || state == FZN_MESSAGE_TAKEN_OUT || state == FZN_MESSAGE_DISOWNED;\n",
+		"\treturn state == FZN_MESSAGE_TAKEN_OUT || state == FZN_MESSAGE_DISOWNED;\n",
 		"a delivery marked after a line was taken back brings it back; messages_test -- sec 1284",
 	),
 	(
@@ -38834,8 +38841,8 @@ SABOTAGES = [
 	(
 		"unsent-not-absorbed",
 		"messages/messages.c",
-		"\t\t    || (mark.state == FZN_MESSAGE_UNSENT && !let_go_one(m, contact, mark.direction, mark.id))\n",
-		"\t\t    || 0\n",
+		"\t\t            || !let_go_one(m, contact, mark.direction, mark.id)\n",
+		"",
 		"the user's other device keeps a line taken back; messages_test -- sec 1284",
 	),
 	(
@@ -49525,8 +49532,8 @@ SABOTAGES = [
 	(
 		"unsent-edit-kept-on-other-device",
 		"messages/messages.c",
-		"\t\t    || (mark.state == FZN_MESSAGE_UNSENT && !let_go_edits(m, contact, mark.direction, mark.id))\n",
-		"",
+		"\t\t        && (!let_go_edits(m, contact, mark.direction, mark.id)\n\t\t            || ",
+		"\t\t        && (",
 		"the user's other device keeps the edits of a line taken back; messages_test -- sec 2080",
 	),
 	(
@@ -50757,8 +50764,8 @@ SABOTAGES = [
 	(
 		"unsend-leaves-the-exchange",
 		"messages/messages.c",
-		"\t\t        && !taken_back_items(m, contact, mark.direction, mark.id, device)))",
-		"\t\t        && 0))",
+		"\t\t            || !taken_back_items(m, contact, mark.direction, mark.id, device))))",
+		"\t\t            )))",
 		"a line its sender took back is still handed, whole, to every host that asks; messages_test -- sec 2158",
 	),
 	(

@@ -260,7 +260,16 @@ static int owed_none(uint8_t state)
 	return state == FZN_MESSAGE_SETTLED || state == FZN_MESSAGE_UNSENT || state == FZN_MESSAGE_TAKEN_OUT;
 }
 
-/* SET A LINE'S STATE when this mark is at least as new as the one held. */
+/* THE STATES NO MARK MOVES A LINE FROM. TAKEN BACK, sec 1284: a delivery marked by another
+ * device after must not bring it back. SENT FROM A DEVICE TAKEN OUT, sec 2043: no mark makes it
+ * this user's own. DISOWNED, sec 2062: its writer's person said it was not theirs, and nothing
+ * they or anyone sends after makes it theirs again. */
+static int state_stays(uint8_t state)
+{
+	return state == FZN_MESSAGE_UNSENT || state == FZN_MESSAGE_TAKEN_OUT || state == FZN_MESSAGE_DISOWNED;
+}
+
+/* SET A LINE'S STATE when this mark is at least as new as the one held, or is of one that stays. */
 static int set_state(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
                      uint8_t direction, const uint8_t id[FZN_MESSAGE_ID_LEN], uint8_t state,
                      uint64_t at)
@@ -270,19 +279,15 @@ static int set_state(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_L
 
 	if (!state_row(m, contact, direction, id, row))
 		return 0;
-	if (m->store->load(m->store->ctx, FZN_PERSIST_MESSAGE_STATE, row, held, sizeof(held), &len)
-	    && len == STATE_LEN && fzn_get_be64(held + 1u) > at)
+	if (!m->store->load(m->store->ctx, FZN_PERSIST_MESSAGE_STATE, row, held, sizeof(held), &len))
+		len = 0;
+	/* ONE THAT STAYS, and the first of them: no later mark moves it, nor an older one. */
+	if (len == STATE_LEN && state_stays(held[0]))
 		return 1;
-	/* UNSENT STAYS, sec 1284: a delivery marked by another device after the
-	 * line was taken back must not bring it back. */
-	if (len == STATE_LEN && held[0] == FZN_MESSAGE_UNSENT)
-		return 1;
-	/* SENT FROM A DEVICE TAKEN OUT STAYS, sec 2043: no mark makes it this user's own. */
-	if (len == STATE_LEN && held[0] == FZN_MESSAGE_TAKEN_OUT)
-		return 1;
-	/* DISOWNED STAYS, sec 2062: its writer's person said it was not theirs, and nothing they or
-	 * anyone sends after makes it theirs again. */
-	if (len == STATE_LEN && held[0] == FZN_MESSAGE_DISOWNED)
+	/* AND ONE THAT STAYS IS TAKEN HOWEVER LATE IT COMES, sec 2340: another device had marked the
+	 * line delivered after it was taken back, not having heard of that. By the stamps alone the
+	 * taking back was lost on that device for good, which went on showing the words. */
+	if (len == STATE_LEN && !state_stays(state) && fzn_get_be64(held + 1u) > at)
 		return 1;
 	/* A LINE OWED AGAIN after it was done -- a give-up raced by a delivery
 	 * marked later -- is in a chunk passed, which is read again (sec 2170). */
@@ -3756,10 +3761,12 @@ static fzn_messages_err_t take_in(const fzn_messages_t *m, const uint8_t device[
 		(*marks)++;
 		if (!set_state(m, contact, mark.direction, mark.id, mark.state,
 		               fzn_record_issued_at(rec))
-		    || (mark.state == FZN_MESSAGE_UNSENT && !let_go_edits(m, contact, mark.direction, mark.id))
-		    || (mark.state == FZN_MESSAGE_UNSENT && !let_go_one(m, contact, mark.direction, mark.id))
 		    || (mark.state == FZN_MESSAGE_UNSENT
-		        && !taken_back_items(m, contact, mark.direction, mark.id, device)))
+		        /* NOT ONE DISOWNED, whose words stay. */
+		        && fzn_messages_state(m, contact, mark.direction, mark.id) == FZN_MESSAGE_UNSENT
+		        && (!let_go_edits(m, contact, mark.direction, mark.id)
+		            || !let_go_one(m, contact, mark.direction, mark.id)
+		            || !taken_back_items(m, contact, mark.direction, mark.id, device))))
 			return FZN_MESSAGES_ERR_BACKEND;
 	} else if (fresh && is_act(fzn_record_kind(rec))) {
 		/* A LINE LET GO, OR A CONVERSATION CLEARED, on another of this user's

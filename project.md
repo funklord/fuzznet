@@ -116378,3 +116378,25 @@ turned away is not told, as sec 858 settled, and sees *Ask again* after a week l
 **Tests:** `contacts_view_test`, `conversations_view_test`, `group_view_test`, `rpc_test`; `live_card_devices`, b and g. Sabotage:
 `ask-again-*`, `let-in-reads-as-asked`, `gui-card-*`, `gui-removed-*`, `gui-ask-again-*`, `gui-never-answered-waits`,
 `gui-member-blocked-unsaid`.
+
+## 2340. What came first or last ends the same: a hunt by one lens, 2027-01-02 {#whichever-came-first}
+
+Status:  settled 2027-01-02
+Decides: whichever-came-first
+
+Sec 2315's fault had a shape: a thing took effect only if another came first, and nothing looked again when the other came.
+Records come here in any order -- by rounds, by relays, from a sibling's store, after weeks, a key after its line -- so each
+such place is a fault for somebody. The records and what each names were gone through in pairs for it. What was found:
+
+### A line taken back, and marked delivered by a device that had not heard {#late-taken-back}
+
+The newest mark of a line stands, and a taking back stood only against marks that came after it. The phone took a line back
+while it was off the net; the desktop, always on, had the contact's word that it was read and settled it a moment later. The
+phone's taking back then came to the desktop as the older mark, and was passed over: the contact's copy gone, the phone's gone,
+and the desktop showing the words for good. **A state that stays -- taken back, sent from a device taken out, disowned -- is now
+taken however late it comes**, as it was never moved by a later one. And an old taking back no longer lets go of the words of a
+line its sender's person disowned, which are the reader's to keep (sec 2062).
+
+*Left:* a desktop that passed one over before this keeps the words: its record was read, and is not read again.
+
+**Tests:** `messages_test`. Sabotage: `unsent-older-than-a-mark-lost`.

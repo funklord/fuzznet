@@ -3437,6 +3437,36 @@ static void test_edits_go_with_their_line(void)
 	      "an edit let go was written over: an operation journal keeps what its row said");
 }
 
+/* A LINE TAKEN BACK HERE AND MARKED DELIVERED THERE AFTER, sec 2340, by a device that had not
+ * heard: taken back on both, and its words let go, whichever word comes to which first. */
+static void test_a_line_taken_back_before_it_was_marked(void)
+{
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+
+	setup();
+	id_of(id, 1u);
+	CHECK(write_line(&A, X, FZN_MESSAGE_OUT, 1u, "oops"), "fixture: a line of A's");
+	sync_b();
+	{
+		uint8_t key[FZN_CONVERSATION_KEY_LEN];
+		const uint32_t epoch = fzn_message_epoch_of(clock_ms);
+
+		CHECK(fzn_messages_key_get(&A.m, X, epoch, A.pub, 0u, key)
+		              && fzn_messages_key_take(&B.m, X, epoch, A.pub, key, NULL) == FZN_MESSAGES_OK,
+		      "fixture: A's key carried to B");
+	}
+	CHECK(list(&B, X, 0u, 4u) && count == 1u && is_line(0, 1u, FZN_MESSAGE_OUT, "oops"), "fixture: B has the line");
+	CHECK(fzn_messages_unsend(&A.m, X, FZN_MESSAGE_OUT, id) == FZN_MESSAGES_OK, "fixture: A takes it back");
+	CHECK(mark(&B, X, FZN_MESSAGE_OUT, 1u, FZN_MESSAGE_SETTLED), "fixture: B, not having heard, settles it after");
+	sync_b();
+	CHECK(list(&B, X, 0u, 4u) && count == 1u && page[0].state == FZN_MESSAGE_UNSENT && !page[0].readable
+	              && !rows_hold(&B, "oops"),
+	      "a device that marked a line delivered after it was taken back elsewhere kept its words");
+	sync_a();
+	CHECK(list(&A, X, 0u, 4u) && count == 1u && page[0].state == FZN_MESSAGE_UNSENT && !page[0].readable,
+	      "another device's later mark brought back a line taken back");
+}
+
 /* A LINE TAKEN BACK, sec 1284: its text let go, listed as a shell marked
  * unsent and its neighbour untouched; a delivery marked after it moves
  * nothing back; carried to the user's other device, which lets its own
@@ -7124,6 +7154,7 @@ int main(void)
 	test_reindex_rebuilds_from_nothing();
 	test_a_month_forgotten_leaves_shells();
 	test_a_line_taken_back();
+	test_a_line_taken_back_before_it_was_marked();
 	test_edits_go_with_their_line();
 	test_a_line_from_a_device_taken_out();
 	test_a_line_disowned_by_its_writer();
