@@ -70,6 +70,12 @@ static int keys_derived(fzn_node_session_t *s, const fzn_hash_ops_t *hash, const
 	return ok;
 }
 
+/* WHEN `s` WAS GRANTED, as the grant says it: in no other way do both ends know it alike. */
+static uint64_t granted_at(const fzn_node_session_t *s)
+{
+	return fzn_get_be64(s->grant + HANDLE_AT + 4u);
+}
+
 int fzn_node_sessions_grant(fzn_node_sessions_t *t, const uint8_t sender[FZN_PUBKEY_LEN],
                             const uint8_t capability[FZN_CAP_ID_LEN],
                             const uint8_t root[FZN_AEAD_KEY_LEN],
@@ -116,6 +122,14 @@ int fzn_node_sessions_grant_once(fzn_node_sessions_t *t, const uint8_t sender[FZ
 		/* ANOTHER: one unconfirmed a sender, the newest. */
 		fzn_node_sessions_drop(s);
 	}
+	/* LATER THAN ANY THE SENDER GRANTED THIS HOST, whatever the two clocks say: which of two is
+	 * the later is read from the grants. One that only asks, as a device does, is told the time. */
+	for (i = 0; i < t->cap; i++) {
+		s = &t->table[i];
+		if (s->used && s->initiator && s->confirmed && granted_at(s) >= now_ms && granted_at(s) != UINT64_MAX
+		    && memcmp(s->sender, sender, FZN_PUBKEY_LEN) == 0)
+			now_ms = granted_at(s) + 1u;
+	}
 	if ((i = free_slot(t)) == SIZE_MAX)
 		return 0;
 	s = &t->table[i];
@@ -145,6 +159,7 @@ int fzn_node_sessions_grant_once(fzn_node_sessions_t *t, const uint8_t sender[FZ
 		memcpy(once_out, s->grant_once, FZN_SESSION_ONCE_LEN);
 	s->used = 1;
 	s->confirmed = 0;
+	s->made = ++t->made;
 	return 1;
 }
 
@@ -212,7 +227,59 @@ int fzn_node_sessions_ask_once(fzn_node_sessions_t *t, const uint8_t peer[FZN_PU
 	s->used = 1;
 	s->initiator = 1;
 	s->confirmed = 0;
+	s->made = ++t->made;
 	return 1;
+}
+
+/* WHETHER `a` COMES AFTER `b`, both of one sender, sec 2391: told alike at both ends. Two that one
+ * end asked, by the order they were made in, as it asks one at a time. One asked by each end, by
+ * the grants' times, where a host's own is later than any it was granted; and by the asks where
+ * those are the same. */
+static int comes_after(const fzn_node_session_t *a, const fzn_node_session_t *b)
+{
+	if (a->initiator == b->initiator)
+		return a->made > b->made;
+	if (granted_at(a) != granted_at(b))
+		return granted_at(a) > granted_at(b);
+	return memcmp(a->ask, b->ask, FZN_SESSION_ASK_LEN) > 0;
+}
+
+/* `s` STANDS: a frame of it opened, or the grant of this host's ask was taken. */
+static void stands(fzn_node_sessions_t *t, fzn_node_session_t *s)
+{
+	fzn_node_session_t *spoken, *first;
+	size_t i, n;
+
+	/* A FRAME OF THE ONE SPOKEN IN: nothing to do, and each frame comes here. */
+	if (s->confirmed && !s->old)
+		return;
+	spoken = fzn_node_sessions_of(t, s->sender);
+	/* HEARD IN ONE THIS HOST LEFT: said before the other end moved, or it chose that one as
+	 * this host chose the other. Both are known at both ends, so the later is spoken in. */
+	if (s->confirmed && spoken && !comes_after(s, spoken))
+		return;
+	if (spoken) {
+		spoken->old = 1;
+		spoken->renew_ms = 0;
+	}
+	s->confirmed = 1;
+	s->old = 0;
+	s->renew_ms = 0;
+	/* THOSE LEFT ARE HEARD IN YET, what was said in them being on its way: the last few. */
+	for (;;) {
+		for (i = n = 0, first = NULL; i < t->cap; i++) {
+			fzn_node_session_t *const other = &t->table[i];
+
+			if (!other->used || !other->old || memcmp(other->sender, s->sender, FZN_PUBKEY_LEN) != 0)
+				continue;
+			n++;
+			if (!first || other->made < first->made)
+				first = other;
+		}
+		if (n <= FZN_NODE_SESSIONS_LEFT)
+			return;
+		fzn_node_sessions_drop(first);
+	}
 }
 
 int fzn_node_sessions_asked(fzn_node_sessions_t *t, const uint8_t peer[FZN_PUBKEY_LEN],
@@ -242,7 +309,7 @@ int fzn_node_sessions_asked_once(fzn_node_sessions_t *t, const uint8_t peer[FZN_
 	if (to_len)
 		memcpy(s->from, to, to_len);
 	s->from_len = to_len;
-	fzn_node_sessions_confirm(t, s);
+	stands(t, s);
 	return 1;
 }
 
@@ -269,70 +336,12 @@ fzn_node_session_t *fzn_node_sessions_of(fzn_node_sessions_t *t,
 	return NULL;
 }
 
-/* THE ONE THIS HOST SPEAKS IN, asked by it as the other end asked `s`, where that
- * one stands and `s` does not: NULL where they did not cross, or `s` stands. */
-static fzn_node_session_t *stands_over(fzn_node_sessions_t *t, const fzn_node_session_t *s)
-{
-	fzn_node_session_t *own = s->crossed && !s->confirmed ? fzn_node_sessions_of(t, s->sender) : NULL;
-
-	return own && own->initiator && memcmp(own->ask, s->ask, FZN_SESSION_ASK_LEN) < 0 ? own : NULL;
-}
-
 void fzn_node_sessions_confirm(fzn_node_sessions_t *t, fzn_node_session_t *s)
 {
-	fzn_node_session_t *own;
-	size_t i;
-	int keep;
-
-	/* A FRAME OF ONE STANDING with nothing replaced: nothing to do, and each
-	 * frame comes here. A replaced session is one standing, so a frame of it
-	 * moves nothing: the sender has not heard of the new one yet. */
-	if (!t || !s || (s->confirmed && !s->replaced))
+	if (!t || !s)
 		return;
-	/* BOTH ENDS ASKED AT ONCE, sec 2390, and this host's stands: the other end, which
-	 * speaks in its own until it hears this one, is heard in that meanwhile. Each
-	 * taking up the other's let its own go, and neither heard a word. */
-	if ((own = stands_over(t, s)) != NULL) {
-		for (i = 0; i < t->cap; i++)
-			if (t->table[i].used && t->table[i].old && memcmp(t->table[i].sender, s->sender, FZN_PUBKEY_LEN) == 0)
-				fzn_node_sessions_drop(&t->table[i]);
-		s->confirmed = 1;
-		s->old = 1;
-		s->renew_ms = 0;
-		own->replaced = 1;
-		return;
-	}
-	/* A GRANT TO THIS HOST'S ASK, taken: the sender speaks in the session it had
-	 * until a frame of this one reaches it, so that one is heard in yet. */
-	keep = !s->confirmed && s->initiator;
-	for (i = 0; i < t->cap; i++) {
-		fzn_node_session_t *other = &t->table[i];
-
-		if (other == s || !other->used
-		    || memcmp(other->sender, s->sender, FZN_PUBKEY_LEN) != 0)
-			continue;
-		if (keep && other->confirmed && !other->old) {
-			other->old = 1;
-			other->renew_ms = 0;
-			s->replaced = 1;
-			continue;
-		}
-		/* ASKED BY THE OTHER END MEANWHILE, and not spoken in yet. */
-		if (keep && !other->confirmed && !other->initiator) {
-			other->crossed = 1;
-			s->replaced = 1;
-			continue;
-		}
-		/* THE SENDER HAS MOVED: what this one replaced goes, and an ask of its
-		 * own that crossed this one; one granted since is left to its own first
-		 * frame. */
-		if (s->confirmed && !other->old && !other->crossed)
-			continue;
-		fzn_node_sessions_drop(other);
-	}
-	if (!keep)
-		s->replaced = 0;
-	s->confirmed = 1;
+	s->answered = 1;
+	stands(t, s);
 }
 
 void fzn_node_sessions_release(fzn_node_sessions_t *t)

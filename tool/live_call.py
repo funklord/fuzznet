@@ -636,7 +636,7 @@ def main(argv):
 
 			anew = r"asked anew, so that the keys of the call it carried are let go"
 			alone = r"asked and granted, its keys made for it alone"
-			gone = r"says nothing in either session: the keys of the one replaced are let go"
+			gone = r"(says nothing in either session|speaks in the session after it): the keys of the one left are let go"
 			until("y: no end asked a session anew after a call", lambda: any(since(anew).values()), 15.0)
 			asker = [who for who, n in since(anew).items() if n][0]
 			until("y: %s was never granted another" % asker.upper(),

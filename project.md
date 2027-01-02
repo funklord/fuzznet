@@ -117145,8 +117145,24 @@ not waited for; where the carrier is one, there is no list and nothing is taken 
 **Found on the way: two hosts that ask each other for keys at once heard nothing of each other for 15 to 19 s.** Each took
 the grant of its own ask, dropped the one it had granted, spoke in the one the other had let go, and noticed when its
 session had been silent. Here everybody gets the list in the same moment and asks at once, and the same happens wherever a
-way comes back for two. Of two that crossed the one whose ask is the lower stands now, at both ends, and the other is heard
-in until then (`node/sessions.c`).
+way comes back for two.
+
+**The first mend of that left the two deaf to each other still**, about 3 in 100 times that two asked at once, where a grant
+overtook a word said before it: the sockets an ask is answered on are read before the serving one. Seen in a simulator of two
+real tables with what is on its way arriving in any order (`sessions_test`), and not by the fixed cases before. Of 40,000 runs
+each, the two deaf at the end, by how often each end asks and what the way does:
+
+| | one ask each, in order | a grant apart | any order | 1 in 10 lost | two asks each, in order | a grant apart | any order | 1 in 10 lost |
+|---|---|---|---|---|---|---|---|---|
+| the lower ask stands | 0 | 1273 | 892 | 195 | 3135 | 4951 | 3348 | 2282 |
+| the later grant is spoken in | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+
+**Now a session left is not let go but heard in yet**, two of them at most, and **of any two the later is spoken in**,
+which both ends read alike from the grants (`node/sessions.c`). A host that hears the other end in one it had left, and
+later than the one it speaks in, goes back to it. A grant says a later time than any the other end granted this one, so
+clocks that differ change nothing. The keys of one left go 5 s after the other end was heard in the one after it, or a
+minute after if it never is: until now they went at that first word. With a word lost for good the numbers hold where
+the ask is sent again, as it is.
 
 *Rejected:* an election by votes: three rounds where there is one list, and no majority in a call of three cut in two. The
 higher turn, or the larger half, standing when two meet: a device off for a moment would draw everybody over with it, or the
@@ -117169,7 +117185,7 @@ than a minute away.
 again; still for 10 and 40 s; another address; left; cut in two and whole again; one that says it carries the call while ann
 does; a build from before; somebody rung in again by another; killed and started at once; a call of no group; one of them
 blocked by another. `live_group_call` has the hand-over off, as it tests a call carried on by who left it. Not tried:
-phones. Sabotage: `carry-*`, `sessions-crossed-*`, `rpc-call-carrier-rings-lost`, `call-bar-moved-unsaid`,
+phones. Sabotage: `carry-*`, `sessions-crossed-*`, `sessions-left-*`, `sessions-clock*`, `rpc-call-carrier-rings-lost`, `call-bar-moved-unsaid`,
 `call-bar-ends-anothers`, `call-bar-contact-offered`.
 
 ## 2391. Two in a call who never met go on when the device between them goes off, 2027-01-02 {#call-strangers}

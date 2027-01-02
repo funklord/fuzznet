@@ -9,6 +9,7 @@
 #include "../../wire/bytes.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static int failures, checks;
@@ -305,13 +306,15 @@ static void test_asked_anew(void)
 
 	/* B HAS MOVED: its first word in the new one, and the old goes. */
 	CHECK(heard_at(&a_table, &b_second) == s, "A did not hear B in the session asked anew");
-	CHECK(!fzn_node_sessions_find(&a_table, first_handle),
-	      "the replaced session outlived B's first word in the new one");
+	CHECK(s && s->answered, "B's word in the session asked anew does not say that the one before may go");
 	CHECK(fzn_node_sessions_find(&a_table, fzn_get_be32(b_grant + FZN_SESSION_RANDOM_LEN)) != NULL,
 	      "B's own ask, granted, was dropped by a word in A's session");
-	CHECK(!heard_at(&a_table, &b_first), "a word in the replaced session opened after B moved");
+	CHECK(heard_at(&a_table, &b_first) != NULL && fzn_node_sessions_of(&a_table, b_key) == s,
+	      "a word B said before it moved, late, was lost or took the old session back");
+	first = fzn_node_sessions_find(&a_table, first_handle);
+	CHECK(first && first->old, "the session left is not marked as left");
 
-	/* ASKED ANEW TWICE before B moved: the first replaced goes, one is heard in. */
+	/* ASKED ANEW TWICE MORE before B moved: two left are heard in, and no more. */
 	CHECK(fzn_node_sessions_ask(&a_table, b_key, capability, root, &rng, ask3)
 	              && fzn_node_sessions_grant(&b_table, a_key, capability, root, ask3, 4000u, &hash,
 	                                         &rng, g3)
@@ -323,7 +326,8 @@ static void test_asked_anew(void)
 	                                         &rng, g1)
 	              && fzn_node_sessions_asked(&a_table, b_key, g1, &hash, to, sizeof(to)),
 	      "fixture: A asks anew a third time");
-	CHECK(!heard_at(&a_table, &b_second), "a session replaced twice over is still heard in");
+	CHECK(heard_at(&a_table, &b_second) != NULL, "the second of two left is not heard in");
+	CHECK(!heard_at(&a_table, &b_first), "sessions left pile up: a third is heard in");
 	fzn_node_sessions_release(&a_table);
 	fzn_node_sessions_release(&b_table);
 }
@@ -383,11 +387,274 @@ static void test_both_ask_at_once(void)
 
 			for (j = 0; j < at[i].cap; j++)
 				kept += at[i].table[j].used;
-			CHECK(kept == 1u, "the session that did not stand is kept on");
+			CHECK(kept == 2u, "two asked, and not the two are held");
 			fzn_node_sessions_release(&at[i]);
 		}
 	}
 	CHECK(lower_first[0] && lower_first[1], "fixture: one order of the two was never met");
+}
+
+/* ---- two tables, and what passes between them in any order, sec 2391 ------------------
+ *
+ * WHAT FIXED CASES DID NOT SHOW: a grant that overtakes a word said before it, as it does where
+ * the sockets an ask is answered on are read before the serving one, had the two speak each in
+ * a session the other had let go. Each end asks and speaks when it will, and what is on its way
+ * arrives by the lane's rule. Once all is still, a word each way is heard or the two are deaf. */
+enum { SIM_ASK, SIM_GRANT, SIM_WORD };
+enum { SIM_IN_ORDER, SIM_GRANT_APART, SIM_ANY_ORDER, SIM_LOSS, SIM_MODES };
+#define SIM_FLYING 64u
+struct sim {
+	struct sim_end {
+		fzn_node_sessions_t t;
+		uint8_t key[FZN_PUBKEY_LEN], sends[FZN_AEAD_KEY_LEN];
+	} at[2];
+	struct sim_flying {
+		int kind, to;
+		uint8_t bytes[FZN_SESSION_FRAME_OVERHEAD + FZN_SESSION_GRANT_LEN];
+		size_t len;
+	} flying[SIM_FLYING];
+	size_t n;
+	uint32_t dice;
+	uint64_t ms, skew;
+};
+
+static uint32_t sim_dice(struct sim *m, uint32_t sides)
+{
+	m->dice ^= m->dice << 13;
+	m->dice ^= m->dice >> 17;
+	m->dice ^= m->dice << 5;
+	return (m->dice >> 8) % sides;
+}
+
+static void sim_send(struct sim *m, int kind, int to, const uint8_t *bytes, size_t len)
+{
+	struct sim_flying *f;
+
+	if (m->n == SIM_FLYING)
+		return;
+	f = &m->flying[m->n++];
+	f->kind = kind;
+	f->to = to;
+	f->len = len;
+	memcpy(f->bytes, bytes, len);
+}
+
+static void sim_say(struct sim *m, int from)
+{
+	fzn_node_session_t *const s = fzn_node_sessions_of(&m->at[from].t, m->at[!from].key);
+	uint8_t frame[FZN_SESSION_FRAME_MAX];
+	size_t len = 0;
+
+	if (s && fzn_session_frame_seal(&s->end, 0u, 9u, NULL, 0u, frame, FZN_SESSION_FRAME_OVERHEAD, &len, &aead) == FZN_SESSION_FRAME_OK)
+		sim_send(m, SIM_WORD, !from, frame, len);
+}
+
+static void sim_ask(struct sim *m, int from)
+{
+	uint8_t ask[FZN_SESSION_ASK_LEN];
+
+	if (fzn_node_sessions_ask(&m->at[from].t, m->at[!from].key, capability, m->at[from].sends, &rng, ask))
+		sim_send(m, SIM_ASK, !from, ask, sizeof(ask));
+}
+
+/* ONE ARRIVES: 1 where it was a word, and heard. */
+static int sim_arrives(struct sim *m, size_t i)
+{
+	struct sim_flying f = m->flying[i];
+	struct sim_end *const e = &m->at[f.to], *const other = &m->at[!f.to];
+	uint8_t g[FZN_SESSION_GRANT_LEN];
+	fzn_session_opened_t got;
+	fzn_node_session_t *s;
+	uint32_t handle;
+
+	memmove(&m->flying[i], &m->flying[i + 1u], (--m->n - i) * sizeof(f));
+	switch (f.kind) {
+	case SIM_ASK:
+		if (fzn_node_sessions_grant(&e->t, other->key, capability, other->sends, f.bytes, 90000u + ++m->ms + (f.to ? m->skew : 0u), &hash, &rng, g))
+			sim_send(m, SIM_GRANT, !f.to, g, sizeof(g));
+		return 0;
+	case SIM_GRANT:
+		if (fzn_node_sessions_asked(&e->t, other->key, f.bytes, &hash, NULL, 0u))
+			sim_say(m, f.to);
+		return 0;
+	default:
+		if (!fzn_session_frame_handle(f.bytes, f.len, &handle) || !(s = fzn_node_sessions_find(&e->t, handle))
+		    || fzn_session_frame_open(&s->end, f.bytes, f.len, &aead, &got) != FZN_SESSION_FRAME_OK)
+			return 0;
+		fzn_node_sessions_confirm(&e->t, s);
+		return 1;
+	}
+}
+
+/* WHICH OF THOSE ON THEIR WAY is next, by the lane's rule. */
+static size_t sim_next(struct sim *m, int mode)
+{
+	const size_t i = sim_dice(m, (uint32_t)m->n);
+	size_t k;
+
+	if (mode == SIM_ANY_ORDER)
+		return i;
+	for (k = 0; k < i; k++)
+		if (m->flying[k].to == m->flying[i].to
+		    && (mode != SIM_GRANT_APART || (m->flying[k].kind == SIM_GRANT) == (m->flying[i].kind == SIM_GRANT)))
+			break;
+	return k;
+}
+
+/* HOW MANY OF `runs` END DEAF, each end having asked `asks` times. */
+static unsigned sim_deaf(int mode, unsigned asks, unsigned runs)
+{
+	static struct sim m;
+	unsigned run, deaf = 0;
+
+	memset(&m, 0, sizeof(m));
+	m.dice = 0x2391u + (uint32_t)mode;
+	memset(m.at[0].key, 0xA1, FZN_PUBKEY_LEN);
+	memset(m.at[1].key, 0xB2, FZN_PUBKEY_LEN);
+	memset(m.at[0].sends, 0x31, FZN_AEAD_KEY_LEN);
+	memset(m.at[1].sends, 0x32, FZN_AEAD_KEY_LEN);
+	for (run = 0; run < runs; run++) {
+		unsigned left[2] = { asks, asks }, steps, round;
+		int heard[2] = { 0, 0 };
+
+		m.n = 0;
+		m.skew = sim_dice(&m, 5000u);
+		if (sim_dice(&m, 2u)) {
+			/* A SESSION THERE ALREADY. */
+			sim_ask(&m, (int)sim_dice(&m, 2u));
+			while (m.n)
+				(void)sim_arrives(&m, 0);
+		}
+		for (steps = 0; steps < 200u && (left[0] || left[1] || m.n); steps++) {
+			const uint32_t what = sim_dice(&m, 8u);
+			const int who = (int)sim_dice(&m, 2u);
+
+			if (what < 2u && left[who]) {
+				left[who]--;
+				sim_ask(&m, who);
+			} else if (what < 4u && steps < 40u) {
+				sim_say(&m, who);
+			} else if (m.n) {
+				const size_t i = sim_next(&m, mode);
+
+				if (mode == SIM_LOSS && !sim_dice(&m, 10u))
+					memmove(&m.flying[i], &m.flying[i + 1u], (--m.n - i) * sizeof(m.flying[0]));
+				else
+					(void)sim_arrives(&m, i);
+			}
+		}
+		while (m.n)
+			(void)sim_arrives(&m, 0);
+		/* AN ASK NOT ANSWERED is sent again, as the daemon does. */
+		for (steps = 0; steps < 2u; steps++) {
+			size_t k;
+
+			for (k = 0; k < m.at[steps].t.cap; k++)
+				if (m.at[steps].t.table[k].used && m.at[steps].t.table[k].initiator && !m.at[steps].t.table[k].confirmed) {
+					sim_ask(&m, (int)steps);
+					break;
+				}
+		}
+		while (m.n)
+			(void)sim_arrives(&m, 0);
+		for (round = 0; round < 4u; round++) {
+			int who;
+
+			/* THE KEYS OF THOSE LEFT are let go in a while, by the daemon. */
+			if (round == 3u)
+				for (steps = 0; steps < 2u; steps++) {
+					size_t k;
+
+					for (k = 0; k < m.at[steps].t.cap; k++)
+						if (m.at[steps].t.table[k].old)
+							fzn_node_sessions_drop(&m.at[steps].t.table[k]);
+				}
+
+			for (who = 0; who < 2; who++) {
+				sim_say(&m, who);
+				heard[who] = m.n && sim_arrives(&m, 0);
+				while (m.n)
+					(void)sim_arrives(&m, 0);
+			}
+		}
+		/* WITH NO SESSION AT EITHER END nobody is deaf: one is asked for at the next word. */
+		deaf += (fzn_node_sessions_of(&m.at[0].t, m.at[1].key) && !heard[0]) || (fzn_node_sessions_of(&m.at[1].t, m.at[0].key) && !heard[1]);
+		fzn_node_sessions_release(&m.at[0].t);
+		fzn_node_sessions_release(&m.at[1].t);
+	}
+	return deaf;
+}
+
+static void test_any_order(void)
+{
+	static const char *const NAMES[] = { "in order", "a grant apart", "any order", "loss" };
+	int mode;
+	unsigned asks, runs = getenv("SESSIONS_RUNS") ? (unsigned)strtoul(getenv("SESSIONS_RUNS"), NULL, 10) : 1000u;
+
+	for (asks = 1; asks <= 2u; asks++)
+		for (mode = 0; mode < SIM_MODES; mode++) {
+			const unsigned deaf = sim_deaf(mode, asks, runs);
+
+			if (deaf || runs > 1000u)
+				printf("%u ask(s) of each, %s: %u of %u deaf\n", asks, NAMES[mode], deaf, runs);
+			CHECK(!deaf, "two that asked each other ended each in a session the other had left");
+		}
+}
+
+/* A CLOCK BEHIND THE OTHER'S makes no later session the earlier, sec 2391: B grants A's ask with its
+ * clock ahead, then asks one itself, which A grants with its own. A word said in the first, late,
+ * takes nobody back to it. And one that only asks is told the time as it is. */
+static void test_clocks_apart(void)
+{
+	static fzn_node_sessions_t at[2];
+	uint8_t key[2][FZN_PUBKEY_LEN], ask[FZN_SESSION_ASK_LEN], g[FZN_SESSION_GRANT_LEN], late[FZN_SESSION_FRAME_MAX];
+	uint32_t late_to = 0;
+	size_t n = 0;
+	fzn_node_session_t *s;
+
+	memset(key[0], 0xAA, FZN_PUBKEY_LEN);
+	memset(key[1], 0xBB, FZN_PUBKEY_LEN);
+	CHECK(fzn_node_sessions_ask(&at[0], key[1], capability, root, &rng, ask)
+	              && fzn_node_sessions_grant(&at[1], key[0], capability, root, ask, 900000u, &hash, &rng, g)
+	              && fzn_node_sessions_asked(&at[0], key[1], g, &hash, NULL, 0u),
+	      "fixture: A's session, B's clock ahead");
+	s = fzn_node_sessions_of(&at[0], key[1]);
+	CHECK(s && heard_at(&at[1], &s->end), "fixture: B hears A");
+	s = fzn_node_sessions_of(&at[1], key[0]);
+	if (s) {
+		n = word_said(&s->end, late);
+		late_to = s->end.speaks_to;
+	}
+	CHECK(fzn_node_sessions_ask(&at[1], key[0], capability, root, &rng, ask)
+	              && fzn_node_sessions_grant(&at[0], key[1], capability, root, ask, 1000u, &hash, &rng, g)
+	              && fzn_node_sessions_asked(&at[1], key[0], g, &hash, NULL, 0u),
+	      "fixture: B's session, A's clock behind");
+	s = fzn_node_sessions_of(&at[1], key[0]);
+	CHECK(s && heard_at(&at[0], &s->end), "fixture: A hears B");
+	CHECK(n && word_heard(&at[0], late_to, late, n), "a word said before the later session is not heard");
+	s = fzn_node_sessions_of(&at[0], key[1]);
+	CHECK(s && memcmp(s->ask, ask, sizeof(ask)) == 0, "with the clocks apart, a late word took the two back to the session before");
+	fzn_node_sessions_release(&at[0]);
+	fzn_node_sessions_release(&at[1]);
+
+	CHECK(fzn_node_sessions_ask(&at[0], key[1], capability, root, &rng, ask)
+	              && fzn_node_sessions_grant(&at[1], key[0], capability, root, ask, 900000u, &hash, &rng, g),
+	      "fixture: one granted");
+	late_to = handle_of(g);
+	s = fzn_node_sessions_find(&at[1], late_to);
+	if (s)
+		fzn_node_sessions_confirm(&at[1], s);
+	memset(ask, 0x24, sizeof(ask));
+	CHECK(fzn_node_sessions_grant(&at[1], key[0], capability, root, ask, 1000u, &hash, &rng, g)
+	              && fzn_get_be64(g + FZN_SESSION_RANDOM_LEN + 4u) == 1000u,
+	      "one that only asks is told another time than this host's, once its clock was set back");
+	s = fzn_node_sessions_find(&at[1], handle_of(g));
+	if (s)
+		fzn_node_sessions_confirm(&at[1], s);
+	fzn_node_sessions_confirm(&at[1], fzn_node_sessions_find(&at[1], late_to));
+	CHECK(s && fzn_node_sessions_of(&at[1], key[0]) == s, "with this host's clock set back, a late word took it back to the session before");
+	fzn_node_sessions_release(&at[0]);
+	fzn_node_sessions_release(&at[1]);
 }
 
 int main(void)
@@ -449,13 +716,15 @@ int main(void)
 	CHECK(used() == 2u, "more than two for one sender");
 	CHECK(fzn_node_sessions_find(&table, handle_of(g2)) != NULL, "an ask dropped the session");
 	first_frame(a3, g3);
-	CHECK(used() == 1u && !fzn_node_sessions_find(&table, handle_of(g2)),
-	      "a confirmed session left the old one standing");
+	s = fzn_node_sessions_of(&table, alice);
+	CHECK(used() == 2u && s && s->end.hears_as == handle_of(g3), "a new session's first frame did not make it the one spoken in");
+	s = fzn_node_sessions_find(&table, handle_of(g2));
+	CHECK(s && s->old, "what is on its way in the session left goes unheard");
 
 	/* ANOTHER SENDER'S ARE ITS OWN. */
 	CHECK(grant(bob, 4u, g1, a1), "a second sender was not granted");
 	first_frame(a1, g1);
-	CHECK(used() == 2u && fzn_node_sessions_find(&table, handle_of(g3)),
+	CHECK(used() == 3u && fzn_node_sessions_find(&table, handle_of(g3)),
 	      "a sender's session reached another's");
 
 	/* A SLOT REUSED does not answer to the old handle. */
@@ -489,6 +758,8 @@ int main(void)
 	test_a_host_asks_a_host();
 	test_asked_anew();
 	test_both_ask_at_once();
+	test_any_order();
+	test_clocks_apart();
 	test_a_key_for_the_session_alone();
 	printf("sessions_test: %d checks, %d failure(s)\n", checks, failures);
 	return failures ? 1 : 0;

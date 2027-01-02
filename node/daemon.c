@@ -66822,6 +66822,8 @@ static int live_call_with(const uint8_t host[FZN_PUBKEY_LEN])
 #define FZND_SESSION_AFTER_CALL_MS 3000u
 #define FZND_SESSION_RENEW_TRY_MS 60000u
 #define FZND_SESSION_OLD_MS 60000u
+/* HOW LONG ONE LEFT is heard in once the other end has moved: what is on its way. */
+#define FZND_SESSION_LEFT_MS 5000u
 
 static void sessions_renew_tick(void)
 {
@@ -66836,22 +66838,31 @@ static void sessions_renew_tick(void)
 		fzn_node_session_t *s = &granted_sessions.table[i];
 		uint8_t host[FZN_PUBKEY_LEN];
 
-		if (!s->used || !s->once || !s->confirmed || !s->made_ms)
+		if (!s->used || !s->confirmed)
 			continue;
 		memcpy(host, s->sender, sizeof(host));
 		if (s->old) {
-			/* HEARD IN UNTIL THE OTHER END MOVES, and it was told by a word at once:
-			 * told again, and not waited for past a minute. */
-			if (!s->renew_ms)
+			const fzn_node_session_t *const spoken = fzn_node_sessions_of(&granted_sessions, host);
+			const int moved = !spoken || spoken->answered;
+
+			/* HEARD IN FOR WHAT IS ON ITS WAY, sec 2391, once the other end was heard in the
+			 * one it was left for; else until it moves, and not past a minute. A word in the
+			 * one spoken in now, so that an end that chose otherwise hears which it is. */
+			if (!s->renew_ms) {
 				s->renew_ms = now;
-			if (now - s->renew_ms >= FZN_TUNE("SESSION_OLD_MS", FZND_SESSION_OLD_MS, 600000u)) {
-				say(FZN_ENTRY_DEBUG, "node/session", "%02x%02x%02x%02x says nothing in either session: the keys of the one "
-				    "replaced are let go", host[0], host[1], host[2], host[3]);
+				if (serving_state)
+					(void)fzn_node_serve_say(serving_state, host, NULL, 0u);
+			}
+			if (now - s->renew_ms >= (moved ? FZND_SESSION_LEFT_MS : FZN_TUNE("SESSION_OLD_MS", FZND_SESSION_OLD_MS, 600000u))) {
+				say(FZN_ENTRY_DEBUG, "node/session", "%02x%02x%02x%02x %s: the keys of the one left are let go", host[0], host[1],
+				    host[2], host[3], moved ? "speaks in the session after it" : "says nothing in either session");
 				fzn_node_sessions_drop(s);
-			} else if ((now - s->renew_ms) / 1000u % 10u == 9u && serving_state)
+			} else if (!moved && (now - s->renew_ms) / 1000u % 10u == 9u && serving_state)
 				(void)fzn_node_serve_say(serving_state, host, NULL, 0u);
 			continue;
 		}
+		if (!s->once || !s->made_ms)
+			continue;
 		if (live_call_with(host)) {
 			s->carried = 1;
 			s->ended_ms = 0;

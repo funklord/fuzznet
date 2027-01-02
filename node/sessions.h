@@ -7,10 +7,10 @@
  * whether either still stands: that is judged for each frame, from the peer as
  * it now is, as a full frame's is. A session outlives no revocation.
  *
- * AT MOST THREE A SENDER, so a table grows with the peers and no further: one
- * confirmed, one granted and unused, and one replaced by an ask of this host's
- * own and heard in alone until the other end has moved (sec 2005). No stranger
- * can add one, and a caller has no limit to reach but its own peers.
+ * AT MOST FIVE A SENDER, so a table grows with the peers and no further: one
+ * confirmed and spoken in, one granted and unused, one asked, and two left and
+ * heard in for a while yet (secs 2005, 2391). No stranger can add one, and a
+ * caller has no limit to reach but its own peers.
  *
  * A REPLAY MOVES NOTHING. An ask heard again is answered with the grant it had
  * while that grant stands. An old ask, replayed, gets a grant whose keys its
@@ -49,6 +49,9 @@
 #define FZN_NODE_SESSION_SLOT_BITS 24u
 #define FZN_NODE_SESSION_SLOT_MASK ((1u << FZN_NODE_SESSION_SLOT_BITS) - 1u)
 
+/* HOW MANY LEFT FOR ANOTHER are heard in yet, of one sender. */
+#define FZN_NODE_SESSIONS_LEFT 2u
+
 typedef struct fzn_node_session {
 	fzn_session_end_t end;
 	uint8_t sender[FZN_PUBKEY_LEN];
@@ -64,15 +67,12 @@ typedef struct fzn_node_session {
 	unsigned from_len;
 	uint8_t used;
 	uint8_t confirmed; /* a frame of it has opened */
-	/* REPLACED BY ONE THIS HOST ASKED, sec 2005, while the other end may still
-	 * speak in it, not having heard the new one yet: heard in, never spoken in,
-	 * and gone at the new one's first frame. `replaced` on the new one says
-	 * that such a one waits. */
-	uint8_t old, replaced;
-	/* THE OTHER END ASKED IT as this host asked one of its own, sec 2390, and the
-	 * grant of that came first: where the other end speaks in this one, which of
-	 * the two stands is told by the asks, alike at both. */
-	uint8_t crossed;
+	/* LEFT FOR ANOTHER, sec 2391, while the other end may still speak in it: heard in, and
+	 * never spoken in. Whoever holds the table lets it go a little after the other end was
+	 * heard in the one it was left for, which is `answered` on that one. */
+	uint8_t old, answered;
+	/* THE ORDER IT WAS MADE IN among this table's. */
+	uint64_t made;
 	/* THIS HOST ASKED IT, sec 1018, of another host: `root` is then the key this
 	 * host sends under, and it stands once the grant is taken. */
 	uint8_t initiator;
@@ -93,6 +93,7 @@ typedef struct fzn_node_session {
 typedef struct fzn_node_sessions {
 	fzn_node_session_t *table;
 	size_t cap;
+	uint64_t made; /* how many were, ever */
 } fzn_node_sessions_t;
 
 /* AN ASK ANSWERED: `grant_out` the body to send, kept in the table. `root` the
@@ -160,10 +161,11 @@ int fzn_node_sessions_asked_once(fzn_node_sessions_t *t, const uint8_t peer[FZN_
                                  const uint8_t once[FZN_SESSION_ONCE_LEN], const fzn_hash_ops_t *hash,
                                  const fzn_agree_ops_t *agree, const uint8_t *to, unsigned to_len);
 
-/* A FRAME OF `s` OPENED. Its first, and it stands, and whatever `sender` held
- * before goes; one of a session this host asked, and the one it replaced goes,
- * as `sender` has moved. One of a replaced session confirms nothing. Of two asked
- * at once, one by each end, the one whose ask is the lower stands at both. */
+/* A FRAME OF `s` OPENED. Its first, and it is the one spoken in from here; the one
+ * before is left, and heard in yet. A frame of one left moves nothing where that
+ * came before the one spoken in, and where it came after, this host goes back to it:
+ * both ends tell alike which that is, so in whatever order grants and words pass
+ * each other the two end in the same one (sec 2391). */
 void fzn_node_sessions_confirm(fzn_node_sessions_t *t, fzn_node_session_t *s);
 
 /* `s` WIPED AND ITS SLOT FREE. */
