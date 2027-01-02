@@ -28,6 +28,7 @@ BOUNDED: each command is its recipe's `timeout`, and no more than JOBS run.
 Exit 0 when nothing was reported, 1 otherwise, or when nothing ran.
 """
 
+import fcntl
 import glob
 import os
 import re
@@ -36,6 +37,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -44,13 +46,31 @@ import live_all  # noqa: E402
 REPORT = re.compile(r"(ERROR: (?:Address|Leak)Sanitizer|runtime error: ).*")
 WRAPPER = """#!/bin/bash
 # Made by tool/live_sanitized.py: the program, its standard error copied where a report is read.
-exec %s "$@" 2> >(tee -a "$FZN_SAN_LOGS/$FZN_SAN_NAME.$$" >&2)
+# What copies it outlives a signal to them both, as a leak is told of after one, and holds a
+# lock until it has copied all.
+exec 9> "$FZN_SAN_LOGS/$FZN_SAN_NAME.$$.open"
+flock -s 9
+exec %s "$@" 2> >(trap '' TERM INT HUP; exec tee -a "$FZN_SAN_LOGS/$FZN_SAN_NAME.$$" >&2) 9>&-
 """
 PROGRAMS = ("fuzznetd", "faults/fuzznetd")
 
 
+def copied(logs):
+	"""Waited for, 20 s at most: that what the daemons said is all in the files."""
+	end = time.monotonic() + 20.0
+	for path in glob.glob(os.path.join(logs, "*.open")):
+		with open(path) as f:
+			while time.monotonic() < end:
+				try:
+					fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+					break
+				except OSError:
+					time.sleep(0.05)
+
+
 def reports(logs):
 	"""Each file that holds a report, and the report from its first line."""
+	copied(logs)
 	found = []
 	for path in sorted(glob.glob(os.path.join(logs, "*"))):
 		with open(path, errors="replace") as f:
