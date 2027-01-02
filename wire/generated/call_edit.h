@@ -168,6 +168,79 @@ static inline situ_err_t fzn_call_going_edit_decode(const situ_msg_t *msg,
 	return SITU_OK;
 }
 
+/* `carriers`, decoded into storage you own.
+ *
+ * Call `backing` for how many bytes the variable members need, then
+ * `decode` with that much storage. Both take the length you have,
+ * because this struct's extent is decided by its own bytes. The
+ * message may go afterwards;
+ * the backing is yours and outlives it, which is the whole trade.
+ */
+typedef struct {
+	uint8_t version;
+	uint32_t turn;
+	uint16_t mine;
+	uint16_t total;
+	uint16_t first;
+	const uint8_t *hosts;	/* into your backing */
+	uint32_t hosts_len;
+} fzn_call_carriers_edit_t;
+
+/* How much backing a whole one needs, from the bytes. */
+static inline situ_err_t fzn_call_carriers_edit_backing(const situ_msg_t *msg,
+                                        uint32_t len, uint32_t *need)
+{
+	situ_view_t view;
+	const situ_err_t err = fzn_call_carriers_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	*need = 0u;
+	*need += fzn_call_carriers_hosts_len(view);
+	return SITU_OK;
+}
+
+/* Copy into your backing. SITU_ERR_BOUNDS where it does not fit,
+ * which `backing` above answers before you have to guess. */
+static inline situ_err_t fzn_call_carriers_edit_decode(const situ_msg_t *msg,
+                                       uint32_t len,
+                                       uint8_t *backing, uint32_t cap,
+                                       fzn_call_carriers_edit_t *out)
+{
+	situ_view_t view;
+	situ_err_t err = fzn_call_carriers_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	uint32_t need = 0u;
+	err = fzn_call_carriers_edit_backing(msg, len, &need);
+	if (err != SITU_OK) {
+		return err;
+	}
+	if (need > cap) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	uint32_t at = 0u;
+	const uint8_t *first;
+	out->version = (uint8_t)fzn_call_carriers_version_get(view);
+	out->turn = (uint32_t)fzn_call_carriers_turn_get(view);
+	out->mine = (uint16_t)fzn_call_carriers_mine_get(view);
+	out->total = (uint16_t)fzn_call_carriers_total_get(view);
+	out->first = (uint16_t)fzn_call_carriers_first_get(view);
+	out->hosts_len = fzn_call_carriers_hosts_len(view);
+	out->hosts     = backing + at;
+	first = fzn_call_carriers_hosts_ptr(view);
+	for (uint32_t i = 0u; i < out->hosts_len; i++) {
+		backing[at + i] = first[i];
+	}
+	at += out->hosts_len;
+	(void)at;
+	return SITU_OK;
+}
+
 /* `frame`, decoded into storage you own.
  *
  * Call `backing` for how many bytes the variable members need, then

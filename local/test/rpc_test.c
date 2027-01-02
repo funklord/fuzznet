@@ -6907,13 +6907,14 @@ static void test_calls_in_binary(void)
  * the verbs of a node that takes none of it so. */
 static void test_call_people(void)
 {
-	static struct bscript people, standing, left, rung, old;
+	static struct bscript people, standing, left, rung, old, carried;
 	static const uint8_t id[8] = { 0xa1, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7, 0xa8 };
 	static const char ID[] = "a1a2a3a4a5a6a7a8";
 	uint8_t row[128], m[160], user[32], group[32];
 	uint32_t row_len = 0, n = 0;
 	fzn_rpc_call_person_t who[2];
 	fzn_rpc_call_standing_t under[1];
+	fzn_rpc_call_carrier_t by;
 	char hex[65], line[256];
 	size_t count = 0, i;
 	struct script s = { { NULL }, 0, 1, 0, { { 0 } } };
@@ -6952,9 +6953,31 @@ static void test_call_people(void)
 	CHECK(fzn_rpc_call_people(&c, "a1", who, 2u, &count) != FZN_RPC_OK && fzn_rpc_call_leave(&c, "zz") != FZN_RPC_OK,
 	      "a call's id of the wrong shape was asked about");
 
+	/* WHOSE DEVICE CARRIES IT, sec 2390. */
+	if (fzn_call_carrier_row_build(row, sizeof(row), 0u, 3u, 7u, 1u, 12u, 1u, user, 1u, &row_len) == SITU_OK
+	    && fzn_call_message_build_carrier_row(m, sizeof(m), (uint8_t)FZN_CMD_CALL, id, row, row_len, &n) == SITU_OK)
+		framed(&carried, 0, m, n);
+	status_onto(&carried, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &carried);
+	CHECK(fzn_rpc_call_carrier(&c, ID, &by) == FZN_RPC_OK && !by.mine && by.from == 3u && by.turn == 7u && by.moved == 1u && by.seconds == 12u
+	              && by.has_before && by.before[31] == 0x5a && by.rings == 1u && carried.asked[0][1] == 0x98 && carried.asked[0][9] == 0xa8,
+	      "whose device carries a call was not read in binary");
+
 	/* BY THE VERBS. */
 	memset(hex, 'c', 64);
 	hex[64] = '\0';
+	memset(&old, 0, sizeof(old));
+	status_onto(&old, 0, FZN_STATUS_MALFORMED, "not a calls request");
+	(void)snprintf(line, sizeof(line), "ok 1,2,3,2,65,%s,2", hex);
+	s.replies[0] = line;
+	on(&c, &s);
+	c.binary_answer = bscripted;
+	c.binary_ctx = &old;
+	CHECK(fzn_rpc_call_carrier(&c, ID, &by) == FZN_RPC_OK && by.mine && by.from == 2u && by.turn == 3u && by.moved == 2u && by.seconds == 65u
+	              && by.has_before && by.before[0] == 0xcc && by.rings == 2u,
+	      "whose device carries a call was not read by the verb");
+	memset(&old, 0, sizeof(old));
+	s.at = 0;
 	status_onto(&old, 0, FZN_STATUS_MALFORMED, "not a calls request");
 	(void)snprintf(line, sizeof(line), "ok 1 7,6,255,1,%s", hex);
 	s.replies[0] = line;

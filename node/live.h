@@ -125,6 +125,12 @@ typedef enum fzn_live_kind {
 	/* WHO IS IN A CALL OF SEVERAL, sec 2350: the hub to every host it rang,
 	 * those out of the call too. */
 	FZN_LIVE_GOING = 14,
+	/* WHOSE DEVICE CARRIES A CALL OF SEVERAL, sec 2390, and who does when it goes off
+	 * ("the call carried on", below). */
+	FZN_LIVE_CARRIERS = 15,
+	FZN_LIVE_HERE = 16,
+	FZN_LIVE_CARRIED = 17,
+	FZN_LIVE_BRING = 18,
 	/* THE LOCAL LEG'S, sec 1113, between a host and its own client only: a
 	 * channel for a call's media held open, and a whole frame on it either
 	 * way. fzn_live_read refuses both, so a host never takes them from
@@ -169,6 +175,18 @@ typedef struct fzn_live_word {
 	uint16_t people_total, people_first;
 	const uint8_t *people;
 	size_t people_n;
+	/* sec 2390. TURN of all but BRING, whose WHOM is above. CARRIERS: who carries it is
+	 * `from`, and `hosts_n` of `hosts_total` from the `hosts_first` on, `hosts` of
+	 * FZN_LIVE_CARRIER_LEN each. HERE: who says it is `from`. CARRIED: HOW a
+	 * fzn_live_carried_t, `from` and HOST whose device it is. */
+	uint32_t turn;
+	uint16_t hosts_total, hosts_first;
+	const uint8_t *hosts;
+	size_t hosts_n;
+	uint8_t asks, power, how;
+	uint16_t reaches;
+	uint32_t quiet_ms;
+	const uint8_t *host;
 } fzn_live_word_t;
 
 /* HOW ONE OF A CALL IS, sec 2350: as the hub says to others, and, past
@@ -205,6 +223,113 @@ typedef struct fzn_live_person {
  * it left out. 1, or 0. */
 int fzn_live_person_read(const fzn_live_word_t *w, size_t i, fzn_live_person_t *out);
 int fzn_live_person_write(const fzn_live_person_t *p, uint8_t *out);
+
+/* ---- the call carried on, sec 2390 ------------------------------------------------
+ *
+ * THE DEVICE THAT RINGS A CALL OF SEVERAL CARRIES IT, every frame going by it. Where it
+ * falls silent another of those in the call takes it over, and the call is the same one:
+ * its id, everybody's number and how long it has been are what they were.
+ *
+ * NOBODY ELECTS ANYBODY. Who carries it says every two seconds who is in it and in which
+ * order they would take it over (CARRIERS), by what each says of itself (HERE); so where
+ * it is heard no more all hold one list, and the first on it says it carries it now
+ * (CARRIED). Each of the others follows by the ANSWER that joins a call, and only where
+ * it hears nothing of the one before either: one that does stays, and whoever is alone in
+ * not hearing it is cut off themselves and takes nothing over.
+ *
+ * TURN counts the carriers a call has had, more for one further down the list, so of two
+ * halves that each had their own the lower is the SENIOR. It keeps the call where anybody
+ * it hears is with it, and the other brings its people to it; with nobody left it joins
+ * the other, which is how the one that had gone off comes back: as one in the call. */
+typedef enum fzn_live_carried {
+	FZN_LIVE_TAKEN = 1,     /* by who says it, the one before silent */
+	FZN_LIVE_HANDED = 2,    /* to the one named, by who carried it */
+	FZN_LIVE_ELSEWHERE = 3, /* by the one named, to one who speaks as though it did */
+	FZN_LIVE_STANDS = 4,    /* by who says it still, with others in it */
+	FZN_LIVE_GONE = 5       /* by nobody here: who says it did, and does no more */
+} fzn_live_carried_t;
+
+/* WHETHER one of the call may take it over. */
+typedef enum fzn_live_may {
+	FZN_LIVE_MAY_OLDER = 0, /* a build from before, which can not follow either */
+	FZN_LIVE_MAY_TAKE = 1,
+	FZN_LIVE_MAY_FOLLOW = 2
+} fzn_live_may_t;
+
+typedef enum fzn_live_power {
+	FZN_LIVE_POWER_UNKNOWN = 0,
+	FZN_LIVE_POWER_BATTERY = 1,
+	FZN_LIVE_POWER_MAINS = 2
+} fzn_live_power_t;
+
+#define FZN_LIVE_REACHES_UNKNOWN 65535u
+
+/* ONE DEVICE IN THE CALL, as the list names it. */
+typedef struct fzn_live_carrier {
+	uint16_t index;
+	uint8_t may; /* fzn_live_may_t */
+	uint8_t host[FZN_PUBKEY_LEN];
+	uint8_t whom[FZN_PUBKEY_LEN];
+} fzn_live_carrier_t;
+#define FZN_LIVE_CARRIER_LEN (2u + 1u + 2u * FZN_PUBKEY_LEN)
+#define FZN_LIVE_CARRIERS_HEAD_LEN (1u + 4u + 2u + 2u + 2u)
+/* THE MOST ONE WORD NAMES; a call of more is said in several. */
+#define FZN_LIVE_CARRIERS_MAX \
+	((FZN_SESSION_FRAME_PAYLOAD_MAX - FZN_LIVE_HEAD_LEN - FZN_LIVE_CARRIERS_HEAD_LEN) / FZN_LIVE_CARRIER_LEN)
+#define FZN_LIVE_CARRIED_LEN (FZN_LIVE_HEAD_LEN + 1u + 1u + 4u + 2u + FZN_PUBKEY_LEN)
+#define FZN_LIVE_HERE_LEN (FZN_LIVE_HEAD_LEN + 1u + 1u + 4u + 2u + 1u + 2u + 4u)
+#define FZN_LIVE_BRING_LEN (FZN_LIVE_HEAD_LEN + 1u + FZN_PUBKEY_LEN)
+
+int fzn_live_carrier_read(const fzn_live_word_t *w, size_t i, fzn_live_carrier_t *out);
+int fzn_live_carrier_write(const fzn_live_carrier_t *c, uint8_t *out);
+
+/* WHAT WHO CARRIES THE CALL KNOWS OF ONE THAT MIGHT, to put them in order. OF the others
+ * there are that it could carry for. */
+typedef struct fzn_live_heir {
+	uint16_t index;
+	uint8_t may, power;
+	uint16_t reaches, of;
+	uint8_t bad_line;
+} fzn_live_heir_t;
+
+/* BEFORE (negative), AFTER (positive): who may before who may not; then who reaches more of
+ * the others, one not known to fail taken to reach them; on the mains before not known before
+ * a battery; a good line before a bad; and the lower number, so that it ends in no tie. */
+int fzn_live_heir_order(const fzn_live_heir_t *a, const fzn_live_heir_t *b);
+
+/* HOW LONG WHO CARRIES A CALL IS SILENT before the first takes it over, and how much longer
+ * each after them waits. It says it is there each second where it has nothing else to say, so
+ * this is four of its words lost and every frame of everybody's between. */
+#define FZN_LIVE_TAKE_MS 4000u
+#define FZN_LIVE_TAKE_STEP_MS 2000u
+/* HEARD WITHIN THIS, a carrier is there: nobody follows another for it. */
+#define FZN_LIVE_THERE_MS 2500u
+
+/* HOW MANY OF THE OTHERS A DEVICE SAYS IT HEARS, `others` beside it and who carries the call: those
+ * heard, once that is known; before, all but those its user blocked, `without`, where there are
+ * any, as the call would go on without them by this device; else that it is not known. */
+uint16_t fzn_live_reaches(int known, size_t heard, size_t others, size_t without);
+
+/* WHETHER THE ONE AT `place` TAKES A CALL OVER: who carries it heard of by this one for
+ * `quiet_ms` no more, `answered` others in the call heard from since, and `hears_it` of them
+ * saying that they hear it still. With none answering it is this one that is cut off. */
+int fzn_live_takes(size_t place, uint64_t quiet_ms, size_t answered, size_t hears_it);
+
+/* OF TWO THAT CARRY ONE CALL, whether the first is the senior. */
+int fzn_live_senior(uint32_t turn, uint16_t index, uint32_t other_turn, uint16_t other_index);
+
+/* WHAT ONE THAT CARRIES A CALL DOES where another says it does too: `with` the people in it
+ * here, `heard` those of them heard from since, `ms` since it was first said, `senior` this
+ * one. */
+typedef enum fzn_live_meet {
+	FZN_LIVE_MEET_WAIT = 0,
+	FZN_LIVE_MEET_JOIN = 1, /* nobody is left here: into the other's call */
+	FZN_LIVE_MEET_STAND = 2 /* this is the senior, and the other told so */
+} fzn_live_meet_t;
+#define FZN_LIVE_MEET_MS 3000u
+/* NOBODY LEFT WITH EITHER: the senior goes to the other at once, so the junior waits for it. */
+#define FZN_LIVE_MEET_JUNIOR_MS 1000u
+fzn_live_meet_t fzn_live_meets(int senior, size_t with, size_t heard, uint64_t ms);
 
 /* THE MOST OTHERS ONE WORD NAMES, sec 2054: a session frame's payload less
  * the head and TOTAL, 32 bytes each. A call ringing more says TOTAL, and

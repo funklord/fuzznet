@@ -10187,8 +10187,10 @@ endif
 	@timeout 310 python3 tool/live_host_session.py $(EXT_DAEMON)
 	@TMPDIR=/dev/shm timeout 290 python3 tool/live_fresh.py $(BUILD_DIR)/faults/fuzznetd
 	@# WHO ELSE IS RUNG, LEARNT AFTER THE RING, sec 2089: FZN_TUNE_OTHERS_LATE_MS,
-	@# which only this build reads, holds it from the last rung for 3 s.
-	@FZN_TUNE_OTHERS_LATE_MS=3000 timeout 720 python3 tool/live_group_call.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
+	@# which only this build reads, holds it from the last rung for 3 s. And
+	@# CALL_NO_HAND_OVER: a caller who leaves carries their call on, as where
+	@# nobody can take it; that somebody does is live_call_carried's, sec 2390.
+	@FZN_TUNE_CALL_NO_HAND_OVER=1 FZN_TUNE_OTHERS_LATE_MS=3000 timeout 720 python3 tool/live_group_call.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@timeout 480 python3 tool/live_sibling_call.py $(FUZZNETD) $(DEVICE_SIM)
 	@timeout 660 python3 tool/live_many_notes.py $(FUZZNETD)
 	@timeout 440 python3 tool/live_many_shared.py $(FUZZNETD)
@@ -10663,6 +10665,8 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@timeout 440 python3 tool/live_power.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# THE SECRET, three words and an hour's work, sec 1938.
 	@timeout 400 python3 tool/live_secret.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
+	@# A CALL OF SEVERAL GOES ON when the device that carries it goes off, sec 2390.
+	@TMPDIR=/dev/shm timeout 1190 python3 tool/live_call_carried.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@timeout 590 python3 tool/live_call_path.py $(BUILD_DIR)/faults/fuzznetd
 	@# A CALLEE WHOSE MAPPING CHANGES WHILE IT IS RUNG, rung at its new way, sec 2014.
 	@TMPDIR=/dev/shm timeout 430 python3 tool/live_ring_ways.py $(BUILD_DIR)/faults/fuzznetd

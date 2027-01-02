@@ -24,6 +24,10 @@ enum kind : u8 {
 	declined_elsewhere = 12, // another host of the callee's user declined (sec 1090)
 	others      = 13,  // who else a call of several rings, after each ring (sec 2054)
 	going       = 14,  // who is in a call of several, and how each is (sec 2350)
+	carriers    = 15,  // whose device carries it, and who is next (sec 2390)
+	here        = 16,  // one in it to another: still here, and how long the carrier is silent
+	carried     = 17,  // who carries it now
+	bring       = 18,  // one in it to who carries it: ring this one again
 	// THE LOCAL LEG'S, sec 1113: between a host and its own client only, in the
 	// range sec 1101 keeps for the local socket; a host refuses them from another.
 	media_open  = 128, // a client's channel for the call's media, held open
@@ -55,6 +59,8 @@ enum kind : u8 {
 	standing_row = 149, // an answer: one, CALL its id
 	leave       = 150, // this user out of CALL, which goes on for the others
 	ring_one    = 151, // somebody rung into CALL, once more or anew
+	carrier     = 152, // whose device carries CALL (sec 2390)
+	carrier_row = 153, // an answer: it, and whose did before
 	default     = error,
 }
 
@@ -108,6 +114,67 @@ struct person {
 	u16 index;
 	u8  state [min = 1];
 	u8  lost_pct;
+	u8  whom[32];
+}
+
+// WHOSE DEVICE CARRIES A CALL OF SEVERAL, AND WHO DOES NEXT, sec 2390: from it to
+// each device in the call, as it changes and every two seconds. All hold one list,
+// so where it falls silent they know without asking whose turn it is. TURN counts
+// the carriers there have been, of two at once the lower stands; MINE the number
+// its own user has. HOSTS as many of TOTAL as one word holds, from the FIRST, each
+// a `carrier_host`, in the order they would take the call over. Its own kind, as
+// GOING is: one from before reads nothing, and its call ends with the carrier.
+struct carriers {
+	u8  version [must_eq = 1];
+	u32 turn;
+	u16 mine;
+	u16 total [min = 1];
+	u16 first;
+	u8  hosts[remaining];
+}
+
+// ONE OF THEM. INDEX the number their frames carry; MAY 0 a build from before, which
+// can neither take the call nor follow it, 1 takes it over in its turn, 2 follows
+// and does not take it, being reached by none of the others. HOST the device's key,
+// WHOM its user's.
+struct carrier_host {
+	u16 index;
+	u8  may [max = 2];
+	u8  host[32];
+	u8  whom[32];
+}
+
+// ONE IN THE CALL, to who carries it and to the next few who would: still here.
+// ASKS 1 where the same is wanted back. POWER 1 on a battery, 2 on the mains, 0 not
+// known; REACHES how many others in the call it has heard of itself lately, 65535
+// not known; QUIET_MS how long it has heard nothing of who carries TURN.
+struct here {
+	u8  version [must_eq = 1];
+	u8  asks [max = 1];
+	u32 turn;
+	u16 index;
+	u8  power [max = 2];
+	u16 reaches;
+	u32 quiet_ms;
+}
+
+// WHO CARRIES IT NOW. HOW 1 the sender, the one before it having fallen silent; 2
+// the one named, to whom the sender, who carried it, hands it; 3 the one named, said
+// to one who speaks as though it still did; 4 the sender still, with others in it; 5
+// nobody here: the sender carried it, and knows of it no more. INDEX and HOST who it
+// is, zeros for 5.
+struct carried {
+	u8  version [must_eq = 1];
+	u8  how [min = 1, max = 5];
+	u32 turn;
+	u16 index;
+	u8  host[32];
+}
+
+// SOMEBODY ALREADY RUNG INTO THE CALL, or of the group whose call it is, to be rung
+// again by who carries it. Nobody else: who has their own phone ring whom is theirs.
+struct bring {
+	u8  version [must_eq = 1];
 	u8  whom[32];
 }
 
@@ -291,6 +358,22 @@ struct ring_one {
 	u8  whom[32];
 }
 
+// WHOSE DEVICE CARRIES CALL, sec 2390. MINE 1 where it is this host; INDEX that
+// person's number. MOVED why it last changed: 0 never, 1 the one before went off or
+// out of reach, 2 it was handed over; SINCE_S how long ago, BEFORE the user whose it
+// was. RINGS whom this user can ring into the call: 0 nobody, 1 those rung before and
+// the group's, 2 any contact.
+struct carrier_row {
+	u8  mine [max = 1];
+	u16 index;
+	u32 turn;
+	u8  moved [max = 2];
+	u32 since_s;
+	u8  has_before [max = 1];
+	u8  before[32];
+	u8  rings [max = 2];
+}
+
 struct message {
 	u8         cmd    [must_eq = 18];
 	kind       kind;
@@ -311,6 +394,10 @@ struct message {
 		case kind.declined_elsewhere: nothing    declined_elsewhere;
 		case kind.others:      others            others;
 		case kind.going:       going             going;
+		case kind.carriers:    carriers          carriers;
+		case kind.here:        here              here;
+		case kind.carried:     carried           carried;
+		case kind.bring:       bring             bring;
 		case kind.media_open:  nothing           media_open;
 		case kind.media:       whole             media;
 		case kind.calls:       nothing           calls;
@@ -335,6 +422,8 @@ struct message {
 		case kind.standing_row: standing_row     standing_row;
 		case kind.leave:       nothing           leave;
 		case kind.ring_one:    ring_one          ring_one;
+		case kind.carrier:     nothing           carrier;
+		case kind.carrier_row: carrier_row       carrier_row;
 		default: error;
 	}
 }

@@ -249,6 +249,140 @@ static void test_going(void)
 	CHECK(!fzn_live_write(&w, word, sizeof(word)), "people past how many there are were written");
 }
 
+/* WHO CARRIES A CALL, AND WHO WOULD NEXT, sec 2390: the four words said and read back, and those
+ * that say nothing that can be are refused. */
+static void test_carry_words(void)
+{
+	static uint8_t rows[FZN_LIVE_CARRIERS_MAX * FZN_LIVE_CARRIER_LEN];
+	uint8_t word[FZN_SESSION_FRAME_PAYLOAD_MAX], key[FZN_PUBKEY_LEN];
+	fzn_live_carrier_t c, back;
+	fzn_live_word_t w, r;
+	size_t n, i;
+
+	memset(&w, 0, sizeof(w));
+	memset(w.call, 7, sizeof(w.call));
+	for (i = 0; i < FZN_LIVE_CARRIERS_MAX; i++) {
+		c.index = (uint16_t)(i * 5u);
+		c.may = (uint8_t)(i % 3u);
+		memset(c.host, (int)i + 1, sizeof(c.host));
+		memset(c.whom, (int)i + 101, sizeof(c.whom));
+		CHECK(fzn_live_carrier_write(&c, rows + i * FZN_LIVE_CARRIER_LEN), "a device in the call would not write");
+	}
+	w.kind = FZN_LIVE_CARRIERS;
+	w.turn = 70000u;
+	w.from = 9u;
+	w.hosts = rows;
+	w.hosts_n = FZN_LIVE_CARRIERS_MAX;
+	w.hosts_first = 2u;
+	w.hosts_total = (uint16_t)(FZN_LIVE_CARRIERS_MAX + 2u);
+	n = fzn_live_write(&w, word, sizeof(word));
+	CHECK(n && n <= FZN_SESSION_FRAME_PAYLOAD_MAX && fzn_live_read(word, n, &r) && r.kind == FZN_LIVE_CARRIERS && r.turn == 70000u
+	              && r.from == 9u && r.hosts_first == 2u && r.hosts_n == FZN_LIVE_CARRIERS_MAX && r.hosts_total == w.hosts_total,
+	      "the devices of a call did not read back");
+	CHECK(fzn_live_carrier_read(&r, 4, &back) && back.index == 20u && back.may == 1u && back.host[0] == 5u && back.whom[31] == 105u
+	              && !fzn_live_carrier_read(&r, r.hosts_n, &back),
+	      "a device of the call did not read back, or one past the last did");
+	CHECK(!fzn_live_read(word, n - 1u, &r) && !fzn_live_read(word, FZN_LIVE_HEAD_LEN + FZN_LIVE_CARRIERS_HEAD_LEN, &r),
+	      "a list of devices cut short, or of none, was read");
+	w.hosts_first = 3u;
+	CHECK(!fzn_live_write(&w, word, sizeof(word)), "devices past how many there are were written");
+
+	memset(&w, 0, sizeof(w));
+	w.kind = FZN_LIVE_HERE;
+	w.asks = 1u;
+	w.turn = 3u;
+	w.from = 4u;
+	w.power = FZN_LIVE_POWER_MAINS;
+	w.reaches = 2u;
+	w.quiet_ms = 4100u;
+	n = fzn_live_write(&w, word, sizeof(word));
+	CHECK(n == FZN_LIVE_HERE_LEN && fzn_live_read(word, n, &r) && r.kind == FZN_LIVE_HERE && r.asks == 1u && r.turn == 3u && r.from == 4u
+	              && r.power == FZN_LIVE_POWER_MAINS && r.reaches == 2u && r.quiet_ms == 4100u && !fzn_live_read(word, n - 1u, &r),
+	      "that one is here did not read back, or cut short did");
+
+	memset(key, 0x77, sizeof(key));
+	memset(&w, 0, sizeof(w));
+	w.kind = FZN_LIVE_CARRIED;
+	w.how = FZN_LIVE_TAKEN;
+	w.turn = 2u;
+	w.from = 6u;
+	CHECK(!fzn_live_write(&w, word, sizeof(word)), "a call was said to be taken by nobody");
+	w.host = key;
+	n = fzn_live_write(&w, word, sizeof(word));
+	CHECK(n == FZN_LIVE_CARRIED_LEN && fzn_live_read(word, n, &r) && r.how == FZN_LIVE_TAKEN && r.turn == 2u && r.from == 6u
+	              && !memcmp(r.host, key, sizeof(key)),
+	      "who carries a call did not read back");
+	w.how = FZN_LIVE_GONE;
+	w.host = NULL;
+	n = fzn_live_write(&w, word, sizeof(word));
+	CHECK(n && fzn_live_read(word, n, &r) && r.how == FZN_LIVE_GONE, "that nobody here carries a call did not read back");
+	w.how = 6u;
+	w.host = key;
+	n = fzn_live_write(&w, word, sizeof(word));
+	CHECK(!n || !fzn_live_read(word, n, &r), "a way to carry a call that there is none of was read");
+
+	memset(&w, 0, sizeof(w));
+	w.kind = FZN_LIVE_BRING;
+	CHECK(!fzn_live_write(&w, word, sizeof(word)), "nobody was asked to be rung");
+	w.whom = key;
+	n = fzn_live_write(&w, word, sizeof(word));
+	CHECK(n == FZN_LIVE_BRING_LEN && fzn_live_read(word, n, &r) && !memcmp(r.whom, key, sizeof(key)), "whom to ring did not read back");
+}
+
+/* WHO TAKES A CALL OVER, AND WHEN, and which of two carriers stands. */
+static void test_carry(void)
+{
+	const fzn_live_heir_t good = { .index = 5u, .may = FZN_LIVE_MAY_TAKE, .power = FZN_LIVE_POWER_MAINS, .reaches = 3u, .of = 3u };
+	fzn_live_heir_t h = good;
+
+	h.index = 6u;
+	CHECK(fzn_live_heir_order(&good, &h) < 0 && fzn_live_heir_order(&h, &good) > 0 && fzn_live_heir_order(&good, &good) == 0,
+	      "of two alike the lower number is not first");
+	h.index = 1u;
+	h.may = FZN_LIVE_MAY_OLDER;
+	CHECK(fzn_live_heir_order(&good, &h) < 0, "one that cannot carry the call comes before one that can");
+	h.may = FZN_LIVE_MAY_TAKE;
+	h.reaches = 2u;
+	CHECK(fzn_live_heir_order(&good, &h) < 0, "one that reaches fewer of the others comes before one that reaches all");
+	h.reaches = FZN_LIVE_REACHES_UNKNOWN;
+	CHECK(fzn_live_heir_order(&good, &h) > 0, "one whose reach is not known is taken to reach nobody");
+	h.power = FZN_LIVE_POWER_BATTERY;
+	CHECK(fzn_live_heir_order(&good, &h) < 0, "one on its battery comes before one on the mains");
+	{
+		fzn_live_heir_t unsaid = h;
+
+		unsaid.index = 9u;
+		unsaid.power = FZN_LIVE_POWER_UNKNOWN;
+		CHECK(fzn_live_heir_order(&unsaid, &h) < 0 && fzn_live_heir_order(&good, &unsaid) < 0,
+		      "one whose power is not known does not stand between the mains and a battery");
+	}
+	h.power = FZN_LIVE_POWER_MAINS;
+	h.bad_line = 1;
+	CHECK(fzn_live_heir_order(&good, &h) < 0, "one on a bad line comes before one on a good line");
+
+	CHECK(fzn_live_reaches(0, 2, 3, 0) == FZN_LIVE_REACHES_UNKNOWN && fzn_live_reaches(1, 2, 3, 0) == 2u && fzn_live_reaches(1, 0, 3, 0) == 0u,
+	      "how many of the others one hears is said before it is known, or not as it is");
+	CHECK(fzn_live_reaches(0, 3, 3, 1) == 2u && fzn_live_reaches(0, 0, 1, 1) == 0u && fzn_live_reaches(1, 1, 3, 1) == 1u,
+	      "one whose user blocked another in the call does not say that it reaches fewer");
+	CHECK(!fzn_live_takes(0, FZN_LIVE_TAKE_MS - 1u, 3, 0) && fzn_live_takes(0, FZN_LIVE_TAKE_MS, 3, 0),
+	      "the first does not take the call when its time is come");
+	CHECK(!fzn_live_takes(2, FZN_LIVE_TAKE_MS + 2u * FZN_LIVE_TAKE_STEP_MS - 1u, 3, 0)
+	              && fzn_live_takes(2, FZN_LIVE_TAKE_MS + 2u * FZN_LIVE_TAKE_STEP_MS, 3, 0),
+	      "the third does not wait for the two before it");
+	CHECK(!fzn_live_takes(0, 60000u, 0, 0), "one that hears nobody takes the call over, being the one cut off");
+	CHECK(!fzn_live_takes(0, 60000u, 3, 1), "the call is taken from one that somebody hears still");
+
+	CHECK(fzn_live_senior(1, 9, 2, 0) && !fzn_live_senior(2, 0, 1, 9) && fzn_live_senior(1, 2, 1, 3) && !fzn_live_senior(1, 3, 1, 2),
+	      "of two carriers the earlier, then the lower number, is not the senior");
+	CHECK(fzn_live_meets(1, 0, 0, 0) == FZN_LIVE_MEET_JOIN && fzn_live_meets(0, 0, 0, 0) == FZN_LIVE_MEET_WAIT
+	              && fzn_live_meets(0, 0, 0, FZN_LIVE_MEET_JUNIOR_MS) == FZN_LIVE_MEET_JOIN,
+	      "of two carriers that nobody is with, not one alone goes to the other at once");
+	CHECK(fzn_live_meets(1, 2, 2, FZN_LIVE_MEET_MS) == FZN_LIVE_MEET_STAND && fzn_live_meets(0, 2, 2, 60000u) == FZN_LIVE_MEET_WAIT
+	              && fzn_live_meets(1, 2, 2, FZN_LIVE_MEET_MS - 1u) == FZN_LIVE_MEET_WAIT,
+	      "the senior does not stand where others are with it, or the junior does");
+	CHECK(fzn_live_meets(1, 2, 0, FZN_LIVE_MEET_MS) == FZN_LIVE_MEET_JOIN, "one whose people are heard no more does not go to the other");
+}
+
 static void test_reports(void)
 {
 	fzn_live_word_t w, r;
@@ -580,6 +714,8 @@ int main(void)
 {
 	test_words();
 	test_going();
+	test_carry_words();
+	test_carry();
 	test_reports();
 	test_calls();
 	test_ring_time();

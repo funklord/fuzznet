@@ -1906,9 +1906,23 @@ int fzn_rpc_call_standing(fzn_rpc_t *c, fzn_rpc_call_standing_t *out, size_t cap
  * this node carries it and two of them are in it or rung; "hangup" ends such a one
  * for everybody. Any other call is hung up. */
 int fzn_rpc_call_leave(fzn_rpc_t *c, const char *id);
-/* THE CONTACT whose user is USER rung into the call, once more or anew: by who rang
- * the call alone, on the node that carries it. */
+/* USER rung into the call, once more or anew: any contact's where this node carries
+ * it; else one rung into it before, or of the group whose call it is, by the device
+ * that does carry it (fuzznet sec 2390, `rings` below). */
 int fzn_rpc_call_ring_one(fzn_rpc_t *c, const char *id, const uint8_t user[32]);
+/* WHOSE DEVICE CARRIES THE CALL (fuzznet sec 2390): the caller's, or another's once
+ * theirs went off. MINE where it is this node; FROM the number of whose it is, as
+ * the people's. MOVED why it changed last, 0 where it never did, 1 the one before
+ * fell silent, 2 it was handed over, SECONDS ago, from BEFORE's. RINGS whom this
+ * user can have rung into it: 2 any contact, 1 those rung before and its group's, 0
+ * nobody. An error from a node from before. */
+typedef struct fzn_rpc_call_carrier {
+	uint8_t mine, moved, has_before, rings;
+	uint16_t from;
+	uint32_t turn, seconds;
+	uint8_t before[32];
+} fzn_rpc_call_carrier_t;
+int fzn_rpc_call_carrier(fzn_rpc_t *c, const char *id, fzn_rpc_call_carrier_t *out);
 /* WHY A CALL ENDED, `get call ID` (fuzznet sec 1082): the node keeps a call
  * it ended for 30 s with its reason, so a client that saw one leave `list
  * call` can say why. REASON receives the node's word -- declined, hung-up,

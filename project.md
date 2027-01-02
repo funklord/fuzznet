@@ -116714,13 +116714,12 @@ first screen shown is the one looked at (sec 2182); a member who is no contact o
 
 *Rejected:* the speaker made large and the others small, as Meet and Zoom have it, on a bar that stands over a page: it moves under
 the finger each time somebody coughs. Ringing a member whose device comes up in the middle of a call: an hour into it that is
-noise, so it is offered. Handing the call to another host when its caller leaves: every frame's sender would be numbered anew, and
-a caller's device that stays on needs none of it.
+noise, so it is offered. Handing the call to another host when its caller leaves: done since, each keeping
+their number (sec 2390).
 
 *Left:*
 
-- **The call ends for all where the caller's device goes off**, since it carries it.
-- **Only who rang it brings somebody in**; another member asks them.
+- **The call ends for all where the caller's device goes off**, and **only who rang it brings somebody in**: built in sec 2390.
 - **Joining is for the device one is at**: a call this user is in on another device is not offered.
 - **One screen at a time**, the first shown, with no choice among several.
 - **A call turned down on one device** is offered once on the others, with Not now.
@@ -116984,3 +116983,107 @@ what stands there now, and two rounds are counted from when it showed itself.
 **Tests:** `newcomer_test`, `apply_test`, `live_restored_new` (a two alone, b the newcomer stolen, c the known one stolen, d
 at another address; and with an older build at either side). Sabotage: `newcomer-*`, `shown-grant-of-a-removed-root`,
 `silent-device-not-shown`, `restored-alone-no-mend-note`, `shown-only-where-it-was`.
+
+## 2390. A call of several goes on when the device that carries it goes off, 2027-01-02 {#call-carried-on}
+
+Status:  settled 2027-01-02
+Decides: call-carried-on
+
+In a call of several each device speaks with one, the caller's, which passes every frame on (sec 1984). So the call lasted
+as long as that device: a battery, a tunnel or a program killed, and it was over for everybody, half a minute later and
+unsaid.
+
+**Measured before**, five hosts of five people in network namespaces, each speaking and listening ten times a second, the
+machine at load 45; the device that rang is *ann's*:
+
+| what happens to ann's device | three in the call | five in the call |
+|---|---|---|
+| killed | silence at once, ended "gone" after 30.0 s | the same, 29.8 s |
+| stands still 10 s | 10.1 s of silence, everybody to everybody | 10.3 s |
+| stands still 40 s | ended for the others after 30.2 s, for ann after 40.3 s | 29.2 s, 40.5 s |
+| gets another address | 0.2 s | 0.3 s |
+
+Nobody was offered the call again, as nobody held it.
+
+**What a person meets now**, the same machines:
+
+| what happens to ann's device | three in the call | five in the call |
+|---|---|---|
+| killed | bob and cat silent to each other for 4.2 s, and on | the four for 4.2 s, and on |
+| stands still 10 s | the others 4.3 s; ann in it again 0.6 s after it goes on | 4.2 s; the same |
+| stands still 40 s | 4.1 s; ann in it again 0.5 s after | 4.3 s; 0.4 s |
+| gets another address | 0.2 s | 0.3 s |
+
+The bar says for eight seconds **ann's device went off: the call goes on.** Who fell out is in it again when their device
+hears the others: a program that stood still, or was cut off, by itself; one that was started again is offered it with Join,
+as sec 2350 has it for whoever lost a call, since a microphone is not opened by a program starting. It is the same call, by
+its id and each one's number in it, so the line in the history, its length and who was in it go on.
+
+**Who takes over** is an order, and nobody votes. The device that carries the call says each two seconds who is in it, in
+the order in which they would take it: those that can at all; then whoever is heard by the most of the others, as each says
+itself; the mains before a battery, and one that cannot tell between the two; a good line before a bad one; the lower
+number. So all have one list before it is needed, made by the one that hears them all. Sec 2212's *by the best, once,
+reassigned on failure* is the same thought; `fzn_responsible_*` was not used, as it weighs hosts of one estate by what an
+estate knows of them, and these are several people's.
+
+**When.** From 2.5 s without a word of it each asks all the others, each second, whether they hear it. The first takes it
+after 4 s, the next after 6, and so on, and only where somebody answers and nobody who answers hears the one that carries
+it. So a call is not taken from a device that one of them has a bad line to, nor by one whose own line went; and of devices
+stopped for three seconds nothing comes of it. The others go to the one that took it by the ANSWER that joins any call.
+
+**Two halves.** Cut in two, each side with two or more goes on by itself. Each that carries a call knows the others from the
+list and says to them that it does. When they hear of each other, the one whose turn is the earlier (then the lower number)
+stands, where somebody is with it, and the other sends its people there and follows. One whom everybody left joins the other
+at once: that is how the device that came back is one in the call and not a second call.
+
+**Nobody can draw the others to itself.** A word of this kind counts from a device in the call's list alone, in its session
+with this host. One that says it carries the call is followed only where the one that did has been silent here for 2.5 s, or
+said itself that it stops; else it is told who does. Of two that meet, only the one before, or one whose turn came earlier,
+can say *come here*. A device whose user blocked somebody in the call counts them as not heard, and so comes after the
+others: the call goes on through a third, with both in it as they were in the caller's. Should it be that device all the
+same, it does not take them along, let them in or ring them. Left with whoever is in the call: one of them whose turn it is
+can be believed when it says that it hears nothing, as it could have recorded and passed on what it heard anyway.
+
+**Leaving.** The caller's Leave hands the call to the first of the list where that one hears all the others, each of their
+builds can follow and it is no worse for power, in one exchange and no silence; else their device carries it on as before
+(sec 2350), and tries again each 16 s. End for everyone is the caller's where their device carries the call; once another's
+does, there is none.
+
+**Bring in...** is there for everybody in the call: one rung into it before, or anybody of the group whose call it is. The
+device that carries it rings them. Another contact is brought in by whoever's device carries it: it is their phone that
+rings a stranger to them.
+
+**On the wire**, four kinds of word more, which a program from before passes over (`node/call.situ`): CARRIERS (15) the
+list, HERE (16) what one hears, CARRIED (17) who carries it and why, BRING (18). And `get call ID carrier` to this user's
+programs, 152 in binary (`fzn_rpc_call_carrier`). **A build from before** in the call falls out after 30 s as it did, and is
+not waited for; where the carrier is one, there is no list and nothing is taken over.
+
+**Found on the way: two hosts that ask each other for keys at once heard nothing of each other for 15 to 19 s.** Each took
+the grant of its own ask, dropped the one it had granted, spoke in the one the other had let go, and noticed when its
+session had been silent. Here everybody gets the list in the same moment and asks at once, and the same happens wherever a
+way comes back for two. Of two that crossed the one whose ask is the lower stands now, at both ends, and the other is heard
+in until then (`node/sessions.c`).
+
+*Rejected:* an election by votes: three rounds where there is one list, and no majority in a call of three cut in two. The
+higher turn, or the larger half, standing when two meet: a device off for a moment would draw everybody over with it, or the
+same two swap back and forth as people come and go. Each numbered anew by who takes over: everybody's picture and name would
+be another's for a second. Each sending to each, so that nobody carries it: as many times the sending as there are others,
+on a phone's line. Ringing a member's own contacts through another's device. Opening the microphone by itself after more
+than a minute away.
+
+*Left:*
+
+- **Two people in a call of no group who were never in touch** have no keys with each other: where such a one is in the
+  call, they fall out as before when the other takes it over, and the list prefers who is heard by all. Read in the code,
+  and not tried.
+- **Somebody whose line to the carrier alone is bad** falls out after 30 s: the call is not taken from the others for it.
+- **Somebody rung in on one side of a split** is unknown to the other, and is offered the call with Join when the two meet.
+- **A program stopped in good order** does not hand over: the others take it up after 4 s as from one killed.
+- **A caller who left and came back** to what another carries cannot end it for all.
+
+**Tests:** `live_test`, `sessions_test`, `rpc_test`, `call_bar_test`, and `live_call_carried`, a to k: killed and started
+again; still for 10 and 40 s; another address; left; cut in two and whole again; one that says it carries the call while ann
+does; a build from before; somebody rung in again by another; killed and started at once; a call of no group; one of them
+blocked by another. `live_group_call` has the hand-over off, as it tests a call carried on by who left it. Not tried:
+phones. Sabotage: `carry-*`, `sessions-crossed-*`, `rpc-call-carrier-rings-lost`, `call-bar-moved-unsaid`,
+`call-bar-ends-anothers`, `call-bar-contact-offered`.

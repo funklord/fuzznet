@@ -12487,6 +12487,7 @@ struct calls_answer {
 	fzn_rpc_call_past_of_t *past_of;
 	fzn_rpc_call_person_t *people;
 	fzn_rpc_call_standing_t *standing;
+	fzn_rpc_call_carrier_t *carrier;
 	size_t cap, *count;
 	char *reason;
 	size_t reason_cap;
@@ -12622,6 +12623,20 @@ static void calls_each(void *ctx, const uint8_t *msg, size_t len) {
 		s.in = fzn_call_standing_row_n_in_get(b);
 		s.here = fzn_call_standing_row_here_get(b);
 		if (*a->count < a->cap) a->standing[(*a->count)++] = s;
+		return;
+	}
+	if (a->carrier && fzn_call_message_kind_get(v) == FZN_CALL_KIND_CARRIER_ROW
+	    && fzn_call_message_body_carrier_row_view(v, &b) == SITU_OK) {
+		fzn_rpc_call_carrier_t *r = a->carrier;
+		r->mine = fzn_call_carrier_row_mine_get(b);
+		r->from = fzn_call_carrier_row_index_get(b);
+		r->turn = fzn_call_carrier_row_turn_get(b);
+		r->moved = fzn_call_carrier_row_moved_get(b);
+		r->seconds = fzn_call_carrier_row_since_s_get(b);
+		r->has_before = fzn_call_carrier_row_has_before_get(b);
+		memcpy(r->before, fzn_call_carrier_row_before_ptr(b), 32);
+		r->rings = fzn_call_carrier_row_rings_get(b);
+		(*a->count)++;
 		return;
 	}
 	if (a->reason && !a->reason[0] && fzn_call_message_kind_get(v) == FZN_CALL_KIND_ENDED_ROW
@@ -12778,6 +12793,46 @@ int fzn_rpc_call_standing(fzn_rpc_t *c, fzn_rpc_call_standing_t *out, size_t cap
 		e.here = here != 0;
 		if (*count < cap) out[(*count)++] = e;
 	}
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_call_carrier(fzn_rpc_t *c, const char *id, fzn_rpc_call_carrier_t *out) {
+	uint8_t req[2 + 8];
+	struct calls_answer a;
+	int text = 0;
+	size_t count = 0;
+	req[0] = FZN_CMD_CALL;
+	req[1] = FZN_CALL_KIND_CARRIER;
+	if (!out || !call_id_bytes(id, req + 2)) return encode_failed(c);
+	memset(out, 0, sizeof *out);
+	memset(&a, 0, sizeof a);
+	a.carrier = out;
+	a.count = &count;
+	const int brc = calls_binary(c, req, sizeof req, &a, &text);
+	if (!text) return brc == FZN_RPC_OK && count != 1 ? unreadable(c) : brc;
+	/* `ok MINE,INDEX,TURN,MOVED,SINCE,BEFORE,RINGS`. */
+	memset(out, 0, sizeof *out);
+	char arg[16 + FZN_RPC_ID_HEX];
+	const char *rest = NULL, *w, *f;
+	size_t rest_len = 0, w_len, f_len;
+	const int rc = fzn_rpc_node(c, "get", arg, (size_t)snprintf(arg, sizeof arg, "call %s carrier", id), &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	const char *p = rest;
+	if (!node_word(&p, rest + rest_len, &w, &w_len)) return unreadable(c);
+	const char *q = w, *stop = w + w_len;
+	static const uint32_t most[5] = { 1, UINT16_MAX, UINT32_MAX, 2, UINT32_MAX };
+	uint64_t v[5], rings = 0;
+	for (size_t i = 0; i < 5; i++)
+		if (!node_field(&q, stop, &f, &f_len) || !node_u64(f, f_len, &v[i]) || v[i] > most[i]) return unreadable(c);
+	if (!node_field(&q, stop, &f, &f_len)) return unreadable(c);
+	out->has_before = (uint8_t)field_key(f, f_len, out->before);
+	if (!node_field(&q, stop, &f, &f_len) || !node_u64(f, f_len, &rings) || rings > 2) return unreadable(c);
+	out->mine = (uint8_t)v[0];
+	out->from = (uint16_t)v[1];
+	out->turn = (uint32_t)v[2];
+	out->moved = (uint8_t)v[3];
+	out->seconds = (uint32_t)v[4];
+	out->rings = (uint8_t)rings;
 	return FZN_RPC_OK;
 }
 

@@ -25,6 +25,12 @@ static size_t fixed_body(fzn_live_kind_t kind)
 		return FZN_CALL_REPORT_SIZE_MAX;
 	case FZN_LIVE_PARTICIPANT:
 		return FZN_CALL_PARTICIPANT_SIZE_MAX;
+	case FZN_LIVE_HERE:
+		return FZN_CALL_HERE_SIZE_MAX;
+	case FZN_LIVE_CARRIED:
+		return FZN_CALL_CARRIED_SIZE_MAX;
+	case FZN_LIVE_BRING:
+		return FZN_CALL_BRING_SIZE_MAX;
 	default:
 		return FZN_CALL_NOTHING_SIZE_MAX;
 	}
@@ -65,7 +71,7 @@ int fzn_live_read(const uint8_t *bytes, size_t len, fzn_live_word_t *out)
 	out->kind = (fzn_live_kind_t)fzn_call_message_kind_get(v);
 	memcpy(out->call, fzn_call_message_call_ptr(v), FZN_LIVE_CALL_LEN);
 	if (out->kind != FZN_LIVE_FRAME && out->kind != FZN_LIVE_OTHERS && out->kind != FZN_LIVE_GOING
-	    && len != FZN_LIVE_HEAD_LEN + fixed_body(out->kind))
+	    && out->kind != FZN_LIVE_CARRIERS && len != FZN_LIVE_HEAD_LEN + fixed_body(out->kind))
 		return 0;
 	switch (out->kind) {
 	case FZN_LIVE_RING:
@@ -123,6 +129,41 @@ int fzn_live_read(const uint8_t *bytes, size_t len, fzn_live_word_t *out)
 		out->people_n = fzn_call_going_people_len(b) / FZN_LIVE_PERSON_LEN;
 		return fzn_call_going_people_len(b) % FZN_LIVE_PERSON_LEN == 0u && out->people_n
 		       && out->people_first + out->people_n <= out->people_total;
+	case FZN_LIVE_CARRIERS:
+		/* WHOLE DEVICES, at least one, and none past TOTAL. */
+		if (fzn_call_message_body_carriers_view(v, &b) != SITU_OK)
+			return 0;
+		out->turn = fzn_call_carriers_turn_get(b);
+		out->from = fzn_call_carriers_mine_get(b);
+		out->hosts_total = fzn_call_carriers_total_get(b);
+		out->hosts_first = fzn_call_carriers_first_get(b);
+		out->hosts = fzn_call_carriers_hosts_ptr(b);
+		out->hosts_n = fzn_call_carriers_hosts_len(b) / FZN_LIVE_CARRIER_LEN;
+		return fzn_call_carriers_hosts_len(b) % FZN_LIVE_CARRIER_LEN == 0u && out->hosts_n
+		       && out->hosts_first + out->hosts_n <= out->hosts_total;
+	case FZN_LIVE_HERE:
+		if (fzn_call_message_body_here_view(v, &b) != SITU_OK)
+			return 0;
+		out->asks = fzn_call_here_asks_get(b);
+		out->turn = fzn_call_here_turn_get(b);
+		out->from = fzn_call_here_index_get(b);
+		out->power = fzn_call_here_power_get(b);
+		out->reaches = fzn_call_here_reaches_get(b);
+		out->quiet_ms = fzn_call_here_quiet_ms_get(b);
+		return 1;
+	case FZN_LIVE_CARRIED:
+		if (fzn_call_message_body_carried_view(v, &b) != SITU_OK)
+			return 0;
+		out->how = fzn_call_carried_how_get(b);
+		out->turn = fzn_call_carried_turn_get(b);
+		out->from = fzn_call_carried_index_get(b);
+		out->host = fzn_call_carried_host_ptr(b);
+		return 1;
+	case FZN_LIVE_BRING:
+		if (fzn_call_message_body_bring_view(v, &b) != SITU_OK)
+			return 0;
+		out->whom = fzn_call_bring_whom_ptr(b);
+		return 1;
 	case FZN_LIVE_FRAME:
 		if (fzn_call_message_body_frame_view(v, &b) != SITU_OK)
 			return 0;
@@ -171,6 +212,80 @@ int fzn_live_person_write(const fzn_live_person_t *p, uint8_t *out)
 	state = p->state == FZN_LIVE_LOST ? FZN_LIVE_LEFT : p->state > FZN_LIVE_OUT ? FZN_LIVE_OUT : p->state;
 	return fzn_call_person_build(out, FZN_LIVE_PERSON_LEN, p->index, state, p->lost_pct, p->whom, &n) == SITU_OK
 	       && n == FZN_LIVE_PERSON_LEN;
+}
+
+/* ---- the call carried on, sec 2390 ---- */
+
+int fzn_live_carrier_read(const fzn_live_word_t *w, size_t i, fzn_live_carrier_t *out)
+{
+	situ_msg_t msg;
+	situ_view_t v;
+
+	if (!w || !out || i >= w->hosts_n)
+		return 0;
+	situ_msg_init(&msg, (uint8_t *)(uintptr_t)(w->hosts + i * FZN_LIVE_CARRIER_LEN), FZN_LIVE_CARRIER_LEN);
+	if (fzn_call_carrier_host_view(&msg, 0u, &v) != SITU_OK || fzn_call_carrier_host_validate(v) != SITU_OK)
+		return 0;
+	out->index = fzn_call_carrier_host_index_get(v);
+	out->may = fzn_call_carrier_host_may_get(v);
+	memcpy(out->host, fzn_call_carrier_host_host_ptr(v), FZN_PUBKEY_LEN);
+	memcpy(out->whom, fzn_call_carrier_host_whom_ptr(v), FZN_PUBKEY_LEN);
+	return 1;
+}
+
+int fzn_live_carrier_write(const fzn_live_carrier_t *c, uint8_t *out)
+{
+	uint32_t n = 0;
+
+	return c && out
+	       && fzn_call_carrier_host_build(out, FZN_LIVE_CARRIER_LEN, c->index, c->may, c->host, c->whom, &n) == SITU_OK
+	       && n == FZN_LIVE_CARRIER_LEN;
+}
+
+int fzn_live_heir_order(const fzn_live_heir_t *a, const fzn_live_heir_t *b)
+{
+	static const uint8_t POWER[] = { 1, 2, 0 }; /* by fzn_live_power_t, the least first */
+	const fzn_live_heir_t *const of[2] = { a, b };
+	unsigned is[2][4], i, k;
+
+	for (i = 0; i < 2u; i++) {
+		const fzn_live_heir_t *const h = of[i];
+
+		is[i][0] = h->may != FZN_LIVE_MAY_TAKE;
+		is[i][1] = h->reaches == FZN_LIVE_REACHES_UNKNOWN || h->reaches >= h->of ? 0u : (unsigned)(h->of - h->reaches);
+		is[i][2] = h->power < sizeof(POWER) ? POWER[h->power] : 1u;
+		is[i][3] = h->bad_line != 0;
+	}
+	for (k = 0; k < 4u; k++)
+		if (is[0][k] != is[1][k])
+			return is[0][k] < is[1][k] ? -1 : 1;
+	return a->index < b->index ? -1 : a->index > b->index;
+}
+
+uint16_t fzn_live_reaches(int known, size_t heard, size_t others, size_t without)
+{
+	const size_t n = known ? heard : others > without ? others - without : 0u;
+
+	if (!known && !without)
+		return FZN_LIVE_REACHES_UNKNOWN;
+	return (uint16_t)(n < FZN_LIVE_REACHES_UNKNOWN ? n : FZN_LIVE_REACHES_UNKNOWN - 1u);
+}
+
+int fzn_live_takes(size_t place, uint64_t quiet_ms, size_t answered, size_t hears_it)
+{
+	return quiet_ms >= FZN_LIVE_TAKE_MS + (uint64_t)place * FZN_LIVE_TAKE_STEP_MS && answered && !hears_it;
+}
+
+int fzn_live_senior(uint32_t turn, uint16_t index, uint32_t other_turn, uint16_t other_index)
+{
+	return turn != other_turn ? turn < other_turn : index < other_index;
+}
+
+fzn_live_meet_t fzn_live_meets(int senior, size_t with, size_t heard, uint64_t ms)
+{
+	if (with ? !heard && ms >= FZN_LIVE_MEET_MS : senior || ms >= FZN_LIVE_MEET_JUNIOR_MS)
+		return FZN_LIVE_MEET_JOIN;
+	return senior && heard && ms >= FZN_LIVE_MEET_MS ? FZN_LIVE_MEET_STAND : FZN_LIVE_MEET_WAIT;
 }
 
 int fzn_live_read_local(const uint8_t *bytes, size_t len, fzn_live_word_t *out)
@@ -268,6 +383,28 @@ size_t fzn_live_write(const fzn_live_word_t *w, uint8_t *out, size_t cap)
 		                           (uint32_t)(w->people_n * FZN_LIVE_PERSON_LEN), &body);
 		break;
 	}
+	case FZN_LIVE_CARRIERS:
+		if (!w->hosts || !w->hosts_n || w->hosts_n > FZN_LIVE_CARRIERS_MAX || w->hosts_first + w->hosts_n > w->hosts_total)
+			return 0;
+		err = fzn_call_carriers_build(out + at, room, 1u, w->turn, w->from, w->hosts_total, w->hosts_first, w->hosts,
+		                              (uint32_t)(w->hosts_n * FZN_LIVE_CARRIER_LEN), &body);
+		break;
+	case FZN_LIVE_HERE:
+		err = fzn_call_here_build(out + at, room, 1u, w->asks, w->turn, w->from, w->power, w->reaches, w->quiet_ms, &body);
+		break;
+	case FZN_LIVE_CARRIED: {
+		static const uint8_t nobody[FZN_PUBKEY_LEN];
+
+		if (!w->host && w->how != FZN_LIVE_GONE)
+			return 0;
+		err = fzn_call_carried_build(out + at, room, 1u, w->how, w->turn, w->from, w->host ? w->host : nobody, &body);
+		break;
+	}
+	case FZN_LIVE_BRING:
+		if (!w->whom)
+			return 0;
+		err = fzn_call_bring_build(out + at, room, 1u, w->whom, &body);
+		break;
 	/* THE LOCAL LEG'S, sec 1113: a channel asked for, and a whole frame. */
 	case FZN_LIVE_MEDIA_OPEN:
 		break;
