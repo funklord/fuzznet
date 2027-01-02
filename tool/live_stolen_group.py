@@ -147,16 +147,15 @@ def main(argv):
 			until("a: funk's request never reached B", lambda: funk in said("b", "list request"), 60.0)
 			does("b", "grant request %s funk" % funk)
 			until("a: B never kept F1 and F3 as funk's", lambda: devices() == "f1f3", 180.0)
-			# THE GROUP BOB LEAVES is to be told before family is: as B lists them, so it is
-			# made over until it stands first.
-			does("b", "add group family")
-			for i in range(12):
-				does("b", "add group old%d" % i)
-				if said("b", "list group").split()[3].startswith("old%d," % i):
-					break
-			else:
-				raise failed("a: none of twelve groups came before family: %r" % said("b", "list group")[:300])
-			left = "old%d" % i
+			# THE GROUP BOB LEAVES is to be told before family is: as B lists them, by ids drawn
+			# at random, so two are made and the first of them is named for it.
+			left = "left"
+			does("b", "add group one")
+			does("b", "add group two")
+			for row, name in zip(said("b", "list group").split()[3:5], (left, "family")):
+				does("b", "set group %s name %s" % (row.split(",")[0], name))
+			if [row.split(",")[0] for row in said("b", "list group").split()[3:5]] != [left, "family"]:
+				raise failed("a: the two groups are not as named: %r" % said("b", "list group")[:300])
 			does("b", "add member family funk")
 			does("b", "add member %s funk" % left)
 			for who in ("f1", "f3"):
