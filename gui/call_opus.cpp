@@ -137,6 +137,31 @@ static int decode(void *ctx, const uint8_t *packet, size_t len, int16_t *pcm, si
 	return (int)got;
 }
 
+/* ANOTHER SENDER'S DECODER, sec 2350: one alone, no encoder beside it. */
+static void *decoder(void *)
+{
+	const AVCodec *dec = avcodec_find_decoder(AV_CODEC_ID_OPUS);
+	const AVChannelLayout mono = AV_CHANNEL_LAYOUT_MONO;
+	auto *o = dec ? new (std::nothrow) fzn_call_opus : nullptr;
+
+	if (!o)
+		return nullptr;
+	o->dec = avcodec_alloc_context3(dec);
+	o->out = av_frame_alloc();
+	o->packet = av_packet_alloc();
+	if (o->dec) {
+		o->dec->sample_rate = (int)FZN_CALL_OPUS_RATE;
+		(void)av_channel_layout_copy(&o->dec->ch_layout, &mono);
+	}
+	if (!o->dec || !o->out || !o->packet || avcodec_open2(o->dec, dec, nullptr) < 0) {
+		fzn_call_opus_close(o);
+		return nullptr;
+	}
+	return o;
+}
+
+static void let_go(void *o) { fzn_call_opus_close(static_cast<fzn_call_opus *>(o)); }
+
 struct fzn_call_opus *fzn_call_opus_open(const char *encoder)
 {
 	/* libopus where the build has it; FFmpeg's own otherwise. */
@@ -186,6 +211,8 @@ struct fzn_call_opus *fzn_call_opus_open(const char *encoder)
 	o->codec.frame = FZN_CALL_OPUS_FRAME;
 	o->codec.encode = encode;
 	o->codec.decode = decode;
+	o->codec.decoder = decoder;
+	o->codec.let_go = let_go;
 	return o;
 }
 

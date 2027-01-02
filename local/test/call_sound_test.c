@@ -33,6 +33,7 @@ static struct {
 	int adds, lose_at;
 	/* THE CALL ENDED AT THE NODE, sec 2109: every frame refused so. */
 	int over;
+	unsigned sender; /* who the next frames are from, sec 1024 */
 } node_frames;
 
 static int node(void *ctx, const char *verb, const char *arg, size_t arg_len, uint8_t *reply, size_t cap,
@@ -61,8 +62,8 @@ static int node(void *ctx, const char *verb, const char *arg, size_t arg_len, ui
 		if (node_frames.adds == node_frames.lose_at) {
 			n = snprintf((char *)reply, cap, "ok lost");
 		} else {
-			snprintf(node_frames.rows[node_frames.n++ % 64], sizeof(node_frames.rows[0]), "%u,%lu,%lu,%u,%u,%s",
-			         stream, seq, at, piece, pieces, hex);
+			snprintf(node_frames.rows[node_frames.n++ % 64], sizeof(node_frames.rows[0]), "%u,%lu,%lu,%u,%u,%s,%u",
+			         stream, seq, at, piece, pieces, hex, node_frames.sender);
 			n = snprintf((char *)reply, cap, "ok sent");
 		}
 	} else if (!strcmp(verb, "list") && !strncmp(line, "frame " CALL " ", 6 + 16 + 1)) {
@@ -111,7 +112,41 @@ static int lossy_decode(void *ctx, const uint8_t *packet, size_t len, int16_t *p
 	return (int)cap;
 }
 
-static const fzn_call_codec_t LOSSY = { NULL, 16000u, 320u, lossy_encode, lossy_decode };
+static const fzn_call_codec_t LOSSY = { NULL, 16000u, 320u, lossy_encode, lossy_decode, NULL, NULL };
+
+/* THE SAME with a state to a decoder: the level it last gave, so that two
+ * senders' frames through one are seen. */
+static int decoders, own_mixed;
+struct own_state {
+	int last;
+};
+static struct own_state own_first;
+
+static void *own_decoder(void *ctx)
+{
+	(void)ctx;
+	decoders++;
+	return calloc(1, sizeof(struct own_state));
+}
+
+static void own_let_go(void *decoder)
+{
+	decoders--;
+	free(decoder);
+}
+
+static int own_decode(void *ctx, const uint8_t *packet, size_t len, int16_t *pcm, size_t cap)
+{
+	struct own_state *o = ctx == (void *)&decoders ? &own_first : ctx;
+	const int got = lossy_decode(NULL, packet, len, pcm, cap);
+
+	if (!packet)
+		return 0;
+	if (o->last && o->last != pcm[0])
+		own_mixed++;
+	o->last = pcm[0];
+	return got;
+}
 
 int main(void)
 {
@@ -168,7 +203,7 @@ int main(void)
 		CHECK(fzn_call_sound_play(&bob, heard) == 1, "the lost frame's turn did not play");
 		for (i = 0; i < FZN_ULAW_FRAME_SAMPLES; i++)
 			quiet |= heard[i];
-		CHECK(quiet != 0 && fzn_jitter_lost(&bob.jitter) == 1u,
+		CHECK(quiet != 0 && fzn_jitter_lost(&bob.first.jitter) == 1u,
 		      "the lost frame was not made up from what came before it, or not counted lost");
 	}
 
@@ -207,9 +242,9 @@ int main(void)
 		fzn_call_sound_start(&carol, CALL, 5000);
 		carol.from = before;
 		(void)fzn_call_sound_receive(&carol, &c);
-		while (fzn_call_sound_play(&carol, heard3) == 1 && plays < 10 && fzn_jitter_held(&carol.jitter))
+		while (fzn_call_sound_play(&carol, heard3) == 1 && plays < 10 && fzn_jitter_held(&carol.first.jitter))
 			plays++;
-		CHECK(fzn_jitter_lost(&carol.jitter) == 0u, "a frame and its copy were played as two, or as lost");
+		CHECK(fzn_jitter_lost(&carol.first.jitter) == 0u, "a frame and its copy were played as two, or as lost");
 	}
 
 	/* A CODEC, sec 1254: refused where its rate or frame does not fit;
@@ -217,8 +252,8 @@ int main(void)
 	 * come the codec's to conceal; mu-law that arrives played at its rate,
 	 * each sample repeated; and this end's report read for stream 1. */
 	{
-		static const fzn_call_codec_t ODD = { NULL, 44100u, 882u, lossy_encode, lossy_decode };
-		static const fzn_call_codec_t SHORT = { NULL, 16000u, 160u, lossy_encode, lossy_decode };
+		static const fzn_call_codec_t ODD = { NULL, 44100u, 882u, lossy_encode, lossy_decode, NULL, NULL };
+		static const fzn_call_codec_t SHORT = { NULL, 16000u, 160u, lossy_encode, lossy_decode, NULL, NULL };
 		static int16_t tone[320 * 5], out[FZN_CALL_SOUND_FRAME_MAX];
 		uint8_t mu[FZN_ULAW_FRAME_SAMPLES];
 		int taken = 0, ok = 1;
@@ -237,8 +272,8 @@ int main(void)
 		CHECK(fzn_call_sound_send(&alice, &c, tone, 320 * 4, 5020) == 4 && node_frames.n == 4u
 		              && !strncmp(node_frames.rows[0], "1,0,20,0,1,", 11),
 		      "the codec's frames did not go out on stream 1");
-		CHECK(fzn_call_sound_receive(&bob, &c) == 4 && fzn_jitter_held(&bob.coded) == 4u
-		              && fzn_jitter_held(&bob.jitter) == 0u,
+		CHECK(fzn_call_sound_receive(&bob, &c) == 4 && fzn_jitter_held(&bob.first.coded) == 4u
+		              && fzn_jitter_held(&bob.first.jitter) == 0u,
 		      "stream 1 was not read into the codec's buffer");
 		for (k = 0; k < 4 && ok; k++) {
 			ok = fzn_call_sound_play(&bob, out) == 1;
@@ -254,8 +289,8 @@ int main(void)
 		CHECK(fzn_call_sound_play(&bob, out) == 1 && (out[1] & ~0xff) == (tone[0] & ~0xff),
 		      "the coded frame after a lost one did not play");
 		/* MU-LAW FROM AN END WITH NO CODEC, at bob's rate. */
-		memset(&bob.coded, 0, sizeof(bob.coded));
-		fzn_jitter_init(&bob.coded);
+		memset(&bob.first.coded, 0, sizeof(bob.first.coded));
+		fzn_jitter_init(&bob.first.coded);
 		fzn_ulaw_encode_frame(said, FZN_ULAW_FRAME_SAMPLES, mu);
 		for (k = 0; k < 3; k++)
 			(void)fzn_rpc_frame_add(&c, CALL, 0, (uint32_t)k, 0, mu, sizeof(mu), &taken);
@@ -265,6 +300,74 @@ int main(void)
 		      "mu-law at an end with a codec was not played at its rate, each sample repeated");
 		CHECK(fzn_call_sound_quality(&alice, &c, 6000) == 0 && !alice.have_quality,
 		      "the report of stream 0 was read as how this end's codec is heard");
+	}
+
+	/* THREE IN A CALL, sec 2350: each numbers from nought, and each is heard
+	 * whole, together; a decoder each; who speaks, and who is muted. */
+	{
+		static fzn_call_sound_t here, there[2];
+		static int16_t level[2][320], out[FZN_CALL_SOUND_FRAME_MAX];
+		static const int is[2] = { 2048, 8192 };
+		const fzn_call_codec_t own = { &decoders, 16000u, 320u, lossy_encode, own_decode, own_decoder, own_let_go };
+		fzn_call_heard_t who[4];
+		size_t n, t;
+		int ok = 1;
+
+		memset(&node_frames, 0, sizeof(node_frames));
+		fzn_call_sound_start(&here, CALL, 5000);
+		(void)fzn_call_sound_codec(&here, &own);
+		for (t = 0; t < 2u; t++) {
+			fzn_call_sound_start(&there[t], CALL, 5000);
+			(void)fzn_call_sound_codec(&there[t], &LOSSY);
+			for (i = 0; i < 320u; i++)
+				level[t][i] = (int16_t)is[t];
+		}
+		for (k = 0; k < 4; k++)
+			for (t = 0; t < 2u; t++) {
+				node_frames.sender = (unsigned)t + 1u;
+				(void)fzn_call_sound_send(&there[t], &c, level[t], 320, 5020);
+			}
+		CHECK(fzn_call_sound_receive(&here, &c) == 8, "the frames of two who speak at once were not all taken");
+		for (k = 0; k < 4 && ok; k++)
+			ok = fzn_call_sound_play(&here, out) == 1 && out[0] == is[0] + is[1] && out[319] == is[0] + is[1];
+		CHECK(ok, "two who spoke at once were not both heard, whole and together");
+		CHECK(decoders == 1 && own_mixed == 0, "two senders were decoded through one decoder's state");
+		n = fzn_call_sound_heard(&here, 6000, who, 4u);
+		CHECK(n == 2u && who[0].from == 1u && who[1].from == 2u && who[0].speaking && who[1].speaking
+		              && !who[0].muted && !who[1].muted,
+		      "the two who spoke were not said to speak, by their numbers");
+		/* THE SECOND MUTES: said, and the first is heard on alone. */
+		there[1].muted = 1;
+		node_frames.sender = 2u;
+		CHECK(fzn_call_sound_say_muted(&there[1], &c, 6000) == 1, "a muted end did not say so");
+		(void)fzn_call_sound_receive(&here, &c);
+		n = fzn_call_sound_heard(&here, 6000 + FZN_CALL_SOUND_SPOKE_MS, who, 4u);
+		CHECK(n == 2u && !who[0].muted && who[1].muted && !who[1].speaking, "who is muted was not said, or of the wrong one");
+		n = fzn_call_sound_heard(&here, 6000 + FZN_CALL_SOUND_SPOKE_MS + FZN_CALL_SOUND_AWAY_MS, who, 4u);
+		CHECK(n == 2u && !who[1].muted, "one who says it no more was still said to be muted");
+		/* LOUDER THAN A SAMPLE HOLDS: held there, not turned over. */
+		for (i = 0; i < 320u; i++)
+			level[0][i] = level[1][i] = 30000;
+		there[1].muted = 0;
+		for (k = 0; k < 4; k++)
+			for (t = 0; t < 2u; t++) {
+				node_frames.sender = (unsigned)t + 1u;
+				(void)fzn_call_sound_send(&there[t], &c, level[t], 320, 7000);
+			}
+		(void)fzn_call_sound_receive(&here, &c);
+		for (k = 0, ok = 0; k < 8; k++)
+			if (fzn_call_sound_play(&here, out) == 1) {
+				ok |= out[0] == 32767;
+				if (out[0] < 0)
+					k = 99;
+			}
+		CHECK(ok && k < 99, "two loud voices together turned over instead of being held at the most");
+		/* ONE GONE for ten seconds is let go, its decoder with it. */
+		for (k = 0; k < (int)FZN_CALL_SOUND_GONE_PLAYS + 10; k++)
+			(void)fzn_call_sound_play(&here, out);
+		CHECK(fzn_call_sound_heard(&here, 20000, who, 4u) == 1u && decoders == 0, "one gone was kept, or their decoder");
+		fzn_call_sound_stop(&here);
+		node_frames.sender = 0;
 	}
 
 	/* THE CALL OVER, sec 2109: a frame refused because the call ended is

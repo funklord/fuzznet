@@ -312,6 +312,13 @@ struct fzn_call_audio_engine {
 	QString trouble, quality;
 	std::atomic<uint32_t> sent{ 0 };
 	std::atomic<bool> muted{ false }, opus_on{ false };
+	/* WHO IS HEARD, and this end's own voice (sec 2350); MUTED as last said to
+	 * the others, and how many of them the log has been told of. */
+	QVector<fzn_call_heard_t> heard;
+	std::atomic<bool> speaking{ false }, lossy{ false };
+	uint64_t spoke_at = 0;
+	bool muted_said = false;
+	size_t heard_said = 1;
 
 	QTimer *timer = nullptr;
 #ifdef FZN_CAMERA_ON
@@ -369,6 +376,7 @@ struct fzn_call_audio_engine {
 	~fzn_call_audio_engine()
 	{
 		close();
+		fzn_call_sound_stop(&sound); /* its decoders are the codec's */
 		fzn_call_opus_close(opus);
 	}
 	void say_trouble(const QString &t)
@@ -719,6 +727,13 @@ void fzn_call_audio_engine::tick(uint64_t now)
 		if (away)
 			(void)fzn_call_sound_say_away(&sound, &rpc.c, now);
 	}
+	/* MUTED SAID, at once and each second: who sees only silence cannot tell it
+	 * from somebody who listens (sec 2350). */
+	if (sound.muted && (!muted_said || turn % 50u == 10u))
+		(void)fzn_call_sound_say_muted(&sound, &rpc.c, now);
+	muted_said = sound.muted != 0;
+	if (lossy)
+		sound.redundant = 1;
 	/* OUT: what was captured, at the call's rate, mono -- silence while the
 	 * microphone is away, so the call goes on as muted. */
 	if (in_lost) {
@@ -750,6 +765,12 @@ void fzn_call_audio_engine::tick(uint64_t now)
 		fzn_audio_down(raw, in_factor, in_channels, &captured);
 	}
 #endif
+	uint64_t loud = 0;
+	for (const int16_t v : std::as_const(captured))
+		loud += (uint64_t)(v < 0 ? -(int)v : v);
+	if (!sound.muted && !captured.isEmpty() && loud / (uint64_t)captured.size() >= FZN_CALL_SOUND_SPEAKS)
+		spoke_at = now;
+	speaking = !sound.muted && spoke_at && now - spoke_at < FZN_CALL_SOUND_SPOKE_MS;
 	if (fzn_call_sound_send(&sound, &rpc.c, captured.constData(), (size_t)captured.size(), now) < 0) {
 		/* THE CALL OVER, stopped here (sec 2109); any other refusal may
 		 * pass, and the next turn tries again. */
@@ -762,12 +783,25 @@ void fzn_call_audio_engine::tick(uint64_t now)
 	 * microphone refused, a codec holding a frame back. */
 	if (fzn_call_sound_receive(&sound, &rpc.c) < 0 && ended_at_node())
 		return;
-	if (sound.jitter.begun + sound.coded.begun != begun_said) {
-		begun_said = sound.jitter.begun + sound.coded.begun;
+	unsigned begun = sound.first.jitter.begun + sound.first.coded.begun;
+	if (begun != begun_said) {
+		begun_said = begun;
 		log(QObject::tr("The other end's sound numbers its frames from the first again, as one started anew in the call: "
 		                "it is played from there."));
 	}
 	other_away = fzn_call_sound_away(&sound, now) == 1;
+	{
+		fzn_call_heard_t now_heard[FZN_CALL_SOUND_SPEAKERS_MAX];
+		const size_t n = fzn_call_sound_heard(&sound, now, now_heard, FZN_CALL_SOUND_SPEAKERS_MAX);
+
+		if (n > heard_said)
+			log(QObject::tr("%1 people are heard in the call, each from a buffer of their own.").arg(n));
+		heard_said = n > 1u ? n : 1u;
+		std::lock_guard<std::mutex> hold(said_lock);
+		heard.resize((int)n);
+		for (size_t i = 0; i < n; i++)
+			heard[(int)i] = now_heard[i];
+	}
 	/* HOW IT IS HEARD, once a second (sec 1026). */
 	if (ticks % 50u == 0u && fzn_call_sound_quality(&sound, &rpc.c, now) == 1) {
 		const QString q = sound.trip_ms >= 0
@@ -1126,6 +1160,22 @@ QString fzn_call_audio::quality() const
 		return QString();
 	std::lock_guard<std::mutex> hold(m_engine->said_lock);
 	return m_engine->quality;
+}
+
+QVector<fzn_call_heard_t> fzn_call_audio::heard() const
+{
+	if (!m_engine || !running())
+		return {};
+	std::lock_guard<std::mutex> hold(m_engine->said_lock);
+	return m_engine->heard;
+}
+
+bool fzn_call_audio::speaking() const { return m_engine && running() && m_engine->speaking; }
+
+void fzn_call_audio::set_lossy()
+{
+	if (m_engine && !m_engine->lossy.exchange(true))
+		log(QObject::tr("Somebody in the call loses this end's sound: each frame of it is said twice from now on."));
 }
 
 void fzn_call_audio::set_muted(bool muted)

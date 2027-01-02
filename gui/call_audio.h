@@ -60,6 +60,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <QVector>
+
+#include "../local/call_sound.h"
+
 class QObject;
 class QThread;
 struct fzn_call_audio_engine;
@@ -94,6 +98,15 @@ public:
 	/* How this end is heard, as the other end last reported it; empty
 	 * until it has. */
 	QString quality() const;
+	/* EACH ONE HEARD in the call, by the number their frames carry, 0 the
+	 * caller: who speaks now, who is muted, whose phone has their sound (sec
+	 * 2350). Of this end itself, whether its microphone hears it speak. */
+	QVector<fzn_call_heard_t> heard() const;
+	bool speaking() const;
+	/* SOMEBODY LOSES this end's sound: each frame is said twice from now on
+	 * (sec 1793). Of a call of two it is found out here; of several, where
+	 * each has a way of their own, the host says it. */
+	void set_lossy();
 	uint32_t frames_sent() const;
 
 	/* A DEVICE TAKEN AWAY BY THE SYSTEM (sec 2105) -- a telephone call

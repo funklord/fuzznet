@@ -24,6 +24,12 @@
  * nothing from one sending Opus, the price fuzzypickles took for a call
  * that sounds better than a telephone. The codec is the front end's, so
  * this library links no FFmpeg.
+ *
+ * EACH PERSON OF A CALL OF SEVERAL ON THEIR OWN, sec 2350: a frame says who sent
+ * it (sec 1024), and each sender numbers from nought. Each has a buffer, a
+ * decoder and a concealment of their own here, and what they say is played
+ * together. In one buffer, as it was, two people's numbers ran into each other:
+ * of two who spoke at once one was heard, and that in pieces.
  */
 #ifndef FZN_LOCAL_CALL_SOUND_H
 #define FZN_LOCAL_CALL_SOUND_H
@@ -55,6 +61,20 @@ extern "C" {
 #define FZN_CALL_SOUND_WORD_STREAM 4u
 #define FZN_CALL_SOUND_WORD_AWAY 1u
 #define FZN_CALL_SOUND_AWAY_MS 2500u
+/* MUTED, sec 2350: this end's person has muted their microphone -- said at once
+ * and once a second while it lasts, as what goes out meanwhile is silence, which
+ * somebody who only listens sends too. An end from before passes it by. */
+#define FZN_CALL_SOUND_WORD_MUTED 2u
+/* SPEAKING: the mean of a frame's samples, without their signs, past this --
+ * a quiet voice at a telephone's level, above a room -- and for so long after,
+ * as a person pauses between words. */
+#define FZN_CALL_SOUND_SPEAKS 400u
+#define FZN_CALL_SOUND_SPOKE_MS 700u
+/* THE MOST HEARD AT ONCE: what is mixed each 20 ms is time a phone has little
+ * of, and a hub that named new senders without end would take all memory. */
+#define FZN_CALL_SOUND_SPEAKERS_MAX 64u
+/* A SENDER OF WHOM NOTHING CAME for so many turns, 10 s of them, is let go. */
+#define FZN_CALL_SOUND_GONE_PLAYS 500u
 
 /* A CODEC, the front end's: RATE in Hz, a whole multiple of 8000; FRAME the
  * samples in 20 ms at it, at most FZN_CALL_SOUND_FRAME_MAX. ENCODE takes one
@@ -62,30 +82,60 @@ extern "C" {
  * what one `add frame` carries: its length, 0 for none this time, negative
  * for a failure. DECODE takes a packet -- NULL and 0 for one that
  * did not come, which a codec may conceal -- and writes samples: their
- * count, at most `cap`, or negative. */
+ * count, at most `cap`, or negative.
+ * A DECODER'S STATE IS ONE SENDER'S: `decoder` makes another, which DECODE is
+ * then given for CTX, and `let_go` frees it. Both NULL for a codec whose
+ * decoder keeps none; a codec that keeps one and gives neither plays a call of
+ * several through the one it has. */
 typedef struct fzn_call_codec {
 	void *ctx;
 	unsigned rate;
 	unsigned frame;
 	int (*encode)(void *ctx, const int16_t *pcm, size_t n, uint8_t *packet, size_t cap);
 	int (*decode)(void *ctx, const uint8_t *packet, size_t len, int16_t *pcm, size_t cap);
+	void *(*decoder)(void *ctx);
+	void (*let_go)(void *decoder);
 } fzn_call_codec_t;
+
+/* ONE WHO IS HEARD: by FROM, as their frames say, 0 the caller. */
+typedef struct fzn_call_speaker {
+	uint16_t from;
+	uint8_t used;
+	fzn_jitter_t jitter;
+	/* what arrived on the codec's stream, and the decoder that is theirs: NULL
+	 * for the codec's own. */
+	fzn_jitter_t coded;
+	void *decoder;
+	/* A LOST FRAME CONCEALED, sec 1792: mu-law's at 8 kHz, the codec's at
+	 * its rate where it makes nothing of a frame that did not come. */
+	fzn_conceal_t conceal, conceal_coded;
+	unsigned idle; /* turns played since a frame of theirs came */
+	/* WHAT THEY SAID OF THEMSELVES, and whether they were heard to speak:
+	 * `_new` as it happens, `_at` when that was next looked at. */
+	uint8_t away_new, away_seen, muted_new, muted_seen, spoke_new, spoke_seen;
+	uint64_t away_at, muted_at, spoke_at;
+} fzn_call_speaker_t;
+
+/* HOW ONE OF THEM IS NOW, for a window to show. */
+typedef struct fzn_call_heard {
+	uint16_t from;
+	uint8_t speaking, muted, away;
+} fzn_call_heard_t;
 
 typedef struct fzn_call_sound {
 	char id[FZN_RPC_ID_HEX + 1];
 	uint32_t seq;        /* the next frame sent */
 	uint64_t from;       /* where the node's frames are read from next */
 	uint64_t started_ms; /* a frame's AT counts from here */
-	fzn_jitter_t jitter;
+	/* THE FIRST HEARD, in a call of two the only one, and the others. */
+	fzn_call_speaker_t first;
+	fzn_call_speaker_t **more;
+	size_t n_more, more_cap;
 	int16_t pending[FZN_CALL_SOUND_FRAME_MAX];
 	size_t pending_n;
-	/* THE CODEC, NULL for mu-law alone, and what arrived on its stream. */
+	/* THE CODEC, NULL for mu-law alone. */
 	const fzn_call_codec_t *codec;
-	fzn_jitter_t coded;
 	int muted;
-	/* A LOST FRAME CONCEALED, sec 1792: mu-law's at 8 kHz, the codec's at
-	 * its rate where it makes nothing of a frame that did not come. */
-	fzn_conceal_t conceal, conceal_coded;
 	/* EACH FRAME SAID AGAIN beside the next (sec 1793): `redundant` 1 once
 	 * the other end has reported FZN_CALL_SOUND_REDUNDANT_PCT lost or more,
 	 * for the rest of the call -- the copies hide the loss that turned them
@@ -99,16 +149,16 @@ typedef struct fzn_call_sound {
 	int have_quality;
 	unsigned loss_pct;
 	long trip_ms;
-	/* THE OTHER END'S WORDS (sec 2105): `away_new` set as one arrives,
-	 * `away_at` when that was seen; this end's own numbered apart. */
-	int away_new, away_seen;
-	uint64_t away_at;
-	uint32_t word_seq;
+	uint32_t word_seq; /* this end's own words, numbered apart (sec 2105) */
 } fzn_call_sound_t;
 
 /* Carry call `id` (FZN_RPC_ID_HEX hex digits) from `now_ms`: 0, or -1 for
- * an id of the wrong shape. */
+ * an id of the wrong shape. Nothing of an earlier call is freed: `stop` does. */
 int fzn_call_sound_start(fzn_call_sound_t *s, const char *id, uint64_t now_ms);
+
+/* THE CALL CARRIED NO MORE: what each one heard had is let go. Before the
+ * codec's own end. */
+void fzn_call_sound_stop(fzn_call_sound_t *s);
 
 /* A CODEC FOR THIS CALL, after start and before the first frame: 0, or -1
  * for one whose rate or frame this cannot carry. NULL goes back to mu-law.
@@ -143,11 +193,12 @@ int fzn_call_sound_over(const fzn_rpc_t *c);
  * frames taken, or a negative FZN_RPC_ code. */
 int fzn_call_sound_receive(fzn_call_sound_t *s, fzn_rpc_t *c);
 
-/* THE NEXT 20 MS TO PLAY into `out`, fzn_call_sound_frame samples at
+/* THE NEXT 20 MS TO PLAY, everybody's together, into `out`, fzn_call_sound_frame samples at
  * fzn_call_sound_rate -- `out` holds FZN_CALL_SOUND_FRAME_MAX where a codec
  * is given, FZN_ULAW_FRAME_SAMPLES otherwise: 1, a frame that did not come
  * concealed (sec 1792) -- its pitch carried on, fading to silence by 60 ms;
- * 0 while buffering, `out` untouched. */
+ * 0 while buffering, `out` untouched. Two at once are added, and held at the
+ * loudest a sample says. */
 int fzn_call_sound_play(fzn_call_sound_t *s, int16_t *out);
 
 /* AWAY SAID TO THE OTHER END (sec 2105): this end's phone has taken the
@@ -155,7 +206,14 @@ int fzn_call_sound_play(fzn_call_sound_t *s, int16_t *out);
  * the node took it, 0 when it did not go on, or a negative FZN_RPC_ code. */
 int fzn_call_sound_say_away(fzn_call_sound_t *s, fzn_rpc_t *c, uint64_t now_ms);
 
-/* WHETHER THE OTHER END SAID IT IS AWAY within FZN_CALL_SOUND_AWAY_MS of
+/* MUTED said likewise, while this end is (sec 2350). */
+int fzn_call_sound_say_muted(fzn_call_sound_t *s, fzn_rpc_t *c, uint64_t now_ms);
+
+/* EACH ONE HEARD SINCE THE CALL BEGAN and how they are at `now_ms`, into `out`:
+ * how many, at most `cap`. Looked at after `receive` and `play`. */
+size_t fzn_call_sound_heard(fzn_call_sound_t *s, uint64_t now_ms, fzn_call_heard_t *out, size_t cap);
+
+/* WHETHER ANY OTHER END SAID IT IS AWAY within FZN_CALL_SOUND_AWAY_MS of
  * `now_ms`: 1 or 0. Looked at after `fzn_call_sound_receive`, which reads
  * the word with the sound. */
 int fzn_call_sound_away(fzn_call_sound_t *s, uint64_t now_ms);

@@ -43,6 +43,7 @@ static int checks, failures;
 static struct {
 	char rows[256][480];
 	size_t n;
+	unsigned sender; /* who the next ones are from (sec 1024) */
 } node_frames;
 
 /* THE CALL ENDED AT THE NODE (sec 2109): frames refused so, and counted --
@@ -67,8 +68,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 
 		if (sscanf(line + 10 + 16 + 1, "%u %lu %lu %u %u %419s", &stream, &seq, &at, &piece, &pieces, hex) != 6)
 			return (size_t)snprintf(reply, cap, "malformed\n");
-		snprintf(node_frames.rows[node_frames.n++ % 256], sizeof(node_frames.rows[0]), "%u,%lu,%lu,%u,%u,%s",
-		         stream, seq, at, piece, pieces, hex);
+		snprintf(node_frames.rows[node_frames.n++ % 256], sizeof(node_frames.rows[0]), "%u,%lu,%lu,%u,%u,%s,%u",
+		         stream, seq, at, piece, pieces, hex, node_frames.sender);
 		return (size_t)snprintf(reply, cap, "ok sent\n");
 	}
 	if (!strncmp(line, "list frame " CALL " ", 11 + 16 + 1)) {
@@ -184,8 +185,8 @@ int main(int argc, char **argv)
 			carol.tick(3000 + 20u * (unsigned)t);
 		}
 		for (size_t r = 0; r < node_frames.n && r < 256u; r++) {
-			const char *hex = strrchr(node_frames.rows[r], ',');
-			biggest = hex && strlen(hex + 1) / 2u > biggest ? strlen(hex + 1) / 2u : biggest;
+			const size_t len = (size_t)QByteArray(node_frames.rows[r]).split(',').value(5).size() / 2u;
+			biggest = len > biggest ? len : biggest;
 		}
 		CHECK(node_frames.n >= 30u && node_frames.rows[5][0] == '1' && biggest > 0u && biggest < 160u,
 		      "Opus did not go on stream 1, a packet each turn, smaller than mu-law's frame");
@@ -451,6 +452,91 @@ int main(int argc, char **argv)
 		CHECK(hal.codec() == codec && ida.codec() == codec, "a device opened again changed the call's codec");
 		hal.stop();
 		ida.stop();
+	}
+
+	/* THREE IN A CALL (sec 2350): two speak at once, each on their own codec,
+	 * and both are heard; the one who mutes is said so, and no other. */
+	{
+		fzn_call_audio mia(node, nullptr), ned(node, nullptr), ola(node, nullptr);
+		QVector<int16_t> got;
+		QStringList told;
+		int at[2] = { 0, 0 };
+		uint64_t t = 90000;
+		const int rate =
+#ifdef FZN_OPUS_ON
+			48000;
+#else
+			8000;
+#endif
+		auto tone = [&at, rate](int who, double hz) {
+			return [&at, rate, who, hz](int16_t *pcm, size_t cap) {
+				size_t i;
+				for (i = 0; i < (size_t)rate / 50u && i < cap; i++)
+					pcm[i] = (int16_t)(8000.0 * sin(2.0 * M_PI * hz * at[who]++ / rate));
+				return i;
+			};
+		};
+
+		memset(&node_frames, 0, sizeof(node_frames));
+		mia.set_test_io([](int16_t *, size_t) { return (size_t)0; },
+		                [&got](const int16_t *pcm, size_t n) {
+			                for (size_t i = 0; i < n; i++)
+				                got.append(pcm[i]);
+		                },
+		                rate);
+		mia.on_log([&told](const QString &line) { told << line; });
+		ned.set_test_io(tone(0, 440.0), [](const int16_t *, size_t) {}, rate);
+		ola.set_test_io(tone(1, 1000.0), [](const int16_t *, size_t) {}, rate);
+		CHECK(mia.start(CALL) && ned.start(CALL) && ola.start(CALL), "fixture: three in a call");
+		auto turns = [&](int n) {
+			for (int i = 0; i < n; i++, t += 20) {
+				node_frames.sender = 1;
+				ned.tick(t);
+				node_frames.sender = 2;
+				ola.tick(t);
+				node_frames.sender = 0;
+				mia.tick(t);
+			}
+		};
+		/* HOW MUCH OF ONE TONE there is in the last second: the two parted
+		 * by correlating with each. */
+		auto level = [&got, rate](double hz) {
+			double s = 0, c = 0;
+			const int n = (int)qMin<qsizetype>(rate, got.size());
+			for (int i = 0; i < n; i++) {
+				const double v = got[got.size() - n + i], w = 2.0 * M_PI * hz * i / rate;
+				s += v * sin(w);
+				c += v * cos(w);
+			}
+			return n ? 2.0 * sqrt(s * s + c * c) / n : 0.0;
+		};
+		auto of = [&mia](unsigned from) {
+			for (const fzn_call_heard_t &h : mia.heard())
+				if (h.from == from)
+					return h;
+			fzn_call_heard_t none;
+			memset(&none, 0, sizeof(none));
+			none.from = 999;
+			return none;
+		};
+		turns(80);
+		CHECK(level(440.0) > 5000.0 && level(1000.0) > 5000.0, "two who spoke at once were not both heard");
+		CHECK(of(1).from == 1 && of(1).speaking && of(2).from == 2 && of(2).speaking && !of(1).muted && !of(2).muted,
+		      "who speaks was not said, by their numbers");
+		CHECK(ned.speaking() && !mia.speaking(), "a microphone's own end was not told whether it speaks");
+		CHECK(told.filter("2 people are heard").size() == 1, "two heard at once were not logged, or more than once");
+		ola.set_muted(true);
+		turns(60);
+		CHECK(of(2).muted && !of(2).speaking && !ola.speaking() && !of(1).muted && of(1).speaking,
+		      "one who muted was not said to be, or another was");
+		CHECK(level(440.0) > 5000.0 && level(1000.0) < 500.0, "one who muted was heard on, or silenced the other");
+		ola.set_muted(false);
+		turns(10);
+		CHECK(!of(2).muted && of(2).speaking, "one who is heard again was still said to be muted");
+		mia.stop();
+		ned.stop();
+		ola.stop();
+		CHECK(mia.heard().isEmpty(), "a call over still said who is heard");
 	}
 
 	/* A SPEAKER LOST WHERE THERE IS NO MICROPHONE (sec 2228), and the other way round: opened
