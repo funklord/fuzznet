@@ -116415,11 +116415,8 @@ and ends nobody's wait.
 entries as devices that stand, which an older host would pair with. Ending a restored host's wait at the first who answers,
 as first written.
 
-*Left:* **a device that joined after a backup was made is never heard by the host that backup is put back on**, found here
-and older than this. It is a stranger there: its frames are dropped unsaid and its rounds wait out their time, for as long
-as no third device known to both is about. So a revocation only such a device holds does not reach the restored host, and
-after the two rounds the stolen device is let in there. What is wanted is a way for a member to show its chain to a host of
-its own estate that does not know it.
+*Left:* a device that joined after a backup was made was never heard by the host that backup is put back on, nor a revocation
+that only it holds: built in sec 2380.
 
 A contact's device known here to one host alone, which is lost before another has asked it, is known to none: a grant to its
 key stands. That an unheard member answers BUSY, and that an entry the records do not take out is not kept, no live run
@@ -116835,3 +116832,95 @@ or counted has to be read anyway. A page for the many beside the list, where the
 `estate-all-shown-takes-this-one`, `estate-many-*`, `estate-group-overwritten`, `estate-row-press-ticks-nothing`,
 `alarms-not-folded`, `alarms-matter-keeps-machine`, `alarms-many-marked-one`, `alarms-not-wrapped-when-turned`, `estate-rows-*`,
 `host-values-*`, `host-version-unsaid`.
+
+## 2380. A device that joined after the backup shows who it is, 2027-01-02 {#restored-hears-the-new}
+
+Status:  settled 2027-01-02
+Decides: restored-hears-the-new
+
+**A phone is backed up, a laptop joins, the phone is lost and its backup put on a new one: the two never met again.** Sec
+2331 had it from reading. Run, at the same address: in 180 s the phone put back never knew the laptop nor had what it alone
+held, and the laptop never had what the phone wrote. Neither said anything, in the window or the command. Joining the laptop
+anew is refused, as it is of the estate. There was one way, which nothing told of: `add peer PREKEY delegable` at the phone,
+with what `get prekey` says at the laptop, after which each had the other's within 3 s. A third device that knew both would
+have told the phone, and the most common home has two.
+
+**The laptop now shows who it is**, each round, to a device of its own that does not answer. What it sends was there: the
+request a contact sends one that may have forgotten it (sec 2192), with this estate's own key as the card's owner. It holds
+the grants from the root to the laptop, its prekey, its address, and its signature over who it is for and for how long (ten
+minutes). Sealed to the silent device's prekey, so nobody else reads it. No new wire: an older phone drops it unsaid, as one
+from its own estate, and an older laptop never sends it, so with either the two do not meet, as before.
+
+- **Where:** to where the phone was last asked; and on the local network, at once and then by `look_tick`'s waits (1 min,
+  doubled to 16), as the new phone may have another address there. Not where `net/discovery` is off. Sixteen a round in
+  turn.
+- **Who starts it** is the one that knows. The phone put back knows nobody to ask, and cannot say to a stranger's frame that
+  it was not opened without telling anybody who asks what it holds.
+
+**What the phone does with it** (`node/newcomer.h`): the chain is judged whole by what the phone holds -- from one in charge
+who was so when granting, each grant signed by the one before, none run out or taken back -- and nothing is kept of one that
+fails. Then the grants and the prekey go through the door they have in a round, one object at a time (sec 700).
+
+**What it does not prove is that the laptop was not taken out since.** A thief's laptop shows the same. So it is:
+
+- **Asked at once:** its journal, records, lines and logs, and which devices were taken back. All that is signed by whom it
+  is of, and it is what has to come: a revocation the laptop alone holds, and what the lost phone wrote after its backup.
+- **Not served, and given nothing**, for the two rounds of sec 2331: no answer to what it asks, nothing pushed, no keys of
+  notes or messages taken or given, as they go both ways in one talk, no call or login put to it, and no contact told that
+  it is a device of this person's. By default: in a round such a peer is none of the estate's (`peer_in_estate`), and each
+  thing asked of it is let through by name.
+- **Nothing ends at its word:** the phone's wait for what was taken back goes by the others' answers alone.
+- **Out as soon as a revocation comes**, then or later, by the ordinary rules, and what it shows afterwards is refused.
+
+After the two rounds, where nobody said otherwise, it is a member like another. **That is a stolen laptop let in where every
+device that knows better is off**, and a stolen device that the backup does know has had as much since sec 2331. It was
+weighed against the other end: refused until a person says yes, somebody with two devices has a phone that stays apart until
+they find where to say it. The restore's words, in the window and the command, now say to look through the devices
+afterwards.
+
+**What the lost phone wrote after its backup** is a line of its journal that parts from the one the new phone writes, and
+whom it took out in that time may be in it alone. Where no other device was known the restore noted no place to mend from,
+there being nobody to hold another line (sec 1764). There is now, so it is noted always; and the newcomer is asked for the
+phone's own line though nothing is pushed to it. So that line is mended within seconds and not after the two rounds. Notes
+come after them, each side having the other's keys by then.
+
+**What a stranger can cost:** the box is one of those strangers send, under the same time a second and the same 32 a minute
+(sec 1841), and then a contact's request's signatures: at most the chain's seven, the prekey's, the card's and its own, and
+the chain's again. Nothing is kept of one that fails. Who can show a chain that holds is a member or was; 32 wait at most.
+
+**The same** for a host that was off longer than the journal's window, or otherwise never heard of a member: it is judged by
+what stands there now, and two rounds are counted from when it showed itself.
+
+| measured, loopback, default times                                | before          | now           |
+|------------------------------------------------------------------|-----------------|---------------|
+| the phone has what the laptop alone holds                        | never in 180 s  | 6.1 s         |
+| and its own notes of after the backup, beside those of since     | not run         | 139 s         |
+| the laptop has what the phone writes                             | never in 150 s  | 139 s         |
+| at another address of the network: both of it                    | never in 150 s  | 6.2, 144 s    |
+| a stolen tablet, taken out as the laptop alone heard, is out     | never in 90 s   | 9.1 to 77 s   |
+
+*Rejected:*
+
+- **The phone asking the network who there is of its estate**: whoever asks tells all on that network whose device it is,
+  and a device elsewhere is not reached.
+- **Waiting with the asking too**: a stolen tablet the backup knows is served from the start, and what says that it was
+  taken out may be with the laptop alone.
+- **Served at once where the backup knows of no other device**: the laptop may be the one stolen, and the phone that took it
+  out the one lost. Two minutes cost little, and a contact's hosts or a third device may speak within them.
+- **A message of its own**: every field was in the one there is.
+- **Shown less and less often to one that stays away**: nothing says when a backup is put back, and sixteen minutes more is
+  what the person would wait. It is two datagrams a minute beside a round that asks the silent one anyway.
+
+*Left:*
+
+- **Another address, off the local network, and no third device**: the laptop has nowhere to send it. Joining it anew is
+  refused, as the laptop is of the estate already, and whether `add peer` at the phone is enough there was not tried.
+- **A chain from somebody put in charge after the backup** does not hold at the phone, which has not heard of it, and one in
+  charge has no chain to show. A third device is needed, as before.
+- **A laptop that serves no port** shows itself and cannot be asked: its acts come once it is served and pushes them, after
+  the two rounds, a revocation among them.
+- A contact's hosts hold this person's revocations and are not asked for them by a host put back.
+
+**Tests:** `newcomer_test`, `apply_test`, `live_restored_new` (a two alone, b the newcomer stolen, c the known one stolen, d
+at another address; and with an older build at either side). Sabotage: `newcomer-*`, `shown-grant-of-a-removed-root`,
+`silent-device-not-shown`, `restored-alone-no-mend-note`, `shown-only-where-it-was`.

@@ -22,7 +22,8 @@
  *              that asked the contacts themselves: the others may be gone for good, or put back
  *              with it. THE TWO ROUNDS as no answer proves itself here: a device the backup
  *              knows may be the one stolen since, and answer first, before the one that took
- *              it back. Whoever joined after the backup is not known here, nor heard.
+ *              it back. Whoever joined after the backup shows itself (`node/newcomer.h`), and is
+ *              asked, but its word ends nothing here.
  *
  * CONTACTS ARE SERVED SOONER by one put back, `told`, as the same comes true without the two
  * rounds: their own hosts are asked in that pass. What it holds is the backup's, which

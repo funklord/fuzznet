@@ -327,6 +327,7 @@
 #include <fuzznet/node/metric.h>
 #include <fuzznet/node/guard.h>
 #include <fuzznet/node/unheard.h>
+#include <fuzznet/node/newcomer.h>
 #include <fuzznet/wire/session_frame.h>
 #include <fuzznet/persist/cache.h>
 #include <fuzznet/persist/delta.h>
@@ -697,6 +698,7 @@
 #include "node/metric.h"
 #include "node/guard.h"
 #include "node/unheard.h"
+#include "node/newcomer.h"
 #include "wire/session_frame.h"
 #include "persist/cache.h"
 #include "persist/delta.h"

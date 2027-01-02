@@ -80,6 +80,7 @@
 #include "rule.h"
 #include "schema_files.h"
 #include "tcp_way.h"
+#include "newcomer.h"
 #include "unheard.h"
 #include "visit.h"
 #include "visited.h"
@@ -5374,6 +5375,8 @@ struct pull_target {
 	 * host this one joined through, or `--root-at` named; a `--pull-from`
 	 * peer is a person's choice, and is asked every round still. */
 	int resting, joined;
+	/* ONE OF THE ESTATE'S ASKED AND NOT SERVED YET, sec 2380: nothing is given to it. */
+	int waits;
 };
 
 /* ROUNDS BEGUN, the last in which a sibling answered the journal and the last the
@@ -8109,6 +8112,22 @@ static int contacts_wait(void *ctx)
 	return 0;
 }
 
+/* THIS PERSON'S DEVICES THAT SHOWED WHO THEY ARE, sec 2380 (`node/newcomer.h`), and were not
+ * known here: asked at once, and served once whoever knows better has had two rounds to say. */
+static fzn_node_newcomers_t newcomers;
+
+static int newcomer_waits(const uint8_t key[FZN_PUBKEY_LEN])
+{
+	const fzn_node_state_t *const state = running_admin ? running_admin->state : NULL;
+	size_t i;
+	int served = 0;
+
+	for (i = 0; state && !served && i < state->peer_count; i++)
+		served = memcmp(state->peers[i].sender, key, FZN_PUBKEY_LEN) == 0;
+	return fzn_node_newcomer_waits(&newcomers, key, served, taken_unheard.why == FZN_NODE_UNHEARD_RESTORED, mono_ms(),
+	                               FZN_TUNE("UNHEARD_ROUNDS_S", FZND_UNHEARD_ROUNDS_S, 3600u) * UINT64_C(1000));
+}
+
 /* A HOST THAT IS ITS MACHINE'S OWN, sec 1900, as the estate says of it: a member, and
  * nobody's device. */
 static int machine_own(const uint8_t host[FZN_PUBKEY_LEN])
@@ -8751,6 +8770,10 @@ static int peer_in_estate(const struct pull_target *pt)
 	fzn_chain_hop_t hop;
 	const uint8_t *grantor;
 
+	/* ONE THAT SHOWED WHO IT IS, AND WAITS, sec 2380, is talked with as one of another's: what
+	 * may be asked of it asks `peer_in_estate_or_waits`. */
+	if (pt->waits)
+		return 0;
 	if (pt->is_root_at || pt->pairing.hop_count == 0u)
 		return 1;
 	if (fzn_hop_open(pt->pairing.chain[0], FZN_HOP_LEN, &hop) != FZN_CHAIN_OK)
@@ -8759,6 +8782,12 @@ static int peer_in_estate(const struct pull_target *pt)
 	return fzn_ct_memeq(grantor, node_apply.root, FZN_PUBKEY_LEN)
 	       || (node_apply.roots && node_apply.roots->ops.member
 	           && node_apply.roots->ops.member(node_apply.roots->ops.ctx, grantor));
+}
+
+/* WHERE THE ASKING BRINGS ONLY WHAT ITS SIGNERS SAID, sec 2380. */
+static int peer_in_estate_or_waits(const struct pull_target *pt)
+{
+	return pt->waits || peer_in_estate(pt);
 }
 
 #if defined(FZN_LOG_FILE_ON) && defined(FZN_LOG_PACK_ON)
@@ -10202,6 +10231,13 @@ static int reconcile_begin_part(struct reconcile_peer *rp)
 		fzn_reconcile_err_t err = FZN_RECONCILE_OK;
 		int skip = 0;
 
+		/* NOTHING PUSHED TO ONE NOT SERVED YET, sec 2380. */
+		if (pt->waits && (rp->part == RECONCILE_LINES_OUT || rp->part == RECONCILE_RECORDS_OUT
+		                  || rp->part == RECONCILE_LOGS_OUT || rp->part == RECONCILE_PIECES_OUT)) {
+			rp->part++;
+			continue;
+		}
+
 		/* THE GATE A PEER ASKING WOULD MEET, sec 569: the peer as this node serves it. */
 		rp->to.sender = pt->is_root_at ? node_apply.root : pt->node;
 		rp->to.holds = -1;
@@ -10598,7 +10634,7 @@ static void reconcile_start(struct pull_target *pulls, size_t npulls, uint64_t n
 
 		if (silent_peer(&pulls[t]))
 			continue;
-		if (!peer_in_estate(&pulls[t])) {
+		if (!peer_in_estate_or_waits(&pulls[t])) {
 			reconcile_pass.foreign++;
 			continue;
 		}
@@ -11070,6 +11106,8 @@ static void sibling_digest_keep(const uint8_t key[FZN_PUBKEY_LEN], const fzn_exc
 
 static int journal_push_over(struct journal_talk *jt, uint8_t *request, size_t cap,
                              size_t *request_len);
+static int journal_learn_next(struct journal_talk *jt, uint8_t *request, size_t cap, size_t *request_len);
+static int journal_follow_next(struct journal_talk *jt, uint8_t *request, size_t cap, size_t *request_len);
 
 /* THE PUSH, once the pull is over, as the round in turn pushed after it --
  * FROM THE DIGEST THE PULL READ, where it read it whole, sec 2067: the push
@@ -11080,6 +11118,10 @@ static int journal_push_begin(struct journal_talk *jt, uint8_t *request, size_t 
 	const size_t room = cap < jt->push_cap ? cap : jt->push_cap;
 	int done = 0;
 
+	/* NOT TO ONE THAT IS NOT SERVED YET, sec 2380, which is only asked on: what this device wrote
+	 * itself and holds no more, where its backup is from before. */
+	if (jt->m.pt->waits)
+		return journal_learn_next(jt, request, cap, request_len) || journal_follow_next(jt, request, cap, request_len);
 	jt->pushing = 1;
 	if (jt->pull_err == FZN_EXCHANGE_OK && jt->pull.digest.n == jt->pull.digest.total) {
 		jt->push_err = fzn_exchange_push_begin_read(&jt->push, &node_journal.journal,
@@ -13437,7 +13479,7 @@ static void messages_round(struct pull_target *pulls, size_t npulls, uint64_t no
 		uint64_t at;
 		size_t i;
 
-		if (silent_peer(&pulls[p]) || onward_not_to(&pulls[p]))
+		if (silent_peer(&pulls[p]) || pulls[p].waits || onward_not_to(&pulls[p]))
 			continue;
 		at = peer_heard_ms(pulls[p].pairing.node);
 		for (i = keys_talk.n++; i && heard[i - 1u] < at; i--) {
@@ -13748,7 +13790,7 @@ static void notes_start(struct pull_target *pulls, size_t npulls, uint64_t now)
 	for (t = 0; t < npulls && n_notes_talks < FZND_ROUND_TARGETS_MAX; t++) {
 		struct notes_talk *nt = &notes_talks[n_notes_talks];
 
-		if (silent_peer(&pulls[t]) || onward_not_to(&pulls[t]))
+		if (silent_peer(&pulls[t]) || pulls[t].waits || onward_not_to(&pulls[t]))
 			continue;
 		n_notes_talks++;
 		nt->pt = &pulls[t];
@@ -14019,6 +14061,10 @@ static size_t pair_siblings(const fzn_node_identity_t *id, uint64_t now)
 		say(FZN_ENTRY_WARNING, "node/siblings", "the siblings' prekeys would not list");
 		return 0;
 	}
+	/* ONE TAKEN OUT gives its place to another, sec 2380. */
+	for (i = newcomers.n; i-- > 0;)
+		if (!fzn_node_apply_holds(&node_apply, newcomers.at[i].key, node_apply.capability))
+			fzn_node_newcomers_drop(&newcomers, newcomers.at[i].key);
 	for (i = 0; i < n; i++) {
 		fzn_node_pairing_t pairing;
 		fzn_setting_rank_t rank;
@@ -14033,7 +14079,11 @@ static size_t pair_siblings(const fzn_node_identity_t *id, uint64_t now)
 			continue;
 		/* SERVED BY ITS MEMBERSHIP, sec 976, where its chain runs from the
 		 * estate's root: no grant a pair. Else as sec 579 did, a grant. */
-		if (fzn_node_apply_chain_now(&node_apply, hosts[i], node_apply.capability, chain, &hop_count)
+		if (newcomer_waits(hosts[i])) {
+			say(FZN_ENTRY_DEBUG, "node/siblings", "%02x%02x%02x%02x is asked, and not served yet: it may have been taken out "
+			    "since this host last heard", hosts[i][0], hosts[i][1], hosts[i][2], hosts[i][3]);
+			r = 0;
+		} else if (fzn_node_apply_chain_now(&node_apply, hosts[i], node_apply.capability, chain, &hop_count)
 		    && hop_count && fzn_ct_memeq(chain[0] + FZN_HOP_OFF_GRANTOR, root, FZN_PUBKEY_LEN))
 			r = fzn_node_admin_pair_sibling_member(running_admin, prekey,
 			                                       (const uint8_t (*)[FZN_HOP_LEN])chain,
@@ -14046,6 +14096,9 @@ static size_t pair_siblings(const fzn_node_identity_t *id, uint64_t now)
 			say(FZN_ENTRY_WARNING, "node/siblings", "a sibling was not paired: %s",
 			    why ? why : "its prekey would not open");
 		if (fzn_node_pairing_load(node_apply.store, hosts[i], &pairing) == FZN_PERSIST_OK) {
+			/* A NEWCOMER NO MORE, sec 2380: served, and asked by what is kept. */
+			if (!newcomer_waits(hosts[i]))
+				fzn_node_newcomers_drop(&newcomers, hosts[i]);
 			fzn_wipe(&pairing, sizeof(pairing));
 			continue;
 		}
@@ -18364,6 +18417,18 @@ static void away_note(const struct pull_target *pulls, size_t from, size_t to)
 	n_away_hosts = kept;
 }
 
+/* THE KEYS TO ASK A NEWCOMER UNDER, sec 2380, where none are kept: from its prekey and this host's
+ * own. One in charge here has no chain to ask by, and the newcomer's grant to it, which would do,
+ * is in the newcomer's journal. */
+static int newcomer_pairing(const uint8_t key[FZN_PUBKEY_LEN], uint64_t now, fzn_node_pairing_t *out)
+{
+	uint8_t prekey[FZN_PREKEY_LEN_TOTAL];
+
+	return contact_id && node_apply.capability && fzn_node_newcomers_find(&newcomers, key)
+	       && fzn_node_siblings_prekey(node_apply.store, key, prekey) == FZN_NODE_SIBLINGS_OK
+	       && fzn_node_pairing_derive(contact_id, prekey, node_apply.capability, now, out) == FZN_NODE_PAIR_OK;
+}
+
 /* WHICH OF `hosts` ARE AWAY, a byte each: NULL where none is, or there is no memory. */
 static const uint8_t *away_among(const uint8_t (*hosts)[FZN_PUBKEY_LEN], size_t n)
 {
@@ -18507,8 +18572,10 @@ static size_t siblings_anew(struct pull_target *pulls, size_t npulls, int family
 					continue;
 				}
 			}
-			if (fzn_node_pairing_load(node_apply.store, hosts[i], &pt->pairing) != FZN_PERSIST_OK)
+			if (fzn_node_pairing_load(node_apply.store, hosts[i], &pt->pairing) != FZN_PERSIST_OK
+			    && !newcomer_pairing(hosts[i], now, &pt->pairing))
 				continue;
+			pt->waits = newcomer_waits(hosts[i]);
 			memcpy(pt->node, hosts[i], FZN_PUBKEY_LEN);
 			pt->host = sibling_hosts[built];
 			pt->port = port;
@@ -20033,6 +20100,9 @@ static size_t estate_devices(fzn_contact_device_t *out, size_t cap, int hosts)
 			continue;
 		if (i > 0 && (!advertise && hosts))
 			break;
+		/* NOR IS A CONTACT TOLD of one not served here yet, sec 2380. */
+		if (i > 0 && newcomer_waits(key))
+			continue;
 		memset(d, 0, sizeof(*d));
 		memcpy(d->owner, owner, FZN_PUBKEY_LEN);
 		if (i == 0)
@@ -25093,6 +25163,74 @@ static int request_came(const fzn_contact_request_t *r, const uint8_t self[FZN_P
 	return 1;
 }
 
+/* ---- a device of this person's that this host does not know, sec 2380 ----------
+ *
+ * `r` SHOWS WHO ITS SENDER IS: taken in where its chain holds here, with nothing kept of one whose
+ * does not. It costs a stranger's box, of which so many are opened a minute, and the signatures of
+ * a contact's request. */
+static void newcomer_shown(const fzn_contact_request_t *r, const uint8_t self[FZN_PUBKEY_LEN], uint64_t now,
+                           const fzn_udp_addr_t *from)
+{
+	static uint8_t prekey[FZN_PREKEY_LEN_TOTAL];
+	const uint8_t *const key = fzn_contact_device_key(&r->card.host);
+	fzn_contact_request_err_t err;
+	fzn_node_newcomer_verdict_t verdict;
+	struct introduced *in;
+	char hex[2u * FZN_PUBKEY_LEN + 1u], at[FZN_UDP_HOST_MAX];
+	uint16_t port = 0;
+	int had;
+
+	if (memcmp(key, self, FZN_PUBKEY_LEN) == 0)
+		return;
+	hex_of(key, FZN_PUBKEY_LEN, hex);
+	had = fzn_node_newcomers_find(&newcomers, key) != NULL;
+	/* KNOWN HERE, as it is wherever this host is only off or busy: nothing to take. */
+	if (!had && node_apply.capability && fzn_node_apply_holds(&node_apply, key, node_apply.capability)
+	    && fzn_node_siblings_prekey(node_apply.store, key, prekey) == FZN_NODE_SIBLINGS_OK && !newcomer_waits(key))
+		return;
+	err = fzn_contact_request_verify(r, contact_id->sign, node_apply.capability, self, now);
+	if (err != FZN_CONTACT_REQUEST_OK) {
+		say(FZN_ENTRY_DEBUG, "node/siblings", "a host that says it is this user's is refused: %s", fzn_contact_request_err_str(err));
+		return;
+	}
+	if (host_out(key) || fzn_node_siblings_unlinked(node_apply.store, key, NULL)) {
+		say(FZN_ENTRY_INFO, "node/siblings", "%.16s shows that it was let in to this estate, and was taken out of it: not taken", hex);
+		return;
+	}
+	if (!had) {
+		if (newcomers.n == FZN_NODE_NEWCOMERS_MAX) {
+			say(FZN_ENTRY_WARNING, "node/siblings", "%.16s says that it is one of this estate's, and %u that showed it wait "
+			    "already: taken up after them", hex, (unsigned)FZN_NODE_NEWCOMERS_MAX);
+			return;
+		}
+		verdict = fzn_node_newcomer_take(&node_apply, (const uint8_t (*)[FZN_HOP_LEN])r->card.host.hops, r->card.host.hop_count,
+		                                 r->card.host.record);
+		if (verdict != FZN_NODE_NEWCOMER_TAKEN) {
+			say(verdict == FZN_NODE_NEWCOMER_REFUSED ? FZN_ENTRY_INFO : FZN_ENTRY_WARNING, "node/siblings",
+			    "%.16s says that it is one of this estate's, and %s", hex,
+			    verdict == FZN_NODE_NEWCOMER_REFUSED ? "its chain does not hold here: not taken" : "could not be kept: it may show it again");
+			return;
+		}
+		(void)fzn_node_newcomers_note(&newcomers, key, mono_ms());
+		if (journal_on && journal_room(node_journal.journal.used + 4u))
+			(void)fzn_node_journal_follow(&node_journal, key, NULL);
+		say(FZN_ENTRY_NOTE, "node/siblings", "%.16s showed that it is one of this estate's, which this host did not know: asked from "
+		    "now%s", hex, newcomer_waits(key) ? ", and served once the others have had two rounds to say otherwise" : "");
+		publish("member", hex);
+	}
+	/* WHERE IT SPOKE FROM, which is where it answers. */
+	if (fzn_udp_addr_text(from, at, &port) == FZN_UDP_OK && port && (in = intro_of(key, 1)) != NULL) {
+		(void)snprintf(in->host, sizeof(in->host), "%s", at);
+		in->port = port;
+		in->until = now + FZND_INTRO_S;
+		in->due = 0;
+	} else {
+		say(FZN_ENTRY_DEBUG, "node/siblings", "%.16s: no room to note where it is, or nowhere to be asked", hex);
+	}
+	if (!had)
+		round_soon("a device of this user's not known here before");
+}
+
 /* A BOX A STRANGER SENT, sec 619: opened, read as a contact request to
  * this host, checked, and queued for this user to approve -- or, from a
  * contact already standing, its card's host kept as that contact's
@@ -25144,6 +25282,11 @@ static void contact_box(void *ctx, const uint8_t *box, size_t len, const fzn_udp
 	}
 	if (fzn_contact_request_decode(plain, n, &r) != FZN_CONTACT_REQUEST_OK)
 		return;
+	/* ONE OF THIS PERSON'S OWN, sec 2380, showing itself to a host that may not know it. */
+	if (r.knows && ours(r.card.host.owner)) {
+		newcomer_shown(&r, contact_id->pubkey, now, from);
+		return;
+	}
 	/* NOWHERE TO ANSWER IT, which only a request carried in a group's round may say -- or one
 	 * from a contact, whose host comes to this one (sec 2284). */
 	if (r.card.carried && !fzn_node_admin_contact_stands(running_admin, r.card.host.owner)) {
@@ -25326,6 +25469,123 @@ static void tell_unheard(void)
 		say(FZN_ENTRY_DEBUG, "contact/request",
 		    "%zu contact(s) not heard for %llu s or more told that this user has them for contacts, in %zu datagram(s)", told,
 		    (unsigned long long)(UNHEARD_MS / 1000u), sent);
+}
+
+/* SHOWN TO A DEVICE OF THIS PERSON'S THAT DOES NOT ANSWER, sec 2380: what a host put back from a
+ * backup of before this one joined can take it in by, where a host that is only off gets nothing.
+ * It knows nobody to ask, and drops what it cannot open. Each round, as nothing says when such a
+ * host is put back, and sixteen of them in turn.
+ * Where it was asked, and on this network, where the one it is put back on may have another
+ * address, by `look_tick`'s waits. An older host drops it unsaid, as one of its own user's. */
+#define SHOWN_A_ROUND 16u
+#define SHOWN_LIFE_S 600u
+static size_t shown_at;
+
+static int self_box(const uint8_t key[FZN_PUBKEY_LEN], const uint8_t prekey[FZN_PREKEY_LEN_TOTAL], const fzn_contact_card_t *card,
+                    uint8_t *box, size_t cap, size_t *box_len)
+{
+	static uint8_t bytes[FZN_CONTACT_REQUEST_MAX];
+	static fzn_contact_request_t r;
+	size_t len = 0;
+
+	memset(&r, 0, sizeof(r));
+	r.card = *card;
+	r.knows = 1;
+	memcpy(r.target, key, FZN_PUBKEY_LEN);
+	r.expires_at = wall_clock() + SHOWN_LIFE_S;
+	return contact_rng_ops->fill(contact_rng_ops->ctx, r.nonce, sizeof(r.nonce))
+	       && fzn_contact_request_sign(&r, contact_id->sign) == FZN_CONTACT_REQUEST_OK
+	       && fzn_contact_request_encode(&r, bytes, sizeof(bytes), &len) == FZN_CONTACT_REQUEST_OK
+	       && fzn_box_seal(contact_id->agree, contact_id->hash, contact_aead_ops, contact_rng_ops, prekey + FZN_PREKEY_OFF_PREKEY,
+	                       bytes, len, box, cap, box_len)
+	                  == FZN_BOX_OK;
+}
+
+/* WHERE ON THIS NETWORK it is shown too, and when: the addresses, none until its wait is over. */
+static struct looked_for *shown_near;
+static size_t n_shown_near, shown_near_cap;
+
+static size_t shown_near_at(const struct pull_target *pt, fzn_udp_addr_t at[LAN_ADDRESSES_MAX])
+{
+	const uint64_t ms = mono_ms();
+	uint8_t value[FZN_SETTING_VALUE_MAX];
+	char to[FZN_UDP_HOST_MAX] = "255.255.255.255";
+	fzn_setting_rank_t rank;
+	size_t k, len = 0;
+
+	for (k = 0; k < n_shown_near && memcmp(shown_near[k].key, pt->pairing.node, FZN_PUBKEY_LEN) != 0; k++)
+		;
+	if (k == n_shown_near) {
+		if (!heap_room((void **)&shown_near, &shown_near_cap, n_shown_near + 1u, sizeof(*shown_near)))
+			return 0;
+		memcpy(shown_near[k].key, pt->pairing.node, FZN_PUBKEY_LEN);
+		shown_near[k].next_ms = 0;
+		shown_near[k].gap_ms = LOOK_FIRST_MS;
+		n_shown_near++;
+	}
+	if (ms < shown_near[k].next_ms)
+		return 0;
+	shown_near[k].next_ms = ms + shown_near[k].gap_ms;
+	shown_near[k].gap_ms = shown_near[k].gap_ms < LOOK_MOST_MS / 2u ? shown_near[k].gap_ms * 2u : LOOK_MOST_MS;
+	if (fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, contact_id->pubkey, (const uint8_t *)"net/discovery", 13u, value,
+	                          &len, &rank)
+	    && len > 0u && len < sizeof(to)) {
+		memcpy(to, value, len);
+		to[len] = '\0';
+	}
+	return strcmp(to, "off") == 0 ? 0u : lan_addresses(to, (uint16_t)pt->port, at);
+}
+
+/* A ROUND BEGINS, and the last is judged: before `silent_round_start`, as `away_note`. */
+static void show_silent(const struct pull_target *pulls, size_t npulls)
+{
+	static fzn_contact_card_t card;
+	static uint8_t card_bytes[FZN_CONTACT_CARD_MAX], box[FZN_UDP_DATAGRAM_MAX];
+	uint8_t prekey[FZN_PREKEY_LEN_TOTAL];
+	size_t i, k, len = 0, box_len = 0, told = 0, sent = 0;
+	int made = 0;
+
+	if (!npulls || !contact_id || !running_admin || !node_apply.store || !node_apply.capability || !contact_rng_ops)
+		return;
+	for (i = 0; i < npulls && told < SHOWN_A_ROUND; i++) {
+		const struct pull_target *const pt = &pulls[(shown_at + i) % npulls];
+		const uint8_t *const key = pt->pairing.node;
+		const int served_at = serving_state && serving_state->udp_fd >= 0;
+		const int fd = served_at ? serving_state->udp_fd : pt->caller.fd;
+		fzn_udp_addr_t near[LAN_ADDRESSES_MAX];
+
+		if (answered_this_round(pt))
+			for (k = 0; k < n_shown_near; k++)
+				if (memcmp(shown_near[k].key, key, FZN_PUBKEY_LEN) == 0) {
+					shown_near[k] = shown_near[--n_shown_near];
+					break;
+				}
+		if (pt->gone || pt->resting || pt->waits || !pt->port || fd < 0 || !silent_peer(pt) || answered_this_round(pt)
+		    || host_out(key) || !fzn_node_apply_holds(&node_apply, key, node_apply.capability)
+		    || fzn_node_siblings_unlinked(node_apply.store, key, NULL)
+		    || fzn_node_siblings_prekey(node_apply.store, key, prekey) != FZN_NODE_SIBLINGS_OK)
+			continue;
+		/* WITH NO ADDRESS OF ITS OWN TO SAY it is asked where it spoke from, as any. */
+		if (!made
+		    && !own_card(&card, NULL, 0u, FZN_UDP_DATAGRAM_MAX - FZN_BOX_OVERHEAD - 124u, 0, card_bytes, &len)
+		    && !own_card(&card, NULL, 0u, FZN_UDP_DATAGRAM_MAX - FZN_BOX_OVERHEAD - 124u, 1, card_bytes, &len))
+			return;
+		made = 1;
+		/* ONE IN CHARGE HAS NO CHAIN to show: whoever it let in knows it. */
+		if (!card.host.hop_count || !self_box(key, prekey, &card, box, sizeof(box), &box_len))
+			return;
+		told++;
+		sent += send_box(fd, &pt->caller.node, prekey + FZN_PREKEY_OFF_PREKEY, box, box_len) != 0;
+		len = shown_near_at(pt, near);
+		if (len)
+			(void)fzn_udp_broadcast(fd);
+		for (k = 0; k < len; k++)
+			sent += send_box(fd, &near[k], prekey + FZN_PREKEY_OFF_PREKEY, box, box_len) != 0;
+	}
+	shown_at = (shown_at + i) % npulls;
+	if (told)
+		say(FZN_ENTRY_DEBUG, "node/siblings", "%zu device(s) of this user's that did not answer shown who this host is, in %zu "
+		    "datagram(s): one put back from a backup may not know", told, sent);
 }
 
 static void send_asked(void)
@@ -33402,17 +33662,19 @@ static void mend_at_start(const fzn_node_identity_t *id)
 }
 
 /* GOING ON, as `how` says: what was put aside written again, and where the own
- * streams end now noted, where there are `others` -- whoever answered may lack
- * what one asleep holds (sec 1776). */
+ * streams end now noted -- whoever answered may lack what one asleep holds (sec
+ * 1776). */
 static void backup_made_tick(void);
 
-static void caught_up(const char *how, size_t others)
+static void caught_up(const char *how)
 {
 	const fzn_mend_t m = mending(contact_id);
 	const int aside = fzn_mend_state(state_core_dir) == FZN_MEND_TAKEN;
 	size_t n = 0, lost = 0;
 
-	if (others && !aside && !fzn_mend_note(&m))
+	/* NOTED WHOEVER IS KNOWN, sec 2380: a device that joined after the backup is not, and holds
+	 * what this one wrote between the two. */
+	if (!aside && !fzn_mend_note(&m))
 		say(FZN_ENTRY_WARNING, "node/identity", "where this device's history ended was not noted");
 	node_journal.catching_up = 0;
 	if (aside)
@@ -33432,8 +33694,6 @@ static void caught_up(const char *how, size_t others)
 		    "%zu record(s) written alone after the backup cannot be read any more: said so in the journal, and asked of "
 		    "this user's other devices, as one may have taken them before",
 		    lost);
-	if (!others)
-		fzn_mend_over(state_core_dir);
 	fzn_backup_file_caught_up(state_core_dir);
 	say(FZN_ENTRY_NOTE, "node/identity", "restored from a backup, and %s", how);
 	/* ITS BACKUP TIME WRITTEN NOW, the first write it takes. */
@@ -33489,11 +33749,11 @@ static void catch_up_round(int answered, size_t lacked, int forked)
 		for (i = 0; i < n; i++)
 			others += memcmp(hosts[i], contact_id->pubkey, FZN_PUBKEY_LEN) != 0;
 	if (!others)
-		caught_up("this user has no other device to catch up with", others);
+		caught_up("this user has no other device to catch up with");
 	else if (answered && !lacked)
-		caught_up("caught up with another device", others);
+		caught_up("caught up with another device");
 	else if (mono_ms() - catching_up_since > FZN_TUNE("CATCH_UP_S", FZND_CATCH_UP_S, 3600u) * 1000u)
-		caught_up("no other device answered: what this one wrote after the backup is not known", others);
+		caught_up("no other device answered: what this one wrote after the backup is not known");
 	else
 		round_soon("catching up");
 }
@@ -35088,7 +35348,10 @@ static int devices_talk_step(void *ctx, const uint8_t *reply, size_t reply_len, 
 	if (!ok && (!dt->out || !reply))
 		return 0;
 	if (done || !ok) {
-		if (!ok && reply_busy(reply, reply_len))
+		/* AT THE WORD OF ONE THAT MAY HAVE BEEN TAKEN OUT nothing ends, sec 2380. */
+		if (dt->m.pt->waits)
+			;
+		else if (!ok && reply_busy(reply, reply_len))
 			members_unheard++;
 		else
 			members_heard++;
@@ -36583,7 +36846,7 @@ static void contact_round(struct pull_target *pulls, size_t npulls, uint64_t now
 		dt->revoked = 1;
 		dt->rows = dt->out = 0;
 		dt->level = dt->picture = 0;
-		if (silent_peer(&pulls[i]) || !peer_in_estate(&pulls[i])
+		if (silent_peer(&pulls[i]) || !peer_in_estate_or_waits(&pulls[i])
 		    || !fzn_contact_revoked_query_begin(&dt->rq, take_member_revoked, NULL, dt->request,
 		                                        sizeof(dt->request), &len))
 			continue;
@@ -36696,14 +36959,34 @@ static void taken_unheard_settle(void)
 			others = host_out(hosts[i]) || fzn_node_siblings_unlinked(node_apply.store, hosts[i], NULL)
 			                 ? FZN_NODE_UNHEARD_OTHERS_OUT : FZN_NODE_UNHEARD_OTHERS_THERE;
 	if (fzn_node_unheard_settled(&taken_unheard, state_core_dir, others, members_heard, members_unheard,
-	                             unheard_two_rounds()))
+	                             unheard_two_rounds())) {
 		say(FZN_ENTRY_NOTE, "contact/devices",
 		    "heard which devices were taken back, %s (%zu of contacts' among them): keys are let in and contacts served from here",
 		    members_heard ? "from another device of this user's" : "as far as there is anybody to ask", contacts_out);
+		/* AND A DEVICE THAT WAITED FOR IT, sec 2380, is served by the next round. */
+		round_soon("devices taken back heard of");
+	}
 	/* A FEW TIMES, and only with one that answers: the others may be off for days. */
 	else if (!taken_unheard.told && taken_unheard.pulls && hurried < FZND_UNHEARD_HURRIES && ++hurried)
 		round_soon("devices taken back not heard of yet");
 #endif
+}
+
+/* THE TWO ROUNDS OVER, sec 2380, after a restore or for a newcomer: a round then, and not up to a
+ * minute later, as whoever waits is served by one. */
+static void waits_over_tick(void)
+{
+	static size_t were;
+	static int restored;
+	size_t i, n = 0;
+	const int now = taken_unheard.why == FZN_NODE_UNHEARD_RESTORED && !unheard_two_rounds();
+
+	for (i = 0; i < newcomers.n; i++)
+		n += newcomer_waits(newcomers.at[i].key) != 0;
+	if (n < were || (restored && !now))
+		round_soon("two rounds past, for who may have been taken back");
+	were = n;
+	restored = now;
 }
 
 /* THE CONTACT PASS'S END: the devices their owners revoked dropped, those
@@ -65805,6 +66088,9 @@ static int call_gone(size_t i)
 	uint64_t answered, said;
 	size_t m, k;
 
+	/* NO CALL TO ONE NOT SERVED YET, sec 2380. */
+	if (loop_pulls[i].waits)
+		return 1;
 	if (!silent_peer(&loop_pulls[i]))
 		return 0;
 	m = call_memory_of(loop_pulls[i].pairing.node);
@@ -66811,7 +67097,7 @@ static void ring_leg_ask(fzn_ring_out_t *o, size_t i, int what, unsigned for_s, 
 
 	own.fd = -1;
 	for (k = 0; loop_pulls && loop_npulls && k < *loop_npulls && !pt; k++)
-		if (!loop_pulls[k].gone && loop_pulls[k].caller.fd >= 0
+		if (!loop_pulls[k].gone && !loop_pulls[k].waits && loop_pulls[k].caller.fd >= 0
 		    && memcmp(loop_pulls[k].pairing.node, host, FZN_PUBKEY_LEN) == 0)
 			pt = &loop_pulls[k];
 	if (!pt && own_way(host, &own, at))
@@ -67411,7 +67697,7 @@ static int auth_relay(void *ctx, const uint8_t host[FZN_PUBKEY_LEN],
 	/* ASKED WHATEVER THE ROUNDS SAY of it: a decider wrongly called silent is
 	 * a right password refused, and one truly gone costs a login its 3 s no
 	 * oftener than CALL_AWAY_MS. */
-	if (i == *loop_npulls)
+	if (i == *loop_npulls || loop_pulls[i].waits)
 		return 0;
 	away = call_memory_of(host);
 	if (call_memory[away].away && mono_ms() - call_memory[away].away < CALL_AWAY_MS)
@@ -67452,7 +67738,7 @@ static int login_relay_sent(struct login_waiting *l, const uint8_t host[FZN_PUBK
 	for (i = 0; loop_pulls && loop_npulls && i < *loop_npulls; i++)
 		if (memcmp(loop_pulls[i].pairing.node, host, FZN_PUBKEY_LEN) == 0)
 			break;
-	if (!loop_pulls || !loop_npulls || i == *loop_npulls)
+	if (!loop_pulls || !loop_npulls || i == *loop_npulls || loop_pulls[i].waits)
 		return 0;
 	away = call_memory_of(host);
 	if (call_memory[away].away && mono_ms() - call_memory[away].away < CALL_AWAY_MS)
@@ -86880,6 +87166,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 #ifdef FZN_RECORD_STORE_FILE_ON
 					intro_note_silent(pulls, npulls_base, npulls);
 					away_note(pulls, npulls_base, npulls);
+					show_silent(pulls, npulls);
 #endif
 					silent_round_start();
 					/* THE LOAD'S ASKS AND THE PROBES ended together: one caller may carry both. */
@@ -86937,11 +87224,13 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					journal_settle(pulls, npulls, round_now);
 					{
 						size_t lacked = 0;
-						int answered = 0, forked = 0;
+						int answered = 0, answered_known = 0, forked = 0;
 
 						for (t = 0; t < n_journal_talks; t++)
 							if (journal_talks[t].pull_err == FZN_EXCHANGE_OK) {
 								answered = 1;
+								/* AT ITS WORD NOTHING ENDS, sec 2380. */
+								answered_known |= !journal_talks[t].m.pt->waits;
 								lacked += journal_talks[t].pull.tally.learned;
 								/* A FORK OF THIS NODE'S OWN THAT TEACHES
 								 * IT SOMETHING, sec 1780: not a third
@@ -86949,7 +87238,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 								forked |= journal_talks[t].teaches;
 							}
 						catch_up_round(answered, lacked, forked);
-						fzn_node_unheard_pulled(&taken_unheard, answered, lacked);
+						fzn_node_unheard_pulled(&taken_unheard, answered_known, lacked);
 					}
 					/* WHAT A WRITE'S OR A PASSING-ON'S EXCHANGE BROUGHT is read as a push
 					 * is, sec 1918: only a round read what it pulled, up to a minute
@@ -87008,7 +87297,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					if (pair_siblings(&identity, round_now) + paired_at_start) {
 						answering_local = 1;
 						for (t = 0; t < npulls; t++)
-							if (!silent_peer(&pulls[t]))
+							if (!silent_peer(&pulls[t]) && !pulls[t].waits)
 								push_one(&pulls[t], round_now);
 						answering_local = 0;
 					}
@@ -87385,6 +87674,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					picture_word_tend();
 					name_word_tend();
 					picture_news_told();
+					waits_over_tick();
 					group_pictures_tend();
 					if ((contact_news_due && (!asked_at || mono_ms() - asked_at >= CONTACT_NEWS_GAP_MS)) || picture_fetch_due()) {
 						contact_news_due = 0;

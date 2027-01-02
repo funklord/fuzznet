@@ -7587,6 +7587,10 @@ static void say_restored_as_of(uint64_t made) {
 	       "then are not shown here, because the backup was made before them. They are not lost: your friends still "
 	       "have them, and this device does not fetch them from there. Anybody you added since is not here either; "
 	       "they show up as asking for contact once their devices have missed you for a while\n", when);
+	/* ITS OWN DEVICES TOO, sec 2380: nobody here can tell which of them was taken out since. */
+	printf("a device of yours that joined since then finds this one by itself, within a few minutes of being on. Look "
+	       "through your devices after that (host-list): one that you took out since, lost or stolen, may be among them "
+	       "again. Take it out again\n");
 }
 
 /* backup and restore, sec 1761's one sealed file: the passphrase from the

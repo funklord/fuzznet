@@ -1445,6 +1445,10 @@ void fzn_hosts_view::restored(uint64_t made, const QByteArray &over)
 		           "your friends still have them, and this device does not fetch them from there. Anybody you added since is "
 		           "not here either: they show up in Contacts as asking, once their devices have missed you for a while.")
 		                .arg(QLocale().toString(QDateTime::fromSecsSinceEpoch((qint64)made), QLocale::ShortFormat))
+		        + QStringLiteral("\n\n")
+		        + tr("A device of yours that joined since then finds this one by itself, within a few minutes of being on. Look "
+		             "through your devices after that: one that you took out since, lost or stolen, may be among them again. "
+		             "Take it out again.")
 		        + QStringLiteral("\n\n");
 	m_restore_beside->setText(
 	        words

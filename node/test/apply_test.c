@@ -2293,6 +2293,7 @@ static void test_a_capability_held(void)
 	{
 		static fzn_node_roots_t roots;
 		static const uint8_t last[FZN_ROOT_ACT_ID_LEN] = { 7u };
+		uint8_t shown[1][FZN_HOP_LEN];
 		uint8_t hops[FZN_CHAIN_MAX_HOPS][FZN_HOP_LEN];
 		fzn_setting_rank_t rank = FZN_SETTING_RANK_HOST;
 		size_t n = 9u;
@@ -2306,10 +2307,20 @@ static void test_a_capability_held(void)
 		              && fzn_node_apply_rank(&ap, s, FZN_SCOPE_ESTATE, r, &rank) == 1
 		              && rank == FZN_SETTING_RANK_ROOT,
 		      "a root added holds nothing, or ranks below one");
+		signing_as = 0xa5;
+		CHECK(fzn_chain_mint(s, e, &cap, 100u, FZN_NO_EXPIRY, 0, &SIGN, shown[0]) == FZN_CHAIN_OK
+		              && fzn_node_apply_proves(&ap, e, (const uint8_t (*)[FZN_HOP_LEN])shown, 1u, &cap)
+		              && !fzn_node_apply_proves(&ap, o, (const uint8_t (*)[FZN_HOP_LEN])shown, 1u, &cap)
+		              && !fzn_node_apply_proves(&ap, e, (const uint8_t (*)[FZN_HOP_LEN])shown, 1u, &retention),
+		      "a root's grant that is shown does not hold, or holds for another key or capability");
+		signing_as = 0xa1;
 		CHECK(fzn_node_roots_change(&roots, &store, r, &SIGN, 1, s, last) == FZN_NODE_ROOTS_OK
 		              && fzn_node_roots_change(&roots, &store, r, &SIGN, 1, o, last)
 		                         == FZN_NODE_ROOTS_OK,
 		      "fixture: both removed, their acts kept to the last");
+		/* NOR DOES WHAT IT GRANTS SINCE let anybody in who shows it, sec 2380. */
+		CHECK(!fzn_node_apply_proves(&ap, e, (const uint8_t (*)[FZN_HOP_LEN])shown, 1u, &cap),
+		      "a grant by a root, made after it was taken out, is shown and holds");
 		CHECK(!fzn_node_apply_holds(&ap, s, &cap) && !fzn_node_apply_holds(&ap, s, &retention)
 		              && fzn_node_apply_rank(&ap, s, FZN_SCOPE_HOST, s, &rank) == 0
 		              && !fzn_node_apply_chain_now(&ap, s, &cap, hops, &n),

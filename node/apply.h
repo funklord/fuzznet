@@ -231,6 +231,13 @@ int fzn_node_apply_chain_from(const fzn_node_apply_t *ap, const uint8_t key[FZN_
 int fzn_node_apply_holds(const fzn_node_apply_t *ap, const uint8_t key[FZN_PUBKEY_LEN],
                          const fzn_cap_id_t *capability);
 
+/* WHETHER `hops`, `n` of them and the root's first, as somebody SHOWS them, grant `capability`
+ * to `key` now, sec 2380: none of them need be in the index, and nothing is kept. The first is by
+ * a root, and by one that stood as it made that grant; each is signed by the one before; none has
+ * run out or is taken back. */
+int fzn_node_apply_proves(const fzn_node_apply_t *ap, const uint8_t key[FZN_PUBKEY_LEN], const uint8_t (*hops)[FZN_HOP_LEN],
+                          size_t n, const fzn_cap_id_t *capability);
+
 /*
  * A SETTER'S RANK for a setting of `scope` about `about`, sec 540, as it stands
  * now (an act already made is judged here by what its signer was): ROOT for a

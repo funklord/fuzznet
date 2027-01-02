@@ -605,6 +605,16 @@ static int chain_proves(const fzn_node_apply_t *ap, const uint8_t key[FZN_PUBKEY
 	       && fzn_ct_memeq(verdict.grantee, key, FZN_PUBKEY_LEN);
 }
 
+int fzn_node_apply_proves(const fzn_node_apply_t *ap, const uint8_t key[FZN_PUBKEY_LEN], const uint8_t (*hops)[FZN_HOP_LEN],
+                          size_t n, const fzn_cap_id_t *capability)
+{
+	fzn_chain_hop_t first;
+
+	return ap && key && hops && capability && ap->root && ap->sign && n && n < FZN_CHAIN_MAX_HOPS
+	       && fzn_hop_open(hops[0], FZN_HOP_LEN, &first) == FZN_CHAIN_OK && root_grant_counts(ap, fzn_hop_grantor(first), hops[0])
+	       && chain_proves(ap, key, hops, n, capability);
+}
+
 int fzn_node_apply_holds(const fzn_node_apply_t *ap, const uint8_t key[FZN_PUBKEY_LEN],
                          const fzn_cap_id_t *capability)
 {
