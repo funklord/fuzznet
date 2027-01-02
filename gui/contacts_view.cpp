@@ -754,7 +754,7 @@ void fzn_contacts_view::offer_met()
 	m_met_name = m_added_name;
 	m_met_button->show();
 	say(tr("Asked %1 to be a contact; they answer from their requests. If they are beside you and held out their own screen, say so, "
-	       "and they count as checked.").arg(m_met_name));
+	       "and they count as checked.").arg(fzn_own_way(m_met_name)));
 }
 
 bool fzn_contacts_view::met_offered() const { return !m_met_button->isHidden(); }
@@ -771,7 +771,7 @@ bool fzn_contacts_view::say_met()
 	}
 	m_met_button->hide();
 	refresh();
-	say(tr("%1 is checked: their card came from their own hand. Your other devices know it too.").arg(m_met_name));
+	say(tr("%1 is checked: their card came from their own hand. Your other devices know it too.").arg(fzn_own_way(m_met_name)));
 	return true;
 }
 

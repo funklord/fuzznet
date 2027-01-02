@@ -3885,10 +3885,6 @@ SABOTAGES = [
 	(
 		"call-bar-kind-unsaid",
 		"gui/call_bar.cpp",
-		"m_said->setText(tr(\"Calling %1 (%2)...\").arg(fzn_own_way(m_who), what));",
-		"m_said->setText(tr(\"Calling %1...\").arg(fzn_own_way(m_who)));",
-	),
-	(
 		"m_said->setText(tr(\"Calling %1 (%2)...\").arg(said_of(m_who, m_id), what));",
 		"m_said->setText(tr(\"Calling %1...\").arg(m_who));",
 		"a call ringing out says what it carries -- sec 1491",

@@ -7474,7 +7474,18 @@ int main(int argc, char **argv)
 		};
 		const QString asks = QString::fromUtf8("מה שלומך היום?");
 		CHECK(drawn(asks, Qt::RightToLeft, false).first != drawn(asks, Qt::LeftToRight, false).first, "fixture: the mark tells the two apart");
-		CHECK(drawn(asks, Qt::RightToLeft, true).first == drawn(asks, Qt::RightToLeft, false).first
+		/* AS IT IS OR BY A PART OF A PIXEL ASIDE, which is how it falls where letters are as wide as they
+		 * are and not whole pixels: far nearer the one than the other. */
+		const auto apart_by = [](const QImage &one, const QImage &other) {
+			qint64 by = 0;
+
+			for (int y = 0; y < qMax(one.height(), other.height()); y++)
+				for (int x = 0; x < qMax(one.width(), other.width()); x++)
+					by += qAbs((one.valid(x, y) ? one.pixelColor(x, y).lightness() : 255) - (other.valid(x, y) ? other.pixelColor(x, y).lightness() : 255));
+			return by;
+		};
+		const QImage laid = drawn(asks, Qt::RightToLeft, true).first;
+		CHECK(3 * apart_by(laid, drawn(asks, Qt::RightToLeft, false).first) < apart_by(laid, drawn(asks, Qt::LeftToRight, false).first)
 		              && drawn("Hello?", Qt::LeftToRight, true).first == drawn("Hello?", Qt::LeftToRight, false).first,
 		      "a line of Hebrew in an English program has its mark at the wrong end");
 		{

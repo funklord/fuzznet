@@ -2,6 +2,7 @@
 #include "check_view.h"
 #include "answer_near.h"
 #include "camera_feed.h"
+#include "own_way.h"
 #include "phone_layout.h"
 #include "plain_label.h"
 #include "qr_frame.h"
@@ -143,7 +144,7 @@ void fzn_check_view::shown()
 	const bool have = !m_digits.isEmpty();
 
 	m_intro->setText(tr("%1 sees the same number under your name, unless somebody stands between you. Have them read it to "
-	                    "you over a call, or hold the two side by side.").arg(m_name));
+	                    "you over a call, or hold the two side by side.").arg(fzn_own_way(m_name)));
 	m_number->setText(number());
 	m_intro->setVisible(have);
 	m_number->setVisible(have);
@@ -218,7 +219,7 @@ void fzn_check_view::say_different()
 	m_status->setText(tr("NOT the same. Either one of you looked at another contact's number, or somebody stands between you and "
 	                     "%1 and reads what you write. Tell them nothing secret here: meet, or ring them another way, and compare "
 	                     "again. If it is another still, remove them, and add them from a card they hand you themselves; or block "
-	                     "whoever this is.").arg(m_name) + why);
+	                     "whoever this is.").arg(fzn_own_way(m_name)) + why);
 	m_block->setVisible(m_block_them != nullptr);
 }
 
@@ -252,8 +253,8 @@ bool fzn_check_view::say_checked(bool on)
 	m_checked_s = k.checked_s;
 	m_block->hide();
 	shown();
-	m_status->setText(on ? tr("The same: nobody stands between you and %1. Your other devices know it too.").arg(m_name)
-	                     : tr("%1 is not said to be checked any more.").arg(m_name));
+	m_status->setText(on ? tr("The same: nobody stands between you and %1. Your other devices know it too.").arg(fzn_own_way(m_name))
+	                     : tr("%1 is not said to be checked any more.").arg(fzn_own_way(m_name)));
 	return true;
 }
 
