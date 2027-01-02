@@ -859,6 +859,20 @@ int main(void)
 	CHECK(used() == 3u && fzn_node_sessions_find(&table, handle_of(g3)),
 	      "a sender's session reached another's");
 
+	/* ALL OF ONE SENDER'S LET GO, the one left too, whose next word would else be spoken in
+	 * again; an ask of this host's stays, and another sender's. */
+	{
+		uint8_t asked[FZN_SESSION_ASK_LEN];
+
+		CHECK(fzn_node_sessions_ask(&table, alice, capability, root, &rng, asked) && used() == 4u, "fixture: an ask of alice");
+		CHECK(fzn_node_sessions_drop_all(&table, alice) == 2u && !fzn_node_sessions_of(&table, alice)
+		              && !fzn_node_sessions_find(&table, handle_of(g2)) && !fzn_node_sessions_find(&table, handle_of(g3)),
+		      "a session left is heard in after all with that sender were let go");
+		CHECK(used() == 2u && fzn_node_sessions_of(&table, bob), "an ask that waits went with them, or another sender's session");
+		CHECK(grant(alice, 3u, g3, a3), "one let go could not be had anew");
+		first_frame(a3, g3);
+	}
+
 	/* A SLOT REUSED does not answer to the old handle. */
 	s = fzn_node_sessions_find(&table, handle_of(g1));
 	old = handle_of(g1);

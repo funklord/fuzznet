@@ -178,6 +178,11 @@ void fzn_node_sessions_confirm(fzn_node_sessions_t *t, fzn_node_session_t *s, ui
 /* `s` WIPED AND ITS SLOT FREE. */
 void fzn_node_sessions_drop(fzn_node_session_t *s);
 
+/* EVERY SESSION WITH `sender` THAT MAY BE SPOKEN OR HEARD IN, sec 2460, those left for another
+ * too: with the one spoken in gone alone, a frame of one left would make that the one spoken in
+ * again. An ask that waits for its answer stays. How many. */
+size_t fzn_node_sessions_drop_all(fzn_node_sessions_t *t, const uint8_t sender[FZN_PUBKEY_LEN]);
+
 /* THE TABLE WIPED AND LET GO. */
 void fzn_node_sessions_release(fzn_node_sessions_t *t);
 

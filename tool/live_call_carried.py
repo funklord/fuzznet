@@ -42,6 +42,7 @@ a second into the call, and what each hears of each other is timed.
        ann: the two go on by dan's machine, which relays and is not in the call, and ann comes
        back to them; and where she leaves, one of them is handed it. Neither is told where the
        other is, and nothing is left of it afterwards
+    t  as in l, and fay then lets no friend's machine carry for her: what they say stops going by it
     m  dan's relays nothing: the two do not hear each other, one of them not letting its address
        be told; both letting it, they go on. Ann's tells no address that is not one they said
        hello from
@@ -337,6 +338,10 @@ def numbered(p, who, call):
 	"""The number of each in the call at WHO."""
 	names = {k: n for n, k in p.user.items()}
 	return {names.get(r.split(",")[4], "?"): int(r.split(",")[0]) for r in ask(p.socks[who], "get call %s people" % call).split()[2:]}
+
+
+# WHO HAS WHICH NUMBER in a call that ann rings: as the group lists them.
+NUMBERS = {}
 
 
 def whole_after(p, call, names, since, what):
@@ -879,6 +884,28 @@ def strangers(p):
 	nothing_kept(p, call, "l, left")
 
 
+def by_no_friend(p):
+	"""Fay lets no friend carry for her any more, as the two go on by dan's machine."""
+	p.does("dan", "set setting host relay/enabled 1")
+	names = ("ann",) + STRANGERS
+	call = p.ring(names)
+	time.sleep(FIRST_S)
+	t0 = time.monotonic()
+	p.sig("ann", signal.SIGKILL)
+	whole_after(p, call, STRANGERS, t0, "t")
+	p.does("fay", "set setting host relay/by-friends off")
+	p.until("t: fay's goes on through a friend's machine, and lets none carry", lambda: "says in call %s goes through" % call[:8] in p.log("fay"), 15.0)
+	t1 = time.monotonic()
+	time.sleep(4.0)
+	if p.says["fay"].came("gus", t1 + 1.5) or p.says["gus"].came("fay", t1 + 1.5):
+		raise failed("t: the two hear each other through a machine that fay lets carry nothing")
+	p.does("fay", "set setting host relay/by-friends on")
+	print("live_call_carried: t: fay lets no friend carry any more: nothing of the call goes by dan's machine %.1f s on" % (time.monotonic() - t1), flush=True)
+	back(p, "ann-after-t")
+	p.over(call)
+	nothing_kept(p, call, "t")
+
+
 def no_way(p):
 	p.does("dan", "set setting host relay/enabled 0")
 	names = ("ann",) + STRANGERS
@@ -948,7 +975,7 @@ def not_let(p):
 # THE DEVICES HAVE SAID TO EACH OTHER that they are here, twelve seconds in.
 FIRST_S = 15.0
 PHASES = {"a": killed, "b": stood_still, "c": moved, "d": left, "e": apart, "f": hijacked, "g": older, "h": brought, "i": again, "j": no_group,
-          "l": strangers, "m": no_way, "o": hung_up, "p": apart_for_long, "q": claimed, "r": one_goes_as_they_meet,
+          "l": strangers, "t": by_no_friend, "m": no_way, "o": hung_up, "p": apart_for_long, "q": claimed, "r": one_goes_as_they_meet,
           "s": called_back, "k": blocked, "n": not_let}
 
 

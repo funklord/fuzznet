@@ -39875,6 +39875,20 @@ SABOTAGES = [
 		"a word said years ahead, of what a task said before, holds it up until then; tasks_test -- sec 2460",
 	),
 	(
+		"session-left-outlives-the-drop",
+		"node/sessions.c",
+		"(t->table[i].confirmed || t->table[i].old || !t->table[i].initiator)",
+		"(t->table[i].confirmed && !t->table[i].old)",
+		"a session through a removed friend's machine is spoken in again at the next word in one left before it; sessions_test -- sec 2460",
+	),
+	(
+		"call-link-by-a-friend-no-more",
+		"node/daemon.c",
+		"\t\tl->shut = l->by_at;\n",
+		"",
+		"two who never met go on in a call through a machine whose user's carrying was ended; live_call_carried t -- sec 2460",
+	),
+	(
 		"asker-cookie-not-sent",
 		"node/daemon.c",
 		"\t\tf->cookie = shown;\n",

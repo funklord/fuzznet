@@ -20,6 +20,19 @@ void fzn_node_sessions_drop(fzn_node_session_t *s)
 		fzn_wipe(s, sizeof(*s));
 }
 
+size_t fzn_node_sessions_drop_all(fzn_node_sessions_t *t, const uint8_t sender[FZN_PUBKEY_LEN])
+{
+	size_t i, n = 0;
+
+	for (i = 0; t && sender && i < t->cap; i++)
+		if (t->table[i].used && (t->table[i].confirmed || t->table[i].old || !t->table[i].initiator)
+		    && memcmp(t->table[i].sender, sender, FZN_PUBKEY_LEN) == 0) {
+			fzn_node_sessions_drop(&t->table[i]);
+			n++;
+		}
+	return n;
+}
+
 /* A FREE SLOT, the table grown if there is none. Its index, or `SIZE_MAX`. */
 static size_t free_slot(fzn_node_sessions_t *t)
 {

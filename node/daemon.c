@@ -53221,6 +53221,7 @@ static struct call_link {
 	uint64_t other_said_ms; /* when something that is no word of its call was last logged */
 	unsigned vouched;
 	uint8_t by[FZN_PUBKEY_LEN], has_by; /* the relay that was asked for its ways */
+	fzn_udp_addr_t by_at, shut; /* where that is; and where nothing is heard from any more, sec 2460 */
 } *call_links;
 static size_t n_call_links, call_links_room;
 
@@ -53304,6 +53305,10 @@ static int call_link_heard(void *ctx, uint32_t handle, uint8_t *frame, size_t le
 		return 0;
 	l = &call_links[i];
 	if (fzn_session_frame_open(&l->is.end, frame, len, serving_state->aead, &got) != FZN_SESSION_FRAME_OK)
+		return 1;
+	/* BY A MACHINE THAT IS TO CARRY NOTHING FOR THIS USER ANY MORE: not heard, so that the other
+	 * end looks for another way, and nothing is said back there. */
+	if (l->shut.len && same_way(from, &l->shut))
 		return 1;
 	if (!l->heard_ms)
 		say(FZN_ENTRY_INFO, "node/call", "%02x%02x%02x%02x, no contact, is heard in call %02x%02x%02x%02x by keys made for it, %s",
@@ -65576,6 +65581,13 @@ static void live_links_tend(void)
 				l->ways_ms = now;
 				l->has_by = 1;
 				memcpy(l->by, relay->pairing.node, FZN_PUBKEY_LEN);
+				memset(&l->by_at, 0, sizeof(l->by_at));
+				if (relay->caller.node.len <= sizeof(l->by_at.storage)) {
+					memcpy(l->by_at.storage, relay->caller.node.storage, relay->caller.node.len);
+					l->by_at.len = relay->caller.node.len;
+				}
+				/* LET CARRY AGAIN, or another. */
+				memset(&l->shut, 0, sizeof(l->shut));
 				relay_ways_ask(relay, l->is.host, &l->is.end);
 			}
 			continue;
@@ -78114,16 +78126,30 @@ static void carried_judge(void)
 	for (i = 0; i < FZND_SESSIONS_RELAYED; i++) {
 		const uint8_t *const host = session_relayed[i].host, *const by = session_relayed[i].by;
 		const char *const no = session_relayed[i].used ? carried_why_not(host, by) : NULL;
-		fzn_node_session_t *s;
 
 		if (!no)
 			continue;
 		say(FZN_ENTRY_NOTE, "node/session", "a session with %02x%02x%02x%02x goes through %02x%02x%02x%02x no longer: %s", host[0], host[1],
 		    host[2], host[3], by[0], by[1], by[2], by[3], no);
-		while ((s = fzn_node_sessions_of(&granted_sessions, host)) != NULL)
-			fzn_node_sessions_drop(s);
+		(void)fzn_node_sessions_drop_all(&granted_sessions, host);
 		session_relayed[i].used = 0;
 		session_relay_unmark(host);
+	}
+	/* AND THE KEYS MADE FOR A CALL, sec 2391, whose words go by a friend's machine as well. */
+	for (i = 0; i < n_call_links; i++) {
+		struct call_link *const l = &call_links[i];
+		const char *const no = l->has_by && !l->shut.len ? carried_why_not(l->is.host, l->by) : NULL;
+
+		if (!no)
+			continue;
+		say(FZN_ENTRY_NOTE, "node/call", "what %02x%02x%02x%02x says in call %02x%02x%02x%02x goes through %02x%02x%02x%02x no longer: %s",
+		    l->is.host[0], l->is.host[1], l->is.host[2], l->is.host[3], l->is.call[0], l->is.call[1], l->is.call[2], l->is.call[3],
+		    l->by[0], l->by[1], l->by[2], l->by[3], no);
+		l->shut = l->by_at;
+		if (l->shut.len && same_way(&l->at, &l->shut)) {
+			memset(&l->at, 0, sizeof(l->at));
+			l->heard_ms = 0;
+		}
 	}
 }
 

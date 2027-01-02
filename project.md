@@ -117848,6 +117848,10 @@ the fifth would be forgotten.
 *Looked at, and as decided before:* who holds the application's events after `local/events` no longer lets them (sec 899); a
 file sent in a group its sender left (sec 2286); what a device taken out is granted by its key (sec 2330).
 
+**Nothing of it comes back by what was left behind.** With a session, those left for it are let go too (sec 2391), as the
+next word in one would have it spoken in again, through the same machine. The keys two strangers have for one call are judged
+alike: what comes by a machine that is to carry no more is not heard, so the other end looks for another way.
+
 **A stolen device's word held a harmful task up.** What a device said of a task before it was taken out is a word like any
 other, and two times in it were heard as written: until when its program may be at it, and when to try again one that was put
 off. A far one kept a task where two at once are harmful from every host, stated anew or not. No honest word reaches further
@@ -117866,6 +117870,7 @@ program that puts its work off for longer than a week is asked again after one.
   for.
 
 **Tests:** `relay_test`; `live_friend_relay` f, a call under way for each of the four reasons; `live_card_devices` h;
-`tasks_test`.
+`live_call_carried` t;
+`sessions_test`, `tasks_test`.
 Sabotage: `relayed-session-*`, `carried-by-a-friend-no-more`, `friend-gone-by-after-the-setting`, `let-in-outlives-a-removal`,
-`task-held-up-*`.
+`task-held-up-*`, `session-left-outlives-the-drop`, `call-link-by-a-friend-no-more`.
