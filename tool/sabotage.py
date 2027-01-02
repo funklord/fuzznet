@@ -38832,6 +38832,13 @@ SABOTAGES = [
 		'of several lines chosen, one gone since keeps those after it from being deleted; conversation_view_test -- sec 2420',
 	),
 	(
+		'draft-written-over-another-window',
+		'gui/draft_keeper.h',
+		'\t\tif (m_elsewhere) {\n',
+		'\t\tif (0) {\n',
+		'a line begun in one window goes as a letter is typed in another; conversation_view_test -- sec 2420',
+	),
+	(
 		"asker-cookie-not-sent",
 		"node/daemon.c",
 		"\t\tf->cookie = shown;\n",

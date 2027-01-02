@@ -1205,6 +1205,7 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	qtkit_choose_by_screen_reader(m_names, [this](const QModelIndex &at) { (void)m_names->take(at.row()); });
 	m_drafts = new fzn_draft_keeper(
 	        &m_rpc->c, [this]() { return m_text->text(); }, this, [this](const QString &both) { m_text->setText(both); });
+	m_drafts->set_written_elsewhere(true);
 	m_drafts->on_resolve([this](const QString &place, QString *before) {
 		const QString who = place.mid(1);
 		QByteArray key;

@@ -149,6 +149,11 @@ class fzn_draft_keeper : public QObject {
 	/* WHERE A `?` PLACE IS, asked when it is to be kept: the place, and where an
 	 * older build kept it in `*before`; empty while that is not known. */
 	void on_resolve(std::function<QString(const QString &place, QString *before)> resolve) { m_resolve = std::move(resolve); }
+	/* WHETHER ANOTHER WINDOW MAY HAVE WRITTEN HERE, sec 2420: what the node has is read before
+	 * it is written over, and where it is not what this one had, what was typed here is put
+	 * after it -- a line begun in one window went as a letter was typed in the other. For one
+	 * line of words: a whole text, edited in two places, cannot be put after itself. */
+	void set_written_elsewhere(bool may) { m_elsewhere = may; }
 	/* HOW OFTEN WHAT IS HELD IS TRIED AGAIN, 15 s unless a test says. */
 	void set_again_ms(int ms) { m_again.setInterval(ms); }
 	/* Whether the node did not say what was typed in the place shown. */
@@ -273,6 +278,26 @@ class fzn_draft_keeper : public QObject {
 			m_unkept.remove(p);
 			return true;
 		}
+		if (m_elsewhere) {
+			const QString was = m_given.value(p);
+			QString had;
+			const int rc = read(p, &had);
+
+			if (rc == FZN_RPC_ERR_SEND_FAILED || rc == FZN_RPC_ERR_TIMEOUT)
+				return false;
+			/* NOT WHERE THE WORDS HERE HOLD THEM ALL, as where this write came through
+			 * once and was not answered. */
+			if (rc == FZN_RPC_OK && had != was && !text.contains(had)) {
+				const QString both = after(had, was, text);
+
+				if (both != text) {
+					text = both;
+					m_here.insert(p, text);
+					if (p == m_place && !m_aside && m_put)
+						m_put(text);
+				}
+			}
+		}
 		const int rc = write(p, text);
 		if (rc == FZN_RPC_ERR_SEND_FAILED || rc == FZN_RPC_ERR_TIMEOUT)
 			return false;
@@ -295,6 +320,7 @@ class fzn_draft_keeper : public QObject {
 	std::function<QString(const QString &, QString *)> m_resolve;
 	QSet<QString> m_unkept;
 	bool m_aside = false;
+	bool m_elsewhere = false;
 };
 
 #endif /* FZN_GUI_DRAFT_KEEPER_H */

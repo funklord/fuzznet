@@ -3473,6 +3473,30 @@ int main(int argc, char **argv)
 			d.set_text(QString());
 		}
 		CHECK(!draft_rows.contains(kept_at("dan")), "a line rubbed out came back");
+		/* TWO WINDOWS, sec 2420: what was typed in one and left is not gone for a letter in the
+		 * other, which read the line as empty before. A line sent there is not put back here. */
+		{
+			fzn_conversation_view one(node, nullptr);
+			fzn_conversation_view two(node, nullptr);
+
+			draft_rows.clear();
+			CHECK(one.open("dan") && two.open("dan") && one.text().isEmpty() && two.text().isEmpty(), "fixture: two windows");
+			one.set_text("a long thought");
+			(void)one.open("bob");
+			two.set_text("x");
+			(void)two.open("bob");
+			CHECK(draft_rows.value(kept_at("dan")) == "a long thought x",
+			      "what was typed in one window went as a letter was typed in the other");
+			CHECK(one.open("dan") && two.open("dan") && two.text() == "a long thought x" && one.send() && one.text().isEmpty(),
+			      "fixture: sent from one");
+			two.set_text("a long thought x and y");
+			(void)two.open("bob");
+			CHECK(draft_rows.value(kept_at("dan")) == "a long thought x and y", "typed on after the other sent, a line was doubled");
+			(void)two.open("dan");
+			two.set_text("");
+			(void)two.open("bob");
+			draft_rows.clear();
+		}
 		draft_refused = 1;
 		{
 			fzn_conversation_view d(node, nullptr);
