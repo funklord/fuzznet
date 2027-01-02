@@ -23401,14 +23401,14 @@ SABOTAGES = [
 	(
 		'task-unheard-end-frees-the-voters',
 		'node/task.c',
-		'if (!at_it(w) && (!w->until_ms || now >= w->until_ms + spare(t)))',
+		'if (!at_it(w) && (!w->until_ms || now >= program_until(t, w) + spare(t)))',
 		'if (!at_it(w))',
 		'voters agree on a second host while the program of the first may be at it; tasks_test -- sec 2212',
 	),
 	(
 		'task-voted-beside-the-old-words',
 		'node/task.c',
-		'\tif (now < fzn_task_older_until(t, words, n, claim->host))\n\t\treturn 0;\n',
+		'\tif (now < fzn_task_older_until(t, words, n, claim->host, now))\n\t\treturn 0;\n',
 		'',
 		'a task stated in other words begins beside the program at the ones before; tasks_test -- sec 2212',
 	),
@@ -35810,8 +35810,8 @@ SABOTAGES = [
 	(
 		"task-word-of-the-future-believed",
 		"node/task.c",
-		"\treturn w->said_ms > now + apart || of > now + apart;\n",
-		"\treturn 0 && (w->said_ms > now + apart || of > now + apart);\n",
+		"\treturn said_ahead(t, w, now) || of > now + apart;\n",
+		"\treturn 0 && (said_ahead(t, w, now) || of > now + apart);\n",
 		"one host's clock ahead stops what is done again and again, for the whole estate: tasks_test -- sec 2249",
 	),
 	(
@@ -39726,6 +39726,20 @@ SABOTAGES = [
 		'\tif (f->placed && (long double)left * (long double)gone <= (long double)turn_ms * (long double)f->placed)\n\t\treturn 0;\n',
 		'',
 		'a fetch a moment from done is put off for its turn -- sec 2440',
+	),
+	(
+		"task-held-up-by-one-word",
+		"node/task.c",
+		"\treturn at_ms > said_ms && at_ms - said_ms > most_ms ? said_ms + most_ms : at_ms;\n",
+		"\treturn most_ms ? at_ms : said_ms;\n",
+		"one word a stolen device wrote before it was taken out holds a harmful task up for years; tasks_test -- sec 2460",
+	),
+	(
+		"task-held-up-by-a-word-ahead",
+		"node/task.c",
+		"\n\t\t    || said_ahead(t, &words[i], now))\n",
+		")\n",
+		"a word said years ahead, of what a task said before, holds it up until then; tasks_test -- sec 2460",
 	),
 	(
 		"asker-cookie-not-sent",

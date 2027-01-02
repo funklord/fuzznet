@@ -63,6 +63,9 @@
  * whose word is still on its way is no silent one. */
 #define FZN_TASK_ALIVE_LEAST_MS 180000u
 #define FZN_TASK_NEXT_LEAST_MS 10000u
+/* HOW LONG ONE WORD MAY HOLD THE OTHERS UP by a time it names, sec 2460: when to try again, and
+ * until when a program may be at a statement before this one, whose `alive` nobody knows any more. */
+#define FZN_TASK_HOLDS_MOST_MS (7u * 86400000u)
 
 typedef struct fzn_task_term {
 	char how; /* needs: `=` `!` `>` `<` `?`; best: `m`ost `l`east `i`s */
@@ -155,7 +158,7 @@ typedef struct fzn_task_word {
 	fzn_task_says_t says;
 	uint64_t stated_ms; /* of the statement it is about: of another, it says nothing */
 	uint64_t run, turn; /* from 1 */
-	uint64_t began_ms, said_ms, again_ms; /* `began_ms` 0: a claim given up, nothing begun */
+	uint64_t began_ms, said_ms, again_ms; /* heard for FZN_TASK_HOLDS_MOST_MS at most; `began_ms` 0: a claim given up, nothing begun */
 	/* A PROGRAM MAY BE AT IT until then, by that host's clock, and for no longer: also after the
 	 * word itself says it is over, where the program has not said so. 0: none is. */
 	uint64_t until_ms;
@@ -239,7 +242,7 @@ uint64_t fzn_task_vote_until(const fzn_task_t *t, uint64_t now);
 /* UNTIL WHEN A PROGRAM MAY BE AT AN OLDER STATEMENT of the same task, by the words of hosts
  * other than `self`, with that to spare: 0 where none is. */
 uint64_t fzn_task_older_until(const fzn_task_t *t, const fzn_task_word_t *words, size_t n,
-                              const uint8_t self[FZN_TASK_ID_LEN]);
+                              const uint8_t self[FZN_TASK_ID_LEN], uint64_t now);
 
 /* WHETHER A VOTER whose last vote is `mine` (NULL for none) may answer `claim`: its own
  * claimer again; or another, once the program of the one it answered has said that it is over,

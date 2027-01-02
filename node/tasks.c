@@ -1561,7 +1561,7 @@ static void task_pass(fzn_node_tasks_t *n, fzn_task_t *t, size_t *order, uint64_
 	}
 	/* A PROGRAM MAY BE AT IT YET, of this host's turn before or of what the task said before. */
 	if (t->harmful && ((until = program_here_until(n, t->id)) > now
-	                   || (until = fzn_task_older_until(t, words, n_words, n->self)) > now)) {
+	                   || (until = fzn_task_older_until(t, words, n_words, n->self, now)) > now)) {
 		say(n, FZN_ENTRY_DEBUG, "%s, run %" PRIu64 " turn %" PRIu64 ": a program may be at it yet, for %" PRIu64 " s at the most",
 		    t->name, st.run, st.turn, (until - now) / 1000u);
 		return;

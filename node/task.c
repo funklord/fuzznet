@@ -588,6 +588,26 @@ size_t fzn_task_order(const fzn_task_t *t, uint64_t run, const fzn_hash_ops_t *h
 	return k;
 }
 
+/* NO WORD HOLDS THE OTHERS UP FOR GOOD, sec 2460: a time in it is heard as far as an honest one
+ * reaches. What a device wrote before it was taken out as stolen stands as any word does, and held a
+ * harmful task for as long as it liked. */
+static uint64_t as_far(uint64_t at_ms, uint64_t said_ms, uint64_t most_ms)
+{
+	return at_ms > said_ms && at_ms - said_ms > most_ms ? said_ms + most_ms : at_ms;
+}
+
+/* UNTIL WHEN `w`, of this statement, says that a program may be at it: each word of one at work is
+ * good for what it gives its program, `fzn_task_vote_until`. */
+static uint64_t program_until(const fzn_task_t *t, const fzn_task_word_t *w)
+{
+	return as_far(w->until_ms, w->said_ms, t->alive_ms + t->alive_ms / 4u);
+}
+
+static uint64_t holds_most(const fzn_task_t *t)
+{
+	return t->alive_ms > FZN_TASK_HOLDS_MOST_MS / 2u ? 2u * t->alive_ms : FZN_TASK_HOLDS_MOST_MS;
+}
+
 /* STILL AT IT: said so within `alive`, and not longer than a turn may be. */
 uint64_t fzn_task_good_until(const fzn_task_t *t, const fzn_task_word_t *w)
 {
@@ -596,15 +616,26 @@ uint64_t fzn_task_good_until(const fzn_task_t *t, const fzn_task_word_t *w)
 	return silent < long_ || w->says == FZN_TASK_SAYS_CLAIMED ? silent : long_;
 }
 
+/* HOW FAR APART CLOCKS SET ALIKE may be. */
+static uint64_t apart_most(const fzn_task_t *t)
+{
+	return t->alive_ms / 4u > 60000u ? t->alive_ms / 4u : 60000u;
+}
+
+static int said_ahead(const fzn_task_t *t, const fzn_task_word_t *w, uint64_t now)
+{
+	return w->said_ms > now + apart_most(t);
+}
+
 int fzn_task_ahead(const fzn_task_t *t, const fzn_task_word_t *w, uint64_t now)
 {
-	const uint64_t apart = t->alive_ms / 4u > 60000u ? t->alive_ms / 4u : 60000u;
+	const uint64_t apart = apart_most(t);
 	/* THE TIME OF ITS RUN: of a task after another it is the run's number itself. */
 	const uint64_t of = t->after[0]     ? w->run
 	                    : t->every_ms ? (t->from_ms ? t->from_ms : t->at_ms) + (w->run - 1u) * t->every_ms
 	                                  : 0u;
 
-	return w->said_ms > now + apart || of > now + apart;
+	return said_ahead(t, w, now) || of > now + apart;
 }
 
 static int at_it(const fzn_task_word_t *w)
@@ -759,10 +790,11 @@ void fzn_task_stands(const fzn_task_t *t, const fzn_task_word_t *words, size_t n
 			return;
 		}
 		out->turn = w->turn + 1u;
-		out->since_ms = at_it(w) ? fzn_task_good_until(t, w) : w->says == FZN_TASK_SAYS_LATER ? w->again_ms : w->said_ms;
+		out->since_ms = at_it(w) ? fzn_task_good_until(t, w) : w->says == FZN_TASK_SAYS_LATER ? as_far(w->again_ms, w->said_ms, holds_most(t))
+		                                                                                              : w->said_ms;
 		/* ITS PROGRAM MAY BE AT IT YET, where no end of it was heard. */
-		if (t->harmful && w->until_ms > out->since_ms)
-			out->since_ms = w->until_ms;
+		if (t->harmful && program_until(t, w) > out->since_ms)
+			out->since_ms = program_until(t, w);
 	}
 	if (t->until_ms && now >= due + t->until_ms)
 		out->state = FZN_TASK_LATE;
@@ -876,15 +908,19 @@ static uint64_t spare(const fzn_task_t *t)
 }
 
 uint64_t fzn_task_older_until(const fzn_task_t *t, const fzn_task_word_t *words, size_t n,
-                              const uint8_t self[FZN_TASK_ID_LEN])
+                              const uint8_t self[FZN_TASK_ID_LEN], uint64_t now)
 {
-	uint64_t until = 0;
+	uint64_t until = 0, at;
 	size_t i;
 
-	for (i = 0; i < n; i++)
-		if (words[i].stated_ms != t->at_ms && words[i].until_ms && memcmp(words[i].host, self, FZN_TASK_ID_LEN) != 0
-		    && words[i].until_ms + spare(t) > until)
-			until = words[i].until_ms + spare(t);
+	for (i = 0; i < n; i++) {
+		if (words[i].stated_ms == t->at_ms || !words[i].until_ms || !memcmp(words[i].host, self, FZN_TASK_ID_LEN)
+		    || said_ahead(t, &words[i], now))
+			continue;
+		at = as_far(words[i].until_ms, words[i].said_ms, holds_most(t)) + spare(t);
+		if (at > until)
+			until = at;
+	}
 	return until;
 }
 
@@ -903,7 +939,7 @@ int fzn_task_may_vote(const fzn_task_t *t, const fzn_task_vote_t *mine, const fz
 	           && !memcmp(mine->claimer, claim->host, FZN_TASK_ID_LEN)) {
 		return 1;
 	}
-	if (now < fzn_task_older_until(t, words, n, claim->host))
+	if (now < fzn_task_older_until(t, words, n, claim->host, now))
 		return 0;
 	if (!mine)
 		return 1;
@@ -914,7 +950,7 @@ int fzn_task_may_vote(const fzn_task_t *t, const fzn_task_vote_t *mine, const fz
 			continue;
 		/* ITS OWN WORD that it is not at that turn any longer, and no program there. */
 		if (w->stated_ms == mine->stated_ms && w->run == mine->run && w->turn == mine->turn) {
-			if (!at_it(w) && (!w->until_ms || now >= w->until_ms + spare(t)))
+			if (!at_it(w) && (!w->until_ms || now >= program_until(t, w) + spare(t)))
 				return 1;
 		} else if (w->stated_ms > mine->stated_ms || w->run > mine->run || (w->run == mine->run && w->turn > mine->turn)) {
 			/* AT ANOTHER SINCE, which it begins only where its last one is over. */

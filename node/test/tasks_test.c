@@ -288,6 +288,35 @@ static void test_a_vote_held(void)
 	first.stated_ms = 4u;
 	CHECK(!fzn_task_may_vote(&t, NULL, &first, 1u, &other, now), "a vote was given while a program may be at the task as it was stated before");
 	CHECK(fzn_task_may_vote(&t, NULL, &first, 1u, &other, first.until_ms + t.alive_ms / 4u), "a vote is held for what was stated before for good");
+	/* A TIME FAR OFF, as a stolen device may write before it is taken out, sec 2460. */
+	first.until_ms = now + 3650u * 86400000ull;
+	CHECK(!fzn_task_may_vote(&t, NULL, &first, 1u, &other, now + 86400000u)
+	              && fzn_task_may_vote(&t, NULL, &first, 1u, &other, now + 8u * 86400000u),
+	      "one word of what was stated before holds a task up for years");
+	first.said_ms = now + 3650u * 86400000ull;
+	first.until_ms = first.said_ms + t.alive_ms;
+	CHECK(fzn_task_may_vote(&t, NULL, &first, 1u, &other, now), "a word said years ahead holds a task up until then");
+	first.stated_ms = 5u;
+	first.says = FZN_TASK_SAYS_FAILED;
+	first.said_ms = now;
+	first.until_ms = now + 3650u * 86400000ull;
+	CHECK(fzn_task_may_vote(&t, &mine, &first, 1u, &other, now + 2u * t.alive_ms), "one word of a program at it holds a task up for years");
+	{
+		fzn_task_standing_t st;
+
+		t.harmful = 1;
+		t.at_ms = 5u;
+		first.began_ms = now;
+		fzn_task_stands(&t, &first, 1u, now + 2u * t.alive_ms, NULL, NULL, &st);
+		CHECK(st.state == FZN_TASK_OPEN && st.turn == 2u, "one word of a program at it keeps the turn from everybody for years");
+		first.until_ms = 0;
+		first.says = FZN_TASK_SAYS_LATER;
+		first.again_ms = now + 3650u * 86400000ull;
+		fzn_task_stands(&t, &first, 1u, now + 86400000u, NULL, NULL, &st);
+		CHECK(st.state == FZN_TASK_WAITING, "one put off is tried again before its time");
+		fzn_task_stands(&t, &first, 1u, now + 8u * 86400000u, NULL, NULL, &st);
+		CHECK(st.state == FZN_TASK_OPEN, "one word puts a task off for years");
+	}
 }
 
 /* ---- an estate ----------------------------------------------------------------- */

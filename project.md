@@ -117812,6 +117812,14 @@ the fifth would be forgotten.
 *Looked at, and as decided before:* who holds the application's events after `local/events` no longer lets them (sec 899); a
 file sent in a group its sender left (sec 2286); what a device taken out is granted by its key (sec 2330).
 
+**A stolen device's word held a harmful task up.** What a device said of a task before it was taken out is a word like any
+other, and two times in it were heard as written: until when its program may be at it, and when to try again one that was put
+off. A far one kept a task where two at once are harmful from every host, stated anew or not. No honest word reaches further
+than what it gives its program, `alive` and a quarter, and is heard no further than that; of a statement before this one,
+whose `alive` nobody knows any more, and for trying again, a week at the most (or twice `alive`, if that is more). A word of
+an older statement said ahead of every clock holds nothing up, as one of this statement did not (sec 2249). *Given up:* a
+program that puts its work off for longer than a week is asked again after one.
+
 *Left:*
 
 - **`relay/by-friends` is of what this host asks.** A session that the other one asked for through a friend comes by that
@@ -117820,10 +117828,8 @@ file sent in a group its sender left (sec 2286); what a device taken out is gran
   added back is still proposed, with the yeses from before; one more makes an admin of them. Every host must read a group's
   log alike, so a rule that ends the proposal needs all of a group's hosts to know it. Who says the last yes sees whom it is
   for.
-- **What a device said of a task before it was taken out is believed after.** One that was at it is given the time of any silent
-  host; but until when its program may be at a harmful one, and when one put off is to be tried again, is the time it wrote, and
-  nothing bounds it. So a stolen device can hold a harmful task up, which stating it anew does not end; a task of another id
-  does. Read, and not shown against running nodes.
 
-**Tests:** `relay_test`; `live_friend_relay` f, a call under way for each of the four reasons; `live_card_devices` h.
-Sabotage: `relayed-session-*`, `carried-by-a-friend-no-more`, `friend-gone-by-after-the-setting`, `let-in-outlives-a-removal`.
+**Tests:** `relay_test`; `live_friend_relay` f, a call under way for each of the four reasons; `live_card_devices` h;
+`tasks_test`.
+Sabotage: `relayed-session-*`, `carried-by-a-friend-no-more`, `friend-gone-by-after-the-setting`, `let-in-outlives-a-removal`,
+`task-held-up-*`.
