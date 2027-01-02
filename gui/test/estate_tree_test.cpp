@@ -10,6 +10,7 @@
  */
 
 #include "../estate_tree.h"
+#include "many_hosts.h"
 #include "sole_node.h"
 #include "../contrast.h"
 #include "../rpc_ask.h"
@@ -22,6 +23,7 @@
 #include <QCoreApplication>
 #include <QPushButton>
 #include <QDateTime>
+#include <QComboBox>
 #include <QTreeWidget>
 #include <QMouseEvent>
 #include <QElapsedTimer>
@@ -283,6 +285,213 @@ static size_t many(void *ctx, const char *line, char *reply, size_t cap)
 		return at;
 	}
 	return (size_t)snprintf(reply, cap, "ok absent\n");
+}
+
+/*
+ * AN ESTATE OF THREE HUNDRED, sec 2355: its list left standing as the rounds change what it says,
+ * a program's column filled without the list made anew for each cell, one machine found among them
+ * by what it is known by, each sort counted, and one thing asked of many at once.
+ */
+static void hundreds(QApplication &app)
+{
+	fzn_estate_tree w(many_hosts, nullptr);
+	auto *t = w.findChild<QTreeWidget *>();
+	auto *find = w.findChild<QLineEdit *>("estate_find");
+	QPushButton *with = nullptr, *stop = nullptr;
+	const auto machine_of = [&](int i) { return QString::fromLatin1(many_key(i)); };
+	const auto tops = [&]() { return t->topLevelItemCount(); };
+	const auto id = [&](int i) -> QString {
+		for (const fzn_estate_row &r : w.rows())
+			if (r.peer == machine_of(i))
+				return r.machine.isEmpty() ? r.peer.left(16) : r.machine;
+		return QString();
+	};
+	const auto finished = [&](bool (*until)(const fzn_estate_tree &) = nullptr) {
+		QElapsedTimer e;
+
+		e.start();
+		while ((until ? !until(w) : w.busy()) && e.elapsed() < 60000)
+			app.processEvents(QEventLoop::AllEvents, 5);
+		app.processEvents();
+		return e.elapsed() < 60000;
+	};
+
+	for (QPushButton *b : w.findChildren<QPushButton *>()) {
+		if (b->text().startsWith("With the"))
+			with = b;
+		if (b->text() == "Stop")
+			stop = b;
+	}
+	w.ask_from_threads(true); /* the node here is plain data, looked at once an asking has ended */
+	w.resize(900, 600);
+	w.show();
+	app.processEvents();
+	CHECK(t && find && w.refresh() && tops() == 301, "fixture: three hundred machines and this one");
+	CHECK(w.status().contains("100 alarms to look at") && w.status().contains("30 run an older fuzznet than 0.60.")
+	              && w.status().contains("49 machines do not answer now."),
+	      "the line under the list does not say what is wrong among hundreds");
+	CHECK(w.sorts() == QStringList({ "Every machine (301)", "Not answering (49)", "With alarms (100)", "Older fuzznet (30)" }),
+	      "the sorts were not offered, each with how many");
+
+	/* THE SAME ROWS, IN PLACE. */
+	QTreeWidgetItem *at200 = t->topLevelItem(200);
+	t->setCurrentItem(t->topLevelItem(3));
+	t->verticalScrollBar()->setValue(t->verticalScrollBar()->maximum());
+	const int down = t->verticalScrollBar()->value();
+	many_hosts_later = 200;
+	CHECK(w.refresh() && t->topLevelItem(200) == at200, "a round that changed when each was heard made the list anew");
+	CHECK(w.status().contains("300 machines do not answer now."), "what the round changed was not shown");
+	CHECK(down > 0 && t->verticalScrollBar()->value() == down && t->currentItem() == t->topLevelItem(3),
+	      "the reader was moved, or the chosen let go of");
+	many_hosts_later = 0;
+	CHECK(w.refresh() && t->topLevelItem(200) == at200, "fixture: as it was");
+
+	/* A PROGRAM'S COLUMN, a cell a machine: the list not made anew for any. */
+	const int col = w.add_column("Disks");
+	at200 = t->topLevelItem(200);
+	for (int i = 0; i <= 300; i++)
+		w.set_state(id(i), col, i == 150 ? FZN_ESTATE_CRITICAL : FZN_ESTATE_OK);
+	CHECK(t->topLevelItem(200) == at200 && t->topLevelItem(150)->text(3) == "Critical", "each cell filled made the list anew, or is not shown");
+	w.sort_by(col);
+	CHECK(w.lines().value(0).startsWith("till-150"), "the worst of the column was not sorted first");
+	w.set_state(id(150), col, FZN_ESTATE_OK);
+	w.set_state(id(77), col, FZN_ESTATE_CRITICAL);
+	CHECK(w.lines().value(0).startsWith("store-077"), "a state that moved left the order it gave before");
+	w.sort_by(-1);
+
+	/* AND BY WHAT IS WRONG: its title pressed once has the worst first. */
+	QMetaObject::invokeMethod(t->header(), "sectionClicked", Q_ARG(int, 2));
+	CHECK(w.lines().value(0).startsWith("store-042") && w.lines().value(0).contains("error"), "the alarms' title pressed did not have the worst first");
+	w.sort_by(-1);
+
+	/* ONE FOUND, by its name, its address and what it is. */
+	w.find("nas-123");
+	CHECK(tops() == 1 && t->topLevelItem(0)->text(0) == "nas-123" && w.status() == "1 of 301 machines shown.",
+	      "one was not found by its name");
+	w.find("10.1.0.124");
+	CHECK(tops() == 1 && t->topLevelItem(0)->text(0) == "nas-123", "one was not found by its address");
+	w.find("office 0.58");
+	CHECK(tops() == 0 && w.status() == "None of 301 machines shown: none is so.", "none of a kind was not said");
+	w.find("sign 0.58");
+	CHECK(tops() == 30, "two words typed did not both count");
+	w.find(QString());
+	w.show_only("older");
+	CHECK(tops() == 30 && t->topLevelItem(0)->text(1).contains("an older fuzznet, 0.58"), "those on an older fuzznet were not shown alone");
+	w.show_only("silent");
+	CHECK(tops() == 49, "those that do not answer were not shown alone");
+	w.show_only("alarms");
+	CHECK(tops() == 100, "those with alarms were not shown alone");
+	fzn_test_shot(&w, "estate_tree_alarms");
+	w.show_only(QString());
+	fzn_test_shot(&w, "estate_tree_hundreds");
+
+	/* MANY AT ONCE: a group named, then a setting for it. */
+	w.show();
+	w.find("till-");
+	w.choose_several(true);
+	CHECK(w.several() && with && !with->isHidden() && !with->isEnabled(), "nothing ticked, and something was offered to do to it");
+	/* A PRESS ON THE ROW ticks it, and on its box as well. */
+	{
+		const QRect row = t->visualItemRect(t->topLevelItem(1));
+		const QPoint at(row.left() + row.width() / 3, row.center().y());
+
+		for (int n = 0; n < 2; n++) {
+			QMouseEvent down_(QEvent::MouseButtonPress, at, t->viewport()->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+			QMouseEvent up_(QEvent::MouseButtonRelease, at, t->viewport()->mapToGlobal(at), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+
+			QApplication::sendEvent(t->viewport(), &down_);
+			QApplication::sendEvent(t->viewport(), &up_);
+			CHECK(w.ticked().size() == (n ? 0 : 1), "a press on a machine's row did not tick it, or a second take it away");
+		}
+	}
+	w.tick_shown(true);
+	CHECK(w.ticked().size() == 60 && w.status().contains("60 machines ticked.") && w.status().contains("This machine"),
+	      "All shown did not tick those shown, or ticked this machine");
+	CHECK(w.many_actions().contains("Put in a group...") && w.many_actions().contains("Switches itself off when nothing holds it for")
+	              && !w.many_actions().contains("Is switched on from afar by"),
+	      "what is done to many was not offered, or what is one machine's own was");
+	fzn_test_shot(&w, "estate_tree_several");
+	w.resize(640, 360); /* and a phone on its side */
+	app.processEvents();
+	CHECK(t->viewport()->height() > 4 * t->visualItemRect(t->topLevelItem(0)).height(), "on a phone's side no list was left beside the buttons");
+	if (getenv("FZN_SHOT_DIR"))
+		w.grab().save(QString::fromLocal8Bit(getenv("FZN_SHOT_DIR")) + "/estate_tree_several-side.png");
+	w.show();
+	CHECK(!w.group_many("Two words", true) && !w.doing_many(), "a name no group has was asked for");
+	many_hosts_set[many_key(295) + " group/member"] = "shop";
+	CHECK(w.refresh() && w.ticked().size() == 60, "a round took the ticks away");
+	CHECK(w.group_many("Tills", true) && w.doing_many() && stop && !stop->isHidden() && !with->isEnabled(), "many were not put in a group");
+	CHECK(finished() && many_hosts_set.value(many_key(300) + " group/member") == "tills"
+	              && many_hosts_set.value(many_key(295) + " group/member") == "shop tills" && w.status().contains("done on 60 machines"),
+	      "the group was not set on each, beside those it was in");
+	CHECK(w.status().contains("of them do not answer now, and have it once they are back"), "those silent were not said to have it later");
+	CHECK(w.sorts().contains("Group tills (60)") && w.many_actions().contains("Take out of tills"), "the group made is not one to show or leave");
+	w.choose_several(false);
+	w.find(QString());
+	w.show_only("group:tills");
+	CHECK(tops() == 60, "the group was not shown alone");
+
+	/* REFUSED BY ONE: said, and it alone stays ticked. */
+	many_hosts_refuses = 15;
+	w.choose_several(true);
+	w.tick_shown(true);
+	CHECK(w.set_many("host/idle-off", "3600") && finished() && w.status().contains("done on 59 of 60 machines")
+	              && w.status().contains("this host may not set it"),
+	      "one that refused was not told from the rest");
+	CHECK(w.ticked() == QStringList(id(15)) && w.sorts().contains("Not done (1)") && w.asked(id(15)).contains("not done")
+	              && w.asked(id(20)).contains("set to 3600"),
+	      "the one not done does not stand out from those that are");
+	many_hosts_refuses = -1;
+	CHECK(w.set_many("host/idle-off", "3600") && finished() && !w.sorts().join(' ').contains("Not done"), "asked again, it was not done");
+	CHECK(!w.set_many("two words", "x") && !w.doing_many(), "a setting of no name was asked for");
+
+	/* BY THE MENU, and typed: what is under a hand, and not only what a program calls. */
+	w.tick_shown(true);
+	fzn_menu_set_exec([](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
+		for (QAction *a : menu->actions())
+			if (a->text() == "Take out of tills")
+				return a;
+		return nullptr;
+	});
+	with->click();
+	fzn_menu_set_exec([](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
+		for (QAction *a : menu->actions())
+			if (a->text() == "Put in a group...")
+				return a;
+		return nullptr;
+	});
+	CHECK(w.doing_many() && finished() && many_hosts_set.value(many_key(300) + " group/member").isEmpty() && tops() == 0,
+	      "the menu of those ticked did not take them out of their group");
+	with->click();
+	{
+		QLineEdit *typed = nullptr;
+
+		for (QLineEdit *e : w.findChildren<QLineEdit *>())
+			if (e != find && !e->isHidden() && e->accessibleName() == "Put in a group")
+				typed = e;
+		CHECK(typed && !w.doing_many(), "a group's name was not asked for");
+		if (typed) {
+			typed->setText("tills");
+			QMetaObject::invokeMethod(typed, "returnPressed");
+			CHECK(w.doing_many() && typed->isHidden() && finished()
+			              && many_hosts_set.value(many_key(300) + " group/member") == "tills" && tops() == 60,
+			      "the group typed was not what they were put in");
+		}
+	}
+	fzn_menu_set_exec(nullptr);
+
+	/* STOPPED on the way: what is left stays ticked. */
+	many_hosts_slow_ms = 50;
+	w.tick_shown(true);
+	CHECK(w.ticked().size() == 60 && w.keep_up_many(3600), "fixture: many held up");
+	CHECK(finished([](const fzn_estate_tree &e) { return e.status().contains(" of 60") && !e.status().contains(" 0 of "); }), "how far it has come was not said");
+	w.stop_many();
+	CHECK(finished() && w.ticked().size() > 0 && w.ticked().size() < 60 && w.status().contains("it was stopped"),
+	      "stopped, those left were asked all the same, or not kept ticked");
+	many_hosts_slow_ms = 0;
+	w.choose_several(false);
+	CHECK(w.ticked().isEmpty() && !w.several() && with && !with->isVisible(), "done with several, the ticks stayed");
+	many_hosts_set.clear();
 }
 
 int main(int argc, char **argv)
@@ -1503,6 +1712,12 @@ int main(int argc, char **argv)
 			open += t->topLevelItem(i)->isExpanded();
 		CHECK(t && open == t->topLevelItemCount() - 1, "one machine folded has folded others");
 		no_alarm = !no_alarm;
+		/* AND WHERE ANOTHER MACHINE CAME, which makes the list anew (sec 2355). */
+		nas_there = 1;
+		CHECK(w.refresh() && open < t->topLevelItemCount() && named("backup03") && !named("backup03")->isExpanded(),
+		      "a machine folded was opened by another's coming");
+		nas_there = 0;
+		CHECK(w.refresh(), "fixture: two again");
 		t->setCurrentItem(nullptr);
 		t->setFixedHeight(t->header()->height() + 2 * t->visualItemRect(t->topLevelItem(0)).height());
 		app.processEvents();
@@ -1510,6 +1725,7 @@ int main(int argc, char **argv)
 		const int at = t->verticalScrollBar()->value();
 		CHECK(at > 0 && w.refresh() && t->verticalScrollBar()->value() == at, "a refresh put a list scrolled back at its top");
 	}
+	hundreds(app);
 	if (failures) {
 		fprintf(stderr, "estate_tree_test: %d of %d checks failed\n", failures, checks);
 		return 1;

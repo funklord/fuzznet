@@ -4,6 +4,9 @@
 #include "keep_place.h"
 #include <qtkit/qtkit_list.h>
 #include <qtkit/qtkit_announce.h>
+#include <qtkit/qtkit_flow_layout.h>
+#include <qtkit/qtkit_refill.h>
+#include "combo.h"
 #include "contrast.h"
 #include <qtkit/qtkit_finger.h>
 #include <qtkit/qtkit_sheet.h>
@@ -81,6 +84,7 @@ struct fzn_estate_tree::hand {
 #define FZN_ESTATE_JOB_SETTINGS QStringLiteral("\x01settings")
 #define FZN_ESTATE_JOB_RELOAD QStringLiteral("\x01reload")
 #define FZN_ESTATE_JOB_RINGS QStringLiteral("\x01rings")
+#define FZN_ESTATE_JOB_MANY QStringLiteral("\x01many")
 #define FZN_ESTATE_RINGS_MS 1500
 
 /* WHAT A READ OF THE NODE FOUND (sec 2030), on whichever thread read it, touching no widget: the
@@ -195,8 +199,7 @@ static void fzn_estate_fetch(fzn_gui_rpc *r, fzn_estate_facts *f)
 	fzn_estate_read_places(r, &f->rows);
 	fzn_estate_read_roots(r, f);
 	for (const fzn_estate_row &row : f->rows)
-		if (!f->roots.isEmpty())
-			f->acts_as.insert(row.peer.toLower(), fzn_estate_acts_as(r, row.peer));
+		f->acts_as.insert(row.peer.toLower(), row.acts_as.isEmpty() ? row.peer.toLower() : row.acts_as);
 	f->k_known = fzn_rpc_trusted_k(&r->c, &f->k, &members, &offered, &f->fewer) == FZN_RPC_OK;
 }
 
@@ -249,7 +252,7 @@ static bool fzn_estate_wait(int ms, const std::atomic<bool> &stop)
 QList<fzn_estate_row> fzn_estate_rows(fzn_rpc_t *c, bool *answered)
 {
 	QList<fzn_estate_row> rows;
-	std::vector<fzn_rpc_estate_row_t> got(16);
+	std::vector<fzn_rpc_estate_row_t> got; /* none first, which asks how many */
 	size_t n = 0;
 	int rc;
 
@@ -286,6 +289,9 @@ fzn_estate_row fzn_estate_row_of(const fzn_rpc_estate_row_t &g)
 	r.keeps_place = g.keeps_place;
 	r.beside = g.beside != 0;
 	r.ring_refused = g.ring_refused;
+	r.groups = QString::fromLatin1(g.groups).split(QLatin1Char(' '), Qt::SkipEmptyParts);
+	r.version = QString::fromLatin1(g.version);
+	r.acts_as = QString::fromLatin1(g.acts_as).toLower();
 	return r;
 }
 
@@ -330,10 +336,56 @@ fzn_estate_tree::fzn_estate_tree(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	m_status = fzn_plain_label(this);
 	qtkit_announce_changes(m_status);
 	m_status->setWordWrap(true);
-	auto *way = new QHBoxLayout;
+	/* ONE AMONG HUNDREDS, AND MANY AT ONCE, sec 2355: after the two where there is room, and on
+	 * lines of their own under them where there is not. */
+	auto *way = new qtkit_flow_layout(nullptr, -1, -1, -1);
+	m_find = new QLineEdit(this);
+	m_find->setObjectName(QStringLiteral("estate_find"));
+	m_find->setPlaceholderText(tr("Find a machine"));
+	m_find->setAccessibleName(tr("Find a machine by its name, address, program or group"));
+	m_find->setClearButtonEnabled(true);
+	m_sort = new fzn_combo_box(this);
+	m_sort->setAccessibleName(tr("Which machines are shown"));
+	m_choose_several = new QPushButton(tr("Several"), this);
+	m_choose_several->setCheckable(true);
+	m_choose_several->setToolTip(tr("Tick machines, and do one thing to all of them"));
 	way->addWidget(m_machines);
 	way->addWidget(m_peers);
-	way->addStretch(1);
+	way->addWidget(m_find);
+	way->addWidget(m_sort);
+	way->addWidget(m_choose_several);
+	connect(m_find, &QLineEdit::textChanged, [this]() { rebuild(); });
+	connect(m_sort, &QComboBox::currentIndexChanged, [this](int) {
+		const QString sort = m_sort->currentData().toString();
+
+		if (sort != m_sorted_out) {
+			m_sorted_out = sort;
+			rebuild();
+		}
+	});
+	connect(m_choose_several, &QPushButton::clicked, [this](bool on) { choose_several(on); });
+	m_many = new QWidget(this);
+	{
+		auto *f = new qtkit_flow_layout(m_many, 0, -1, -1);
+
+		m_many_all = new QPushButton(tr("All shown"), m_many);
+		m_many_all->setAccessibleName(tr("Tick every machine shown"));
+		m_many_none = new QPushButton(tr("None"), m_many);
+		m_many_none->setAccessibleName(tr("Take every tick away"));
+		m_many_do = new QPushButton(tr("With the %1 ticked...").arg(0), m_many);
+		m_many_stop = new QPushButton(tr("Stop"), m_many);
+		m_many_stop->setAccessibleName(tr("Stop asking the machines that are left"));
+		f->addWidget(m_many_all);
+		f->addWidget(m_many_none);
+		f->addWidget(m_many_do);
+		f->addWidget(m_many_stop);
+		connect(m_many_all, &QPushButton::clicked, [this]() { tick_shown(true); });
+		connect(m_many_none, &QPushButton::clicked, [this]() { tick_shown(false); });
+		connect(m_many_do, &QPushButton::clicked,
+		        [this]() { open_many(m_many_do->mapToGlobal(QPoint(0, m_many_do->height()))); });
+		connect(m_many_stop, &QPushButton::clicked, [this]() { stop_many(); });
+	}
+	m_many->hide();
 	m_alone = fzn_plain_label(this);
 	m_alone->setWordWrap(true);
 	m_alone->hide();
@@ -346,6 +398,7 @@ fzn_estate_tree::fzn_estate_tree(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	connect(m_tree->header(), &QHeaderView::sectionClicked, [this](int section) {
 		const int first_own = m_peer_view ? 6 : 3;
 		const bool own = section >= first_own;
+		const bool alarms = !own && section == 2; /* the worst first, as a state (sec 2355) */
 		const int index = own ? section - first_own : section;
 		bool states = false;
 
@@ -354,7 +407,7 @@ fzn_estate_tree::fzn_estate_tree(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 		if (m_sort_column == index && m_sort_own == own)
 			m_sort_order = m_sort_order == Qt::AscendingOrder ? Qt::DescendingOrder : Qt::AscendingOrder;
 		else
-			m_sort_order = states ? Qt::DescendingOrder : Qt::AscendingOrder;
+			m_sort_order = states || alarms ? Qt::DescendingOrder : Qt::AscendingOrder;
 		m_sort_column = index;
 		m_sort_own = own;
 		rebuild();
@@ -432,6 +485,7 @@ fzn_estate_tree::fzn_estate_tree(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	auto *col = new QVBoxLayout(this);
 	col->addLayout(way);
 	col->addWidget(m_tree, 1);
+	col->addWidget(m_many);
 	col->addWidget(m_alone);
 	col->addWidget(m_alone_put, 0, Qt::AlignLeft);
 	col->addWidget(m_add_machine, 0, Qt::AlignLeft);
@@ -448,6 +502,14 @@ fzn_estate_tree::fzn_estate_tree(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	col->addWidget(m_edit);
 	connect(m_edit, &QLineEdit::returnPressed, this, [this]() {
 		m_edit->hide();
+		/* FOR THOSE TICKED, sec 2355, whichever row is the current one. */
+		if (m_typed) {
+			const auto with = std::move(m_typed);
+
+			m_typed = nullptr;
+			with(m_edit->text().trimmed());
+			return;
+		}
 		/* THE MACHINE IT WAS OPENED FOR, sec 2025: opened for A, it followed
 		 * the choice to B and set B. Another chosen, or A gone, nothing is
 		 * set, said. */
@@ -470,7 +532,7 @@ fzn_estate_tree::fzn_estate_tree(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	connect(m_tree, &QTreeWidget::currentItemChanged, [this](QTreeWidgetItem *now, QTreeWidgetItem *) {
 		m_chosen_machine = now ? now->data(0, Qt::UserRole).toString() : QString();
 		m_chosen_peer = now ? now->data(0, Qt::UserRole + 1).toString() : QString();
-		if (!m_edit->isHidden() && (m_chosen_machine != m_edit_machine || m_chosen_peer != m_edit_peer))
+		if (!m_edit->isHidden() && !m_typed && (m_chosen_machine != m_edit_machine || m_chosen_peer != m_edit_peer))
 			edit_moved();
 		read_settings_later();
 		read_alone(); /* another machine chosen is the one offered to be put in charge */
@@ -481,6 +543,18 @@ fzn_estate_tree::fzn_estate_tree(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	/* A FINGER HAS THE ROW, not the arrow of 20 pixels alone. */
 	qtkit_open_by_tap(m_tree);
 	connect(m_tree, &QTreeWidget::customContextMenuRequested, [this](const QPoint &at) { open_menu(at); });
+	/* A MACHINE TICKED by its box, or by a press anywhere on its row (sec 2355): a box alone is
+	 * a small thing for a finger. */
+	connect(m_tree, &QTreeWidget::itemPressed, [this](QTreeWidgetItem *it, int) { m_pressed_state = (int)it->checkState(0); });
+	connect(m_tree, &QTreeWidget::itemClicked, [this](QTreeWidgetItem *it, int) {
+		if (m_several && (it->flags() & Qt::ItemIsUserCheckable) && (int)it->checkState(0) == m_pressed_state)
+			it->setCheckState(0, it->checkState(0) == Qt::Checked ? Qt::Unchecked : Qt::Checked);
+		m_pressed_state = -1;
+	});
+	connect(m_tree, &QTreeWidget::itemChanged, [this](QTreeWidgetItem *it, int column) {
+		if (m_several && column == 0 && (it->flags() & Qt::ItemIsUserCheckable))
+			tick(it->data(0, Qt::UserRole).toString(), it->checkState(0) == Qt::Checked);
+	});
 	/* A PRESS HELD (sec 1541): a phone's long press sends no context-menu
 	 * request (fuzzypickles, inbox 20261214T0125Z: on a phone none of the
 	 * four acts could be reached), so a press held FZN_ESTATE_HOLD_MS without
@@ -520,6 +594,11 @@ void fzn_estate_tree::open_menu(const QPoint &at)
 		return;
 	/* THE ROW PRESSED is the one acted on. */
 	m_tree->setCurrentItem(m_tree->itemAt(at));
+	/* WHILE SEVERAL ARE CHOSEN the menu is theirs, sec 2355, and not the row's. */
+	if (m_several) {
+		open_many(m_tree->viewport()->mapToGlobal(at));
+		return;
+	}
 	QMenu menu;
 	/* BUILT IN: the two a person needs of any machine (sec 1815) -- where
 	 * the tree can ask a node; one fed rows with no ask could only fail
@@ -971,8 +1050,9 @@ void fzn_estate_tree::read_alone()
 			                         .arg(machine_name(machine)));
 		}
 	}
-	m_alone->setVisible(!m_alone->text().isEmpty());
-	m_alone_put->setVisible(!m_alone_peer.isEmpty());
+	/* NOT WHILE SEVERAL ARE CHOSEN, sec 2355: what is one machine's leaves the list its room. */
+	m_alone->setVisible(!m_alone->text().isEmpty() && !m_several);
+	m_alone_put->setVisible(!m_alone_peer.isEmpty() && !m_several);
 	m_alone_put->setEnabled(!m_jobs.contains(m_alone_peer.toLower()));
 }
 
@@ -1034,6 +1114,17 @@ bool fzn_estate_tree::put_in_charge()
 	return asked;
 }
 
+/* A VERSION AS A NUMBER, 0.60 or 0.60.1, to be told apart; 0 for none. */
+static qint64 version_rank(const QString &version)
+{
+	const QStringList parts = version.split(QLatin1Char('.'));
+	qint64 rank = 0;
+
+	for (int i = 0; i < 3; i++)
+		rank = rank * 10000 + qBound(0, parts.value(i).toInt(), 9999);
+	return rank;
+}
+
 void fzn_estate_tree::set_rows(const QList<fzn_estate_row> &rows)
 {
 	/* ONE TAKEN OUT IS NO MACHINE OF THEIRS, sec 2198: the old router in the bin stood among them,
@@ -1051,11 +1142,29 @@ void fzn_estate_tree::set_rows(const QList<fzn_estate_row> &rows)
 		else if (r.lost)
 			r.name = m_names.value(r.peer);
 	}
+	m_order.clear();
+	m_by_machine.clear();
+	for (const fzn_estate_row &r : m_rows) {
+		QList<fzn_estate_row> &peers = m_by_machine[machine_key(r)];
+
+		if (peers.isEmpty())
+			m_order.append(machine_key(r));
+		peers.append(r);
+	}
+	/* THE NEWEST FUZZNET OF THEM, sec 2355, and what was ticked and is gone. */
+	m_newest.clear();
+	for (const fzn_estate_row &r : m_rows)
+		if (version_rank(r.version) > version_rank(m_newest))
+			m_newest = r.version;
+	m_ticked.intersect(QSet<QString>(m_order.begin(), m_order.end()));
+	m_undone.intersect(QSet<QString>(m_order.begin(), m_order.end()));
 	rebuild();
 }
 
 void fzn_estate_tree::show_peers(bool peers)
 {
+	if (peers && m_several)
+		choose_several(false);
 	m_peer_view = peers;
 	m_machines->setChecked(!peers);
 	m_peers->setChecked(peers);
@@ -1084,7 +1193,7 @@ int fzn_estate_tree::add_column(const QString &title)
 void fzn_estate_tree::set_cell(const QString &machine_or_peer, int column, const QString &text, int severity)
 {
 	m_cells[machine_or_peer.toLower()][column] = qMakePair(text, severity);
-	rebuild();
+	cells_moved(machine_or_peer);
 }
 
 void fzn_estate_tree::on_chosen(std::function<void(const QString &, const QString &)> chosen)
@@ -1180,6 +1289,11 @@ QString fzn_estate_tree::machine_state(const QList<fzn_estate_row> &peers) const
 		said.prepend(tr("marked as lost"));
 	if (idle)
 		said.append(tr("may switch itself off after %1 idle").arg(fzn_span_words((uint32_t)idle)));
+	for (const fzn_estate_row &r : peers)
+		if (is_older(r)) {
+			said.append(r.version.isEmpty() ? tr("an older fuzznet") : tr("an older fuzznet, %1").arg(r.version));
+			break;
+		}
 	return said.join(QStringLiteral(", "));
 }
 
@@ -1226,73 +1340,31 @@ void fzn_estate_tree::show_machines_only(bool only)
 /* A ROW'S OWN KEY: the machine's, or the peer's behind a mark, as one naming no machine has its own
  * for both. */
 static const int ROW_KEY = Qt::UserRole + 2;
+/* AND WHETHER IT IS GREYED, as another program's. */
+static const int ROW_GREYED = Qt::UserRole + 3;
 
-void fzn_estate_tree::rebuild()
+/* A LEVEL WORD'S RANK, the worst highest: told apart as words, a note was worse than a warning. */
+static int level_rank(const QString &level)
 {
-	QStringList headers{ tr("Name"), tr("State"), tr("Alarms") };
-	if (m_peer_view)
-		headers << tr("Machine") << tr("Program") << tr("Reached at");
-	const int first_own = headers.size();
-	headers << m_columns;
-	/* WHAT A PROGRAM'S ACTION ANSWERED, once one was asked (sec 1992). */
-	const int asked_column = m_answers.isEmpty() ? -1 : (int)headers.size();
-	if (asked_column >= 0)
-		headers << tr("Asked");
-	/* THE READER'S PLACE KEPT, sec 1820: a machine folded was open again at the next answer of a
-	 * round, and a long list back at its top. Known by its key, as two machines may have one name. */
-	qtkit_keep_place place(m_tree, 0, ROW_KEY);
-	/* THE CHOSEN KEPT across the refill: clearing would report no item chosen,
-	 * and forget it. */
-	{
-		const QSignalBlocker quiet(m_tree);
-		m_tree->clear();
-	}
-	m_tree->setColumnCount(headers.size());
-	m_tree->setHeaderLabels(headers);
-	m_tree->setRootIsDecorated(!m_peer_view && !m_only);
-	const QBrush grey(fzn_dim(palette()));
-	const QColor base = palette().color(QPalette::Base);
-	/* A STATE IN ITS WORD AND COLOUR, its rank kept to sort by (sec 1992): a machine with none
-	 * of its own shows its worst peer's, so a machine sorts by what is wrong anywhere on it. */
-	auto put_state = [&](QTreeWidgetItem *it, int column, int state, const QString &text) {
-		const QColor ink[] = { QColor(0, 120, 0), fzn_dim(palette()), QColor(170, 100, 0), QColor(190, 0, 0) };
-		const int st = qBound(0, state, 3);
-		const QString word = st == 3 ? tr("Critical") : st == 2 ? tr("Warning") : st == 1 ? tr("Unknown") : tr("OK");
+	static const QStringList up{ QStringLiteral("note"), QStringLiteral("warning"), QStringLiteral("error"),
+		                     QStringLiteral("critical") };
 
-		it->setText(column, text.isEmpty() ? word : tr("%1: %2").arg(word, text));
-		it->setForeground(column, QBrush(fzn_readable(ink[st], base)));
-		it->setData(column, qtkit_sorted_item::k_value, st);
-	};
-	auto own_cells = [&](QTreeWidgetItem *it, const QString &key, const QList<fzn_estate_row> *peers = nullptr) {
-		const auto cells = m_cells.value(key.toLower());
-		const auto states = m_states.value(key.toLower());
-		for (auto c = cells.constBegin(); c != cells.constEnd(); ++c) {
-			if (first_own + c.key() >= first_own + m_columns.size())
-				continue;
-			if (states.contains(c.key()))
-				put_state(it, first_own + c.key(), states.value(c.key()), c.value().first);
-			else
-				it->setText(first_own + c.key(), severity_word(c.value().second) + c.value().first);
-		}
-		for (int c = 0; peers && c < m_columns.size(); c++) {
-			int worst = -1;
-			QString text;
+	return (int)up.indexOf(level);
+}
 
-			if (cells.contains(c))
-				continue;
-			for (const fzn_estate_row &r : *peers) {
-				const auto theirs = m_states.value(r.peer.toLower());
-				if (theirs.contains(c) && theirs.value(c) > worst) {
-					worst = theirs.value(c);
-					text = m_cells.value(r.peer.toLower()).value(c).first;
-				}
-			}
-			if (worst >= 0)
-				put_state(it, first_own + c, worst, text);
-		}
-		if (asked_column >= 0)
-			it->setText(asked_column, m_answers.value(key.toLower()));
-	};
+/* A ROW AS IT IS TO BE SHOWN: what it is of, and its own columns' words. */
+struct fzn_estate_tree::shown {
+	QString key, machine, peer;
+	bool under = false;  /* a peer under its machine */
+	bool greyed = false; /* another program's */
+	QStringList words;   /* of the tree's own columns */
+	int worth = 0;       /* how bad its alarms are, to sort by */
+};
+
+/* THE ROWS TO SHOW, in the node's order, from what the tree holds: nothing of the widget. */
+QList<fzn_estate_tree::shown> fzn_estate_tree::to_show() const
+{
+	QList<shown> out;
 	auto peer_name = [](const fzn_estate_row &r) {
 		QString n = r.name.isEmpty() ? QObject::tr("no name, key %1").arg(r.peer.left(8)) : r.name;
 		if (!r.program.isEmpty())
@@ -1307,136 +1379,348 @@ void fzn_estate_tree::rebuild()
 			n += QObject::tr(", not let make this device ring");
 		return n;
 	};
-	if (m_allow_all) {
-		auto *all = new qtkit_sorted_item(m_tree, QStringList{ tr("All machines") });
-		all->setData(0, Qt::UserRole, QString());
-		all->setData(0, Qt::UserRole + 1, QString());
-		all->setData(0, ROW_KEY, QStringLiteral("*"));
-	}
+	auto add = [&](const QString &key, const QString &machine, const QString &peer, bool under, bool greyed,
+	               const QStringList &words) {
+		shown w;
+
+		w.key = key;
+		w.machine = machine;
+		w.peer = peer;
+		w.under = under;
+		w.greyed = greyed;
+		w.words = words;
+		out.append(w);
+	};
+
+	if (m_allow_all)
+		add(QStringLiteral("*"), QString(), QString(), false, false, QStringList{ tr("All machines") });
 	if (m_peer_view) {
-		for (const fzn_estate_row &r : m_rows) {
-			if (!m_program.isEmpty() && r.program != m_program)
-				continue;
-			auto *it = new qtkit_sorted_item(m_tree, QStringList{ peer_name(r), r.self ? tr("this one") : heard_words(r.heard_s),
-			                                                    alarms_words(r.alarms, r.worst), machine_key(r),
-			                                                    r.program, r.address });
-			it->setData(0, Qt::UserRole, machine_key(r));
-			it->setData(0, Qt::UserRole + 1, r.peer);
-			it->setData(0, ROW_KEY, QLatin1Char('+') + r.peer);
-			own_cells(it, r.peer);
+		for (const fzn_estate_row &r : m_rows)
+			if ((m_program.isEmpty() || r.program == m_program) && is_shown(machine_key(r)))
+				add(QLatin1Char('+') + r.peer, machine_key(r), r.peer, false, false,
+				    QStringList{ peer_name(r), r.self ? tr("this one") : heard_words(r.heard_s), alarms_words(r.alarms, r.worst),
+				                 machine_key(r), r.program, r.address });
+		return out;
+	}
+	for (const QString &m : m_order) {
+		const QList<fzn_estate_row> &peers = *m_by_machine.constFind(m);
+		bool any_of_program = m_program.isEmpty();
+		int alarms = 0;
+		QString worst, name;
+		for (const fzn_estate_row &r : peers) {
+			any_of_program = any_of_program || r.program == m_program;
+			alarms += r.alarms;
+			if (!r.worst.isEmpty() && (worst.isEmpty() || level_rank(r.worst) > level_rank(worst)))
+				worst = r.worst;
+			if (name.isEmpty() && !r.name.isEmpty())
+				name = r.name;
+		}
+		/* A MACHINE RUNNING NONE OF THE PROGRAM'S PEERS is left out. */
+		if (!any_of_program || !is_shown(m))
+			continue;
+		add(m, m, QString(), false, false,
+		    QStringList{ name.isEmpty() ? tr("no name, %1").arg(m.left(8)) : name, machine_state(peers), alarms_words(alarms, worst) });
+		out.last().worth = alarms ? (level_rank(worst) + 1) * 100000 + qMin(alarms, 99999) : 0;
+		for (const fzn_estate_row &r : peers) {
+			if (flat())
+				break;
+			/* ANOTHER PROGRAM'S PEER, greyed under its machine. */
+			add(QLatin1Char('+') + r.peer, m, r.peer, true, !m_program.isEmpty() && r.program != m_program,
+			    QStringList{ peer_name(r), r.self ? tr("this one") : heard_words(r.heard_s), alarms_words(r.alarms, r.worst) });
+		}
+	}
+	return out;
+}
+
+/* THE PROGRAM'S CELLS OF A ROW, and what an action answered (sec 1992): a machine with no state
+ * of its own shows its worst peer's, so that it sorts by what is wrong anywhere on it. */
+void fzn_estate_tree::own_cells(QTreeWidgetItem *it)
+{
+	const int first_own = m_peer_view ? 6 : 3;
+	const QString peer = it->data(0, Qt::UserRole + 1).toString(), machine = it->data(0, Qt::UserRole).toString();
+	const QString key = (peer.isEmpty() ? machine : peer).toLower();
+	/* A STATE IN ITS WORD AND COLOUR, its rank kept to sort by. */
+	auto put_state = [&](int column, int state, const QString &text) {
+		const QColor ink[] = { QColor(0, 120, 0), fzn_dim(palette()), QColor(170, 100, 0), QColor(190, 0, 0) };
+		const int st = qBound(0, state, 3);
+		const QString word = st == 3 ? tr("Critical") : st == 2 ? tr("Warning") : st == 1 ? tr("Unknown") : tr("OK");
+
+		it->setText(column, text.isEmpty() ? word : tr("%1: %2").arg(word, text));
+		if (!it->data(0, ROW_GREYED).toBool())
+			it->setForeground(column, QBrush(fzn_readable(ink[st], palette().color(QPalette::Base))));
+		it->setData(column, qtkit_sorted_item::k_value, st);
+	};
+
+	if (key.isEmpty())
+		return;
+	const auto cells = m_cells.value(key);
+	const auto states = m_states.value(key);
+	for (auto c = cells.constBegin(); c != cells.constEnd(); ++c) {
+		if (c.key() < 0 || c.key() >= m_columns.size())
+			continue;
+		if (states.contains(c.key()))
+			put_state(first_own + c.key(), states.value(c.key()), c.value().first);
+		else
+			it->setText(first_own + c.key(), severity_word(c.value().second) + c.value().first);
+	}
+	for (int c = 0; peer.isEmpty() && !m_states.isEmpty() && c < m_columns.size(); c++) {
+		int worst = -1;
+		QString text;
+
+		if (cells.contains(c))
+			continue;
+		for (const fzn_estate_row &r : m_by_machine.value(machine)) {
+			const auto theirs = m_states.value(r.peer.toLower());
+			if (theirs.contains(c) && theirs.value(c) > worst) {
+				worst = theirs.value(c);
+				text = m_cells.value(r.peer.toLower()).value(c).first;
+			}
+		}
+		if (worst >= 0)
+			put_state(first_own + c, worst, text);
+	}
+	if (!m_answers.isEmpty())
+		it->setText(first_own + (int)m_columns.size(), m_answers.value(key));
+}
+
+/* ONE ROW'S CELLS MOVED, sec 2355: written where they stand, and its machine's with a peer's. Each
+ * had the whole list made anew, 56 s for a column of 300 machines. The order and the widths
+ * follow once, when the program is done filling. */
+void fzn_estate_tree::cells_moved(const QString &machine_or_peer)
+{
+	const QString key = machine_or_peer.toLower();
+	QTreeWidgetItem *it = m_items.value(key), *peer = m_items.value(QLatin1Char('+') + key);
+
+	if (it)
+		own_cells(it);
+	if (peer)
+		own_cells(peer);
+	if (peer && peer->parent())
+		own_cells(peer->parent());
+	if (m_unsettled || (!it && !peer))
+		return;
+	m_unsettled = true;
+	/* FOUR TIMES A SECOND while many are asked: an answer a machine, and each would measure the list. */
+	QTimer::singleShot(doing_many() ? 250 : 0, this, [this]() { settle(); });
+}
+
+void fzn_estate_tree::settle()
+{
+	if (!m_unsettled)
+		return;
+	m_unsettled = false;
+	qtkit_keep_place place(m_tree, 0, ROW_KEY);
+	{
+		const QSignalBlocker quiet(m_tree);
+		apply_sort();
+	}
+	fit_columns();
+	place.restore();
+}
+
+/*
+ * THE LIST AS IT IS TO STAND. Where the rows are those that stood there, in that order, only the
+ * words that moved are written (sec 2355): a round that changes when three hundred were heard made
+ * six hundred rows anew. Otherwise it is made anew, the reader's place kept.
+ */
+void fzn_estate_tree::rebuild()
+{
+	QStringList headers{ tr("Name"), tr("State"), tr("Alarms") };
+	if (m_peer_view)
+		headers << tr("Machine") << tr("Program") << tr("Reached at");
+	headers << m_columns;
+	/* WHAT A PROGRAM'S ACTION ANSWERED, once one was asked (sec 1992). */
+	if (!m_answers.isEmpty())
+		headers << tr("Asked");
+	const QList<shown> want = to_show();
+	QStringList shape = headers;
+	shape << QStringLiteral("%1 %2 %3 %4 %5")
+	                 .arg(m_peer_view)
+	                 .arg(m_only ? 1 : m_several ? 2 : 0)
+	                 .arg(palette().color(QPalette::Base).rgba())
+	                 .arg(m_sort_own ? 100 + m_sort_column : m_sort_column)
+	                 .arg((int)m_sort_order);
+	for (const shown &w : want)
+		shape << (w.greyed ? QLatin1Char('-') + w.key : w.key);
+
+	bool moved = false;
+	if (shape == m_shape && m_in_order.size() == want.size()) {
+		/* TOLD TO THE VIEW ONCE, below, and not a cell at a time: a row is one line whatever
+		 * it says, so nothing but the picture moves. */
+		const QSignalBlocker quiet(m_tree->model());
+
+		for (int i = 0; i < want.size(); i++) {
+			QTreeWidgetItem *it = m_in_order[i];
+
+			for (int c = 0; c < want[i].words.size(); c++)
+				if (it->text(c) != want[i].words[c]) {
+					it->setText(c, want[i].words[c]);
+					moved = true;
+				}
+			if (!want[i].under && !m_peer_view && !want[i].machine.isEmpty())
+				it->setToolTip(0, it->text(0));
+			if (want[i].worth)
+				it->setData(2, qtkit_sorted_item::k_value, want[i].worth);
+			else if (it->data(2, qtkit_sorted_item::k_value).isValid())
+				it->setData(2, qtkit_sorted_item::k_value, QVariant());
+			if (m_several && !want[i].machine.isEmpty()
+			    && m_ticked.contains(want[i].machine) != (it->checkState(0) == Qt::Checked)) {
+				it->setCheckState(0, m_ticked.contains(want[i].machine) ? Qt::Checked : Qt::Unchecked);
+				moved = true;
+			}
+		}
+		if (!m_cells.isEmpty() || !m_answers.isEmpty()) {
+			for (QTreeWidgetItem *it : m_in_order)
+				own_cells(it);
+			moved = true;
+		}
+		if (moved) {
+			m_tree->viewport()->update();
+			m_unsettled = true;
+			settle();
 		}
 	} else {
-		QStringList order;
-		QHash<QString, QList<fzn_estate_row>> by;
-		for (const fzn_estate_row &r : m_rows) {
-			const QString m = machine_key(r);
-			if (!by.contains(m))
-				order.append(m);
-			by[m].append(r);
+		/* THE READER'S PLACE KEPT, sec 1820: a machine folded was open again at the next answer
+		 * of a round, and a long list back at its top. Known by its key, as two machines may
+		 * have one name. */
+		qtkit_keep_place place(m_tree, 0, ROW_KEY);
+		const QBrush grey(fzn_dim(palette()));
+		QTreeWidgetItem *top = nullptr;
+		QList<QTreeWidgetItem *> tops;
+
+		/* THE CHOSEN KEPT across the refill: clearing would report no item chosen,
+		 * and forget it. */
+		{
+			const QSignalBlocker quiet(m_tree);
+			m_tree->clear();
 		}
-		for (const QString &m : order) {
-			const QList<fzn_estate_row> &peers = by[m];
-			bool any_of_program = m_program.isEmpty();
-			int alarms = 0;
-			QString worst, name;
-			for (const fzn_estate_row &r : peers) {
-				any_of_program = any_of_program || r.program == m_program;
-				alarms += r.alarms;
-				if (!r.worst.isEmpty() && (worst.isEmpty() || r.worst < worst))
-					worst = r.worst; /* critical < error < note < warning: good enough for one word */
-				if (name.isEmpty() && !r.name.isEmpty())
-					name = r.name;
+		m_items.clear();
+		m_in_order.clear();
+		m_unsettled = false;
+		m_tree->setColumnCount(headers.size());
+		m_tree->setHeaderLabels(headers);
+		m_tree->setRootIsDecorated(!m_peer_view && !flat());
+		for (const shown &w : want) {
+			QTreeWidgetItem *it;
+
+			if (w.under && top) {
+				it = new qtkit_sorted_item(top, w.words);
+			} else {
+				it = top = new qtkit_sorted_item((QTreeWidget *)nullptr, w.words);
+				tops.append(it);
 			}
-			/* A MACHINE RUNNING NONE OF THE PROGRAM'S PEERS is left out. */
-			if (!any_of_program)
-				continue;
-			auto *top = new qtkit_sorted_item(m_tree, QStringList{ name.isEmpty() ? tr("no name, %1").arg(m.left(8)) : name,
-			                                                     machine_state(peers), alarms_words(alarms, worst) });
-			top->setData(0, Qt::UserRole, m);
-			top->setData(0, Qt::UserRole + 1, QString());
-			top->setData(0, ROW_KEY, m);
-			top->setToolTip(0, top->text(0));
-			own_cells(top, m, &peers);
-			for (const fzn_estate_row &r : peers) {
-				if (m_only)
-					break;
-				auto *it = new qtkit_sorted_item(top, QStringList{ peer_name(r), r.self ? tr("this one") : heard_words(r.heard_s),
-				                                                 alarms_words(r.alarms, r.worst) });
-				it->setData(0, Qt::UserRole, m);
-				it->setData(0, Qt::UserRole + 1, r.peer);
-				it->setData(0, ROW_KEY, QLatin1Char('+') + r.peer);
-				own_cells(it, r.peer);
-				/* ANOTHER PROGRAM'S PEER, greyed under its machine. */
-				if (!m_program.isEmpty() && r.program != m_program)
-					for (int c = 0; c < headers.size(); c++)
-						it->setForeground(c, grey);
+			it->setData(0, Qt::UserRole, w.machine);
+			it->setData(0, Qt::UserRole + 1, w.peer);
+			it->setData(0, ROW_KEY, w.key);
+			if (w.worth)
+				it->setData(2, qtkit_sorted_item::k_value, w.worth);
+			if (m_several && !w.machine.isEmpty()) {
+				it->setFlags(it->flags() | Qt::ItemIsUserCheckable);
+				it->setCheckState(0, m_ticked.contains(w.machine) ? Qt::Checked : Qt::Unchecked);
 			}
-			top->setExpanded(true);
+			if (!w.under && !m_peer_view && !w.machine.isEmpty())
+				it->setToolTip(0, it->text(0));
+			if (w.greyed) {
+				it->setData(0, ROW_GREYED, true);
+				for (int c = 0; c < headers.size(); c++)
+					it->setForeground(c, grey);
+			}
+			own_cells(it);
+			m_items.insert(w.key.toLower(), it);
+			m_in_order.append(it);
 		}
+		/* PUT IN TOGETHER, and opened together: one at a time each measures the list. */
+		m_tree->addTopLevelItems(tops);
+		m_tree->expandAll();
+		m_shape = shape;
+		apply_sort();
+		fit_columns();
+		/* THE CHOSEN FIRST, then where the reader was: choosing it scrolls to it, and took a
+		 * reader at the end of a long list back to it at each answer. */
+		if (!m_chosen_machine.isEmpty() || !m_chosen_peer.isEmpty())
+			choose(m_chosen_peer.isEmpty() ? m_chosen_machine : m_chosen_peer);
+		place.restore();
 	}
-	apply_sort();
-	fit_columns();
-	if (m_rows.isEmpty())
-		m_status->setText(tr("No machine known yet."));
-	else {
-		int n_machines = 0;
-		QStringList seen;
-		for (const fzn_estate_row &r : m_rows)
-			if (!seen.contains(machine_key(r))) {
-				seen.append(machine_key(r));
-				n_machines++;
-			}
-		const QString machines = fzn_count_words(n_machines, "machine", "machines");
-		m_status->setText(m_only      ? tr("%1.").arg(machines)
-		                  : m_peer_view ? tr("%1 with %2.").arg(machines, fzn_count_words(m_rows.size(), "peer", "peers"))
-		                                : tr("%1, %2").arg(machines, well_words(seen)));
+	say_all();
+}
+
+/* THE LINE UNDER THE LIST: how many there are, and whether all is well. */
+void fzn_estate_tree::say_all()
+{
+	const QString machines = fzn_count_words(m_order.size(), "machine", "machines");
+
+	offer_sorts();
+	const bool many = m_several || !m_find->text().isEmpty() || !m_sorted_out.isEmpty() || m_order.size() > FZN_ESTATE_FIND_PAST;
+	m_find->setVisible(many);
+	m_sort->setVisible(many);
+	m_choose_several->setVisible(many && m_can_ask);
+	if (m_several) {
+		say_ticked();
+		return;
 	}
+	/* WHAT WAS LOOKED FOR, and how many there are of it. */
+	if (!m_find->text().trimmed().isEmpty() || !m_sorted_out.isEmpty()) {
+		int shown = 0;
+
+		for (const QString &m : m_order)
+			shown += is_shown(m);
+		m_status->setText(shown ? tr("%1 of %2 shown.").arg(shown).arg(machines)
+		                        : tr("None of %1 shown: none is so.").arg(machines));
+		fzn_keep_answer::said(m_status);
+		return;
+	}
+	m_status->setText(m_rows.isEmpty() ? tr("No machine known yet.")
+	                  : m_only         ? tr("%1.").arg(machines)
+	                  : m_peer_view    ? tr("%1 with %2.").arg(machines, fzn_count_words(m_rows.size(), "peer", "peers"))
+	                                   : tr("%1, %2").arg(machines, well_words()));
 	fzn_keep_answer::said(m_status); /* the view's own words, not an answer */
-	place.restore();
-	if (!m_chosen_machine.isEmpty() || !m_chosen_peer.isEmpty())
-		choose(m_chosen_peer.isEmpty() ? m_chosen_machine : m_chosen_peer);
 }
 
 /* WHETHER ALL IS WELL, in one look (sec 2198): what is to be looked at, and who does not answer
  * now, which of a phone asleep or a laptop shut is no fault. One marked lost is neither. */
-QString fzn_estate_tree::well_words(const QStringList &machines) const
+QString fzn_estate_tree::well_words() const
 {
 	int alarms = 0;
 	QStringList silent;
+	int old = 0;
 
-	for (const QString &m : machines) {
+	for (const QString &m : m_order) {
 		bool answers = false;
 
-		for (const fzn_estate_row &r : m_rows)
-			if (machine_key(r) == m) {
-				alarms += r.alarms;
-				answers = answers || r.self || r.lost || (r.heard_s >= 0 && r.heard_s < 180);
-			}
+		old += is_sort(QStringLiteral("older"), m);
+
+		for (const fzn_estate_row &r : *m_by_machine.constFind(m)) {
+			alarms += r.alarms;
+			answers = answers || r.self || r.lost || (r.heard_s >= 0 && r.heard_s < 180);
+		}
 		if (!answers)
-			silent.append(machine_name(m));
+			silent.append(m);
 	}
-	const QString said = alarms ? tr("%1 to look at.").arg(fzn_count_words(alarms, "alarm", "alarms")) : tr("nothing is wrong.");
+	QString said = alarms ? tr("%1 to look at.").arg(fzn_count_words(alarms, "alarm", "alarms")) : tr("nothing is wrong.");
+	if (old)
+		said += QLatin1Char(' ')
+		        + (old == 1 ? tr("1 runs an older fuzznet than %1.").arg(m_newest)
+		                    : tr("%1 run an older fuzznet than %2.").arg(old).arg(m_newest));
 	if (silent.isEmpty())
 		return said;
 	return said + QLatin1Char(' ')
-	       + (silent.size() == 1   ? tr("%1 does not answer now.").arg(silent[0])
-	          : silent.size() == 2 ? tr("%1 and %2 do not answer now.").arg(silent[0], silent[1])
+	       + (silent.size() == 1   ? tr("%1 does not answer now.").arg(machine_name(silent[0]))
+	          : silent.size() == 2 ? tr("%1 and %2 do not answer now.").arg(machine_name(silent[0]), machine_name(silent[1]))
 	                               : tr("%1 machines do not answer now.").arg(silent.size()));
 }
 
 void fzn_estate_tree::choose(const QString &machine_or_peer)
 {
 	const QString want = machine_or_peer.toLower();
-	QTreeWidgetItemIterator it(m_tree);
-	for (; *it; ++it) {
-		const QString m = (*it)->data(0, Qt::UserRole).toString(), p = (*it)->data(0, Qt::UserRole + 1).toString();
-		/* NOTHING NAMED IS "All machines" (sec 1820), its row empty in both
-		 * roles; a peer naming no machine still has its own key in one. */
-		if ((!p.isEmpty() && p == want) || (p.isEmpty() && m == want)) {
-			m_tree->setCurrentItem(*it);
-			return;
-		}
-	}
+	QTreeWidgetItem *it;
+
+	settle();
+	/* NOTHING NAMED IS "All machines" (sec 1820); a peer naming no machine still has its own. */
+	it = want.isEmpty() ? m_items.value(QStringLiteral("*")) : m_items.value(QLatin1Char('+') + want);
+	if (!it && !want.isEmpty())
+		it = m_items.value(want);
+	if (it)
+		m_tree->setCurrentItem(it);
 }
 
 /* THE PEER A HOLD NAMES for the chosen: the chosen peer, or a machine's first. */
@@ -1473,6 +1757,538 @@ static bool fzn_estate_in_charge_now(fzn_gui_rpc *r, const QString &peer)
 
 	fzn_estate_read_roots(r, &f);
 	return f.roots.contains(fzn_estate_acts_as(r, peer));
+}
+
+/* ---- one among hundreds, and many at once, sec 2355 ---------------------- */
+
+/* ON AN OLDER FUZZNET than the newest any here runs: one that says none is from before they said
+ * it, where it was ever heard and another does say. */
+bool fzn_estate_tree::is_older(const fzn_estate_row &r) const
+{
+	return !m_newest.isEmpty() && !r.lost && (r.heard_s >= 0 || !r.version.isEmpty()) && version_rank(r.version) < version_rank(m_newest);
+}
+
+bool fzn_estate_tree::is_sort(const QString &sort, const QString &machine) const
+{
+	const auto peers = m_by_machine.constFind(machine);
+	bool any = false, answers = false;
+
+	if (sort.isEmpty())
+		return true;
+	if (sort == QStringLiteral("undone"))
+		return m_undone.contains(machine);
+	if (peers == m_by_machine.constEnd())
+		return false;
+	for (const fzn_estate_row &r : *peers) {
+		answers = answers || r.self || r.lost || (r.heard_s >= 0 && r.heard_s < 180);
+		any = any || (sort == QStringLiteral("alarms")           ? r.alarms > 0
+		              : sort == QStringLiteral("older")          ? is_older(r)
+		              : sort.startsWith(QStringLiteral("group:")) ? r.groups.contains(sort.mid(6))
+		                                                          : false);
+	}
+	return sort == QStringLiteral("silent") ? !answers : any;
+}
+
+/* EVERY WORD TYPED in something the machine is known by. */
+bool fzn_estate_tree::is_found(const QString &machine) const
+{
+	const QStringList words = m_find->text().simplified().split(QLatin1Char(' '), Qt::SkipEmptyParts);
+
+	for (const QString &w : words) {
+		bool has = machine.startsWith(w, Qt::CaseInsensitive);
+
+		for (const fzn_estate_row &r : *m_by_machine.constFind(machine))
+			has = has || r.name.contains(w, Qt::CaseInsensitive) || r.program.contains(w, Qt::CaseInsensitive)
+			      || r.address.contains(w, Qt::CaseInsensitive) || r.peer.startsWith(w, Qt::CaseInsensitive)
+			      || r.version == w || r.groups.join(QLatin1Char(' ')).contains(w, Qt::CaseInsensitive);
+		if (!has)
+			return false;
+	}
+	return true;
+}
+
+bool fzn_estate_tree::is_shown(const QString &machine) const { return is_sort(m_sorted_out, machine) && is_found(machine); }
+
+void fzn_estate_tree::find(const QString &words)
+{
+	m_find->setText(words);
+}
+
+void fzn_estate_tree::show_only(const QString &sort)
+{
+	m_sorted_out = sort;
+	rebuild();
+}
+
+/* THE SORTS THERE ARE SOME OF, each with how many: what is wrong is read there before any is
+ * chosen. The one chosen stays, though none is left of it. */
+void fzn_estate_tree::offer_sorts()
+{
+	QList<qtkit_combo_item> items{ { tr("Every machine (%1)").arg(m_order.size()), QString() } };
+	QStringList groups;
+	int at = 0;
+	auto offer = [&](const QString &sort, const QString &words) {
+		int n = 0;
+
+		for (const QString &m : m_order)
+			n += is_sort(sort, m);
+		if (!n && sort != m_sorted_out)
+			return;
+		if (sort == m_sorted_out)
+			at = (int)items.size();
+		items.append({ tr("%1 (%2)").arg(words).arg(n), sort });
+	};
+
+	offer(QStringLiteral("silent"), tr("Not answering"));
+	offer(QStringLiteral("alarms"), tr("With alarms"));
+	offer(QStringLiteral("older"), tr("Older fuzznet"));
+	offer(QStringLiteral("undone"), tr("Not done"));
+	for (const fzn_estate_row &r : m_rows)
+		for (const QString &g : r.groups)
+			if (!groups.contains(g))
+				groups.append(g);
+	if (m_sorted_out.startsWith(QStringLiteral("group:")) && !groups.contains(m_sorted_out.mid(6)))
+		groups.append(m_sorted_out.mid(6));
+	groups.sort();
+	for (const QString &g : groups)
+		offer(QStringLiteral("group:") + g, tr("Group %1").arg(g));
+	(void)qtkit_fill_combo(m_sort, items, at);
+}
+
+QStringList fzn_estate_tree::sorts() const
+{
+	QStringList out;
+
+	for (int i = 0; i < m_sort->count(); i++)
+		out.append(m_sort->itemText(i));
+	return out;
+}
+
+void fzn_estate_tree::choose_several(bool on)
+{
+	if (!m_can_ask)
+		return;
+	if (on && m_peer_view)
+		show_peers(false);
+	m_several = on;
+	m_choose_several->setChecked(on);
+	m_many->setVisible(on);
+	m_add_machine->setVisible(!on && m_can_ask && m_join->isHidden());
+	m_alone->setVisible(!on && !m_alone->text().isEmpty());
+	m_alone_put->setVisible(!on && !m_alone_peer.isEmpty());
+	if (!on) {
+		m_ticked.clear();
+		if (m_typed) {
+			m_typed = nullptr;
+			m_edit->hide();
+		}
+	}
+	rebuild();
+}
+
+void fzn_estate_tree::tick(const QString &machine, bool on)
+{
+	if (!m_several || m_ticked.contains(machine) == on || !m_by_machine.contains(machine))
+		return;
+	if (on)
+		m_ticked.insert(machine);
+	else
+		m_ticked.remove(machine);
+	if (QTreeWidgetItem *it = m_items.value(machine.toLower()))
+		it->setCheckState(0, on ? Qt::Checked : Qt::Unchecked);
+	say_ticked();
+}
+
+void fzn_estate_tree::tick_shown(bool on)
+{
+	int left = 0;
+
+	if (!m_several)
+		return;
+	if (!on)
+		m_ticked.clear();
+	for (const QString &m : m_order) {
+		bool by_hand = false;
+
+		if (!on || !is_shown(m))
+			continue;
+		for (const fzn_estate_row &r : *m_by_machine.constFind(m))
+			by_hand = by_hand || r.self || r.lost;
+		if (by_hand)
+			left += !m_ticked.contains(m);
+		else
+			m_ticked.insert(m);
+	}
+	rebuild();
+	if (left)
+		m_status->setText(tr("%1 This machine, and any marked lost, is ticked by hand.").arg(m_status->text()));
+}
+
+QStringList fzn_estate_tree::ticked() const
+{
+	QStringList out;
+
+	for (const QString &m : m_order)
+		if (m_ticked.contains(m))
+			out.append(m);
+	return out;
+}
+
+/* HOW MANY ARE TICKED, those not on the screen said: what is done is done to them too. */
+void fzn_estate_tree::say_ticked()
+{
+	const bool doing = doing_many();
+	int hidden = 0;
+
+	for (const QString &m : m_ticked)
+		hidden += !is_shown(m);
+	m_many_do->setText(tr("With the %1 ticked...").arg(m_ticked.size()));
+	m_many_do->setEnabled(!m_ticked.isEmpty() && !doing);
+	m_many_all->setEnabled(!doing);
+	m_many_none->setEnabled(!doing && !m_ticked.isEmpty());
+	m_many_stop->setVisible(doing);
+	if (doing)
+		return; /* the line says how far it has come */
+	m_status->setText(m_ticked.isEmpty() ? tr("Tick the machines to do one thing to, or press All shown.")
+	                  : hidden           ? tr("%1 ticked, %2 of them not shown.").arg(fzn_count_words(m_ticked.size(), "machine", "machines")).arg(hidden)
+	                                     : tr("%1 ticked.").arg(fzn_count_words(m_ticked.size(), "machine", "machines")));
+	fzn_keep_answer::said(m_status);
+}
+
+bool fzn_estate_tree::doing_many() const { return m_jobs.contains(FZN_ESTATE_JOB_MANY); }
+
+/* THE LINE UNDER THE LIST ASKED FOR WORDS, sec 1946's place for them, for those ticked. */
+void fzn_estate_tree::type_for(const QString &label, const QString &hint, std::function<void(const QString &)> with)
+{
+	m_typed = std::move(with);
+	m_edit->setAccessibleName(label);
+	m_edit->setPlaceholderText(hint);
+	m_edit->clear();
+	m_edit->show();
+	fzn_type_here(m_edit);
+	m_status->setText(tr("%1: type %2, and press Enter.").arg(label, hint));
+}
+
+/* WHAT IS DONE TO THOSE TICKED: what one machine's menu has, but what is one machine's alone --
+ * where it is, whether it is lost, how it is woken. Taken out is one at a time too, for good as
+ * it is. */
+QList<fzn_estate_tree::many_act> fzn_estate_tree::many_acts()
+{
+	QList<many_act> acts;
+	auto act = [&acts](const QString &text, std::function<void()> does) {
+		acts.append({ text, {}, [does](const QString &) { does(); } });
+	};
+	const auto type_group = [this]() {
+		type_for(tr("Put in a group"), tr("its name, as shop or till-2: a to z, digits, . _ or -"),
+		         [this](const QString &name) { (void)group_many(name, true); });
+	};
+	const auto type_setting = [this]() {
+		type_for(tr("Another setting"), tr("its name and what it is to be, as relay/enabled on; the name alone takes it away"),
+		         [this](const QString &typed) {
+			(void)set_many(typed.section(QLatin1Char(' '), 0, 0), typed.section(QLatin1Char(' '), 1).trimmed());
+		});
+	};
+	act(tr("Turn on"), [this]() { (void)turn_many(true); });
+	act(tr("Turn off"), [this]() { (void)turn_many(false); });
+	act(tr("Keep it up for an hour"), [this]() { (void)keep_up_many(3600); });
+	act(tr("Let it go"), [this]() { (void)let_go_many(); });
+	act(tr("Put in a group..."), type_group);
+	QStringList groups;
+
+	for (const QString &m : m_ticked)
+		for (const fzn_estate_row &r : m_by_machine.value(m))
+			for (const QString &g : r.groups)
+				if (!groups.contains(g))
+					groups.append(g);
+	groups.sort();
+	for (const QString &g : groups)
+		act(tr("Take out of %1").arg(g), [this, g]() { (void)group_many(g, false); });
+	for (const fzn_estate_setting &s : m_settings) {
+		const QString key = s.key;
+		QList<QPair<QString, QString>> values;
+
+		for (int v = 0; v < s.values.size(); v++)
+			values.append({ s.words.value(v, s.values[v]), s.values[v] });
+		if (!values.isEmpty())
+			acts.append({ s.label, values, [this, key](const QString &value) { (void)set_many(key, value); } });
+	}
+	act(tr("Another setting..."), type_setting);
+	return acts;
+}
+
+QStringList fzn_estate_tree::many_actions() const
+{
+	QStringList words;
+
+	for (const many_act &a : const_cast<fzn_estate_tree *>(this)->many_acts())
+		words << a.text;
+	return words;
+}
+
+void fzn_estate_tree::open_many(const QPoint &global)
+{
+	QMenu menu;
+	QList<QPair<QAction *, std::function<void()>>> offered;
+
+	if (m_ticked.isEmpty() || doing_many()) {
+		say_ticked();
+		return;
+	}
+	for (const many_act &a : many_acts()) {
+		const auto with = a.act;
+
+		if (a.values.isEmpty()) {
+			offered.append({ menu.addAction(a.text), [with]() { with(QString()); } });
+			continue;
+		}
+		QMenu *one = menu.addMenu(a.text);
+		for (const auto &v : a.values) {
+			const QString value = v.second;
+
+			offered.append({ one->addAction(v.first), [with, value]() { with(value); } });
+		}
+	}
+	QPointer<fzn_estate_tree> here(this);
+	const QAction *picked = fzn_menu_exec(&menu, m_tree, global);
+	if (!here || !picked)
+		return;
+	for (const auto &a : offered)
+		if (a.first == picked) {
+			a.second();
+			return;
+		}
+}
+
+/* DONE TO EACH TICKED, a machine at a time on one thread, and each row told as its own is
+ * answered (sec 2030's way). `carried` for what the estate carries to a machine, which one that
+ * does not answer has once it is back. */
+bool fzn_estate_tree::do_many(const QString &text, bool carried, many_fn act)
+{
+	auto of = std::make_shared<QList<one_of_many>>();
+	auto undone = std::make_shared<QStringList>();
+	auto why = std::make_shared<QString>();
+	auto silent = std::make_shared<int>(0);
+	auto halt = std::make_shared<std::atomic<bool>>(false);
+
+	if (!m_can_ask || m_ticked.isEmpty())
+		return false;
+	if (doing_many()) {
+		m_status->setText(tr("Still waiting for its answer to %1").arg(m_jobs.value(FZN_ESTATE_JOB_MANY)->text));
+		return false;
+	}
+	for (const QString &m : ticked()) {
+		one_of_many one;
+
+		one.machine = m;
+		one.name = machine_name(m);
+		for (const fzn_estate_row &r : *m_by_machine.constFind(m)) {
+			one.peers.append(r.peer);
+			one.groups.insert(r.peer, r.groups);
+		}
+		one.silent = is_sort(QStringLiteral("silent"), m);
+		if (text == tr("Turn off") && m_turn_off_why_not)
+			one.refused = m_turn_off_why_not(m);
+		of->append(one);
+	}
+	const int all = (int)of->size();
+	fzn_estate_tree *self = this; /* touched only by what is posted to it, under its lock */
+	std::shared_ptr<life> alive = m_life;
+	const bool asked = run(FZN_ESTATE_JOB_MANY, text,
+	                       [self, alive, text, act, of, undone, why, silent, carried, all, halt](fzn_gui_rpc *r, const std::atomic<bool> &gone)
+	                               -> std::function<void()> {
+		int at = 0;
+
+		for (const one_of_many &one : *of) {
+			fzn_estate_answer a;
+
+			if (!one.refused.isEmpty())
+				a.words = one.refused;
+			else if (*halt)
+				a.words = tr("not asked: it was stopped");
+			else
+				a = act(r, one);
+			at++;
+			if (!a.done) {
+				undone->append(one.machine);
+				*why = a.words;
+			} else if (one.silent) {
+				++*silent;
+			}
+			const QString said = a.done ? a.words : tr("not done: %1").arg(a.words);
+			const int refused = (int)undone->size(), now = at;
+			std::lock_guard<std::mutex> hold(alive->lock);
+			if (fzn_estate_tree *t = alive->tree)
+				QMetaObject::invokeMethod(
+				        t, [t, one, said, now, all, refused, text]() { t->many_landed(one.machine, said, now, all, refused, text); },
+				        Qt::QueuedConnection);
+			else
+				break;
+		}
+		auto f = std::make_shared<fzn_estate_facts>();
+		if (!gone)
+			fzn_estate_fetch(r, f.get());
+		return [self, f, text, undone, why, silent, carried, all]() {
+			const int done = all - (int)undone->size();
+			QString said = undone->isEmpty() ? tr("%1: done on %2.").arg(text, fzn_count_words(all, "machine", "machines"))
+			                                 : tr("%1: done on %2 of %3. On the others, which stay ticked: %4")
+			                                           .arg(text).arg(done).arg(fzn_count_words(all, "machine", "machines"), *why);
+
+			if (carried && *silent)
+				said += QLatin1Char(' ') + (*silent == 1 ? tr("1 of them does not answer now, and has it once it is back.")
+				                                         : tr("%1 of them do not answer now, and have it once they are back.").arg(*silent));
+			/* THOSE NOT DONE ALONE, so that asking again is one press. */
+			self->m_undone = QSet<QString>(undone->begin(), undone->end());
+			if (!undone->isEmpty())
+				self->m_ticked = self->m_undone;
+			if (f->answered)
+				self->take(*f);
+			else
+				self->rebuild();
+			self->m_status->setText(said);
+			fzn_estate_answer a;
+			a.done = undone->isEmpty();
+			a.words = said;
+			self->told(QString(), text, a);
+		};
+	});
+	if (!asked) {
+		m_status->setText(tr("%1: not asked: no thread could be started").arg(text));
+		return false;
+	}
+	m_many_halt = halt;
+	m_many_stop->setEnabled(true);
+	m_undone.clear();
+	for (const one_of_many &one : *of)
+		m_answers.insert(one.machine.toLower(), tr("%1: waiting its turn").arg(text));
+	rebuild();
+	m_status->setText(tr("%1: asked of %2, one at a time.").arg(text, fzn_count_words(all, "machine", "machines")));
+	return true;
+}
+
+void fzn_estate_tree::many_landed(const QString &machine, const QString &said, int at, int of, int refused, const QString &text)
+{
+	m_answers.insert(machine.toLower(), tr("%1: %2").arg(text, said));
+	cells_moved(machine);
+	if (doing_many())
+		m_status->setText(refused ? tr("%1: %2 of %3, %4 of them not done.").arg(text).arg(at).arg(of).arg(refused)
+		                          : tr("%1: %2 of %3.").arg(text).arg(at).arg(of));
+}
+
+/* STOPPED after the machine being asked: what was done stays done, and the rest stay ticked. Not
+ * as `stop_asking`, which shows nothing of what comes: how far it came is what is asked here. */
+void fzn_estate_tree::stop_many()
+{
+	if (const auto j = m_jobs.value(FZN_ESTATE_JOB_MANY)) {
+		m_many_halt->store(true);
+		m_many_stop->setEnabled(false);
+		m_status->setText(tr("%1: stopping after the one being asked.").arg(j->text));
+	}
+}
+
+bool fzn_estate_tree::turn_many(bool on)
+{
+	return do_many(on ? tr("Turn on") : tr("Turn off"), false, [on](fzn_gui_rpc *r, const one_of_many &one) {
+		fzn_estate_answer a;
+		size_t held = 0;
+
+		a.done = fzn_rpc_hostup_switch(&r->c, one.peers.value(0).left(16).toLatin1().constData(), on ? 1 : 0, &held) == FZN_RPC_OK;
+		a.words = !a.done ? QString::fromUtf8(fzn_gui_rpc_silent(r))
+		          : on    ? tr("turned on")
+		          : held  ? tr("turned off once %1 on it ends").arg(fzn_count_words((long long)held, "hold", "holds"))
+		                  : tr("turned off");
+		return a;
+	});
+}
+
+bool fzn_estate_tree::keep_up_many(qint64 seconds)
+{
+	if (seconds <= 0)
+		return false;
+	return do_many(tr("Keep it up for %1").arg(fzn_span_words((uint32_t)seconds)), false, [seconds](fzn_gui_rpc *r, const one_of_many &one) {
+		fzn_estate_answer a;
+
+		a.done = fzn_rpc_hostup_add(&r->c, one.peers.value(0).left(16).toLatin1().constData(), "kept-up", (uint64_t)seconds, 0, 0)
+		         == FZN_RPC_OK;
+		a.words = a.done ? tr("held up") : QString::fromUtf8(fzn_gui_rpc_silent(r));
+		return a;
+	});
+}
+
+bool fzn_estate_tree::let_go_many()
+{
+	return do_many(tr("Let it go"), false, [](fzn_gui_rpc *r, const one_of_many &one) {
+		fzn_estate_answer a;
+
+		a.done = fzn_rpc_hostup_remove(&r->c, one.peers.value(0).left(16).toLatin1().constData(), "kept-up", nullptr) == FZN_RPC_OK;
+		a.words = a.done ? tr("let go") : QString::fromUtf8(fzn_gui_rpc_silent(r));
+		return a;
+	});
+}
+
+/* `value` OF `key` ON EACH OF `peers`, asked through `r`: whether every one took it, and why not. */
+static bool fzn_estate_set_on(fzn_gui_rpc *r, const QString &peer, const QString &key, const QString &value, QString *why)
+{
+	const QByteArray arg = (value.isEmpty() ? QStringLiteral("setting host=%1 %2").arg(peer, key)
+	                                        : QStringLiteral("setting host=%1 %2 %3").arg(peer, key, value))
+	                               .toUtf8();
+	const char *rest = nullptr;
+	size_t rest_len = 0;
+
+	if (fzn_rpc_node(&r->c, value.isEmpty() ? "remove" : "set", arg.constData(), (size_t)arg.size(), &rest, &rest_len) == FZN_RPC_OK)
+		return true;
+	*why = QString::fromUtf8(fzn_gui_rpc_silent(r));
+	return false;
+}
+
+bool fzn_estate_tree::set_many(const QString &key, const QString &value)
+{
+	static const QRegularExpression a_key(QStringLiteral("^[a-z0-9][a-z0-9/._-]{0,63}$"));
+
+	if (!a_key.match(key).hasMatch() || value.contains(QLatin1Char('\n'))) {
+		m_status->setText(tr("Not set: a setting's name is as relay/enabled, and what it is to be comes after it."));
+		return false;
+	}
+	return do_many(key, true, [key, value](fzn_gui_rpc *r, const one_of_many &one) {
+		fzn_estate_answer a;
+
+		a.done = true;
+		for (const QString &peer : one.peers)
+			a.done = fzn_estate_set_on(r, peer, key, value, &a.words) && a.done;
+		if (a.done)
+			a.words = value.isEmpty() ? tr("taken away") : tr("set to %1").arg(value);
+		return a;
+	});
+}
+
+bool fzn_estate_tree::group_many(const QString &typed, bool in)
+{
+	static const QRegularExpression a_name(QStringLiteral("^[a-z0-9._-]{1,32}$"));
+	const QString name = typed.trimmed().toLower();
+
+	if (!a_name.match(name).hasMatch()) {
+		m_status->setText(tr("No group is called that: a name is a to z, digits, . _ or -, 32 at most."));
+		return false;
+	}
+	return do_many(in ? tr("Put in %1").arg(name) : tr("Take out of %1").arg(name), true,
+	               [name, in](fzn_gui_rpc *r, const one_of_many &one) {
+		               fzn_estate_answer a;
+
+		               a.done = true;
+		               for (const QString &peer : one.peers) {
+			               QStringList groups = one.groups.value(peer);
+
+			               if (groups.contains(name) == in)
+				               continue;
+			               if (in)
+				               groups.append(name);
+			               else
+				               groups.removeAll(name);
+			               a.done = fzn_estate_set_on(r, peer, QStringLiteral("group/member"), groups.join(QLatin1Char(' ')), &a.words) && a.done;
+		               }
+		               if (a.done)
+			               a.words = in ? tr("put in") : tr("taken out");
+		               return a;
+	               });
 }
 
 /* WHAT IS STILL TO DO, said with what was done: the mark binds this device
@@ -2200,6 +3016,7 @@ bool fzn_estate_tree::settings_read() const
 
 QStringList fzn_estate_tree::lines() const
 {
+	const_cast<fzn_estate_tree *>(this)->settle(); /* in the order the last cells filled give */
 	QStringList out;
 	std::function<void(QTreeWidgetItem *, int)> walk = [&](QTreeWidgetItem *it, int depth) {
 		QStringList cells;
@@ -2371,7 +3188,7 @@ void fzn_estate_tree::set_state(const QString &machine_or_peer, int column, fzn_
 {
 	m_cells[machine_or_peer.toLower()][column] = qMakePair(text, 0);
 	m_states[machine_or_peer.toLower()][column] = (int)state;
-	rebuild();
+	cells_moved(machine_or_peer);
 }
 
 void fzn_estate_tree::sort_by(int column, bool worst_first)

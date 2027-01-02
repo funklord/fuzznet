@@ -47,6 +47,7 @@
 #include "../local/estate.h" /* the rows in C, for a program with no Qt Widgets */
 
 #include <QHash>
+#include <QLineEdit>
 #include <QList>
 #include <QSet>
 #include <QString>
@@ -63,6 +64,10 @@ class QPushButton;
 class QTreeWidget;
 class QTreeWidgetItem;
 class QTimer;
+
+/* PAST SO MANY MACHINES the list has a line to find one by and a choice of which are shown
+ * (sec 2355); a house with fewer sees them all at once, and no more on the screen for it. */
+#define FZN_ESTATE_FIND_PAST 8
 
 /* A PRESS HELD this long opens the machine menu, as a phone's long press. */
 #define FZN_ESTATE_HOLD_MS 600
@@ -90,6 +95,9 @@ struct fzn_estate_row {
 	int ring_refused = 0; /* it makes this device ring no more (sec 2194): FZN_RPC_RING_REFUSED or _BARRED */
 	qint64 placed_s = 0;  /* its newest position held here, seconds since 1970; 0 for none */
 	qint32 lat_e7 = 0, lon_e7 = 0;
+	QStringList groups = QStringList(); /* the named groups it is in (group/member, sec 868) */
+	QString version = QString();        /* the fuzznet it runs, as 0.60; empty from one that does not say (sec 2355) */
+	QString acts_as = QString();        /* the key it is in charge as (sec 1949); empty for its own */
 };
 
 /* THE ROWS, through the node: this peer and each sibling. Empty, and *answered
@@ -322,6 +330,45 @@ public:
 	 * spaces, as "NAME | STATE | ALARMS"; and the status line. */
 	QStringList lines() const;
 	QString status() const;
+
+	/*
+	 * ONE AMONG HUNDREDS, sec 2355. `find` leaves the machines with every one of the words in a
+	 * name, a program, an address, a group, the fuzznet it runs or the start of a key. `show_only` leaves one sort:
+	 * "silent" those that do not answer, "alarms" those with one, "older" those on an older
+	 * fuzznet than the newest here, "undone" those a change of many did not reach, "group:NAME"
+	 * those of a named group (sec 868), "" every one. `sorts` is each offered with how many, in
+	 * words.
+	 */
+	void find(const QString &words);
+	void show_only(const QString &sort);
+	QStringList sorts() const;
+	/* THE NEWEST FUZZNET any of them runs, as 0.60; empty where none says. */
+	QString newest() const { return m_newest; }
+
+	/*
+	 * MANY AT ONCE, sec 2355: with `choose_several` each machine has a box to tick, and what is
+	 * asked is asked of every one ticked, a machine at a time and off the window's thread. Each
+	 * row says what came of it as it does, the line under the list how far it has come, and
+	 * `stop_many` ends it after the one being asked. Where some were refused or not come to,
+	 * those alone stay ticked, to be asked again. `tick_shown` ticks every one shown but this
+	 * machine and those marked lost, which a person ticks by hand, or takes every tick away.
+	 */
+	void choose_several(bool on);
+	bool several() const { return m_several; }
+	void tick(const QString &machine, bool on);
+	void tick_shown(bool on);
+	QStringList ticked() const;
+	bool turn_many(bool on);
+	bool keep_up_many(qint64 seconds);
+	bool let_go_many();
+	/* `key` set on every peer of each, the empty value taking it away; and each put in the group
+	 * `name` or taken out of it, in its own group/member. */
+	bool set_many(const QString &key, const QString &value);
+	bool group_many(const QString &name, bool in);
+	bool doing_many() const;
+	void stop_many();
+	/* THE MENU OF WHAT IS DONE TO THOSE TICKED, in order. */
+	QStringList many_actions() const;
 	/* THE CONTEXT MENU'S WORDS, built in and the program's, in order. */
 	QStringList actions() const;
 
@@ -331,7 +378,58 @@ protected:
 private:
 	void open_menu(const QPoint &at); /* at, in the tree's viewport */
 	void rebuild();
+	/* THE LIST IN PLACE, sec 2355: what each row is to say, the items it stands in by key and in
+	 * order, and the shape they were made for. */
+	struct shown;
+	QList<shown> to_show() const;
+	void own_cells(QTreeWidgetItem *item);
+	void cells_moved(const QString &machine_or_peer);
+	void settle();
+	void say_all();
+	QHash<QString, QTreeWidgetItem *> m_items;
+	QList<QTreeWidgetItem *> m_in_order;
+	QStringList m_shape;
+	bool m_unsettled = false; /* cells were written, the order and widths not yet */
+	QStringList m_order;      /* the machines, in the order their first peers are listed */
+	QHash<QString, QList<fzn_estate_row>> m_by_machine;
 	void fit_columns();
+	/* SEC 2355: finding, and many at once. */
+	class fzn_combo_box *m_sort;
+	QLineEdit *m_find;
+	QPushButton *m_choose_several;
+	QWidget *m_many;
+	QPushButton *m_many_all, *m_many_none, *m_many_do, *m_many_stop;
+	QString m_sorted_out, m_newest;
+	bool m_several = false;
+	QSet<QString> m_ticked, m_undone;
+	std::shared_ptr<std::atomic<bool>> m_many_halt;
+	int m_pressed_state = -1;
+	std::function<void(const QString &)> m_typed; /* what the line typed is for, where not a machine's setting */
+	bool is_sort(const QString &sort, const QString &machine) const;
+	bool is_shown(const QString &machine) const;
+	bool is_found(const QString &machine) const;
+	bool is_older(const fzn_estate_row &r) const;
+	void offer_sorts();
+	void say_ticked();
+	void open_many(const QPoint &global);
+	void type_for(const QString &label, const QString &hint, std::function<void(const QString &)> with);
+	struct many_act {
+		QString text;
+		QList<QPair<QString, QString>> values; /* each in words and as it is set; none for an act by itself */
+		std::function<void(const QString &value)> act;
+	};
+	QList<many_act> many_acts();
+	struct one_of_many {
+		QString machine, name;
+		QStringList peers;
+		QHash<QString, QStringList> groups; /* by peer */
+		bool silent = false;
+		QString refused; /* not asked at all, and why */
+	};
+	typedef std::function<fzn_estate_answer(struct fzn_gui_rpc *, const one_of_many &)> many_fn;
+	bool do_many(const QString &text, bool carried, many_fn act);
+	void many_landed(const QString &machine, const QString &said, int at, int of, int refused, const QString &text);
+	bool flat() const { return m_only || m_several; }
 	QString machine_key(const fzn_estate_row &r) const;
 	QString machine_state(const QList<fzn_estate_row> &peers) const;
 	QString chosen_target() const;
@@ -341,7 +439,7 @@ private:
 	std::function<void()> m_on_shown;
 	void ask_out(const QPoint &at);
 	void read_alone();
-	QString well_words(const QStringList &machines) const;
+	QString well_words() const;
 	QSet<QString> device_keys(bool *acting, bool *known) const;
 	QString no_one_left_words() const;
 	QString machine_name(const QString &machine) const;
