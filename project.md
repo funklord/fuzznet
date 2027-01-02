@@ -116309,6 +116309,28 @@ end; they are sorted by `qsort` and pointed once.
 *Left*: the tables of `gui/` are Qt's own, and the library's (`node/*.c` beside the daemon) grow by their own rules, which
 this does not touch.
 
+## 2327. On a 32-bit system {#wide-files}
+
+Status:  settled 2027-01-02
+Decides: wide-files
+
+fuzzypickles built 4664ee37 for i386 and ran it beside 64-bit hosts, which works. Three faults of ours came of it.
+
+- **No file over 2 GB, nor one dated past January 2038, could be opened**: glibc gives a 32-bit program 64-bit sizes and dates
+  only where it asks. Every C and C++ compile asks now (`WIDE_FILES`), and the daemon does not build without.
+- **On every compile, the vendored ones too.** With them on our own files alone, a 32-bit test crashed: `flog.h` has a `time_t`
+  in a struct, which then had two sizes. A consumer that compiles our sources itself is to give the two flags to all it
+  compiles, or to none.
+- **"No such file" was said of a file that is there.** Whatever kept a path from opening is said in the system's words, and
+  that only where it is absent.
+
+The C tests, 302 of them, were run as 32-bit programs on a 64-bit kernel and pass: `make CC="gcc -m32" CXX=false
+BUILD_DIR=.qtty-m32 test`, which builds all but what needs a C++ or Qt of 32 bits. Two tests stood in for the C library's
+clock with the kernel's older call, and one kept words past the row they were good for. That last one passed on 64 bits by
+luck.
+
+*Left*: no gate does this. The Qt parts have not been built so here.
+
 ## 2328. The faults four at a time {#faults-in-parts}
 
 Status:  settled 2027-01-02

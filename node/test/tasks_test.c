@@ -706,10 +706,22 @@ static int state_on(int i, const char *name, const char *text)
 static fzn_node_task_row_t seen;
 static size_t n_seen;
 
+/* ITS WORDS TOO, good only while the row is. */
+static void see(const fzn_node_task_row_t *row)
+{
+	static char why[1024];
+
+	seen = *row;
+	if (row->undone) {
+		(void)snprintf(why, sizeof(why), "%s", row->undone);
+		seen.undone = why;
+	}
+}
+
 static void on_row(void *ctx, const fzn_node_task_row_t *row)
 {
 	(void)ctx;
-	seen = *row;
+	see(row);
 	n_seen++;
 }
 
@@ -1045,7 +1057,7 @@ static void on_named(void *ctx, const fzn_node_task_row_t *row)
 {
 	(void)ctx;
 	if (!strcmp(row->task->name, wanted))
-		seen = *row;
+		see(row);
 }
 
 static fzn_task_state_t state_named(int i, const char *name)

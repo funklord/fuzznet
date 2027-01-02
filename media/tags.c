@@ -1398,10 +1398,10 @@ static void mp4_keyed(struct mp4 *m, uint64_t parent, uint32_t head, uint64_t pa
 	}
 done:
 	if (k)
-		wipe(k, keys_size - h2);
+		wipe(k, (size_t)(keys_size - h2));
 	free(k);
 	if (items)
-		wipe(items, ilst_size - h3);
+		wipe(items, (size_t)(ilst_size - h3));
 	free(items);
 }
 

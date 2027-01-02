@@ -24,6 +24,13 @@
 #include <time.h>
 #include <unistd.h>
 
+/* THE KERNEL'S 64-BIT TIME on a 32-bit system, which `struct timespec` is there, sec 2327. */
+#if defined(SYS_clock_gettime64)
+#define CLOCK_SYSCALL SYS_clock_gettime64
+#else
+#define CLOCK_SYSCALL SYS_clock_gettime
+#endif
+
 static int failures;
 static int checks;
 
@@ -67,7 +74,7 @@ int fstat(int fd, struct stat *st)
 
 int clock_gettime(clockid_t which, struct timespec *t)
 {
-	const int r = (int)syscall(SYS_clock_gettime, which, t);
+	const int r = (int)syscall(CLOCK_SYSCALL, which, t);
 
 	if (r == 0 && which == CLOCK_REALTIME)
 		t->tv_sec -= clock_moved;
@@ -79,7 +86,11 @@ static unsigned long waits;
 int nanosleep(const struct timespec *t, struct timespec *left)
 {
 	waits++;
+#if defined(SYS_clock_nanosleep_time64)
+	return (int)syscall(SYS_clock_nanosleep_time64, CLOCK_MONOTONIC, 0, t, left);
+#else
 	return (int)syscall(SYS_nanosleep, t, left);
+#endif
 }
 
 static unsigned long verified, change_at; /* ACTS' file changed at that many, 0 for never */

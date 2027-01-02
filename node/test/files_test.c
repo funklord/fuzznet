@@ -2833,6 +2833,19 @@ int main(void)
 	              && said(&F, FZN_VERB_PUT, "file /tmp", reply, sizeof(reply))
 	              && strcmp(reply, "error cannot open that path: not a regular file") == 0,
 	      "a put of a path naming no file was not answered about the path");
+	/* AND WHY, where it is there, sec 2327: looked for in the wrong place otherwise. */
+	(void)snprintf(line, sizeof(line), "%s-round", src_path);
+	(void)unlink(line);
+	CHECK(symlink(line, line) == 0, "no link to itself was made");
+	{
+		char asked[600];
+
+		(void)snprintf(asked, sizeof(asked), "file %s", line);
+		CHECK(said(&F, FZN_VERB_PUT, asked, reply, sizeof(reply)) && strncmp(reply, "error cannot open that path: ", 29) == 0
+		              && !strstr(reply, "no such file"),
+		      "a path that would not open for another reason was said not to be there");
+	}
+	(void)unlink(line);
 	(void)snprintf(line, sizeof(line), "file %s", src_path);
 	CHECK(said(&F, FZN_VERB_PUT, line, reply, sizeof(reply))
 	              && strncmp(reply, "ok ", 3) == 0 && strlen(reply) == 3u + 144u + 8u

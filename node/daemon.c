@@ -306,6 +306,10 @@
 #define FZND_LOG_RULES_MAX 16u
 #define FZND_SAY_MAX 1024u
 
+/* NO FILE OVER 2 GB, nor one dated past 2038, where this fails, sec 2327: a 32-bit system wants
+ * -D_FILE_OFFSET_BITS=64 -D_TIME_BITS=64 on every compile. */
+_Static_assert(sizeof(off_t) >= 8u, "build with -D_FILE_OFFSET_BITS=64");
+
 /* A TABLE MOVES AS SOON AS IT CAN in a sanitized build, sec 2326: with room to spare it moved past
  * what a test puts in it, and whoever still held a row of the old one was met by nobody. */
 #ifdef __SANITIZE_ADDRESS__
@@ -48125,7 +48129,7 @@ static size_t put_local(const fzn_request_t *request, const uint8_t *at, size_t 
 	memcpy(path, at, left);
 	path[left] = '\0';
 	if (stat(path, &sb) != 0)
-		return (size_t)snprintf(reply, reply_cap, "error cannot open that path: no such file\n");
+		return (size_t)snprintf(reply, reply_cap, "error %s\n", fzn_node_files_path_refused(errno));
 	if (!S_ISREG(sb.st_mode))
 		return (size_t)snprintf(reply, reply_cap, "error cannot open that path: not a regular file\n");
 	e = put_queue(path, public_);

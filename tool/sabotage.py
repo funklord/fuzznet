@@ -37887,6 +37887,13 @@ SABOTAGES = [
 		"a ninth host taken on its card's word, and the addresses of the eight before are read in memory given back; `make livecheck-san LIVE_ONLY=live_first_host` -- sec 2326",
 	),
 	(
+		"path-refused-as-not-there",
+		"node/files.c",
+		"error == ENOENT || error == ENOTDIR ? \"no such file\" : strerror(error)",
+		"error ? \"no such file\" : strerror(error)",
+		"a file that will not open is said not to be there, and looked for elsewhere; files_test -- sec 2327",
+	),
+	(
 		"asker-cookie-not-sent",
 		"node/daemon.c",
 		"\t\tf->cookie = shown;\n",

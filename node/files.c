@@ -3879,6 +3879,15 @@ static size_t answer(char *reply, size_t cap, fzn_reply_t kind, const char *deta
 	return len;
 }
 
+const char *fzn_node_files_path_refused(int error)
+{
+	static char said[160];
+
+	(void)snprintf(said, sizeof(said), "cannot open that path: %s",
+	               error == ENOENT || error == ENOTDIR ? "no such file" : strerror(error));
+	return said;
+}
+
 static size_t refused(char *reply, size_t cap, fzn_node_files_err_t err)
 {
 	return answer(reply, cap,
@@ -4153,8 +4162,7 @@ size_t fzn_node_files_local(void *ctx, fzn_origin_t origin, const fzn_request_t 
 			struct stat sb;
 
 			if (stat(path, &sb) != 0)
-				return answer(reply, reply_cap, FZN_REPLY_ERROR,
-				              "cannot open that path: no such file");
+				return answer(reply, reply_cap, FZN_REPLY_ERROR, fzn_node_files_path_refused(errno));
 			if (!S_ISREG(sb.st_mode))
 				return answer(reply, reply_cap, FZN_REPLY_ERROR,
 				              "cannot open that path: not a regular file");

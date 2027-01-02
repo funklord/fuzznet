@@ -71,7 +71,7 @@ static double like(const struct heard *h, unsigned lag)
 	unsigned i;
 
 	for (i = START / 4u; i < START; i++) {
-		const double t = sin(2.0 * M_PI * PITCH * (i + lag) / FZN_VOICE_RATE);
+		const double t = sin(6.283185307179586 * PITCH * (i + lag) / FZN_VOICE_RATE);
 		sum += h->start[i] * t;
 		heard += (double)h->start[i] * h->start[i];
 		sent += t * t;
@@ -129,7 +129,7 @@ static int tone(fzn_voice_writer_t *w, int channels, unsigned seconds)
 			if (av_frame_make_writable(f) < 0)
 				goto done;
 			for (i = 0; i < (unsigned)f->nb_samples; i++) {
-				const float s = (float)(0.5 * sin(2.0 * M_PI * PITCH * (at + i) / FZN_VOICE_RATE));
+				const float s = (float)(0.5 * sin(6.283185307179586 * PITCH * (at + i) / FZN_VOICE_RATE));
 				if (c->sample_fmt == AV_SAMPLE_FMT_FLTP)
 					for (int k = 0; k < channels; k++)
 						((float *)f->data[k])[i] = s;

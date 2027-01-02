@@ -483,7 +483,7 @@ size_t fzn_node_stickers_build(const fzn_node_stickers_t *st, const char *spec_p
 			if (r == e->rendition_count && !e->audio_path_len)
 				break;
 			(void)snprintf(file, sizeof(file), "%s/%s", dir, p);
-			if (!(bytes = slurp(file, FZN_STICKER_PACK_MAX_LEN - total, &got)) || !got) {
+			if (!(bytes = slurp(file, (size_t)(FZN_STICKER_PACK_MAX_LEN - total), &got)) || !got) {
 				free(bytes);
 				why = p;
 				break;

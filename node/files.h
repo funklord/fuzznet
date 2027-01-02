@@ -888,4 +888,8 @@ fzn_node_files_err_t fzn_node_files_read_range(const fzn_node_files_t *files,
 size_t fzn_node_files_local(void *ctx, fzn_origin_t origin, const fzn_request_t *request,
                             char *reply, size_t reply_cap);
 
+/* WHY A PATH A PERSON NAMED WOULD NOT OPEN, sec 2327, of `error`, an errno: the system's own words but
+ * for one that is not there. Good until the next call. */
+const char *fzn_node_files_path_refused(int error);
+
 #endif /* FZN_NODE_FILES_H */

@@ -142,6 +142,12 @@ endif
 CFLAGS_WARN := -std=c11 -Wall -Wextra -Wpedantic -Wshadow -Wconversion \
                -Wstrict-prototypes -Wvla
 CFLAGS  += $(CFLAGS_WARN)
+# 64-BIT SIZES AND DATES ON A 32-BIT SYSTEM, sec 2327, where glibc gives them for the asking: without,
+# every file over 2 GB or dated past January 2038 was refused. They change nothing elsewhere.
+# On CFLAGS and so on the vendored code too: flog.h has a time_t in a struct, and half of them made the two
+# sides of it differ.
+WIDE_FILES := -D_FILE_OFFSET_BITS=64 -D_TIME_BITS=64
+CFLAGS  += $(WIDE_FILES)
 
 # EACH FUNCTION AND OBJECT IN A SECTION OF ITS OWN, and the daemons linked
 # with what nothing reaches left out, sec 860: 63 kB of fuzznetd's 938 kB
@@ -1792,10 +1798,10 @@ QTKIT_OBJS := $(QTKIT_SRCS:%=$(BUILD_DIR)/qtkit-build/%.o) $(QTKIT_MOCS:%=$(BUIL
 # linker add text relocations to a PIE and say so. An executable linking Qt
 # needs neither.
 ifeq ($(SANITIZE),1)
-CXXFLAGS_BUILD := -Og -g -fsanitize=address,undefined -fno-omit-frame-pointer \
+CXXFLAGS_BUILD := $(WIDE_FILES) -Og -g -fsanitize=address,undefined -fno-omit-frame-pointer \
                   -fno-sanitize-recover=all
 else
-CXXFLAGS_BUILD := -Os -g
+CXXFLAGS_BUILD := -Os -g $(WIDE_FILES)
 endif
 # QT_NO_KEYWORDS, AND IT STANDS ON sec 140 ALONE NOW. sec 179 added it while a
 # public field was still called `slots`, which collides with Qt's macro of that

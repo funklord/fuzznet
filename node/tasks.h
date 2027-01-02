@@ -118,7 +118,7 @@ typedef struct fzn_node_task_row {
 	fzn_task_standing_t stands; /* its `by` good while the row is */
 	uint8_t by[32];             /* that word's host in full, zeros for none */
 	size_t able, tried;         /* how many may do it, and of them had their turn */
-	const char *undone;         /* why nobody does it, or NULL */
+	const char *undone;         /* why nobody does it, or NULL; good while the row is */
 } fzn_node_task_row_t;
 
 /* EACH TASK by name: 1, or 0 where the records could not be read. */
