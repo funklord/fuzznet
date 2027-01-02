@@ -122,13 +122,14 @@ static int ring_refused;
 /* THE DESK BEARING THE PHONE'S NAME, sec 2190; and a node that takes its time, with how often it was
  * asked meanwhile. */
 static int twins, phone_out;
-static std::atomic<int> slow_ms, slow_asks;
+static std::atomic<int> slow_ms, slow_asks, slow_in_window;
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
 	(void)ctx;
 	if (slow_ms) {
 		slow_asks++;
+		slow_in_window += QThread::currentThread() == QCoreApplication::instance()->thread();
 		QThread::msleep((unsigned long)slow_ms);
 	}
 	if (silent)
@@ -658,6 +659,7 @@ int main(int argc, char **argv)
 
 			v.ask_from_threads(true);
 			slow_asks = 0;
+			slow_in_window = 0;
 			slow_ms = 1500;
 			beat.setInterval(5);
 			QObject::connect(&beat, &QTimer::timeout, [&]() {
@@ -672,7 +674,7 @@ int main(int argc, char **argv)
 			slow_ms = 0;
 			printf("hosts: a node that takes 1500 ms an answer, asked %d times: the window stood still for %lld ms at most\n",
 			       slow_asks.load(), (long long)longest);
-			CHECK(slow_asks >= 2 && longest < 1200, "the window stood still while it was read how a device rings");
+			CHECK(slow_asks >= 2 && !slow_in_window, "the window stood still while it was read how a device rings");
 			CHECK(v.ring(false), "fixture: stopped");
 			v.ask_from_threads(false);
 			(void)read(v);
