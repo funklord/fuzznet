@@ -1490,6 +1490,64 @@ int main(void)
 			snprintf(want_root, sizeof(want_root), "%s,%s,", key, node_hex);
 			CHECK(sscanf(said, "%lu %lu", &k, &n) == 2 && n >= 1u && strstr(said, want_root),
 			      "list vote with no key did not name the vote held, subject then voter");
+			/* MORE THAN A REPLY HOLDS, sec 2420: six removals of two votes each, and after them
+			 * one that wants a second -- which comes first, as what a person is to act on, and
+			 * the rest from where the last reply stopped. */
+			{
+				fzn_revocation_store_t *r = admin.revocations;
+				const size_t used = r->used, quorum = r->quorum, more = 13u;
+				char asked_for[40], first[(FZN_PUBKEY_LEN * 2u) + 1u], *at;
+				unsigned char seen[13] = { 0 };
+				size_t i, pages = 0, from = 0, got = 0, all;
+
+				CHECK(used + more <= 16u, "fixture: room for thirteen votes");
+				for (i = 0; i < more && used + more <= 16u; i++) {
+					memset(&r->entries[used + i], 0, sizeof(r->entries[0]));
+					memset(r->entries[used + i].grantee, (int)(0xa0u + (i / 2u)), FZN_PUBKEY_LEN);
+					memset(r->entries[used + i].issuer, (int)(0xb0u + (i % 2u)), FZN_PUBKEY_LEN);
+				}
+				r->used = used + more;
+				r->quorum = 2u;
+				hex(r->entries[used + more - 1u].grantee, FZN_PUBKEY_LEN, first);
+				for (all = used + more; from < all && pages < 9u; pages++) {
+					char big_said[FZN_REPLY_MAX];
+
+					snprintf(asked_for, sizeof(asked_for), from ? "list vote from %zu" : "list vote", from);
+					big_said[0] = '\0';
+					if (ask(&admin, &member, asked_for, reply, sizeof(reply), &reply_len)
+					    && fzn_reply_of(reply, reply_len, &detail, &detail_len) == FZN_REPLY_OK
+					    && detail_len < sizeof(big_said)) {
+						memcpy(big_said, detail, detail_len);
+						big_said[detail_len] = '\0';
+					}
+					CHECK(from || strstr(big_said, first), "the vote that wants another is not in the first reply");
+					got = 0;
+					for (at = strchr(big_said, ','); at; at = strchr(at, ',')) {
+						for (i = 0; i < more; i++) {
+							char row[(FZN_PUBKEY_LEN * 4u) + 2u];
+
+							hex(r->entries[used + i].grantee, FZN_PUBKEY_LEN, row);
+							row[FZN_PUBKEY_LEN * 2u] = ',';
+							hex(r->entries[used + i].issuer, FZN_PUBKEY_LEN, row + (FZN_PUBKEY_LEN * 2u) + 1u);
+							seen[i] = (unsigned char)(seen[i]
+							                          + (at - big_said >= (long)FZN_PUBKEY_LEN * 2
+							                             && !strncmp(at - (FZN_PUBKEY_LEN * 2u), row, strlen(row))));
+						}
+						got++;
+						at = strchr(at, ' ');
+						if (!at)
+							break;
+					}
+					from += got;
+					if (!got)
+						break;
+				}
+				for (i = 0; i < more; i++)
+					CHECK(seen[i] == 1u, "a vote held was listed in no reply, or in two");
+				CHECK(pages > 1u && from == all, "the votes did not go past one reply");
+				r->used = used;
+				r->quorum = quorum;
+			}
 		}
 		snprintf(line, sizeof(line), "remove root %s zz", key);
 		CHECK(ask(&admin, &owner, line, reply, sizeof(reply), &reply_len)

@@ -38741,6 +38741,27 @@ SABOTAGES = [
 		'a peer that says nothing for a moment has the texts asked of it forgotten; shelf_test -- sec 2420',
 	),
 	(
+		'votes-second-page-begins-anew',
+		'node/admin.c',
+		' || n++ < from)\n',
+		'|| n++ < 0u)\n',
+		'every page of the votes is the first one; admin_test -- sec 2420',
+	),
+	(
+		'votes-complete-listed-first',
+		'node/admin.c',
+		'>= k) != (pass == 1u)',
+		'>= k) != (pass == 0u)',
+		'the vote a person is to add theirs to stands after those that need none; admin_test -- sec 2420',
+	),
+	(
+		'votes-binary-one-page',
+		'node/daemon.c',
+		'\t\t\tif (!n && !roots && i) {\n',
+		'\t\t\tif (0) {\n',
+		'of nine votes the command and the window list seven; live_rpc k2 -- sec 2420',
+	),
+	(
 		"asker-cookie-not-sent",
 		"node/daemon.c",
 		"\t\tf->cookie = shown;\n",

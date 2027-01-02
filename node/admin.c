@@ -976,6 +976,33 @@ static size_t add_succession(fzn_node_admin_t *admin, const uint8_t *rest, size_
 
 /* `list succession [FROM]`: `ok TOTAL FROM OLD>NEW,STATE ...`, paged as
  * `list peer` is. STATE is `counting`, or `waiting` for confirmations. */
+/* HOW MANY VOTES STAND against `grantee`. */
+static size_t votes_standing(const fzn_revocation_store_t *store, const uint8_t grantee[FZN_PUBKEY_LEN])
+{
+	size_t i, n = 0;
+
+	for (i = 0; i < store->used; i++)
+		n += !store->entries[i].withdrawn && memcmp(store->entries[i].grantee, grantee, FZN_PUBKEY_LEN) == 0;
+	return n;
+}
+
+/* `from N`, a place in the whole list. */
+static int vote_from(const uint8_t *rest, size_t rest_len, size_t *from)
+{
+	const uint8_t *word = NULL, *number = NULL;
+	size_t word_len = 0, number_len = 0, i;
+
+	if (!fzn_next_word(&rest, &rest_len, &word, &word_len) || word_len != 4u || memcmp(word, "from", 4u) != 0
+	    || !fzn_next_word(&rest, &rest_len, &number, &number_len) || rest_len || !number_len || number_len > 9u)
+		return 0;
+	for (i = 0, *from = 0; i < number_len; i++) {
+		if (number[i] < '0' || number[i] > '9')
+			return 0;
+		*from = *from * 10u + (size_t)(number[i] - '0');
+	}
+	return 1;
+}
+
 /* THE VOTES THIS NODE HOLDS AGAINST A KEY, sec 737: `list vote KEY` answers
  * `ok K N ISSUER,STATE ...`, K the estate's k and N the votes held, each
  * its issuer and `standing` or `withdrawn`. A k-of-n revocation in progress
@@ -985,10 +1012,13 @@ static size_t add_succession(fzn_node_admin_t *admin, const uint8_t *rest, size_
  * GRANTEE,ISSUER,STATE ...`, the vote's subject first. What a governance view
  * shows as the votes waiting: `list vote KEY` needs the key it is asked about,
  * and a person looking for what is in progress has none to ask. */
-static size_t list_all_votes(fzn_node_admin_t *admin, char *reply, size_t cap)
+/* `list vote [from N]`, sec 2420: a reply holds seven, and an estate of two votes a removal
+ * has more by its fourth, so the eighth -- the one a person was to add theirs to -- was not
+ * listed anywhere. THOSE STILL SHORT OF k FIRST, then the rest. */
+static size_t list_all_votes(fzn_node_admin_t *admin, size_t from, char *reply, size_t cap)
 {
 	static char detail[FZN_REPLY_MAX];
-	size_t limit = fzn_reply_ok_room(cap), at, i, k;
+	size_t limit = fzn_reply_ok_room(cap), at, i, k, pass, n = 0;
 	const fzn_revocation_store_t *store = admin->revocations;
 	int w;
 
@@ -999,10 +1029,18 @@ static size_t list_all_votes(fzn_node_admin_t *admin, char *reply, size_t cap)
 	if (w < 0 || (size_t)w >= sizeof(detail))
 		return 0;
 	at = (size_t)w;
-	for (i = 0; i < store->used; i++) {
+	for (i = 0, pass = 0; pass < 2u; i++) {
 		const fzn_revocation_t *e = &store->entries[i];
-		const char *state = e->withdrawn ? ",withdrawn" : ",standing";
+		const char *state;
 
+		if (i >= store->used) {
+			pass++;
+			i = SIZE_MAX;
+			continue;
+		}
+		if ((votes_standing(store, e->grantee) >= k) != (pass == 1u) || n++ < from)
+			continue;
+		state = e->withdrawn ? ",withdrawn" : ",standing";
 		if (at + 2u + (FZN_PUBKEY_LEN * 4u) + strlen(state) > limit)
 			break;
 		detail[at++] = ' ';
@@ -2520,7 +2558,7 @@ size_t fzn_node_admin_handle(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_
 {
 	fzn_node_admin_t *admin = (fzn_node_admin_t *)ctx;
 	const uint8_t *rest;
-	size_t rest_len;
+	size_t rest_len, from = 0;
 
 	(void)verdict; /* not called on a denial -- node/local.h */
 	(void)peer;
@@ -2597,8 +2635,9 @@ size_t fzn_node_admin_handle(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_
 	    && subject_word(request, "succession", &rest, &rest_len))
 		return list_successions(admin, rest, rest_len, reply, reply_cap);
 	if (request->parsed == FZN_VERB_LIST && subject_word(request, "vote", &rest, &rest_len))
-		return rest ? list_votes(admin, rest, rest_len, reply, reply_cap)
-		            : list_all_votes(admin, reply, reply_cap);
+		return rest && vote_from(rest, rest_len, &from) ? list_all_votes(admin, from, reply, reply_cap)
+		       : rest                                   ? list_votes(admin, rest, rest_len, reply, reply_cap)
+		                                                : list_all_votes(admin, 0u, reply, reply_cap);
 	if (request->parsed == FZN_VERB_LIST && subject_word(request, "root", &rest, &rest_len)
 	    && !rest && admin->roots)
 		return list_roots(admin, reply, reply_cap);

@@ -56181,7 +56181,8 @@ static int local_governance(int fd, fzn_origin_t origin, unsigned op)
 		return local_binary_status(fd, FZN_STATUS_UNSUPPORTED, "this node keeps no estate"), 0;
 	if (op == FZN_MEMBERS_LOCAL_OP_ROOTS || op == FZN_MEMBERS_LOCAL_OP_VOTES) {
 		const int roots = op == FZN_MEMBERS_LOCAL_OP_ROOTS;
-		unsigned long quorum, count;
+		unsigned long quorum, count, was;
+		char arg[32];
 
 		r = gov_ask(origin, FZN_VERB_LIST, roots ? "root" : "vote", reply, sizeof(reply));
 		if (!gov_ok(reply, r))
@@ -56197,7 +56198,24 @@ static int local_governance(int fd, fzn_origin_t origin, unsigned op)
 		p = reply + 2;
 		(void)gov_word(&p, &w);
 		(void)gov_word(&p, &w);
-		for (i = 0; i < count && (n = gov_word(&p, &w)) != 0; i++) {
+		for (i = 0; i < count; i++) {
+			n = gov_word(&p, &w);
+			/* THE NEXT REPLY OF THEM, sec 2420: one holds seven votes, and the rest went unsaid. */
+			if (!n && !roots && i) {
+				was = count;
+				(void)snprintf(arg, sizeof(arg), "vote from %zu", i);
+				r = gov_ask(origin, FZN_VERB_LIST, arg, reply, sizeof(reply));
+				if (!gov_ok(reply, r))
+					return gov_refused(fd, reply, r);
+				if (sscanf(reply + 2, "%lu %lu", &quorum, &count) != 2 || count != was)
+					return local_binary_status(fd, FZN_STATUS_ERROR, "the votes changed while they were listed"), 0;
+				p = reply + 2;
+				(void)gov_word(&p, &w);
+				(void)gov_word(&p, &w);
+				n = gov_word(&p, &w);
+			}
+			if (!n)
+				break;
 			c1 = memchr(w, ',', n);
 			if (roots) {
 				if (!gov_key(w, c1 ? (size_t)(c1 - w) : n, a)

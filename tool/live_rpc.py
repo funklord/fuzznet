@@ -312,6 +312,21 @@ def main(argv):
 			print("livecheck: k: a quorum set in binary, and a root that is no key refused in the"
 			      " verb's words")
 
+			# k2: MORE VOTES THAN ONE REPLY OF THE VERB HOLDS, sec 2420: each listed in binary,
+			# once. Seven were, and not a word of the rest.
+			away_keys = ["%064x" % (0xabc000 + i) for i in range(9)]
+			for gone in away_keys:
+				got = ask(sock, "revoke peer " + gone)
+				if not got.startswith("ok"):
+					raise failed("k2: a vote against %s was answered %r" % (gone[-6:], got))
+			got = binary(sock, bytes([MEMBERS, 0x8e]))
+			if got[-1][:2] != bytes([STATUS, 0]):
+				raise failed("k2: the votes in binary answered %r" % got[-1])
+			counted = [sum(bytes.fromhex(gone) in m for m in got) for gone in away_keys]
+			if counted != [1] * 9:
+				raise failed("k2: nine votes cast, the binary list holds them %r times" % counted)
+			print("livecheck: k2: nine votes, more than a reply of the verb holds, listed in binary")
+
 			# l: a setting, in bytes (sec 1306).
 			key = b"message/unsend"
 			def value():
