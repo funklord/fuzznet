@@ -2154,6 +2154,66 @@ static void test_a_damaged_bucket_is_mended(void)
 	      "one damaged bucket keeps every other from being listed");
 }
 
+static size_t passing_loads;
+static fzn_persist_slot_t passing_slot;
+static uint8_t passing_row[FZN_PUBKEY_LEN];
+
+/* ONE ROW, of `passing_slot`, that the store will not give `passing_loads` times. */
+static int load_passes(void *ctx, fzn_persist_slot_t slot, const uint8_t *subject, uint8_t *out, size_t cap, size_t *len)
+{
+	if (passing_loads && slot == passing_slot && !memcmp(subject, passing_row, FZN_PUBKEY_LEN)) {
+		passing_loads--;
+		*len = FZN_PERSIST_LOAD_FAILED;
+		return 0;
+	}
+	return mem_load(ctx, slot, subject, out, cap, len);
+}
+
+/* A BUCKET MADE AGAIN WHILE ONE ITEM CANNOT BE READ for a moment, its own row or the row that
+ * names it: not made without it, but at the next asking, whole. */
+static void test_a_mending_waits_for_the_store(void)
+{
+	static const fzn_persist_ops_t passing = { load_passes, mem_save, mem_list, mem_remove, &mem_a, NULL, NULL };
+	static const fzn_buckets_t b = { &passing, &HASH };
+	uint8_t s[FZN_PUBKEY_LEN], ids[4][FZN_BUCKETS_ID_LEN];
+	fzn_bucket_t was, is;
+	uint64_t total, mends;
+	size_t n = 0;
+	int r, by_ref;
+
+	for (by_ref = 0; by_ref < 2; by_ref++) {
+		const fzn_buckets_kind_t kind = by_ref ? FZN_BUCKETS_LOGS : FZN_BUCKETS_MESSAGES;
+
+		fresh();
+		subject_of(s, 63);
+		CHECK(by_ref ? shared_add(s, 0u, NULL) && shared_add(s, 1u, NULL)
+		             : add_n(&A, s, 800u, 0u, 30u) && add_n(&A, s, 800u, 1u, 30u), "fixture: two items");
+		CHECK(fzn_buckets_bucket(&A, kind, s, 800u, &was) == FZN_BUCKETS_OK && was.count == 2u, "fixture: both listed");
+		passing_slot = by_ref ? FZN_PERSIST_BUCKET_IDS : FZN_PERSIST_BUCKET_ITEM;
+		passing_loads = 0;
+		for (r = 0; r < ROWS; r++) {
+			struct row *at = &mem_a.rows[r];
+
+			/* THE ONLY CHUNK CUT SHORT, and a row that names an item held back. */
+			if (at->used && at->slot == FZN_PERSIST_BUCKET_IDS && at->len == 2u * FZN_BUCKETS_ID_LEN)
+				at->len -= 5u;
+			else if (at->used && at->slot == passing_slot) {
+				memcpy(passing_row, at->subject, sizeof(passing_row));
+				passing_loads = 1;
+			}
+		}
+		CHECK(passing_loads == 1u, "fixture: a row held back");
+		mends = fzn_buckets_mended();
+		(void)fzn_buckets_ids(&b, kind, s, 800u, 0u, ids, 4u, &n, &total);
+		CHECK(passing_loads == 0u, "fixture: the mending did not ask for the row held back");
+		CHECK(fzn_buckets_ids(&b, kind, s, 800u, 0u, ids, 4u, &n, &total) == FZN_BUCKETS_OK && n == 2u && total == 2u
+		              && fzn_buckets_bucket(&b, kind, s, 800u, &is) == FZN_BUCKETS_OK
+		              && !memcmp(is.digest, was.digest, sizeof(is.digest)),
+		      "an item the store could not read for a moment is in its bucket no more");
+		CHECK(fzn_buckets_mended() == mends + 1u, "a bucket was mended without an item that could not be read");
+	}
+}
+
 /* A HEAD FROM BEFORE, sec 572: read as let go, found by a walk, and moved. */
 static void test_heads_of_their_own_are_moved(void)
 {
@@ -3557,6 +3617,7 @@ int main(void)
 	test_a_store_that_fails_to_read();
 	test_heads_of_their_own_are_moved();
 	test_a_damaged_bucket_is_mended();
+	test_a_mending_waits_for_the_store();
 	test_items_are_swept_out();
 	test_past_any_fixed_room();
 	test_a_push_past_16384_ids();

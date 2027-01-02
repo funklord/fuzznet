@@ -117694,7 +117694,8 @@ What `#many-and-stale-hunt` left, each met in a test first, and the same two sha
   for all of them cost every import, and importing over all of them would double whoever is unread.
 - **Rows.** A row that will not read is passed by, counted, and said when there are more than were said before. A store that
   will not answer just now still ends the pass: that is not damage, and the next pass begins again. A bucket is made again
-  from the pieces that fit and its items' own rows.
+  from the pieces that fit and its items' own rows; where one of those rows cannot be read just now, not until it can: made
+  without it, the bucket was whole, never looked at again, and the line in no list another device was given.
 - **A device's record** ends that device's lines only, and its stream is read there at once: another's is set back to before
   it and asked for, this host's own is said lost in its slot (sec 2178).
 - **The disowned** are asked on from a place kept for each host. **A file** goes from the first sixteen hosts to the next,

@@ -39896,6 +39896,20 @@ SABOTAGES = [
 		"a save that fails or is stopped takes the file with it that it was to replace; library_view_test, sticker_editor_view_test -- sec 2461",
 	),
 	(
+		"bucket-mended-without-an-unread-item",
+		"node/buckets.c",
+		"\t\treturn f->ok = len != FZN_PERSIST_LOAD_FAILED;\n",
+		"\t\treturn 1;\n",
+		"an item the store could not read for a moment is left out of its mended bucket for good; buckets_test -- sec 2440",
+	),
+	(
+		"bucket-mended-without-an-unread-name",
+		"node/buckets.c",
+		"\t\treturn f->ok = err != FZN_BUCKETS_BACKEND;\n",
+		"\t\treturn 1;\n",
+		"a log whose naming row could not be read for a moment is left out of its mended bucket for good; buckets_test -- sec 2440",
+	),
+	(
 		"asker-cookie-not-sent",
 		"node/daemon.c",
 		"\t\tf->cookie = shown;\n",

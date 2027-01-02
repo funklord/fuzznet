@@ -764,7 +764,9 @@ fzn_buckets_err_t fzn_buckets_by_ref(const fzn_buckets_t *b, fzn_buckets_kind_t 
 	if (!b->hash->hash(b->hash->ctx, key, sizeof(key), ref, ref_len)
 	    || !row_of(b, "fuzznet.bucket.byref", kind, key, 0, 0u, 0, 0u, row))
 		return FZN_BUCKETS_BACKEND;
-	if (!b->store->load(b->store->ctx, FZN_PERSIST_BUCKET_IDS, row, br, sizeof(br), &len) || len != BR_LEN)
+	if (!b->store->load(b->store->ctx, FZN_PERSIST_BUCKET_IDS, row, br, sizeof(br), &len))
+		return len == FZN_PERSIST_LOAD_FAILED ? FZN_BUCKETS_BACKEND : FZN_BUCKETS_ABSENT;
+	if (len != BR_LEN)
 		return FZN_BUCKETS_ABSENT;
 	/* READ AS THE SCHEMA SAYS, sec 1382. */
 	situ_msg_init(&m, br, BR_LEN);
@@ -1512,18 +1514,22 @@ static int find_one(void *arg, const uint8_t row[FZN_PUBKEY_LEN])
 	uint8_t id[FZN_BUCKETS_ID_LEN];
 	uint64_t size = 0;
 	size_t len = 0;
+	fzn_buckets_err_t err;
 	row_read_t r;
 	int what;
 
+	/* ONE THE STORE WILL NOT GIVE JUST NOW may be of the bucket: made without it, the bucket
+	 * would be whole and never looked at again, and the item in nobody's list. */
 	if (!f->b->store->load(f->b->store->ctx, FZN_PERSIST_BUCKET_ITEM, row, bytes, sizeof(bytes), &len))
-		return 1;
+		return f->ok = len != FZN_PERSIST_LOAD_FAILED;
 	what = row_read(bytes, len, f->kind, &r);
 	if ((what != 1 && what != 2) || r.indexed != 1u || r.month != f->month
 	    || memcmp(r.subject, f->subject, FZN_PUBKEY_LEN) != 0)
 		return 1;
-	if (what == 1 ? !fzn_buckets_id(f->b->hash, r.data, r.data_len, id)
-	              : fzn_buckets_by_ref(f->b, f->kind, r.data, r.data_len, id, &size) != FZN_BUCKETS_OK)
-		return 1;
+	err = what == 1 ? (fzn_buckets_id(f->b->hash, r.data, r.data_len, id) ? FZN_BUCKETS_OK : FZN_BUCKETS_BACKEND)
+	                : fzn_buckets_by_ref(f->b, f->kind, r.data, r.data_len, id, &size);
+	if (err != FZN_BUCKETS_OK)
+		return f->ok = err != FZN_BUCKETS_BACKEND;
 	if (f->n == f->room) {
 		const size_t want = f->room ? 2u * f->room : 64u;
 		uint8_t (*more)[FZN_BUCKETS_ID_LEN] = realloc(f->ids, want * sizeof(*more));
