@@ -23,7 +23,7 @@ static const uint8_t A[FZN_PUBKEY_LEN] = { 1 }, B[FZN_PUBKEY_LEN] = { 2 };
 
 static void messages(void)
 {
-	static uint8_t out[FZN_LOAD_SAMPLE_MAX];
+	static uint8_t out[FZN_LOAD_SAMPLE_MAX + 1u];
 	static fzn_machine_cpu_t many[FZN_LOAD_CPUS_MAX + 1u];
 	fzn_machine_cpu_t cpus[2];
 	fzn_machine_load_t l;
@@ -35,6 +35,8 @@ static void messages(void)
 	      "a watch does not read as it was written");
 	CHECK(!fzn_load_watch_read(out, FZN_LOAD_WATCH_LEN - 1u, &every, &how_long) && !fzn_load_sample_ok(out, FZN_LOAD_WATCH_LEN),
 	      "a watch cut short, or taken for a sample");
+	out[FZN_LOAD_WATCH_LEN] = 0;
+	CHECK(!fzn_load_watch_read(out, FZN_LOAD_WATCH_LEN + 1u, &every, &how_long), "a watch with a byte after it is read");
 	CHECK(!fzn_load_watch_write(0u, 60u, out, sizeof(out)) && !fzn_load_watch_write(61u, 60u, out, sizeof(out))
 	              && !fzn_load_watch_write(2u, 301u, out, sizeof(out)) && !fzn_load_watch_write(258u, 60u, out, sizeof(out)),
 	      "a watch out of range is written");
@@ -60,6 +62,8 @@ static void messages(void)
 	      "a sample is not what the machine is");
 	for (i = 0; i < n; i++)
 		CHECK(!fzn_load_sample_ok(out, i), "a sample cut at %zu is taken", i);
+	out[n] = 0;
+	CHECK(!fzn_load_sample_ok(out, n + 1u), "a sample with a byte after it is taken");
 	CHECK(!fzn_load_sample_write(&l, out, n - 1u), "a sample written past its room");
 
 	/* AS BIG AS THEY GET: one processor more than it can say, and every card. */

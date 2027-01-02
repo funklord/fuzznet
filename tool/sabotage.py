@@ -38923,6 +38923,27 @@ SABOTAGES = [
 		"a later build's ask that narrows by one thing more is answered as if it did not; search remote_test, remote_fuzz -- sec 2430",
 	),
 	(
+		"load-and-more",
+		"node/load_watch.c",
+		"!= SITU_OK || need != len)",
+		"!= SITU_OK || need > len)",
+		"a watch or a sample with any bytes after it is read; load_watch_test, value_fuzz -- sec 2430",
+	),
+	(
+		"secret-steps-noughts",
+		"node/secret.c",
+		" || (!n && value[i] == '0'))",
+		")",
+		"the steps of an estate's words are read in several spellings; secret_test -- sec 2430",
+	),
+	(
+		"hours-past-a-week",
+		"node/schema.c",
+		"ends - now > 7 * 86400 ? 7 * 86400 : ends - now",
+		"ends - now",
+		"hours of whole days, every day, have up to eight days left; schema_test -- sec 2430",
+	),
+	(
 		"asker-cookie-not-sent",
 		"node/daemon.c",
 		"\t\tf->cookie = shown;\n",

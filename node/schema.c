@@ -416,7 +416,8 @@ int fzn_node_hours_stand(const fzn_node_hours_t *h, unsigned weekday, uint32_t s
 	}
 	if (!held)
 		return 0;
-	*left = (uint32_t)(ends - now);
+	/* A WEEK AT THE MOST, as for hours of whole days, every day, which never end. */
+	*left = (uint32_t)(ends - now > 7 * 86400 ? 7 * 86400 : ends - now);
 	*since = (uint32_t)(now - begun);
 	return 1;
 }

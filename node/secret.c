@@ -148,7 +148,8 @@ int fzn_secret_params_read(const uint8_t *value, size_t len, uint8_t salt[FZN_SE
 			salt[i / 2u] |= (uint8_t)d;
 	}
 	for (i = 2u * FZN_SECRET_SALT_LEN + 1u; i < len; i++) {
-		if (value[i] < '0' || value[i] > '9' || n > 0xffffffffu / 10u)
+		/* NO ZERO BEFORE THEM: one count of steps is written one way. */
+		if (value[i] < '0' || value[i] > '9' || n > 0xffffffffu / 10u || (!n && value[i] == '0'))
 			return 0;
 		n = n * 10u + (uint64_t)(value[i] - '0');
 	}

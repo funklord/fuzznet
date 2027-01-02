@@ -531,8 +531,8 @@ static void test_quiet_hours(void)
 	{
 		uint32_t left = 0, since, next;
 
-		CHECK(fzn_node_hours_stand(&h, 3u, 60u, &left, &since, &next) == 1 && left >= 7u * 86400u - 60u,
-		      "hours with no gap in the week were said to end");
+		CHECK(fzn_node_hours_stand(&h, 3u, 60u, &left, &since, &next) == 1 && left == 7u * 86400u,
+		      "hours with no gap in the week are not a week's, which is the most");
 	}
 }
 

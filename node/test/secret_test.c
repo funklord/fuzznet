@@ -115,6 +115,17 @@ int main(void)
 	CHECK(!fzn_secret_params_read((const uint8_t *)params, len - 5u, got_salt, &steps)
 	              && !fzn_secret_params_read((const uint8_t *)"zz", 2u, got_salt, &steps),
 	      "a setting cut short reads");
+	{
+		/* ONE COUNT OF STEPS, one way to write it, sec 2430. */
+		char zero[sizeof(params) + 1u];
+		const size_t at = len - 4u;
+
+		memcpy(zero, params, at);
+		zero[at] = '0';
+		memcpy(zero + at + 1u, params + at, 4u);
+		CHECK(!memcmp(params + at, "3600", 4u) && !fzn_secret_params_read((const uint8_t *)zero, len + 1u, got_salt, &steps),
+		      "steps with a zero before them read");
+	}
 	/* THE STEPS: one seed whether taken one at a time or all at once, and another for another
 	 * estate, salt, number of steps or words. */
 	stretch_calls = 0;

@@ -9,10 +9,12 @@
 #include "../wire/generated/load_wire.h"
 #include "../wire/generated/load_wire_build.h"
 
-/* A WHOLE MESSAGE of the family that reads: 1 with its view. */
+/* A WHOLE MESSAGE of the family that reads, and nothing after it: 1 with its view. */
 static int message_read(const uint8_t *msg, size_t len, situ_msg_t *m, situ_view_t *v)
 {
-	if (!msg || len > UINT32_MAX)
+	uint32_t need = 0;
+
+	if (!msg || len > UINT32_MAX || fzn_load_wire_message_required(msg, (uint32_t)len, &need) != SITU_OK || need != len)
 		return 0;
 	situ_msg_init(m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
 	return fzn_load_wire_message_view(m, 0u, (uint32_t)len, v) == SITU_OK
