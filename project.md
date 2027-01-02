@@ -115656,8 +115656,6 @@ where the ask for keys says as much and is sealed.
 
 **Tests:** `live_typing` g. Sabotage: `session-held-past-a-start`.
 
-<<<<<<< HEAD
-<<<<<<< HEAD
 ## 2300. Copies turned or mirrored, blank pictures, crops, and what may be removed unasked, 2027-01-01 {#picture-parts}
 
 Status:  settled 2027-01-01
@@ -115908,3 +115906,29 @@ outgrows (sec 501).
 
 **Tests:** `messages_test`, `conversation_view_test`, `live_started_again` e to g. Sabotage: `shares-first-edit-untold`,
 `line-opened-untold`, `gui-line-opened-unseen`, `note-text-untold`.
+
+## 2306. What nobody had is asked for as somebody is back, 2027-01-02 {#asked-as-one-is-back}
+
+Status:  settled 2027-01-02
+Decides: asked-as-one-is-back
+
+**A file waited out a round though the only one who had it was back.** A host heard again has had the lines that wait sent at once
+since sec 2287, and nothing else. B wanted a file that A alone holds, a contact whose machine was off: back just after a round of
+B's had gone by, A was asked at the next, 59.8 s later. **A group's picture waited longer**: each time everybody there was asked in
+vain the wait doubled, to eight minutes, and whoever chose it and went off came back into that. 140.9 s in the second wait, of two
+minutes; the longest is eight.
+
+- **A host heard again after it was gone** -- a contact's, a group's member's, one's own, as sec 2287 finds it -- has the files that
+  nobody had asked for now, of it among the rest. Only where a pass ended so, or with nobody there to ask.
+- **And the pictures.** It is asked before the others: one is asked at a time, and another who had it not took the turn of the one
+  that is back, whose own came again a round later (48.6 s in three runs of five, before this was so).
+- **The waits grow on from where they were**, so one that comes and goes does not have everybody asked each minute.
+
+Measured after: the file in 0.5 s, the picture in 0.3 to 0.5 s.
+
+*Rejected:* shorter waits. Nobody is there most of the time, and an asking each ten seconds says so each time.
+
+*Left:* a host that answers that it is busy counts as one that has the picture not, and is asked again in a minute or more. One that
+came by the picture after it was asked says nothing of it, and is asked at the next turn.
+
+**Tests:** `person_picture_test`, `live_no_ends` file and picture. Sabotage: `back-files-left-to-the-round`, `back-picture-*`.

@@ -163,6 +163,8 @@ typedef struct fzn_group_picture_want {
 	unsigned rounds, dry; /* rounds brought forward; times nobody was left to ask */
 	int asked;	      /* somebody, since the last round began */
 	uint64_t next_ms, asked_until_ms, round_ms;
+	uint8_t first[FZN_PUBKEY_LEN]; /* and who is asked before others until `first_ms`, being back */
+	uint64_t first_ms;
 } fzn_group_picture_want_t;
 
 typedef struct fzn_group_picture_wants {
@@ -183,5 +185,8 @@ void fzn_group_picture_want_vain(fzn_group_picture_wants_t *t, const uint8_t id[
 void fzn_group_picture_wants_round(fzn_group_picture_wants_t *t, uint64_t now);
 /* WHETHER A ROUND IS TO BEGIN for one of them, before its time. */
 int fzn_group_picture_wants_due(fzn_group_picture_wants_t *t, uint64_t now);
+/* `host` IS BACK and may have one: it is asked now, before the others, and whoever was asked in vain
+ * after it. The waits grow on from where they were. How many were waiting. */
+size_t fzn_group_picture_wants_again(fzn_group_picture_wants_t *t, const uint8_t host[FZN_PUBKEY_LEN], uint64_t now);
 
 #endif /* FZN_NODE_PERSON_PICTURE_H */

@@ -18262,8 +18262,8 @@ SABOTAGES = [
 	(
 		"daemon-tree-needs-a-peer",
 		"node/daemon.c",
-		"\t\t\tif (!n_peers && i == n)\n\t\t\t\treturn;\n",
-		"\t\t\tif (!n_peers)\n\t\t\t\treturn;\n",
+		"\t\t\tif (!n_peers && i == n) {\n",
+		"\t\t\tif (!n_peers) {\n",
 		"live_file_loop f only: a file with every leaf here is not taken up while no peer answers -- sec 2171",
 	),
 	(
@@ -37892,6 +37892,34 @@ SABOTAGES = [
 		"\tfriends_ask_anew();\n\ttcp_ask_anew();\n",
 		"\tfriends_ask_anew();\n",
 		"a laptop that had no network asks its NAS by TCP half an hour after it has one; live_tcp_moved -- sec 2287",
+	),
+	(
+		"back-files-left-to-the-round",
+		"node/daemon.c",
+		"\tfetch_waits = 0;\n\tfetch_pass_over();\n\tfiles.fresh = 1;\n",
+		"\tfetch_waits = 0;\n\tfetch_pass_over();\n",
+		"the only holder of a file is back, and it is asked for at the next timed round; live_no_ends file -- sec 2306",
+	),
+	(
+		"back-picture-left-to-its-wait",
+		"node/daemon.c",
+		"#endif\n\tgroup_pictures_back(sender);\n",
+		"#endif\n",
+		"whoever chose a group's picture is back, and the wait for it runs on to eight minutes; live_no_ends picture -- sec 2306",
+	),
+	(
+		"back-picture-asked-of-the-others",
+		"node/person_picture.c",
+		"\tif (now < w->first_ms && memcmp(w->first, host, FZN_PUBKEY_LEN) != 0)\n\t\treturn NULL;\n",
+		"",
+		"another who has it not is asked as the one that is back has its turn; person_picture_test -- sec 2306",
+	),
+	(
+		"back-picture-rounds-spent",
+		"node/person_picture.c",
+		"\t\tif (w->rounds >= WANT_ROUNDS)\n\t\t\tw->rounds = WANT_ROUNDS - 1u;\n",
+		"",
+		"no round is begun for a picture long wanted; person_picture_test -- sec 2306",
 	),
 	(
 		"tcp-way-moved-rests",

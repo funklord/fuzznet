@@ -37465,6 +37465,17 @@ static void group_pictures_tend(void)
 		news_round_due = 1;
 }
 
+/* A HOST HEARD AGAIN after it was gone, sec 2306: a picture nobody had is asked for now. Each asking
+ * in vain had doubled the wait, to eight minutes, and whoever chose it came back into that. */
+static void group_pictures_back(const uint8_t host[FZN_PUBKEY_LEN])
+{
+	const size_t n = fzn_group_picture_wants_again(&group_wants, host, mono_ms());
+
+	if (n)
+		say(FZN_ENTRY_DEBUG, "node/groups", "%02x%02x%02x%02x is heard again: the %zu group picture(s) nobody had are asked for now",
+		    host[0], host[1], host[2], host[3], n);
+}
+
 /* THE ASKING of `host` for group `id`'s picture, where it is to be asked now: its length, or 0. */
 static size_t group_picture_ask_now(const uint8_t id[FZN_GROUP_ID_LEN], const uint8_t host[FZN_PUBKEY_LEN], uint8_t *request,
                                     size_t cap)
@@ -74132,12 +74143,22 @@ static void deliver_now(void)
 	deliver_again.tries = 0;
 }
 
+#ifdef FZN_SPOOL_FILE_ON
+static void files_back(const uint8_t sender[FZN_PUBKEY_LEN]);
+#endif
+
 /* A HOST OF A CONTACT'S IS BACK, sec 2287. What waits for them goes now and not at the next timed
  * round; and as they may carry for others, those who cannot be reached are asked for again. */
 static void contact_back(const uint8_t sender[FZN_PUBKEY_LEN])
 {
 	size_t t;
 
+	/* WHOEVER IT IS, a contact's host, a group's member's or a device of one's own: it may have
+	 * what nobody else there has. sec 2306 */
+#ifdef FZN_SPOOL_FILE_ON
+	files_back(sender);
+#endif
+	group_pictures_back(sender);
 	for (t = 0; t < ncontact_targets && memcmp(contact_targets[t].pt.pairing.node, sender, FZN_PUBKEY_LEN) != 0; t++)
 		;
 	if (t == ncontact_targets)
@@ -76217,6 +76238,22 @@ static int files_suspended(const uint8_t id[FZN_RULE_ID_LEN])
 	return rule_suspended(id);
 }
 
+/* WHETHER FILES ARE WANTED that nobody there had, or that nobody was there to be asked for. */
+static int fetch_waits;
+
+/* A HOST HEARD AGAIN after it was gone: the files that waited are asked for now, of it among the
+ * rest, sec 2306. They waited out the round, and as it came back a round had often just begun. */
+static void files_back(const uint8_t sender[FZN_PUBKEY_LEN])
+{
+	if (!fetch_waits)
+		return;
+	fetch_waits = 0;
+	fetch_pass_over();
+	files.fresh = 1;
+	say(FZN_ENTRY_DEBUG, "files", "%02x%02x%02x%02x is heard again: the files that nobody had are asked for now", sender[0], sender[1],
+	    sender[2], sender[3]);
+}
+
 /* THE TREE OF A FILE ARRIVED BEING MADE, sec 2171: FETCH_TREE_MS a pass. */
 #define FETCH_TREE_MS 20u
 #define FETCH_TREE_STEP 128u
@@ -78105,6 +78142,7 @@ static void fetch_files(struct pull_target *pulls, size_t npulls, uint64_t now)
 		if (i == n && fetch_n_dried) {
 			say(FZN_ENTRY_DEBUG, "files", "%zu of %zu file(s) wanted were asked for and nobody reached has them: "
 			    "again in the next round", fetch_n_dried, n);
+			fetch_waits = 1;
 			fetch_pass_over();
 			return;
 		}
@@ -78175,8 +78213,10 @@ static void fetch_files(struct pull_target *pulls, size_t npulls, uint64_t now)
 			for (i = 0; !n_peers && i < n; i++)
 				if (fzn_node_files_all_here(&files, wanted_roots[(fetch_cursor + i) % n]))
 					break;
-			if (!n_peers && i == n)
+			if (!n_peers && i == n) {
+				fetch_waits = 1;
 				return;
+			}
 			if (!n_peers && i) {
 				fetch_cursor = (fetch_cursor + i) % n;
 				r = wanted_roots[fetch_cursor];
@@ -78337,6 +78377,7 @@ static void fetch_files(struct pull_target *pulls, size_t npulls, uint64_t now)
 			files.fresh = 1;
 			fetch_cursor += err == FZN_NODE_FILES_OK;
 		} else {
+			fetch_waits = 1;
 			fetch_pass_over();
 		}
 		keep_fetched(r, !placed && !lost && !(here && err == FZN_NODE_FILES_OK));

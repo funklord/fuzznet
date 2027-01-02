@@ -560,10 +560,15 @@ const uint8_t *fzn_group_picture_want_ask(fzn_group_picture_wants_t *t, const ui
 
 	if (!w || !host || now < w->next_ms || now < w->asked_until_ms)
 		return NULL;
+	/* THE ONE THAT IS BACK BEFORE THE OTHERS, who had it not: one is asked at a time, and its turn went
+	 * by while another was. */
+	if (now < w->first_ms && memcmp(w->first, host, FZN_PUBKEY_LEN) != 0)
+		return NULL;
 	for (i = 0; i < w->n_vain; i++)
 		if (memcmp(w->vain[i], host, FZN_PUBKEY_LEN) == 0)
 			return NULL;
 	w->asked = 1;
+	w->first_ms = 0;
 	w->asked_until_ms = now + WANT_ASKED_MS;
 	return w->hash;
 }
@@ -618,4 +623,27 @@ int fzn_group_picture_wants_due(fzn_group_picture_wants_t *t, uint64_t now)
 		}
 	}
 	return due;
+}
+
+size_t fzn_group_picture_wants_again(fzn_group_picture_wants_t *t, const uint8_t host[FZN_PUBKEY_LEN], uint64_t now)
+{
+	size_t i, n = 0;
+
+	for (i = 0; t && host && i < t->n; i++) {
+		fzn_group_picture_want_t *const w = &t->row[i];
+
+		if (!w->n_vain && now >= w->next_ms)
+			continue;
+		if (now >= w->first_ms)
+			memcpy(w->first, host, sizeof(w->first));
+		w->first_ms = now + WANT_ASKED_MS;
+		w->n_vain = 0;
+		w->next_ms = 0;
+		w->round_ms = now;
+		/* ONE ROUND FOR THIS, where those brought forward are spent. */
+		if (w->rounds >= WANT_ROUNDS)
+			w->rounds = WANT_ROUNDS - 1u;
+		n++;
+	}
+	return n;
 }

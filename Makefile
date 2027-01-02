@@ -10603,6 +10603,8 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@# WHOEVER IS BACK IS SENT WHAT WAITS at once, sec 2287.
 	@TMPDIR=/dev/shm timeout 430 python3 tool/live_back_at_once.py $(BUILD_DIR)/faults/fuzznetd
 	@TMPDIR=/dev/shm timeout 430 python3 tool/live_tcp_moved.py $(BUILD_DIR)/faults/fuzznetd
+	@# A NO REMEMBERED IS LET GO OF as its cause is over, sec 2306.
+	@TMPDIR=/dev/shm timeout 730 python3 tool/live_no_ends.py $(BUILD_DIR)/faults/fuzznetd
 	@# A LINE THAT WAITS ON ONE CONTACT, as the contacts change under it, sec 2211.
 	@TMPDIR=/dev/shm timeout 170 python3 tool/live_targets_moved.py $(BUILD_DIR)/faults/fuzznetd
 	@TMPDIR=/dev/shm timeout 700 python3 tool/live_home.py $(FUZZNETD)
