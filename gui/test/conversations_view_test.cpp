@@ -209,7 +209,7 @@ static size_t drafts_and_mutes(const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
 	if (dan_asked && !strcmp(line, "list asked 0"))
-		return (size_t)snprintf(reply, cap, "ok 1 %s,4102444800\n", DAN);
+		return (size_t)snprintf(reply, cap, "ok 1 %s,%s\n", DAN, dan_asked == 2 ? "1700000000" : "4102444800");
 
 	if (quiet_known && !strncmp(line, "get quiet ", 10))
 		return quiet_all >= 0 ? (size_t)snprintf(reply, cap, "ok hand %d 0 0 0 0 0 %d\n", quiet_all, bob_through)
@@ -614,6 +614,9 @@ int main(int argc, char **argv)
 	dan_asked = 1;
 	CHECK(v.refresh() && v.shown().value(2) == "  dan -- waiting for them to answer",
 	      "a contact asked and not yet answering read as one who had said nothing");
+	/* AND WHO NEVER DID, once their time is over, sec 2337. */
+	dan_asked = 2;
+	CHECK(v.refresh() && v.shown().value(2) == "  dan -- no answer came", qPrintable("one who never answered reads " + v.shown().value(2)));
 	dan_asked = 0;
 	(void)v.refresh();
 	called = 1;

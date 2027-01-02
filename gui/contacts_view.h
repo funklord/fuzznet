@@ -69,6 +69,12 @@ public:
 	class fzn_blocked_list *blocked() const { return m_blocked; }
 	bool rename();
 	bool remove();
+	/* WHOEVER WAS REMOVED HERE LAST, a contact again, sec 2337: they stand in no list any more. */
+	bool put_back();
+	/* THE CHOSEN CONTACT, who was asked and never answered, asked anew (sec 2337). */
+	bool ask_again();
+	/* WHAT THE CARD'S LINE HAS for whoever's card it is, and for this user to be read by. */
+	void set_card_names(const QString &theirs, const QString &own);
 	/* MAKING A CONTACT, sec 1484: this host's card as text -- `FZC1:...`,
 	 * what the other side adds -- or empty where the node gave none; and
 	 * the other side's card added, asking them to be a contact under
@@ -251,6 +257,11 @@ private:
 	std::function<bool()> m_address_then;
 	bool show_card(const QString &said);
 	QString m_name_for; /* the row the name box was filled for */
+	QLineEdit *m_card_name, *m_card_self; /* what the card's person is called, and this user to them */
+	QPushButton *m_ask_again, *m_put_back;
+	QByteArray m_removed; /* whoever was last removed or blocked here, and what they were called */
+	QString m_removed_name;
+	void show_put_back();
 	fzn_press_again m_again; /* Reject and Remove asked again, sec 1515 */
 	QLineEdit *m_card;
 	QPushButton *m_ask_card;

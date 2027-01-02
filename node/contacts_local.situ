@@ -73,6 +73,7 @@ enum op : u8 {
 	block     = 184, // a person who may ask nothing of this user, or may again (sec 2293)
 	blocked   = 185, // those who may not
 	blocked_row = 186, // an answer: one of them
+	ask_again   = 187, // somebody asked who never answered, asked anew (sec 2337)
 	default = error,
 }
 
@@ -472,6 +473,7 @@ struct message {
 		case op.block: block block;
 		case op.blocked: nothing blocked;
 		case op.blocked_row: blocked_row blocked_row;
+		case op.ask_again: add ask_again;
 		default: error;
 	}
 }

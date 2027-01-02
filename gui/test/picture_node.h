@@ -35,6 +35,7 @@ struct picture_node {
 	QMap<QByteArray, QByteArray> called; /* what people call themselves by key, sec 2267 */
 	QMap<QByteArray, QByteArray> met;  /* who introduced a requester, by the requester's key, sec 2284 */
 	QByteArray meet_asked;             /* the last asking of somebody introduced, its body */
+	QByteArray asked_again; /* the last one asked anew, sec 2337, its body */
 	QMap<QByteArray, QByteArray> blocked; /* who is, what they were called, sec 2293 */
 	int lists = 0, gets = 0;
 	bool old = false;    /* a node of before pictures */
@@ -176,6 +177,9 @@ struct picture_node {
 				n->called.insert(QByteArray(32, '\0'), QByteArray((const char *)msg + 3, msg[2]));
 			else
 				n->called.remove(QByteArray(32, '\0'));
+		} else if (msg[1] == FZN_CONTACTS_LOCAL_OP_ASK_AGAIN && len > 35u) {
+			n->asked_again = QByteArray((const char *)msg + 2, (int)len - 2);
+			code = n->refuses ? FZN_STATUS_ERROR : FZN_STATUS_OK;
 		} else if (msg[1] == FZN_CONTACTS_LOCAL_OP_BLOCK && len == 35u) {
 			const QByteArray key((const char *)msg + 2, 32);
 

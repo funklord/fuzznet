@@ -106,9 +106,15 @@ static int no_address;
 static int address_left;
 /* Alice has answered the request to her (sec 2208). */
 static int said_yes;
+/* And until when she may: over, by default not (sec 2337). */
+static const char *alice_until = "4102444800";
+/* Bob is no contact any more. */
+static int bob_gone;
 static char address_set[160];
 static int checks_old;
 static char last[160];
+/* The name given of this user with the last card asked by. */
+static char asked_as[64];
 /* A SHARE HELD ON THIS DEVICE ALONE, `ok host` (sec 2028). */
 static int share_host_only;
 static const char *write_reply = "ok";
@@ -150,6 +156,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strncmp(line, "get contact-check ", 18))
 		return (size_t)snprintf(reply, cap, "ok 0123456789012345678901234567890123456789012345678901234567%s\n",
 		                        strncmp(line + 18, "da40", 4) ? "89 0" : "11 1797000000");
+	if (bob_gone && !strcmp(line, "list contact 0"))
+		return (size_t)snprintf(reply, cap, "ok 1 0 alice,%s\n", DAN);
 	if (!strcmp(line, "list contact 0"))
 		return (size_t)snprintf(reply, cap,
 		                        "ok %d 0%s bob,%s alice,%s carol,%s,suspended zed,%s,later dee,%s,retired\n",
@@ -188,7 +196,10 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "error no card: this host has no address and its estate no manifest entry; "
 		                                    "nothing was added\n");
 	if (!strncmp(line, "add contact ", 12)) {
+		const char *as = strstr(line, " as ");
+
 		contact_adds++;
+		snprintf(asked_as, sizeof asked_as, "%s", as ? as + 4 : "");
 		snprintf(last, sizeof last, "%s", line);
 		return (size_t)snprintf(reply, cap, "ok %s\n", ZED);
 	}
@@ -197,7 +208,7 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strcmp(line, "list asked 0") && said_yes)
 		return (size_t)snprintf(reply, cap, "ok 0\n");
 	if (!strcmp(line, "list asked 0"))
-		return (size_t)snprintf(reply, cap, "ok 1 %s,4102444800\n", DAN);
+		return (size_t)snprintf(reply, cap, "ok 1 %s,%s\n", DAN, alice_until);
 	if (two_unnamed && !strcmp(line, "list request 0"))
 		return (size_t)snprintf(reply, cap, "ok 2 %s,,1700000000,10.0.0.9:48080,theirs %s,,1700000000,10.0.0.8:48080,theirs\n",
 		                        EVE, FOX);
@@ -763,7 +774,8 @@ int main(int argc, char **argv)
 	/* A CARD SCANNED (sec 1559): asked once, though the camera sees it again. */
 	{
 		const int before = contact_adds;
-		v.set_name(QString());
+		/* UNDER THE NAME ON IT, though somebody else is chosen and stands in Name, sec 2337. */
+		v.select_contact(1);
 		const bool read = v.scan_frame(drawn(ADA_CARD, 3));
 		const bool again = v.scan_frame(drawn(ADA_CARD, 3));
 		if (fzn_qr_frame_reader::built())
@@ -802,7 +814,6 @@ int main(int argc, char **argv)
 		CHECK(card && ask && card->isVisibleTo(&v), "Add from a card did not ask the card inline");
 		v.show();
 		if (card && ask) {
-			v.set_name(QString());
 			card->setText(QStringLiteral("hello there"));
 			ask->setFocus();
 			ask->click();
@@ -853,7 +864,6 @@ int main(int argc, char **argv)
 		v.camera_frame(drawn("HELLO", 3));
 		const bool seen = v.viewfinder_shown();
 		v.name_allowed([](const QString &) { return QStringLiteral("not that name"); });
-		v.set_name(QString());
 		v.camera_frame(drawn(ADA_CARD, 3));
 		v.name_allowed(nullptr);
 		CHECK(scan && seen && scan->text() == "Scan" && !v.viewfinder_shown() && v.status() == "not that name",
@@ -895,26 +905,31 @@ int main(int argc, char **argv)
 		fzn_on_allow(nullptr);
 		fzn_camera_feed::set_test_refused(false);
 	}
-	/* ENTER IN THE NAME ASKS A CARD WAITING (fuzzypickles' Android walk,
-	 * item 4), though a contact is chosen; Approve stands beside the name. */
+	/* ENTER IN THE CARD'S NAME ASKS IT (fuzzypickles' Android walk, item 4), though a contact
+	 * is chosen, with the name this user gives of themselves; Approve stands beside the name. */
 	{
-		QLineEdit *name_box = nullptr;
+		QLineEdit *name_box = nullptr, *card_name = nullptr;
 		QPushButton *approve_button = nullptr;
-		for (QLineEdit *e : v.findChildren<QLineEdit *>())
+		for (QLineEdit *e : v.findChildren<QLineEdit *>()) {
 			if (e->accessibleName() == "Name")
 				name_box = e;
+			if (e->accessibleName() == "What you call them")
+				card_name = e;
+		}
 		for (QPushButton *b : v.findChildren<QPushButton *>())
 			if (b->text() == "Approve")
 				approve_button = b;
 		v.refresh();
 		v.select_contact(0);
 		v.offer_card(QString::fromLatin1(ADA_CARD));
-		v.set_name(QStringLiteral("ada_l"));
+		v.set_card_names(QStringLiteral("ada_l"), QStringLiteral("Bo B"));
 		last[0] = '\0';
-		if (name_box)
-			name_box->returnPressed();
-		CHECK(name_box && !strncmp(last, "add contact ada_l FZC1:", 23),
+		if (card_name)
+			card_name->returnPressed();
+		CHECK(card_name && !strncmp(last, "add contact ada_l FZC1:", 23) && card_name->text().isEmpty(),
 		      "Enter in the name did not ask the card waiting");
+		CHECK(!strncmp(asked_as, "Bo%20B", 6), qPrintable("who was asked is told this user's name as " + QString::fromUtf8(asked_as)));
+		v.set_card_names(QString(), QString());
 		CHECK(name_box && approve_button && approve_button->isVisibleTo(&v)
 		              && approve_button->mapTo(&v, QPoint(0, 0)).y() > name_box->mapTo(&v, QPoint(0, 0)).y()
 		              && approve_button->mapTo(&v, QPoint(0, 0)).y() - name_box->mapTo(&v, QPoint(0, 0)).y() < 120,
@@ -1097,6 +1112,54 @@ int main(int argc, char **argv)
 				CHECK(w.set_my_name("") && picture_until([&]() { return w.my_name().isEmpty(); }) && w.status().startsWith("Your name is taken away"),
 				      "a name could not be taken away");
 			}
+		}
+
+		/* REMOVED, sec 2337: gone from the list, and back again from where they were removed. */
+		{
+			QPushButton *back = nullptr, *again = nullptr;
+
+			for (QPushButton *b : w.findChildren<QPushButton *>()) {
+				back = b->text() == "Add them back" ? b : back;
+				again = b->text() == "Ask again" ? b : again;
+			}
+			pictures.refuses = false;
+			w.select_contact(0);
+			CHECK(back && again && !back->isVisibleTo(&w) && !again->isVisibleTo(&w), "one is offered back with nobody removed");
+			write_reply = "ok";
+			CHECK(w.remove() && !back->isVisibleTo(&w), "fixture: bob is listed still");
+			bob_gone = 1;
+			CHECK(w.refresh() && back->isVisibleTo(&w) && w.status().startsWith("bob is removed. Add them back now"),
+			      qPrintable("once removed, somebody cannot be had back: " + w.status()));
+			fzn_test_shot(&w, "contacts_view_removed");
+			last[0] = '\0';
+			back->click();
+			CHECK(!strcmp(last, "add contact bob " BOB) && w.status() == "bob is a contact again." && !back->isVisibleTo(&w),
+			      qPrintable("somebody removed came back as " + QString::fromUtf8(last) + "|" + w.status()));
+			/* WHO WAS ASKED AND NEVER ANSWERED is asked anew, once their time is over and not before. */
+			w.select_contact(0);
+			CHECK(!again->isVisibleTo(&w), "who may still answer is offered to be asked again");
+			alice_until = "1700000000";
+			CHECK(w.refresh() && w.contacts() == QStringList("alice da40000000000000 (Asked; no answer came)"), "fixture: alice never answered");
+			w.select_contact(0);
+			CHECK(again->isVisibleTo(&w), "who never answered cannot be asked again");
+			fzn_test_shot(&w, "contacts_view_ask_again");
+			again->click();
+			CHECK(picture_until([&]() { return w.status() == "Asked alice again to be a contact; they answer from their requests."; })
+			              && pictures.asked_again == QByteArray::fromHex(DAN) + QByteArray("\5alice"),
+			      qPrintable("alice was asked again as " + QString::fromLatin1(pictures.asked_again.toHex()) + "|" + w.status()));
+			pictures.refuses = true;
+			CHECK(w.ask_again() && picture_until([&]() { return w.status() == "alice was not asked again: not kept here"; }),
+			      qPrintable("why one is not asked again is not said: " + w.status()));
+			pictures.refuses = false;
+			alice_until = "4102444800";
+			bob_gone = 0;
+			CHECK(w.refresh(), "fixture: bob is back");
+			/* A CARD'S LINE, with whose name each is. */
+			w.offer_card(QString::fromLatin1(ADA_CARD));
+			fzn_test_shot(&w, "contacts_view_card");
+			w.select_request(0);
+			fzn_test_shot(&w, "contacts_view_request");
+			w.select_contact(-1);
 		}
 
 		/* WHO A STRANGER ASKING MAY BE, sec 2266: one in a group with this user is said to be. */

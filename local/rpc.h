@@ -997,6 +997,10 @@ int fzn_rpc_member_ask(fzn_rpc_t *c, const uint8_t group[32], const uint8_t memb
  * hosts, and the person decides. A node from before answers FZN_RPC_ERR_UNKNOWN_MSG_TYPE. */
 int fzn_rpc_meet_ask(fzn_rpc_t *c, const uint8_t by[32], const uint8_t line[16], const uint8_t who[32], const char *name,
                      size_t name_len, const char *self, size_t self_len);
+/* SOMEBODY THIS USER ASKED WHO NEVER ANSWERED, sec 2337, asked anew once the asking has run out
+ * (`expires_at` in `_contact_asked_list`): KEY theirs, NAME this user's for them. Refused in the node's
+ * words while it stands. A node from before answers FZN_RPC_ERR_UNKNOWN_MSG_TYPE. */
+int fzn_rpc_ask_again(fzn_rpc_t *c, const uint8_t key[32], const char *name, size_t name_len);
 /* WHO INTRODUCED the one who asks by KEY, their root in BY and *IS 1; or 0 for nobody. */
 int fzn_rpc_meet_by(fzn_rpc_t *c, const uint8_t key[32], uint8_t by[32], int *is);
 /* THE GROUPS KEY IS IN WITH THIS USER, for who a stranger asking may be: *OUT for the caller to

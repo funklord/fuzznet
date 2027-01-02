@@ -73,6 +73,8 @@ message block 0B B8 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB 
 message blocked 0B B9
 message blocked_row 0B BA AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB 00 00 00 00 68 00 00 00 03 41 64 61
 message name_set 0B A1 03 41 64 61
+# Somebody asked anew, sec 2337: op 187 (0xBB).
+message ask_again 0B BB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB 03 41 64 61
 
 # A group joined by a code, sec 2270.
 

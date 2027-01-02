@@ -4284,9 +4284,9 @@ SABOTAGES = [
 	(
 		"contacts-view-enter-ignores-card",
 		"gui/contacts_view.cpp",
-		"\t\telse if (!m_card_row->isHidden() && !m_card->text().trimmed().isEmpty())\n\t\t\tm_ask_card->click();\n",
+		"\tconnect(m_card_name, &QLineEdit::returnPressed, [ask_card]() { ask_card->click(); });\n",
 		"",
-		"Enter in the name asks a card waiting -- fuzzypickles' Android walk, item 4",
+		"Enter in the card's name asks a card waiting -- fuzzypickles' Android walk, item 4",
 	),
 	(
 		"contacts-view-approve-far",
@@ -4389,8 +4389,8 @@ SABOTAGES = [
 	(
 		"contacts-view-asked-unsaid",
 		"gui/contacts_view.cpp",
-		"\t\t\tif (said.isEmpty() && asked.contains(root))\n",
-		"\t\t\tif (0)\n",
+		"\t\t\tif (said.isEmpty() && asked.contains(root)) {\n",
+		"\t\t\tif (0) {\n",
 		"a contact asked and not yet answering says so in State -- fuzzypickles' Android walk, item 5",
 	),
 	(
@@ -7669,8 +7669,8 @@ SABOTAGES = [
 	(
 		"contacts-view-card-unasked",
 		"gui/contacts_view.cpp",
-		"\t\tm_card_row->show();\n\t\tfzn_type_here(m_card);\n",
-		"",
+		"\t\tm_card_row->show();\n\t\tif (m_card_self",
+		"\t\tif (m_card_self",
 		"Add from a card asks the card inline -- sec 1515",
 	),
 	(
@@ -8096,8 +8096,8 @@ SABOTAGES = [
 	(
 		"contacts-view-enter-ignored",
 		"gui/contacts_view.cpp",
-		"\t\t\t(void)approve();\n\t\t/* A CARD WAITING TO BE ASKED",
-		"\t\t\t;\n\t\t/* A CARD WAITING TO BE ASKED",
+		"\t\t\t(void)approve();\n\t\telse if",
+		"\t\t\t;\n\t\telse if",
 		"Enter in the name approves the request chosen -- sec 1553",
 	),
 	(
@@ -8138,7 +8138,7 @@ SABOTAGES = [
 	(
 		"contacts-view-remove-undo-unsaid",
 		"gui/contacts_view.cpp",
-		"\"back from this list.\")",
+		"\"back right after.\")",
 		"\"\")",
 		"removing a contact says how to undo it -- sec 1555",
 	),
@@ -34494,8 +34494,8 @@ SABOTAGES = [
 	(
 		"daemon-asked-answered-listed",
 		"node/daemon.c",
-		"\tif (asked->answered || !fzn_node_admin_contact_stands(running_admin, asked->card.host.owner))\n",
-		"\tif (!fzn_node_admin_contact_stands(running_admin, asked->card.host.owner))\n",
+		"\tif (asked->answered || was_let_in_back(asked->card.host.owner) || !fzn_node_admin_contact_stands(running_admin, asked->card.host.owner))\n",
+		"\tif (was_let_in_back(asked->card.host.owner) || !fzn_node_admin_contact_stands(running_admin, asked->card.host.owner))\n",
 		"live_pairing b only: a user who answered is still listed as asked, waited on for ever -- sec 1986",
 	),
 	(
@@ -36639,6 +36639,76 @@ SABOTAGES = [
 		"\tif (!value || len < n || !whole_key(value, key) ||",
 		"\tif (!value || len < 48u || !whole_key(value, key) ||",
 		"a key cut short is read past its end; schema_test -- sec 2293",
+	),
+	(
+		"ask-again-while-it-stands",
+		"node/daemon.c",
+		"\tif (was.request.expires_at >= wall_clock())\n\t\treturn \"they are asked already",
+		"\tif (0)\n\t\treturn \"they are asked already",
+		"who was asked a minute ago is asked anew, and again; live_card_devices g -- sec 2337",
+	),
+	(
+		"ask-again-by-no-name",
+		"node/daemon.c",
+		"\tsnprintf(self, sizeof(self), \"%.*s\", (int)n, was.request.card.name);\n",
+		"\tsnprintf(self, sizeof(self), \"%.0s%d\", was.request.card.name, (int)n);\n",
+		"who is asked anew reads another name of this user than the first time; live_card_devices g -- sec 2337",
+	),
+	(
+		"let-in-reads-as-asked",
+		"node/daemon.c",
+		"asked->answered || was_let_in_back(asked->card.host.owner)",
+		"asked->answered || (0 && was_let_in_back(asked->card.host.owner))",
+		"one this user let in reads as asked and waited for, and then as having said yes; live_card_devices b -- sec 2337",
+	),
+	(
+		"ask-again-not-in-the-schemas-bytes",
+		"local/rpc.c",
+		"fzn_contacts_local_message_build_ask_again(ask, sizeof ask,",
+		"fzn_contacts_local_message_build_add(ask, sizeof ask,",
+		"who never answered is added and not asked; rpc_test -- sec 2337",
+	),
+	(
+		"gui-card-under-another-name",
+		"gui/contacts_view.cpp",
+		"\tif (!add_contact(m_card->text(), m_card_name->text()))\n",
+		"\tif (!add_contact(m_card->text(), m_name->text()))\n",
+		"a card read with somebody chosen is asked under that one's name; contacts_view_test -- sec 2337",
+	),
+	(
+		"gui-card-own-name-untold",
+		"gui/contacts_view.cpp",
+		"own.isEmpty() ? nullptr : own.constData(), (size_t)own.size(), &out",
+		"nullptr, 0u, &out",
+		"who is asked by a card reads no name, whatever was given; contacts_view_test -- sec 2337",
+	),
+	(
+		"gui-removed-not-offered-back",
+		"gui/contacts_view.cpp",
+		"\tm_put_back->setVisible(m_removed.size() == 32 &&",
+		"\tm_put_back->setVisible(false && m_removed.size() == 32 &&",
+		"somebody removed by mistake is told of as one to add back, by nothing that does; contacts_view_test -- sec 2337",
+	),
+	(
+		"gui-ask-again-of-who-may-answer",
+		"gui/contacts_view.cpp",
+		"m_ask_again->setVisible(chosen && m_keys->unheard.contains(m_keys->contact.at(row)));",
+		"m_ask_again->setVisible(chosen);",
+		"one who may still answer, or is a contact, is offered to be asked again; contacts_view_test -- sec 2337",
+	),
+	(
+		"gui-never-answered-waits",
+		"gui/conversations_view.cpp",
+		"waiting.value(key) && waiting.value(key) < (quint64)now ?",
+		"waiting.value(key) && false ?",
+		"a conversation with one who never answered waits for them for good; conversations_view_test -- sec 2337",
+	),
+	(
+		"gui-member-blocked-unsaid",
+		"gui/group_view.cpp",
+		"\t\ttext.replace(on ? stranger : blocked, on ? blocked : stranger);\n",
+		"\t\t(void)on;\n",
+		"a blocked member's row says only that they are no contact; group_view_test -- sec 2337",
 	),
 	(
 		"card-request-one-device",

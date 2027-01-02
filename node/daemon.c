@@ -23023,7 +23023,7 @@ static size_t card_local(fzn_origin_t origin, const fzn_request_t *request, char
 /* A REQUEST LIVES A WEEK, fuzzypickles' default; at most this many boxes
  * are opened a minute, since any stranger may send one and each costs an
  * agreement and several signatures. */
-#define FZND_REQUEST_LIFE_S (7u * 86400u)
+#define FZND_REQUEST_LIFE_S FZN_TUNE("REQUEST_LIFE_S", 7u * 86400u, 7u * 86400u)
 #define FZND_BOXES_A_MINUTE 32u
 /* And of each second, how long boxes may take to open and answer. */
 #define FZND_BOX_US_A_SECOND 50000u
@@ -25251,11 +25251,31 @@ struct asked_walk {
 	size_t n;
 };
 
+/* WHOM THIS USER LET IN by a request back, secs 2284 and 2335: they asked, and are waited for by
+ * nobody. In memory: after a start one reads as asked until their hosts speak, some seconds. */
+static uint8_t let_in_back[64][FZN_PUBKEY_LEN];
+static size_t n_let_in_back;
+
+static void let_in_back_note(const uint8_t root[FZN_PUBKEY_LEN])
+{
+	memcpy(let_in_back[n_let_in_back++ % (sizeof(let_in_back) / sizeof(let_in_back[0]))], root, FZN_PUBKEY_LEN);
+}
+
+static int was_let_in_back(const uint8_t root[FZN_PUBKEY_LEN])
+{
+	size_t i;
+
+	for (i = 0; i < n_let_in_back && i < sizeof(let_in_back) / sizeof(let_in_back[0]); i++)
+		if (memcmp(let_in_back[i], root, FZN_PUBKEY_LEN) == 0)
+			return 1;
+	return 0;
+}
+
 static int asked_waiting_one(void *ctx, const fzn_contact_asked_t *asked)
 {
 	struct asked_walk *w = ctx;
 
-	if (asked->answered || !fzn_node_admin_contact_stands(running_admin, asked->card.host.owner))
+	if (asked->answered || was_let_in_back(asked->card.host.owner) || !fzn_node_admin_contact_stands(running_admin, asked->card.host.owner))
 		return 1;
 	if (w->fn)
 		w->fn(w->ctx, w->n, asked->card.host.owner, asked->request.expires_at);
@@ -25382,6 +25402,7 @@ static int request_grant(const uint8_t root[FZN_PUBKEY_LEN], const char *name, s
 			*why = word ? word + 1 : "not answered";
 			return -4;
 		}
+		let_in_back_note(root);
 		(void)fzn_contact_meet_drop(node_apply.store, root, 1);
 		(void)fzn_contact_request_refuse(node_apply.store, root);
 		return 0;
@@ -25397,6 +25418,45 @@ static int request_grant(const uint8_t root[FZN_PUBKEY_LEN], const char *name, s
 	(void)fzn_contact_request_refuse(node_apply.store, root);
 	contact_pair_due = 1;
 	return 0;
+}
+
+/* SOMEBODY ASKED WHO NEVER ANSWERED, asked anew, sec 2337: by the card kept of them, or through
+ * whoever introduced them. Not while the last asking stands, which is said to them still. Why it
+ * was not, or NULL. */
+static const char *ask_again(const uint8_t root[FZN_PUBKEY_LEN], const uint8_t *name, size_t name_len)
+{
+	static fzn_contact_asked_t was;
+	static fzn_contact_card_t card;
+	static char said[256];
+	fzn_contact_meet_t met;
+	char *word, self[FZN_CONTACT_NAME_MAX + 1u];
+	size_t n;
+
+	if (!running_admin || !contact_id || !node_apply.store || !fzn_node_admin_contact_stands(running_admin, root))
+		return "that is no contact of this user's";
+	if (fzn_contact_meet_get(node_apply.store, root, 0, &met)) {
+		const char *why;
+
+		if (met.expires_at >= wall_clock())
+			return "they are asked already, and may still answer";
+		snprintf(self, sizeof(self), "%s", met.name);
+		why = meet_ask(met.by, met.line, name, name_len, (const uint8_t *)self, strlen(self));
+		say(FZN_ENTRY_INFO, "contact/meet", "%02x%02x%02x%02x, who never answered, asked anew through whoever introduced them: %s", root[0], root[1],
+		    root[2], root[3], why ? why : "ok");
+		return why;
+	}
+	if (fzn_contact_asked_get(node_apply.store, root, &was) != FZN_CONTACT_REQUEST_OK || was.answered)
+		return "they are not waited for";
+	if (was.request.expires_at >= wall_clock())
+		return "they are asked already, and may still answer";
+	card = was.card;
+	n = was.request.card.name_len;
+	snprintf(self, sizeof(self), "%.*s", (int)n, was.request.card.name);
+	n = card_asked(&card, name, name_len, (const uint8_t *)self, strlen(self), said, sizeof(said));
+	word = n >= 2u && memcmp(said, "ok", 2u) == 0 ? NULL : strchr(said, ' ');
+	said[strcspn(said, "\n")] = '\0';
+	say(FZN_ENTRY_INFO, "contact/request", "%02x%02x%02x%02x, who never answered, asked anew: %s", root[0], root[1], root[2], root[3], said);
+	return n >= 2u && memcmp(said, "ok", 2u) == 0 ? NULL : word ? word + 1 : "not asked";
 }
 
 static size_t request_local(fzn_origin_t origin, const fzn_request_t *request, char *reply,
@@ -52191,6 +52251,14 @@ static int local_requests(int fd, const uint8_t *msg, size_t len)
 		if (fzn_contacts_local_message_body_groups_with_view(v, &b) != SITU_OK)
 			return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a contacts request"), 0;
 		return local_groups_with(fd, fzn_contacts_local_keyed_key_ptr(b));
+	case FZN_CONTACTS_LOCAL_OP_ASK_AGAIN: {
+		const char *bad;
+
+		if (fzn_contacts_local_message_body_ask_again_view(v, &b) != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a contacts request"), 0;
+		bad = ask_again(fzn_contacts_local_add_key_ptr(b), fzn_contacts_local_add_name_ptr(b), fzn_contacts_local_add_name_len_get(b));
+		return local_binary_status(fd, bad ? FZN_STATUS_ERROR : FZN_STATUS_OK, bad), 0;
+	}
 	case FZN_CONTACTS_LOCAL_OP_BLOCK:
 		if (fzn_contacts_local_message_body_block_view(v, &b) != SITU_OK)
 			return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a contacts request"), 0;
@@ -53108,7 +53176,7 @@ static int local_contacts(int fd, fzn_origin_t origin, const uint8_t *msg, size_
 	        || msg[1] == FZN_CONTACTS_LOCAL_OP_REFUSE || msg[1] == FZN_CONTACTS_LOCAL_OP_ASKED
 	        || msg[1] == FZN_CONTACTS_LOCAL_OP_MEMBER_ASK || msg[1] == FZN_CONTACTS_LOCAL_OP_GROUPS_WITH
 	        || msg[1] == FZN_CONTACTS_LOCAL_OP_MEET_ASK || msg[1] == FZN_CONTACTS_LOCAL_OP_MEET_BY
-	        || msg[1] == FZN_CONTACTS_LOCAL_OP_BLOCK || msg[1] == FZN_CONTACTS_LOCAL_OP_BLOCKED))
+	        || msg[1] == FZN_CONTACTS_LOCAL_OP_ASK_AGAIN || msg[1] == FZN_CONTACTS_LOCAL_OP_BLOCK || msg[1] == FZN_CONTACTS_LOCAL_OP_BLOCKED))
 		return local_requests(fd, msg, len);
 	/* THE PICTURES, sec 2225, which the daemon asks for and answers with. */
 	if (len >= 2u && msg[1] >= FZN_CONTACTS_LOCAL_OP_PICTURES && msg[1] <= FZN_CONTACTS_LOCAL_OP_GROUP_PICTURE_CLEAR)

@@ -110,7 +110,10 @@ fzn_group_view::fzn_group_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_blocked = new fzn_blocked_list(ask, ask_ctx, this, false);
 	m_blocked->point([this]() { return m_faces->point(); });
 	m_blocked->on_said([this](const QString &line) { m_status->setText(line); });
-	m_blocked->on_read([this]() { judge_block(); });
+	m_blocked->on_read([this]() {
+		mark_blocked();
+		judge_block();
+	});
 	m_blocked->on_changed([this]() {
 		if (m_members_changed)
 			m_members_changed(m_group);
@@ -144,7 +147,10 @@ fzn_group_view::fzn_group_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 		auto *buttons = new qtkit_flow_layout(nullptr, -1, -1, -1);
 
 		fzn_no_margins(asking);
+		/* EACH SAYS WHOSE NAME IT IS: filled in, its placeholder says nothing (sec 2337). */
+		asking->addWidget(fzn_plain_label(tr("What you call them"), m_contact_row));
 		asking->addWidget(m_contact_name);
+		asking->addWidget(fzn_plain_label(tr("Your name, as they will read it"), m_contact_row));
 		asking->addWidget(m_contact_self);
 		buttons->addWidget(contact_send);
 		buttons->addWidget(contact_leave);
@@ -544,6 +550,7 @@ bool fzn_group_view::refresh()
 	}
 	m_names_drawn = m_faces->names_drawn();
 	m_faces->look();
+	mark_blocked(); /* by the last look, until this one is read */
 	m_blocked->refresh();
 	draw_faces();
 	/* THE CONTACTS TO ADD, PUT BACK ONLY WHEN THEY DIFFER and never while
@@ -808,6 +815,26 @@ void fzn_group_view::judge_contact_ask()
 		return;
 	show_contact_ask(!m_contact_row->isHidden() && contact_ask_offered(row)
 	                 && m_contact_of == m_members->item(row)->data(ROLE_NAME).toByteArray());
+}
+
+/* A MEMBER BLOCKED READS SO, sec 2337, where the group's members stand: a blocked one's lines are
+ * not shown in the conversation, and their row said only that they are no contact. */
+void fzn_group_view::mark_blocked()
+{
+	const QString stranger = QStringLiteral("(not a contact)"), blocked = tr("(blocked)");
+
+	for (int i = 0; i < m_members->count(); i++) {
+		QListWidgetItem *item = m_members->item(i);
+
+		if (!item->data(ROLE_STRANGER).toBool())
+			continue;
+		const bool on = m_blocked->people().holds(QByteArray::fromHex(item->data(ROLE_NAME).toByteArray()));
+		QString text = item->text();
+
+		text.replace(on ? stranger : blocked, on ? blocked : stranger);
+		if (text != item->text())
+			item->setText(text);
+	}
 }
 
 /* BLOCK, or Unblock for one who is: of a member who is no contact, as a contact's is where

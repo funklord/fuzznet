@@ -63,6 +63,7 @@ struct fzn_contacts_view::keys {
 	QMap<QByteArray, QByteArray> by;     /* and the contact who introduced them */
 	QHash<QByteArray, quint64> checked; /* since when, by a contact's key (sec 1873) */
 	QSet<QByteArray> waiting; /* whom this user asked and who had not answered at the last look */
+	QSet<QByteArray> unheard; /* and those of them whose time to answer is over */
 };
 
 static void checked_kept(void *ctx, const uint8_t key[32], uint64_t checked_s)
@@ -141,8 +142,14 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_blocked->point([this]() { return m_faces->point(); });
 	m_blocked->on_said([this](const QString &line) { say(line); });
 	m_blocked->on_changed([this]() { (void)refresh(); });
+	m_blocked->on_read([this]() { show_put_back(); });
 	m_rename = new QPushButton(tr("Rename"), this);
 	m_remove = new QPushButton(tr("Remove"), this);
+	m_ask_again = new QPushButton(tr("Ask again"), this);
+	m_ask_again->setToolTip(tr("Asked anew to be a contact, by the card you have of them"));
+	m_ask_again->hide();
+	m_put_back = new QPushButton(tr("Add them back"), this);
+	m_put_back->hide();
 	m_refresh = new QPushButton(tr("Refresh"), this);
 	m_my_card = new QPushButton(tr("Copy my card"), this);
 	m_my_card->setToolTip(tr("Copy this host's card, to send to whom you want as a contact"));
@@ -165,9 +172,11 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	answer->addWidget(m_reject);
 	answer->addWidget(m_block_request);
 	auto *change = new qtkit_flow_layout(nullptr, 0, -1, -1);
+	change->addWidget(m_ask_again);
 	change->addWidget(m_rename);
 	change->addWidget(m_remove);
 	change->addWidget(m_block_contact);
+	change->addWidget(m_put_back);
 	change->addWidget(m_refresh);
 	/* ONE UNDER THE OTHER where side by side they would not fit
 	 * (fuzzypickles' Android walk, item 10): at a phone's font scale 2.0
@@ -182,6 +191,15 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_card = new QLineEdit(m_card_row);
 	m_card->setPlaceholderText(tr("Their card, or a group's code, as they sent it (FZC1:..., FZG1:...)"));
 	m_card->setAccessibleName(tr("Their card"));
+	/* THEIR NAME AND THIS USER'S, sec 2337, each on a line that says whose: the name was taken
+	 * from the one for whoever is chosen in the list, and a card read with bob chosen added
+	 * ada as "bob"; and who was asked read no name at all. */
+	m_card_name = new QLineEdit(m_card_row);
+	m_card_name->setPlaceholderText(tr("The name on their card"));
+	m_card_name->setAccessibleName(tr("What you call them"));
+	m_card_self = new QLineEdit(m_card_row);
+	m_card_self->setPlaceholderText(tr("None: they see a few digits of your key"));
+	m_card_self->setAccessibleName(tr("Your name, as they will read it"));
 	auto *ask_card = m_ask_card = new QPushButton(tr("Ask"), m_card_row);
 	auto *cancel_card = new QPushButton(tr("Cancel"), m_card_row);
 	/* THEIR CARD SCANNED (sec 1559), as the devices view scans a join
@@ -212,6 +230,10 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 		auto *row = new QHBoxLayout;
 		card_col->addWidget(m_card);
 		card_col->addWidget(m_viewfinder);
+		card_col->addWidget(fzn_plain_label(tr("What you call them"), m_card_row));
+		card_col->addWidget(m_card_name);
+		card_col->addWidget(fzn_plain_label(tr("Your name, as they will read it"), m_card_row));
+		card_col->addWidget(m_card_self);
 		row->addWidget(ask_card);
 		row->addWidget(m_scan_card);
 		row->addWidget(cancel_card);
@@ -251,6 +273,10 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	});
 	qtkit_enter_key(m_card, Qt::EnterKeySend);
 	connect(m_card, &QLineEdit::returnPressed, [ask_card]() { ask_card->click(); });
+	qtkit_enter_key(m_card_name, Qt::EnterKeySend);
+	qtkit_enter_key(m_card_self, Qt::EnterKeySend);
+	connect(m_card_name, &QLineEdit::returnPressed, [ask_card]() { ask_card->click(); });
+	connect(m_card_self, &QLineEdit::returnPressed, [ask_card]() { ask_card->click(); });
 	connect(cancel_card, &QPushButton::clicked, [this]() {
 		stop_camera();
 		m_card->clear();
@@ -427,11 +453,6 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 		const int request = m_requests->currentRow();
 		if (request >= 0 && request < m_keys->request.size())
 			(void)approve();
-		/* A CARD WAITING TO BE ASKED is what the name was typed for
-		 * (fuzzypickles' Android walk, item 4): "name them, then press
-		 * Ask", and Ask under the phone's keyboard. */
-		else if (!m_card_row->isHidden() && !m_card->text().trimmed().isEmpty())
-			m_ask_card->click();
 		else if (m_contacts->currentRow() >= 0)
 			(void)rename();
 	});
@@ -483,15 +504,19 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 		else
 			/* AND HOW TO UNDO IT (sec 1555), fuzzypickles' 0955Z item 4. */
 			say(tr("Press Remove again to remove %1 as a contact; they are not told, and you can add them "
-			       "back from this list.")
+			       "back right after.")
 			            .arg(who));
 	});
+	connect(m_ask_again, &QPushButton::clicked, [this]() { (void)ask_again(); });
+	connect(m_put_back, &QPushButton::clicked, [this]() { (void)put_back(); });
 	connect(m_refresh, &QPushButton::clicked, [this]() { refresh(); });
 	connect(m_my_card, &QPushButton::clicked, [this]() {
 		(void)show_card(tr("Your card is copied: send it to whom you want as a contact."));
 	});
 	connect(m_add, &QPushButton::clicked, [this]() {
 		m_card_row->show();
+		if (m_card_self->text().isEmpty())
+			m_card_self->setText(m_faces->my_name());
 		fzn_type_here(m_card);
 	});
 	select_contact(-1);
@@ -661,7 +686,7 @@ int fzn_contacts_view::add_cards(const QString &text)
 		at = next;
 	}
 	if (cards.size() <= 1)
-		return add_contact(text, m_name->text()) ? 1 : 0;
+		return add_contact(text, m_card_name->text()) ? 1 : 0;
 	for (const QString &card : cards) {
 		if (add_contact(card, QString())) {
 			asked++;
@@ -709,7 +734,7 @@ bool fzn_contacts_view::scan_frame(const QImage &frame)
 	 * name, the usual case -- its light lit and nothing to stop it. */
 	stop_camera();
 	m_card->setText(QString::fromLatin1(text));
-	if (!add_contact(m_card->text(), m_name->text()))
+	if (!add_contact(m_card->text(), m_card_name->text()))
 		return false;
 	m_card->clear();
 	m_card_row->hide();
@@ -867,6 +892,8 @@ bool fzn_contacts_view::offer_card(const QString &card, const QString &said)
 
 	m_card->setText(flat);
 	m_card_row->show();
+	if (m_card_self->text().isEmpty())
+		m_card_self->setText(m_faces->my_name());
 	/* READ HERE, not asked: the card's shape and the name it offers, its
 	 * signature by the node only when Ask sends it. */
 	if (fzn_rpc_node_card_read(text.constData(), (size_t)text.size(), offered, sizeof(offered), where,
@@ -904,13 +931,16 @@ bool fzn_contacts_view::add_contact(const QString &card, const QString &name)
 	}
 	const QByteArray local = (name.trimmed().isEmpty() ? QString::fromUtf8(offered) : name.trimmed()).toUtf8();
 	if (local.isEmpty()) {
+		if (m_card_row->isVisibleTo(this))
+			fzn_type_here(m_card_name);
 		say(tr("Name the contact: their card offers no name."));
 		return false;
 	}
+	const QByteArray own = m_card_self->text().trimmed().toUtf8();
 	if (vetoed(QString::fromUtf8(local)))
 		return false;
 	if (fzn_rpc_peer_request_send(&m_rpc->c, (const uint8_t *)text.constData(), (size_t)text.size(),
-	                              local.constData(), (size_t)local.size(), nullptr, 0u, &out)
+	                              local.constData(), (size_t)local.size(), own.isEmpty() ? nullptr : own.constData(), (size_t)own.size(), &out)
 	    != FZN_RPC_OK) {
 		const QString refused = QString::fromUtf8(fzn_gui_rpc_silent(m_rpc));
 		if (!offer_addresses(refused, tr("To answer, %1 needs where this device is reached.").arg(QString::fromUtf8(local)),
@@ -919,6 +949,7 @@ bool fzn_contacts_view::add_contact(const QString &card, const QString &name)
 		return false;
 	}
 	m_address_row->hide();
+	m_card_name->clear(); /* the last one's; the name this user gives stays */
 	refresh();
 	say(tr("Asked %1 to be a contact; they answer from their requests.").arg(QString::fromUtf8(local)));
 	return true;
@@ -976,6 +1007,7 @@ bool fzn_contacts_view::refresh()
 		fzn_rpc_contact_asked_list_release(&waiting);
 	}
 	const quint64 now_s = (quint64)QDateTime::currentSecsSinceEpoch();
+	m_keys->unheard.clear();
 	QStringList answered; /* waited for at the last look, and contacts now */
 	m_contacts->setRowCount((int)list.count);
 	m_keys->contact.clear();
@@ -998,9 +1030,11 @@ bool fzn_contacts_view::refresh()
 			const QByteArray root((const char *)p->root_pubkey, 32);
 			if (asked_read && said.isEmpty() && m_keys->waiting.contains(root) && !asked.contains(root))
 				answered.append(name);
-			if (said.isEmpty() && asked.contains(root))
-				said = asked.value(root) && asked.value(root) < now_s ? tr("Asked; no answer came")
-				                                                     : tr("Asked; waiting for them to answer");
+			if (said.isEmpty() && asked.contains(root)) {
+				if (asked.value(root) && asked.value(root) < now_s)
+					m_keys->unheard.insert(root);
+				said = m_keys->unheard.contains(root) ? tr("Asked; no answer came") : tr("Asked; waiting for them to answer");
+			}
 			if (!badge.isEmpty())
 				said += (said.isEmpty() ? QString() : QStringLiteral(" -- ")) + badge;
 			auto *cell = new QTableWidgetItem(said);
@@ -1049,6 +1083,7 @@ bool fzn_contacts_view::refresh()
 		m_keys->request.append(QByteArray((const char *)r->requester_host_pubkey, 32));
 	}
 	read_groups_with();
+	show_put_back();
 	m_blocked->refresh();
 	free(list.entries);
 	say(list.count || pending->count ? QString() : tr("No contacts yet."));
@@ -1138,6 +1173,7 @@ void fzn_contacts_view::select_contact(int row)
 			(void)open_check(true);
 	}
 	m_remove->setEnabled(chosen);
+	m_ask_again->setVisible(chosen && m_keys->unheard.contains(m_keys->contact.at(row)));
 	m_block_contact->setEnabled(chosen);
 	approve_state();
 	m_reject->setEnabled(false);
@@ -1250,6 +1286,7 @@ void fzn_contacts_view::select_request(int row)
 	m_rename->setText(tr("Rename"));
 	m_rename->setEnabled(false);
 	m_remove->setEnabled(false);
+	m_ask_again->hide();
 }
 
 void fzn_contacts_view::set_name(const QString &name) { m_name->setText(name); }
@@ -1289,7 +1326,8 @@ bool fzn_contacts_view::reject()
 		return false;
 	}
 	refresh();
-	say(tr("The request was turned away."));
+	/* WHAT THEY LEARN OF IT AND WHAT THEY MAY DO, secs 858 and 2292, which nothing said. */
+	say(tr("The request is turned away, on all your devices. They are not told, and may ask again."));
 	return true;
 }
 
@@ -1312,8 +1350,70 @@ bool fzn_contacts_view::block_contact()
 {
 	const int row = m_contacts->currentRow();
 
-	return row >= 0 && row < m_keys->contact.size() && m_contacts->item(row, 0)
-	       && m_blocked->set(m_keys->contact.at(row), true, m_contacts->item(row, 0)->text());
+	if (row < 0 || row >= m_keys->contact.size() || !m_contacts->item(row, 0))
+		return false;
+	m_removed = m_keys->contact.at(row);
+	m_removed_name = m_contacts->item(row, 0)->text();
+	return m_blocked->set(QByteArray(m_removed), true, m_removed_name);
+}
+
+/* OFFERED while they are neither a contact nor blocked. */
+void fzn_contacts_view::show_put_back()
+{
+	m_put_back->setVisible(m_removed.size() == 32 && !m_keys->contact.contains(m_removed) && !m_blocked->people().holds(m_removed));
+	m_put_back->setToolTip(m_put_back->isHidden() ? QString() : fzn_plain_tip(tr("%1, whom you removed").arg(m_removed_name)));
+}
+
+bool fzn_contacts_view::put_back()
+{
+	const QString name = m_removed_name;
+	const QByteArray text = name.toUtf8();
+
+	if (m_removed.size() != 32 || vetoed(name))
+		return false;
+	if (fzn_rpc_peer_rename(&m_rpc->c, (const uint8_t *)m_removed.constData(), text.constData(), (size_t)text.size()) != FZN_RPC_OK) {
+		say(failed_words(m_rpc));
+		return false;
+	}
+	m_removed.clear();
+	refresh();
+	say(tr("%1 is a contact again.").arg(name));
+	return true;
+}
+
+bool fzn_contacts_view::ask_again()
+{
+	const int row = m_contacts->currentRow();
+
+	if (row < 0 || row >= m_keys->contact.size() || !m_contacts->item(row, 0))
+		return false;
+	const QString name = m_contacts->item(row, 0)->text();
+	const QByteArray key = m_keys->contact.at(row), text = name.toUtf8();
+	const auto pointed = m_faces->point();
+
+	if (m_giving->busy()) {
+		say(tr("What was changed before it is still on its way."));
+		return false;
+	}
+	return m_giving->start([this, name, key, text, pointed](fzn_gui_rpc *rpc) -> std::function<void()> {
+		QString why;
+
+		pointed(rpc);
+		if (fzn_rpc_ask_again(&rpc->c, (const uint8_t *)key.constData(), text.constData(), (size_t)text.size()) != FZN_RPC_OK)
+			why = failed_words(rpc);
+		return [this, name, why]() {
+			if (why.isEmpty())
+				refresh();
+			say(why.isEmpty() ? tr("Asked %1 again to be a contact; they answer from their requests.").arg(name)
+			                  : tr("%1 was not asked again: %2").arg(name, why));
+		};
+	});
+}
+
+void fzn_contacts_view::set_card_names(const QString &theirs, const QString &own)
+{
+	m_card_name->setText(theirs);
+	m_card_self->setText(own);
 }
 
 bool fzn_contacts_view::rename()
@@ -1361,8 +1461,10 @@ bool fzn_contacts_view::remove()
 		say(fzn_gui_by_name(failed_words(m_rpc), key, name));
 		return false;
 	}
+	m_removed = key;
+	m_removed_name = name;
 	refresh();
-	say(tr("%1 removed.").arg(name));
+	say(tr("%1 is removed. Add them back now if you did not mean it: later it takes their card.").arg(name));
 	return true;
 }
 
@@ -1491,6 +1593,9 @@ void fzn_contacts_view::draw_faces()
 		const bool typed = m_called->text().trimmed() != m_called_was;
 
 		m_called_was = m_faces->my_name();
+		/* and where a card was opened before the node had said it */
+		if (!m_card_row->isHidden() && m_card_self->text().isEmpty() && !m_card_self->isModified())
+			m_card_self->setText(m_called_was);
 		if (!typed || m_called->text().trimmed() == m_called_was)
 			m_called->setText(m_called_was);
 		m_called_save->setEnabled(m_called->text().trimmed() != m_called_was);

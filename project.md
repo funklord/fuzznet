@@ -79537,8 +79537,9 @@ fuzzypickles' contacts comparison (inbox 20261127T0955Z, items 2 and 4):
   half, and waits on a camera path in this view (the devices view has
   one, `camera_feed`).
 - **Removing says how to undo it.** The press-again warning now ends
-  "they are not told, and you can add them back from this list" --
-  removed contacts are listed with Add back.
+  "they are not told, and you can add them back right after": *Add them
+  back* stands under the list (sec 2337). Only one removed on another
+  device of this user's stays listed, with Add back.
 
 The contacts test now links the QR view. Test: `contacts_view_test`.
 Sabotage: two, each probed.
@@ -116340,3 +116341,40 @@ once in a year.
 *Left:* a conversation with one person has nothing of it in a line's menu, being theirs whole: Contacts blocks them.
 
 **Tests:** `conversation_view_test`. Sabotage: `gui-line-block*`, `gui-line-writer-who-left-unknown`, `gui-line-ask*`.
+
+## 2337. Getting to know somebody, from the card to adding them again, 2027-01-02 {#getting-to-know}
+
+Status:  settled 2027-01-02
+Decides: getting-to-know
+
+**The whole path was walked in the views** -- a card shown, read, the request sent, waiting, refused, asked again, let in, named,
+blocked, unblocked, removed, added again -- at 320 and at 900 pixels, and five things on it were wrong.
+
+- **A card's person is named on the card's own line.** The name was taken from the field for whoever is chosen in the list, which
+  is filled with that one's name: with bob chosen, a card read added ada as "bob", or was refused for it. *What you call them*
+  stands under the card now, empty for the name on it, and is emptied once asked.
+- **Whoever is asked reads who asks.** A request by card gave no name unless one was set under *My profile*, so they read a few
+  digits of a key. *Your name, as they will read it* stands beside it, filled with the name given there, and may be left empty.
+- **One who never answered can be asked again.** After a week a contact read "Asked; no answer came", for good: the way on was to
+  find their card and give the name again. Such a contact has *Ask again*, by the card kept of them, or through whoever introduced
+  them. While the first asking stands it is refused, as they have it before them. `ask_again`, op 187 of the local socket; a node
+  of before says so, in words. In the list of conversations such a one reads "no answer came", and no longer that it is waited for.
+- **Somebody removed can be had back.** The question said "you can add them back from this list", and they left the list. The words
+  are true now: *Add them back* stands under the list after a removal, and after a block once it is lifted, until somebody else is
+  removed or the window is closed. It adds them by key and name, which is enough while their machines are known.
+- **One let in is not "asked".** A person let in on a device whose card it was not is let in by a request back (sec 2335), and
+  read "Asked; waiting for them to answer" for a quarter of a minute, and then that *they* had said yes. The daemon remembers in
+  memory whom it let in, and names them no more among those asked.
+
+And two words: turning a request away says that it is so on every device, that they are not told and may ask again; and a blocked
+member of a group reads "(blocked)" there, not "(not a contact)".
+
+*Rejected:* asking again by itself when a week is over: whoever does not answer has answered. A card kept of everybody removed, for
+*Add them back* to outlive the window: a list of those one wanted gone.
+
+*Left:* after a start, a person let in by a request back reads as asked until their machines answer, some seconds. Who asked and was
+turned away is not told, as sec 858 settled, and sees *Ask again* after a week like anybody unanswered.
+
+**Tests:** `contacts_view_test`, `conversations_view_test`, `group_view_test`, `rpc_test`; `live_card_devices`, b and g. Sabotage:
+`ask-again-*`, `let-in-reads-as-asked`, `gui-card-*`, `gui-removed-*`, `gui-ask-again-*`, `gui-never-answered-waits`,
+`gui-member-blocked-unsaid`.

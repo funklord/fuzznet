@@ -83,6 +83,7 @@ typedef enum fzn_contacts_local_op {
 	FZN_CONTACTS_LOCAL_OP_BLOCK = 184,
 	FZN_CONTACTS_LOCAL_OP_BLOCKED = 185,
 	FZN_CONTACTS_LOCAL_OP_BLOCKED_ROW = 186,
+	FZN_CONTACTS_LOCAL_OP_ASK_AGAIN = 187,
 } fzn_contacts_local_op_t;
 
 /** Whether a value names a member of op (section 8.7).
@@ -149,6 +150,7 @@ static inline int fzn_contacts_local_op_is_known(fzn_contacts_local_op_t value)
 	case FZN_CONTACTS_LOCAL_OP_BLOCK:
 	case FZN_CONTACTS_LOCAL_OP_BLOCKED:
 	case FZN_CONTACTS_LOCAL_OP_BLOCKED_ROW:
+	case FZN_CONTACTS_LOCAL_OP_ASK_AGAIN:
 		return 1;
 	default:
 		return 0;
@@ -6300,7 +6302,7 @@ static inline fzn_contacts_local_op_t fzn_contacts_local_message_op_get(situ_vie
 /* message.body : variant  at AbsoluteStatic(0x02)
  * size=Bounded(0, 8052) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting
  */
-/** `body` is a variant: exactly one of `list`, `row`, `add`, `remove`, `clash`, `requests`, `request_row`, `grant`, `refuse`, `people`, `people_page`, `person_row`, `person_merge`, `checked`, `checked_page`, `checked_row`, `check`, `check_row`, `pictures`, `picture_row`, `picture`, `picture_part`, `picture_set`, `picture_clear`, `group_picture_set`, `group_picture_clear`, `member_ask`, `groups_with`, `group_with`, `meet_ask`, `meet_by`, `meet_by_row`, `names`, `name_row`, `name_set`, `group_code`, `group_code_row`, `group_code_end`, `group_join`, `group_join_row`, `group_joins`, `group_join_end`, `asked`, `asked_row`, `remove_named`, `shares`, `share_row`, `share`, `fetch`, `fix`, `card`, `card_row`, `hosts`, `host_row`, `request_send`, `request_sent`, `block`, `blocked`, `blocked_row` is
+/** `body` is a variant: exactly one of `list`, `row`, `add`, `remove`, `clash`, `requests`, `request_row`, `grant`, `refuse`, `people`, `people_page`, `person_row`, `person_merge`, `checked`, `checked_page`, `checked_row`, `check`, `check_row`, `pictures`, `picture_row`, `picture`, `picture_part`, `picture_set`, `picture_clear`, `group_picture_set`, `group_picture_clear`, `member_ask`, `groups_with`, `group_with`, `meet_ask`, `meet_by`, `meet_by_row`, `names`, `name_row`, `name_set`, `group_code`, `group_code_row`, `group_code_end`, `group_join`, `group_join_row`, `group_joins`, `group_join_end`, `asked`, `asked_row`, `remove_named`, `shares`, `share_row`, `share`, `fetch`, `fix`, `card`, `card_row`, `hosts`, `host_row`, `request_send`, `request_sent`, `block`, `blocked`, `blocked_row`, `ask_again` is
  * present, and which one is in the discriminant. The variant has no
  * accessor of its own -- there is no one thing to hand back -- and
  * each arm's members are below, guarded.
@@ -7847,6 +7849,43 @@ static inline situ_err_t fzn_contacts_local_message_body_blocked_row_view(situ_v
 
 #define FZN_CONTACTS_LOCAL_MESSAGE_BODY_BLOCKED_ROW_NAME_LEN_VALUE_MAX 32u
 
+/* message.body.ask_again, present when the discriminant selects `op.ask_again`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end. */
+/** How many bytes `ask_again` occupies, for the switch
+ * that places whatever follows the variant.
+ */
+static inline uint32_t fzn_contacts_local_message_body_ask_again_extent(situ_view_t view)
+{
+	situ_view_t whole;
+
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return 0u;
+	}
+	return fzn_contacts_local_add_extent(whole);
+}
+static inline situ_err_t fzn_contacts_local_message_body_ask_again_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_contacts_local_message_op_get(view) != 187u) {
+		return SITU_ERR_VERSION;
+	}
+	situ_view_t whole;
+
+	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return SITU_ERR_BOUNDS;
+	}
+	const uint32_t size = fzn_contacts_local_add_extent(whole);
+	if (size < 33u) {
+		return SITU_ERR_BOUNDS;
+	}
+	return situ_view_sub(view, 2u, size, out);
+}
+
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_ASK_AGAIN_NAME_LEN_VALUE_MAX 32u
+
 /* No `message_required`: one of its members has no length this can compute.
  * Framing such a message is the layer below's job -- situ can say what
  * the bytes mean and not when they have all arrived. */
@@ -7938,6 +7977,7 @@ situ_err_t fzn_contacts_local_message_check(situ_view_t view, uint32_t *which);
 #define FZN_CONTACTS_LOCAL_MESSAGE_BODY_BLOCK_CHECK 59u
 #define FZN_CONTACTS_LOCAL_MESSAGE_BODY_BLOCKED_CHECK 60u
 #define FZN_CONTACTS_LOCAL_MESSAGE_BODY_BLOCKED_ROW_CHECK 61u
+#define FZN_CONTACTS_LOCAL_MESSAGE_BODY_ASK_AGAIN_CHECK 62u
 
 #ifdef __cplusplus
 }

@@ -1522,13 +1522,13 @@ bool fzn_conversations_view::refresh()
 	/* WHOM THIS USER ASKED AND WHO HAS NOT ANSWERED (fuzzypickles' Android
 	 * walk, item 5): such a conversation read "nothing said yet", as one
 	 * with a contact who had approved. A node of before it says nothing. */
-	QSet<QByteArray> waiting;
+	QHash<QByteArray, quint64> waiting; /* until when they may answer */
 	{
 		fzn_rpc_contact_asked_list_resp_t asked;
 		memset(&asked, 0, sizeof asked);
 		if (fzn_rpc_contact_asked_list(&m_rpc->c, &asked) == FZN_RPC_OK)
 			for (size_t k = 0; k < asked.count; k++)
-				waiting.insert(QByteArray((const char *)asked.entries[k].root_pubkey, 32));
+				waiting.insert(QByteArray((const char *)asked.entries[k].root_pubkey, 32), asked.entries[k].expires_at);
 		fzn_rpc_contact_asked_list_release(&asked);
 	}
 	QSet<QByteArray> typing;
@@ -1585,7 +1585,8 @@ bool fzn_conversations_view::refresh()
 		const QString shown_name = said(name.toUtf8().constData(), (size_t)name.toUtf8().size());
 		r.text = QStringLiteral("%1 -- %2").arg(shown_name, line_words(e, m_hidden_file_words, *m_faces, *m_blocked));
 		if (e->kind == FZN_RPC_NEWEST_NONE && !is_group && waiting.contains(key))
-			r.text = QStringLiteral("%1 -- %2").arg(shown_name, tr("waiting for them to answer"));
+			r.text = QStringLiteral("%1 -- %2").arg(shown_name, waiting.value(key) && waiting.value(key) < (quint64)now ? tr("no answer came")
+			                                                                                                        : tr("waiting for them to answer"));
 		r.name_len = shown_name.size();
 		r.muted = mutes.contains(key.left(24));
 		r.muted_left = mutes.value(key.left(24));

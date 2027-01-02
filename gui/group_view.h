@@ -150,6 +150,7 @@ private:
 	QPushButton *m_block = nullptr;
 	class fzn_blocked_list *m_blocked = nullptr;
 	void judge_block();
+	void mark_blocked();
 	QLineEdit *m_contact_name = nullptr, *m_contact_self = nullptr;
 	void show_contact_ask(bool on);
 	void judge_contact_ask();

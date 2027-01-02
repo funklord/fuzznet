@@ -8801,6 +8801,20 @@ int fzn_rpc_meet_by(fzn_rpc_t *c, const uint8_t key[32], uint8_t by[32], int *is
 	return rc;
 }
 
+int fzn_rpc_ask_again(fzn_rpc_t *c, const uint8_t key[32], const char *name, size_t name_len) {
+	uint8_t inner[32 + 1 + FZN_CONTACT_NAME_MAX], ask[2 + sizeof inner];
+	uint32_t inner_len = 0, len = 0;
+	int text = 0;
+	if (!key) return encode_failed(c);
+	if (!node_name_ok(name, name_len))
+		return node_unasked(c, FZN_RPC_ERR_INVALID_PEER_NAME, fzn_rpc_err_str(FZN_RPC_ERR_INVALID_PEER_NAME));
+	if (fzn_contacts_local_add_build(inner, sizeof inner, key, (const uint8_t *)name, (uint32_t)name_len, &inner_len) != SITU_OK
+	    || fzn_contacts_local_message_build_ask_again(ask, sizeof ask, (uint8_t)FZN_CMD_CONTACTS, inner, inner_len, &len) != SITU_OK)
+		return encode_failed(c);
+	const int rc = rest_ask(c, ask, len, NULL, NULL, &text);
+	return text ? node_unasked(c, FZN_RPC_ERR_UNKNOWN_MSG_TYPE, "this fuzznet is too old to ask again: add them from their card") : rc;
+}
+
 static int block_unknown(fzn_rpc_t *c) {
 	return node_unasked(c, FZN_RPC_ERR_UNKNOWN_MSG_TYPE, "this fuzznet is too old to block somebody");
 }

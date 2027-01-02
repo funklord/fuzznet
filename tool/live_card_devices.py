@@ -2,7 +2,7 @@
 """A contact request made by a card, on every device of whoever's card it is: sec 2335.
 
 Over loopback, each daemon a machine of its own: carol's phone, whose card she gives; her
-tablet and her desk, which joined by the phone's code; and bob, dan, erin and two more, who
+tablet and her desk, which joined by the phone's code; and bob, dan, erin and three more, who
 have that card and have met none of her other devices.
 
     a  bob asks by the card: within 40 s on the phone and on the tablet, by the name he
@@ -16,6 +16,8 @@ have that card and have met none of her other devices.
        desk has it within 90 s, from the tablet
     f  with one request passed on at a time (FZN_TUNE_REQUESTS_PASSED): of two that come,
        the first is on the tablet and the second is not, until the first is answered
+    g  hal, who is refused and not told, has a request that runs out in seconds: not asked anew while
+       it stands, and once it has run out asked again with no card, by the name given first
 
 Against a daemon that keeps a card's request to itself, a never sees it on the tablet.
 
@@ -33,12 +35,13 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from live_events import subscriber  # noqa: E402
 from live_groups import PREKEY_HOST  # noqa: E402
+from live_member_contact import binary  # noqa: E402
 from live_rejoin import command, daemon, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
 live_trim.DEADLINE = time.monotonic() + 840.0
-WHO = ("phone", "tablet", "desk", "bob", "dan", "erin", "fay", "gus")
+WHO = ("phone", "tablet", "desk", "bob", "dan", "erin", "fay", "gus", "hal")
 OTHERS = WHO[3:]
 
 
@@ -54,7 +57,7 @@ def main(argv):
 	# ANOTHER BUILD FOR HER TABLET, where one is named: a device from before.
 	old = os.environ.get("FZN_LIVE_TABLET")
 	run.started = []
-	base = free_slot(63300, 8, 40, 8)
+	base = free_slot(63300, 9, 40, 9)
 	port = {k: str(base + i) for i, k in enumerate(WHO)}
 	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
 	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:
@@ -112,6 +115,12 @@ def main(argv):
 			"""WHO, who calls themselves NAME, asks by the card of carol's phone."""
 			does(who, "add contact carol %s as %s" % (card, name))
 
+		def heard(who, other):
+			"""Whether WHO has heard from OTHER itself, and so knows where after a start: named
+			by the estate alone, one that went off then met nobody again (1 run in 20)."""
+			row = [w.split(",") for w in said(who, "list sibling").split() if w.startswith(keys[other])]
+			return bool(row) and row[0][3].isdigit()
+
 		def still(what, test, over):
 			ends = time.monotonic() + over
 			while time.monotonic() < ends:
@@ -128,7 +137,7 @@ def main(argv):
 				up(k)
 				does(k, "set setting host net/address 127.0.0.1 " + port[k])
 			# HER CARD AS THE PHONE ALONE GIVES IT: with her other devices' addresses too it is
-			# longer than a line over the socket, which is how these five ask.
+			# longer than a line over the socket, which is how these six ask.
 			card = does("phone", "get card carol").split(" ", 1)[1]
 			for k in ("tablet", "desk"):
 				up(k)
@@ -138,9 +147,9 @@ def main(argv):
 				keys[k] = said(k, "get identity").split()[1]
 			# HER TABLET AND HER DESK MET, or the one could tell the other nothing with the phone off.
 			until("the tablet and the desk never met",
-			      lambda: keys["desk"] in said("tablet", "list sibling") and keys["tablet"] in said("desk", "list sibling"), 90.0)
+			      lambda: heard("tablet", "desk") and heard("desk", "tablet"), 90.0)
 			off("desk")
-			print("livecheck: setup: carol's three devices, and five people who have her phone's card")
+			print("livecheck: setup: carol's three devices, and six people who have her phone's card")
 
 			told = subscriber(socks["tablet"], "tablet")
 			asks("bob", "Bob%20B")
@@ -155,6 +164,8 @@ def main(argv):
 
 			off("phone")
 			does("tablet", "grant request %s bob" % keys["bob"])
+			if said("tablet", "list asked") != "ok 0":
+				raise failed("b: she let bob in, and reads as having asked him: %r" % said("tablet", "list asked"))
 			took = until("b: bob is not told that carol said yes", lambda: said("bob", "list asked") == "ok 0", 60.0)
 			print("livecheck: b: let in on the tablet with the phone off, and bob told after %.1f s" % took)
 			does("bob", "add message carol out %s hello%%20there" % ("6d" * 16))
@@ -196,6 +207,23 @@ def main(argv):
 			does("phone", "remove request " + keys["fay"])
 			took = until("f: the one before is answered, and the tablet has not gus's request", lambda: keys["gus"] in requests("tablet"), 90.0)
 			print("livecheck: f: of two the second came %.1f s after the first was answered" % took)
+
+			off("hal")
+			up("hal", REQUEST_LIFE_S="6")
+			asks("hal", "Hal")
+			until("g: the phone has not hal's request", lambda: keys["hal"] in requests("phone"), 5.0)
+			again = b"\x0b\xbb" + bytes.fromhex(keys["phone"]) + b"\x05carol"
+			_, code, why = binary(socks["hal"], again)
+			if not code or "may still answer" not in why:
+				raise failed("g: asked anew while the last stands: %d %r" % (code, why))
+			until("g: hal's request never ran out", lambda: int(said("hal", "list asked").split(",")[1]) < time.time(), 20.0)
+			does("phone", "remove request " + keys["hal"])
+			still("g: hal's request is refused, and shown", lambda: keys["hal"] not in requests("phone"), 3.0)
+			_, code, why = binary(socks["hal"], again)
+			if code:
+				raise failed("g: not asked anew: %r" % why)
+			took = until("g: hal asked anew, and the phone has it not", lambda: requests("phone").get(keys["hal"]) == "Hal", 5.0)
+			print("livecheck: g: run out, and asked anew with no card: there after %.1f s" % took)
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e, file=sys.stderr)
 			for who, d in started.items():

@@ -662,9 +662,11 @@ int main(int argc, char **argv)
 					CHECK(picture_until([&]() { return block->text() == "Unblock"; }) && pictures.blocked.contains(zed)
 					              && w.status() == "~Zed Z is blocked, on all your devices. They are not told.",
 					      qPrintable("one blocked is said as " + w.status()));
+					CHECK(rows->item(3)->text() == "~Zed Z (blocked)", qPrintable("a blocked member's row reads " + rows->item(3)->text()));
 					fzn_test_shot(&w, "group_view_blocked");
 					block->click();
-					CHECK(picture_until([&]() { return block->text() == "Block"; }) && !pictures.blocked.contains(zed),
+					CHECK(picture_until([&]() { return block->text() == "Block"; }) && !pictures.blocked.contains(zed)
+					              && rows->item(3)->text() == "~Zed Z (not a contact)",
 					      "one blocked could not be let ask again");
 				}
 				offer->click();

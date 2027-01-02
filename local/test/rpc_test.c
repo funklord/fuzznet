@@ -2902,6 +2902,20 @@ static void test_a_meeting_in_binary(void)
 	      "who introduced one who asks was not read");
 	CHECK(fzn_rpc_meet_by(&c, who, got, &is) == FZN_RPC_OK && !is, "one nobody introduced was given somebody");
 	CHECK(fzn_rpc_meet_by(&c, who, got, &is) == FZN_RPC_ERR_UNKNOWN_MSG_TYPE && !is, "a node of before was taken to have answered");
+	/* AND SOMEBODY WHO NEVER ANSWERED, asked anew, sec 2337. */
+	memset(&b, 0, sizeof(b));
+	status8(&b, 0, FZN_STATUS_OK, NULL);
+	status8(&b, 1, FZN_STATUS_ERROR, "they are asked already, and may still answer");
+	status8(&b, 2, FZN_STATUS_MALFORMED, "not a channel's asking");
+	bon8(&c, &b);
+	CHECK(fzn_rpc_ask_again(&c, who, "carol", 5) == FZN_RPC_OK && b.asked_len[0] == 40u && b.asked[0][0] == 0x0b && b.asked[0][1] == 0xbb
+	              && !memcmp(b.asked[0] + 2, who, 32) && !memcmp(b.asked[0] + 34, "\5carol", 6),
+	      "somebody asked anew was not asked in the schema's bytes");
+	CHECK(fzn_rpc_ask_again(&c, who, "carol", 5) != FZN_RPC_OK && !strcmp(c.error, "they are asked already, and may still answer"),
+	      "that they may still answer lost its words");
+	CHECK(fzn_rpc_ask_again(&c, who, "@ab", 3) == FZN_RPC_ERR_INVALID_PEER_NAME && b.at == 2u, "a name that is none was asked with again");
+	CHECK(fzn_rpc_ask_again(&c, who, "carol", 5) == FZN_RPC_ERR_UNKNOWN_MSG_TYPE && strstr(c.error, "from their card"),
+	      "a node of before was taken to have asked again");
 }
 
 /* A CONTACT'S SHARING, CARD AND HOSTS IN BINARY, sec 2000: each request's
