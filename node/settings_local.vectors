@@ -51,3 +51,8 @@ message evaluate_here 18 A2 01 23 45 67 89 AB CD EF 01 00 01 02 00 00 00 00 00 0
 message value_by 18 A3 03 63 2F 72
 message by_row   18 A4 01 00 CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD CD 00 00 00 00 6A 00 00 01
 message by_none  18 A4 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+
+# One setting as each host has it, sec 2355: op 165 (0xA5) and its row.
+message host_values 18 A5 09 68 6F 73 74 2F 6E 61 6D 65
+message host_value_row 18 A6 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB 00 03 61 64 61
+message host_value_empty 18 A6 AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB AB 00 00

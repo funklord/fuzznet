@@ -44,6 +44,9 @@
     p  a fresh device joins a fresh root through the typed client (sec 2048):
        asked with its name and address, let in, and the approval installed --
        no step asked as a verb -- and it then serves under the root's user
+    q  one setting of every host asked at once (sec 2355): the groups of the root
+       and of the device joined in one ask, and the fuzznet the root runs, which
+       it said by itself; a key that is none refused
 
 rpc_test checks the client against the grammar it believes, over a scripted
 node; this checks the belief. A verb renamed or a field moved on the daemon's
@@ -642,6 +645,31 @@ def main(argv):
 				raise failed("p: the device joined does not serve under the root's user")
 			print("livecheck: p: a device joined through the typed client, every step in binary (%s)"
 			      % r.stdout.strip())
+
+			# q: a setting of each, set at the root, and the fuzznet it runs, which it says itself.
+			mine = [ask(s, "get identity").split()[1] for s in socks]
+
+			def at_once(key):
+				got = binary(socks[0], bytes([SETTINGS, 165, len(key)]) + key)
+				if got[-1][:2] != bytes([STATUS, 0]) or any(m[:2] != bytes([SETTINGS, 166]) for m in got[:-1]):
+					raise failed("q: %r of every host was answered %r" % (key, got))
+				return [(m[2:34].hex(), m[36:].decode()) for m in got[:-1]]
+
+			for host, groups in zip(mine, ("till shop", "shop")):
+				if not ask(socks[0], "set setting host=%s group/member %s" % (host, groups)).startswith("ok"):
+					raise failed("q: fixture: a host was put in no group")
+			rows = at_once(b"group/member")
+			if rows != list(zip(mine, ("till shop", "shop"))):
+				raise failed("q: each host's groups at once were %r" % rows)
+			rows = dict(at_once(b"host/version"))
+			one = ask(socks[0], "get setting host=%s host/version" % mine[0]).split()
+			if not rows.get(mine[0]) or one[-1] != rows[mine[0]]:
+				raise failed("q: the fuzznet each runs was %r, where the verb said %r" % (rows, one))
+			got = binary(socks[0], bytes([SETTINGS, 165, 3]) + b"a b")
+			if len(got) != 1 or got[0][0] != STATUS or got[0][1] == 0:
+				raise failed("q: a key that is none was answered %r" % got)
+			print("livecheck: q: one setting of both hosts in one ask, and the fuzznet a host runs (%s), said by itself"
+			      % one[-1])
 		except (failed, TimeoutError, subprocess.TimeoutExpired) as e:
 			print("livecheck: FAILED -- %s" % e, file=sys.stderr)
 			return 1

@@ -30996,6 +30996,33 @@ static void wire_level_tick(void)
 		say(FZN_ENTRY_INFO, "node/version", "this fuzznet's level, %s, said to the estate", want);
 }
 
+/* AND THE FUZZNET IT RUNS, sec 2355: `host/version`, as 0.60, written when it changes; checked a
+ * minute. The level above moves only where something stops between two builds, and a person in
+ * charge of hundreds asks which are yet to be updated before anything does. */
+#define VERSION_SAID_KEY "host/version"
+static void version_said_tick(void)
+{
+	static const char WANT[] = FZN_VERSION_STRING;
+	static uint64_t next;
+	const uint64_t now = wall_ms();
+	uint8_t have[FZN_SETTING_VALUE_MAX];
+	size_t len = 0;
+	fzn_setting_rank_t rank;
+
+	if (now < next && next <= now + 60000u)
+		return;
+	next = now + 60000u;
+	if (!contact_id
+	    || (fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, contact_id->pubkey, (const uint8_t *)VERSION_SAID_KEY,
+	                              sizeof(VERSION_SAID_KEY) - 1u, have, &len, &rank)
+	        && len == sizeof(WANT) - 1u && memcmp(have, WANT, len) == 0))
+		return;
+	if (fzn_node_settings_write(&node_settings, FZN_SCOPE_HOST, contact_id->pubkey, (const uint8_t *)VERSION_SAID_KEY,
+	                            sizeof(VERSION_SAID_KEY) - 1u, 1, (const uint8_t *)WANT, sizeof(WANT) - 1u)
+	    == FZN_NODE_SETTINGS_OK)
+		say(FZN_ENTRY_INFO, "node/version", "this host runs fuzznet %s, said to the estate", WANT);
+}
+
 /* ONE MORE WHOSE LEVEL IS ANOTHER, into `levels_apart`; said, and `event version`, where it was not
  * there before or was at another: `was`, `n_was` of them. */
 static void level_apart_add(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *whose, uint8_t level, uint64_t at,
@@ -56797,6 +56824,51 @@ static int local_value_by(int fd, fzn_origin_t origin, const uint8_t *msg, size_
 	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
 }
 
+/* ONE SETTING AS EACH OF THIS USER'S HOSTS HAS IT SET, IN BINARY, sec 2355: this host's first, then
+ * every sibling's, one unlinked too, a row each that has it and a STATUS. A view of three hundred
+ * hosts asked a host and a setting at a time, 2513 connections for one list. */
+static int local_host_values(int fd, const uint8_t *msg, size_t len)
+{
+	uint8_t (*hosts)[FZN_PUBKEY_LEN] = NULL;
+	uint8_t row[32u + 2u + FZN_SETTING_VALUE_MAX], out[16u + sizeof(row)], value[FZN_SETTING_VALUE_MAX];
+	uint32_t row_len = 0, out_len = 0;
+	const uint8_t *key;
+	size_t key_len, n = 0, i, set = 0;
+	situ_msg_t m;
+	situ_view_t v, b;
+
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (len > UINT32_MAX || fzn_settings_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_settings_local_message_validate(v) != SITU_OK
+	    || fzn_settings_local_message_body_host_values_view(v, &b) != SITU_OK)
+		return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a settings request"), 0;
+	key = fzn_settings_local_value_ask_key_ptr(b);
+	key_len = fzn_settings_local_value_ask_key_len_get(b);
+	if (!fzn_setting_key_ok(key, key_len))
+		return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a setting's key"), 0;
+	if (!siblings_gather(&hosts, &n))
+		return local_binary_status(fd, FZN_STATUS_ERROR, "the siblings would not read"), 0;
+	for (i = 0; i <= n; i++) {
+		const uint8_t *host = i ? hosts[i - 1u] : routing_self;
+		fzn_setting_rank_t rank;
+		size_t value_len = 0;
+
+		if ((i && memcmp(host, routing_self, FZN_PUBKEY_LEN) == 0)
+		    || !fzn_node_settings_get(&node_settings, FZN_SCOPE_HOST, host, key, key_len, value, &value_len, &rank))
+			continue;
+		if (fzn_settings_local_host_value_row_build(row, sizeof(row), host, value, (uint32_t)value_len, &row_len) != SITU_OK
+		    || fzn_settings_local_message_build_host_value_row(out, sizeof(out), (uint8_t)FZN_CMD_SETTINGS, row, row_len,
+		                                                       &out_len)
+		               != SITU_OK
+		    || !local_put(&fd, out, out_len))
+			return 0;
+		set++;
+	}
+	say(FZN_ENTRY_DEBUG, "node/settings", "%.*s asked of every host: %zu of %zu have it set", (int)key_len,
+	    (const char *)key, set, n + 1u);
+	return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+}
+
 static int local_settings(int fd, fzn_origin_t origin, const uint8_t *msg, size_t len)
 {
 	/* THE DECLARATIONS ARE ANY LOCAL CALLER'S, as `list schema` is; who
@@ -56811,6 +56883,8 @@ static int local_settings(int fd, fzn_origin_t origin, const uint8_t *msg, size_
 		return local_binary_status(fd, FZN_STATUS_DENIED, "decisions are this node's own user's"), 0;
 	if (len >= 2u && msg[1] == FZN_SETTINGS_LOCAL_OP_HOST_SETTING)
 		return local_host_setting(fd, origin, msg, len);
+	if (len >= 2u && msg[1] == FZN_SETTINGS_LOCAL_OP_HOST_VALUES)
+		return local_host_values(fd, msg, len);
 	if (len >= 2u && (msg[1] == FZN_SETTINGS_LOCAL_OP_VALUE || msg[1] == FZN_SETTINGS_LOCAL_OP_SETTING))
 		return local_setting(fd, origin, msg, len);
 	if (len >= 2u && msg[1] >= FZN_SETTINGS_LOCAL_OP_RULES && msg[1] <= FZN_SETTINGS_LOCAL_OP_RULE_REMOVE)
@@ -86221,6 +86295,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			LOOP_TIMED("beside_tick", beside_tick());
 			LOOP_TIMED("idle_deployed_tick", idle_deployed_tick());
 			LOOP_TIMED("wire_level_tick", wire_level_tick());
+			LOOP_TIMED("version_said_tick", version_said_tick());
 			LOOP_TIMED("levels_tick", levels_tick());
 			/* A TUNE HEARD in its child, read once that has ended, sec 1457. */
 			LOOP_TIMED("sound_tick", sound_tick());

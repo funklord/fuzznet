@@ -19,7 +19,7 @@ endian big
 target buffer
 
 enum op : u8 unknown=error
-  forks=128 fork_row=129 rules=130 rule_row=131 rule_add=132 rule_remove=133 value=134 value_row=135 setting=136 fork_settle=137 sync_load=138 sync_row=139 queue_row=140 backup_when=141 backup_row=142 backup_not_kept=143 host_setting=150 schema=151 schema_row=152 holders=153 holders_head=154 holder_row=155 rule_weigh=156 weigh_row=157 rule_hold=158 rule_judge=159 budget_row=160 rule_evaluate=161 evaluate_row=162 value_by=163 by_row=164
+  forks=128 fork_row=129 rules=130 rule_row=131 rule_add=132 rule_remove=133 value=134 value_row=135 setting=136 fork_settle=137 sync_load=138 sync_row=139 queue_row=140 backup_when=141 backup_row=142 backup_not_kept=143 host_setting=150 schema=151 schema_row=152 holders=153 holders_head=154 holder_row=155 rule_weigh=156 weigh_row=157 rule_hold=158 rule_judge=159 budget_row=160 rule_evaluate=161 evaluate_row=162 value_by=163 by_row=164 host_values=165 host_value_row=166
 
 struct backup_row size=8
   @0x0000   8         u64        when  big
@@ -100,6 +100,11 @@ struct host_setting size=37..356
   ~         2         u16        value_len  big max=256
   ~         0..256    u8         value  sized-by=value_len
 
+struct host_value_row size=34..290
+  @0x0000   32        u8         host  big
+  @0x0020   2         u16        value_len  big max=256
+  @0x0022   0..256    u8         value  sized-by=value_len
+
 struct message size=2..1404
   @0x0000   1         u8         cmd  must_eq=24
   @0x0001   1         op         op
@@ -136,6 +141,8 @@ struct message size=2..1404
   body case 162: evaluate_row evaluate_row -
   body case 163: value_by value_ask -
   body case 164: by_row by_row -
+  body case 165: host_values value_ask -
+  body case 166: host_value_row host_value_row -
   body case default: error
 
 struct nothing size=0

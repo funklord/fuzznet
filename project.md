@@ -116514,3 +116514,75 @@ their line; a line against its key; a group's line against its secret, its write
 sealed values; grants, roots and votes against who signs them; contacts' names and pictures; notes against their base, parent,
 writer and key, and a purge against its note; files against references, catalogue, claims and grants; streams after a backup. Not
 gone through: introductions, mutes and quiet hours, standing orders, and a group's code on the side of who makes it.
+
+## 2355. Three hundred hosts in charge of: quick, found, and asked many at once, 2027-01-02 {#hundreds-in-charge}
+
+Status:  settled 2027-01-02
+Decides: hundreds-in-charge
+
+**The estate's views were walked as the person in charge of 300 hosts**, over a scripted node of that many
+(`gui/test/many_hosts.h`). Times are of the window's thread, on a busy machine: as the clock had them before, as the processor
+did after, so they tell one and fifty apart and not ten and eleven.
+
+| | before | after |
+|---|---|---|
+| Asks for the estate's list of 300 | 2513 connections | about 20 |
+| The same list again, nothing moved | 174 ms | 4 ms |
+| A round where each was heard a little later | 304 ms | 81 ms |
+| A program's column filled, a cell a machine | 56 s | 0.3 s |
+| Devices (`hosts_view`) refreshed | over 7 s | 44 ms |
+| One disk filling on 100 machines | 100 rows | 1 row |
+
+**One ask a setting, not one a host and a setting.** `host values` on the local leg (`node/settings_local.situ`, ops 165 and 166)
+says one key as every host of the estate has it set, and `fzn_rpc_host_values` reads it. Nothing between hosts changed. The
+estate's rows (`local/estate.c`) are read so, and a host at a time where the node is from before. That mended a fault too:
+`list machine` is cut where a text reply ends, so past about twelve hosts a machine's programs were not put under one machine.
+
+**The list stands while its words move** (`gui/estate_tree.cpp`): rows are made anew only where the machines, their order or the
+columns are others, and a program's cell is written where it stands, its machine's beside it. A table whose columns are as wide as
+what they hold measured each column again at each cell: `gui/fill_table.h` holds them still while it is filled, for Devices, the
+alarms, where one's devices are, and the named objects.
+
+**One found among them:** past eight machines the list has a line to type in and a choice of which are shown. Each word typed is
+looked for in the name, the program, the address, the group, the key and the fuzznet it runs. The choice says how many there are
+of each sort before any is chosen: not answering, with alarms, on an older fuzznet, and each group (sec 868). The title over the
+alarms, pressed once, has the worst first.
+
+**On an older fuzznet:** each host says what it runs as `host/version`, beside its level (sec 2167), which moves only where
+something stops between two builds. Older is older than the newest any of them says, and one that says none, where another does, is
+older still.
+
+**Many at once:** Several gives each machine a box, ticked by a press anywhere on its row. All shown ticks those shown, but never
+this machine nor one marked lost. Then: turned on or off, kept up an hour, let go, put in a group or taken out of it, and a
+setting. They are asked one at a time off the window's thread, as one at a time is what a node answers; the line says how far it
+has come and how many were not done, each row says its own answer, and Stop ends it after the one being asked. Those not done
+alone stay ticked, so that asking again is one press, and the choice has them as Not done. Of a setting or a group it says how
+many do not answer now, and have it once they are back.
+
+**One alarm on many machines is one:** the same matter on more than three is a row, with how many, the worst one's words and since
+when the first; Each machine opens it. Marked seen, it is marked on each, a step at a time. The notice and the count are of
+matters, *1 alarm not yet seen, on 100 machines*. Who says an alarm that all see is sec 2166's, and nobody clears one by hand
+(sec 1817), as before.
+
+*Rejected:* a task given to many at once, as a task is done once, by the host best for it (sec 2212). Taking many out of the
+estate, which is for good, and where one tick too many is somebody's machine: it stays one at a time. Asking ten machines at
+once, which a node answers one after another. A tree that fetches rows as it is scrolled: 300 or 1000 fit, and what is looked for
+or counted has to be read anyway. A page for the many beside the list, where the ticks would be out of sight.
+
+*Left:*
+
+- **Who has taken up a setting is not known.** The node knows that of the estate's settings and not of one host's (`list setting-holders`),
+  so the view says who was silent, and not who has it.
+- **Not done is the last asking's, in this window**, and gone with it.
+- **The version is the release alone** (`VERSION`), so two builds of one release look alike. A host from before this says none.
+- **At 1000** the list refreshes in 22 ms, and 141 ms where each was heard later. Load opens in 2 s there (0.2 s for 300), and was
+  left. Nothing here was timed against a real node of hundreds: the asks were counted, not their time.
+- **A setting for a group by its name** (`set setting group=NAME`, sec 868) has no place in the view: what is set here is set on
+  each, and a machine put in the group afterwards has it not.
+
+**Tests:** `estate_tree_test`, `hosts_view_test`, `alarms_view_test`, `rpc_test`, `live_rpc` q. Sabotage: `hosts-table-not-still`,
+`first-names-all-said`, `estate-tree-made-anew-each-round`, `estate-tree-in-place-unwritten`, `estate-tree-cell-makes-anew`,
+`estate-tree-cell-order-stale`, `estate-alarms-sort-as-words`, `estate-find-*`, `estate-older-never`,
+`estate-all-shown-takes-this-one`, `estate-many-*`, `estate-group-overwritten`, `estate-row-press-ticks-nothing`,
+`alarms-not-folded`, `alarms-matter-keeps-machine`, `alarms-many-marked-one`, `alarms-not-wrapped-when-turned`, `estate-rows-*`,
+`host-values-*`, `host-version-unsaid`.

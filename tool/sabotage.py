@@ -16013,8 +16013,8 @@ SABOTAGES = [
 	(
 		"estate-beside-one-says-so",
 		"local/estate.c",
-		"\t\t\trows[i].beside = beside_names(theirs, rows[i].peer);\n",
-		"\t\t\trows[i].beside = 1;\n",
+		"beside_names(f.beside[i], rows[k].peer)\n\t\t\t                 && beside_names(f.beside[k], rows[i].peer);\n",
+		"(beside_names(f.beside[i], rows[k].peer)\n\t\t\t                     || beside_names(f.beside[k], rows[i].peer));\n",
 		"one word is enough for another's machine; location_view_test -- sec 2194",
 	),
 	(
@@ -34207,8 +34207,8 @@ SABOTAGES = [
 	(
 		"estate-rows-short-silent",
 		"local/estate.c",
-		"\treturn g.n > cap ? FZN_RPC_ERR_BUFFER_TOO_SMALL : FZN_RPC_OK;\n",
-		"\treturn FZN_RPC_OK;\n",
+		"return g.n > cap ? FZN_RPC_ERR_BUFFER_TOO_SMALL : FZN_RPC_OK;\n",
+		"return FZN_RPC_OK;\n",
 		"an estate past the caller's room is cut short in silence, as the 32 siblings were -- sec 1825",
 	),
 	(
@@ -53288,6 +53288,48 @@ SABOTAGES = [
 		"\t\t\twait = heard && (now < heard || now - heard < most) && !host_out(hosts[i])\n",
 		"\t\t\twait = heard && !host_out(hosts[i])\n",
 		"A device whose owner's other one is gone for good never lets anything go by a rule again (live_trim_unheard d).",
+	),
+	(
+		'estate-rows-by-each',
+		'local/estate.c',
+		'\tif (!fill_at_once(c, &f, g.heard))\n\t\tfill_by_each(c, &f);',
+		'\tfill_by_each(c, &f);',
+		'a list of 300 is 2513 asks again; rpc_test "was asked by itself" -- sec 2355',
+	),
+	(
+		'estate-rows-heard-own-only',
+		'local/estate.c',
+		'\t\t\t\tf->rows[i].heard_s = heard[k];\n',
+		'\t\t\t\t(void)k;\n',
+		'a machine whose other peer spoke is said silent; rpc_test -- sec 2355',
+	),
+	(
+		'estate-rows-ended-hold-counted',
+		'local/estate.c',
+		'\tfor (i = 0; h->until_s && i < f->kept; i++)',
+		'\tfor (i = 0; i < f->kept; i++)',
+		'a hold that ended holds a machine up; rpc_test -- sec 2355',
+	),
+	(
+		'host-values-cut-taken',
+		'local/rpc.c',
+		'\tif (a.bad || !a.status_seen) return unreadable(c); /* the hosts cut short */',
+		'\tif (a.bad) return unreadable(c);',
+		'hosts read short are taken for all of them, and the rest shown with no name; rpc_test "cut short" -- sec 2355',
+	),
+	(
+		'host-values-unrouted',
+		'node/daemon.c',
+		'\tif (len >= 2u && msg[1] == FZN_SETTINGS_LOCAL_OP_HOST_VALUES)\n\t\treturn local_host_values(fd, msg, len);\n',
+		'',
+		'one setting of every host is refused, and a list of 300 asks each of them each setting; live_rpc q -- sec 2355',
+	),
+	(
+		'host-version-unsaid',
+		'node/daemon.c',
+		'\t\t\tLOOP_TIMED("version_said_tick", version_said_tick());\n',
+		'',
+		'no host says which fuzznet it runs, so none is ever shown to be older; live_rpc q -- sec 2355',
 	),
 ]
 

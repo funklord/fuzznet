@@ -43,6 +43,8 @@ enum op : u8 {
 	evaluate_row = 162, // an answer: one rule
 	value_by  = 163, // who set the value in force here, and when, as `get setting-by` (sec 2197)
 	by_row    = 164, // an answer: who
+	host_values    = 165, // one setting as each of this user's hosts has it set, as `get setting host=HOST KEY` of each (sec 2355)
+	host_value_row = 166, // an answer: one host that has it set
 	default  = error,
 }
 
@@ -298,6 +300,15 @@ struct by_row {
 	u64  when;
 }
 
+// ONE HOST'S VALUE, sec 2355: HOST, another of this estate's or this one,
+// that has the setting set at its own scope, and VALUE raw. A host that has
+// it not is in no row.
+struct host_value_row {
+	u8   host[32];
+	u16  value_len [max = 256];
+	u8   value[value_len];
+}
+
 // WHEN, seconds since 1970; 0 for never.
 struct backup_row {
 	u64  when;
@@ -339,6 +350,8 @@ struct message {
 		case op.evaluate_row: evaluate_row evaluate_row;
 		case op.value_by:     value_ask    value_by;
 		case op.by_row:       by_row       by_row;
+		case op.host_values:  value_ask    host_values;
+		case op.host_value_row: host_value_row host_value_row;
 		default: error;
 	}
 }

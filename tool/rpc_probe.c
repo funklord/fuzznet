@@ -276,6 +276,14 @@ static void probe_lost(void *ctx, const fzn_rpc_lost_t *l)
 	(void)l;
 }
 
+static void probe_host_value(void *ctx, const uint8_t host[32], const uint8_t *value, size_t value_len)
+{
+	(void)ctx;
+	(void)host;
+	(void)value;
+	(void)value_len;
+}
+
 static void probe_hold(void *ctx, const fzn_rpc_hostup_hold_t *h)
 {
 	(void)ctx;
@@ -540,6 +548,7 @@ int main(int argc, char **argv)
 		BINARY(fzn_rpc_alarm_list, probe_alarm, NULL);
 		BINARY(fzn_rpc_lost_list, probe_lost, NULL);
 		BINARY(fzn_rpc_hostup_list, probe_hold, NULL);
+		BINARY(fzn_rpc_host_values, "host/version", probe_host_value, NULL);
 		BINARY(fzn_rpc_relay_status, &relayed);
 		BINARY(fzn_rpc_addr_observe, 0, &addresses);
 		BINARY(fzn_rpc_lan_discover, 0, &lan);

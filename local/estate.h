@@ -46,12 +46,15 @@ typedef struct fzn_rpc_estate_row {
 	int beside;          /* another here is on its machine by the word of both, each having heard the other there (sec 2194); in no line */
 	int ring_refused;    /* it makes this device ring no more (sec 2194): FZN_RPC_RING_REFUSED or _BARRED, 0 it may; in no line */
 	int out;             /* out of the estate as the node judges it (sec 2198): taken out, or lost here; in no line */
+	char groups[FZN_RPC_ESTATE_TEXT_MAX + 1u]; /* the groups it is in (group/member, sec 868), one space between; in no line */
+	char version[33];    /* the fuzznet it runs, as 0.60 (host/version, sec 2355); empty from one that does not say; in no line */
+	char acts_as[65];    /* the key it is in charge as (host/acts-as, sec 1949); empty for its own; in no line */
 } fzn_rpc_estate_row_t;
 
 /* THE ROWS, through the node: this peer first, then each sibling, into
  * `rows`, room for `cap`. `*n` how many there are: FZN_RPC_OK when all were
  * written, FZN_RPC_ERR_BUFFER_TOO_SMALL with the first `cap` when there are
- * more -- ask again with `*n` rows' room. Else the node's failure, `*n` 0. */
+ * more -- ask again with `*n` rows' room; `cap` 0 asks how many alone. Else the node's failure, `*n` 0. */
 int fzn_rpc_estate_rows(fzn_rpc_t *c, fzn_rpc_estate_row_t *rows, size_t cap, size_t *n);
 
 /* ONE ROW AS ONE LINE, without its newline, for a file a tray reads back:

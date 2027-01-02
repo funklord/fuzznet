@@ -1204,6 +1204,7 @@ int main(int argc, char **argv)
 		      "the C rows are not the tree's");
 		snprintf(rows[1].name, sizeof rows[1].name, "-");
 		rows[1].lost = 1;
+		memset(rows[2].acts_as, 0, sizeof rows[2].acts_as); /* in no line */
 		snprintf(rows[1].program, sizeof rows[1].program, "a, b%% c");
 		for (size_t i = 0; i < 3; i++) {
 			len = fzn_rpc_estate_row_line(&rows[i], line, sizeof line);

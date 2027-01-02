@@ -8,6 +8,7 @@
  * back to text where a node answers that it does not read them.
  */
 #define _POSIX_C_SOURCE 200809L /* sigaction, setitimer, clock_gettime */
+#include "../estate.h"
 #include "../rpc.h"
 #include "../rpc_encoding.h"
 #include "../rpc_err.h"
@@ -8777,6 +8778,141 @@ static void test_setting_by(void)
 	CHECK(fzn_rpc_setting_by(&c, "location.enabled", &by) != FZN_RPC_OK, "a node that knows no such word answered it");
 }
 
+/* ONE SETTING OF EVERY HOST, sec 2355, and the estate's rows read by it: the request's bytes, each
+ * host's own value, an answer cut before its STATUS refused, a node of before asked a host at a time. */
+struct values_read {
+	size_t n;
+	uint8_t host[4][32];
+	char value[4][64];
+};
+
+static void value_read(void *ctx, const uint8_t host[32], const uint8_t *value, size_t value_len)
+{
+	struct values_read *v = ctx;
+
+	if (v->n < 4u) {
+		memcpy(v->host[v->n], host, 32);
+		snprintf(v->value[v->n], sizeof(v->value[0]), "%.*s", (int)value_len, (const char *)value);
+	}
+	v->n++;
+}
+
+static size_t host_value(uint8_t *m, size_t cap, uint8_t host, const char *value)
+{
+	uint8_t key[32], row[320];
+	uint32_t row_len = 0, n = 0;
+
+	memset(key, host, sizeof(key));
+	if (fzn_settings_local_host_value_row_build(row, sizeof(row), key, (const uint8_t *)value, (uint32_t)strlen(value), &row_len)
+	            != SITU_OK
+	    || fzn_settings_local_message_build_host_value_row(m, (uint32_t)cap, (uint8_t)FZN_CMD_SETTINGS, row, row_len, &n) != SITU_OK)
+		return 0;
+	return n;
+}
+
+static void test_host_values(void)
+{
+	static struct bscript got, cut, before;
+	struct values_read v = { 0 };
+	uint8_t m[400];
+
+	framed(&got, 0, m, host_value(m, sizeof(m), 0xab, "ada's laptop"));
+	framed(&got, 0, m, host_value(m, sizeof(m), 0xcd, "nas"));
+	framed(&cut, 0, m, host_value(m, sizeof(m), 0xcd, "nas"));
+	status_onto(&got, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &got);
+	CHECK(fzn_rpc_host_values(&c, "host/name", value_read, &v) == FZN_RPC_OK && v.n == 2u && v.host[0][31] == 0xab
+	              && !strcmp(v.value[0], "ada's laptop") && v.host[1][0] == 0xcd && !strcmp(v.value[1], "nas")
+	              && got.asked_len[0] == 12u && got.asked[0][0] == FZN_CMD_SETTINGS && got.asked[0][1] == 0xa5 && got.asked[0][2] == 9u
+	              && !memcmp(got.asked[0] + 3, "host/name", 9),
+	      "every host's value was not asked by its key at once, or not read");
+	bon(&c, &cut);
+	CHECK(fzn_rpc_host_values(&c, "host/name", value_read, &v) != FZN_RPC_OK && c.unreadable, "hosts cut short were taken for all of them");
+	status_onto(&before, 0, FZN_STATUS_MALFORMED, "not a settings request");
+	bon(&c, &before);
+	CHECK(fzn_rpc_host_values(&c, "host/name", value_read, &v) == FZN_RPC_ERR_UNKNOWN_MSG_TYPE, "a node from before it was not told apart");
+}
+
+/* A NODE OF THREE HOSTS, the second and third on one machine, each naming the other. */
+#define ESTATE_A "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+static size_t estate_asks;
+static int estate_binary(void *ctx, const uint8_t *msg, size_t len, uint8_t *reply, size_t reply_cap, size_t *reply_len)
+{
+	static struct bscript s;
+	static const struct {
+		const char *key;
+		uint8_t host;
+		const char *value;
+	} said[] = {
+		{ "host/machine", 0xaa, "1111111111111111" }, { "host/machine", 0xbb, "2222222222222222" },
+		{ "host/machine", 0xcc, "2222222222222222" }, { "host/name", 0xaa, "desk" }, { "host/name", 0xcc, "nas" },
+		{ "host/program", 0xcc, "netcfgd" }, { "host/idle-off", 0xbb, "600" }, { "host/idle-off-deployed", 0xbb, "1800" },
+		{ "host/idle-off-deployed", 0xcc, "3600" }, { "host/wake", 0xbb, "lan 52:54:00:12:34:56" }, { "location/enabled", 0xaa, "off" },
+		{ "group/member", 0xbb, "shop till" }, { "host/version", 0xcc, "0.58" }, { "host/acts-as", 0xbb, ID_A },
+		{ "host/beside", 0xbb, "cccccccccccccccc" }, { "host/beside", 0xcc, "bbbbbbbbbbbbbbbb" },
+	};
+	uint8_t m[400], row[400], key[32];
+	uint32_t row_len = 0, n = 0;
+	size_t i;
+
+	(void)ctx;
+	estate_asks++;
+	memset(&s, 0, sizeof(s));
+	if (len == 2u && msg[0] == FZN_CMD_MEMBERS) {
+		for (i = 0; i < 2u; i++) {
+			memset(key, i ? 0xcc : 0xbb, sizeof(key));
+			if (fzn_members_local_sibling_row_build(row, sizeof(row), key, 1u, 1u, i ? 7u : 400u, (const uint8_t *)"10.0.0.2:4000", 13u,
+			                                        (const uint8_t *)"", 0u, &row_len) == SITU_OK
+			    && fzn_members_local_message_build_sibling_row(m, sizeof(m), (uint8_t)FZN_CMD_MEMBERS, row, row_len, &n) == SITU_OK)
+				framed(&s, 0, m, n);
+		}
+		status_onto(&s, 0, FZN_STATUS_OK, NULL);
+	} else if (len > 3u && msg[0] == FZN_CMD_SETTINGS && msg[1] == 0xa5) {
+		for (i = 0; i < sizeof(said) / sizeof(said[0]); i++)
+			if (strlen(said[i].key) == msg[2] && !memcmp(said[i].key, msg + 3, msg[2]))
+				framed(&s, 0, m, host_value(m, sizeof(m), said[i].host, said[i].value));
+		status_onto(&s, 0, FZN_STATUS_OK, NULL);
+	} else if (len == 2u && msg[0] == FZN_CMD_MACHINES && msg[1] == FZN_MACHINES_LOCAL_OP_HOSTUPS) {
+		static const uint64_t until[] = { 1700000900u, 1700000500u, 0u };
+
+		for (i = 0; i < 3u; i++)
+			if (fzn_machines_local_hostup_row_build(row, sizeof(row), (const uint8_t *)"bbbbbbbbbbbbbbbb", (const uint8_t *)"aaaaaaaaaaaaaaaa",
+			                                        (const uint8_t *)"kept-up", 7u, 1700000000u, 900u, 0u, until[i], &row_len) == SITU_OK
+			    && fzn_machines_local_message_build_hostup_row(m, sizeof(m), (uint8_t)FZN_CMD_MACHINES, row, row_len, &n) == SITU_OK)
+				framed(&s, 0, m, n);
+		status_onto(&s, 0, FZN_STATUS_OK, NULL);
+	} else {
+		status_onto(&s, 0, FZN_STATUS_UNSUPPORTED, "not here");
+	}
+	if (s.lens[0] > reply_cap)
+		return FZN_RPC_ERR_SEND_FAILED;
+	memcpy(reply, s.replies[0], s.lens[0]);
+	*reply_len = s.lens[0];
+	return FZN_RPC_OK;
+}
+
+static void test_estate_rows_at_once(void)
+{
+	static struct script words = { { "ok " ESTATE_A " " ESTATE_A }, 0, 1, 0, { { 0 } } };
+	static fzn_rpc_estate_row_t r[3];
+	size_t n = 0;
+
+	on(&c, &words);
+	c.binary_answer = estate_binary;
+	CHECK(fzn_rpc_estate_rows(&c, r, 3, &n) == FZN_RPC_OK && n == 3u && r[0].self && !strcmp(r[0].name, "desk") && !strcmp(r[2].name, "nas")
+	              && !strcmp(r[2].program, "netcfgd"),
+	      "the estate's rows were not read at once");
+	/* TWENTY ASKS WHATEVER THE HOSTS, where it was eight a host. */
+	CHECK(estate_asks < 20u && words.at == 1u, "a host was asked by itself of a node that says them all");
+	CHECK(r[1].idle_off_s == 600u && r[2].idle_off_s == 3600u && r[1].wakeable && !r[2].wakeable && r[0].keeps_place == 0 && r[1].keeps_place == -1,
+	      "a host's own idle time lost to the deployed one, or its wake or place was not read");
+	CHECK(r[1].heard_s == 7 && r[2].heard_s == 7 && r[0].heard_s == 0, "a machine was not as lately heard as any peer of it");
+	CHECK(r[1].holds == 2u && r[1].held_until == 1700000900u && !r[2].holds, "the holds standing were not counted, or one that stands not was");
+	CHECK(!strcmp(r[1].machine, r[2].machine) && r[1].beside && r[2].beside && !r[0].beside, "two on one machine by the word of both were not beside");
+	CHECK(!strcmp(r[1].groups, "shop till") && !strcmp(r[2].version, "0.58") && !r[1].version[0] && !strcmp(r[1].acts_as, ID_A),
+	      "its groups, its fuzznet or the key it acts as were not read");
+}
+
 /* A CONTACT'S NUMBER IN BINARY, sec 2019: the request's bytes and act, the
  * row read as the verb's is, a number of another length and one with no
  * STATUS after it refused, and `get contact-check` asked of a node of
@@ -10675,6 +10811,8 @@ int main(void)
 	test_identity_calls_in_binary();
 	test_settings_schema_in_binary();
 	test_setting_by();
+	test_host_values();
+	test_estate_rows_at_once();
 	test_check_in_binary();
 	test_visits_in_binary();
 	test_admit_in_binary();

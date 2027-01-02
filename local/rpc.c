@@ -8181,6 +8181,73 @@ int fzn_rpc_setting_by(fzn_rpc_t *c, const char *key, fzn_rpc_setting_by_t *out)
 	return a.rows ? FZN_RPC_OK : unreadable(c);
 }
 
+/* ONE SETTING AS EACH HOST HAS IT SET, sec 2355: a row a host that has it, then a STATUS. */
+struct host_values_answer {
+	void (*each)(void *ctx, const uint8_t host[32], const uint8_t *value, size_t value_len);
+	void *ctx;
+	int bad, status_seen;
+	fzn_status_t code;
+	char why[FZN_STATUS_WHY_MAX + 1];
+};
+
+static void host_values_each(void *ctx, const uint8_t *msg, size_t len) {
+	struct host_values_answer *a = ctx;
+	const uint8_t *why = NULL;
+	size_t why_len = 0;
+	situ_msg_t m;
+	situ_view_t v, b;
+	if (a->bad) return;
+	if (len && msg[0] == FZN_CMD_STATUS) {
+		if (a->status_seen || !fzn_status_read(msg, len, &a->code, &why, &why_len)) {
+			a->bad = 1;
+			return;
+		}
+		a->status_seen = 1;
+		snprintf(a->why, sizeof a->why, "%.*s", (int)why_len, why ? (const char *)why : "");
+		return;
+	}
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (a->status_seen || len > UINT32_MAX ||
+	    fzn_settings_local_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK ||
+	    fzn_settings_local_message_validate(v) != SITU_OK ||
+	    fzn_settings_local_message_op_get(v) != FZN_SETTINGS_LOCAL_OP_HOST_VALUE_ROW ||
+	    fzn_settings_local_message_body_host_value_row_view(v, &b) != SITU_OK) {
+		a->bad = 1;
+		return;
+	}
+	a->each(a->ctx, fzn_settings_local_host_value_row_host_ptr(b), fzn_settings_local_host_value_row_value_ptr(b),
+	        fzn_settings_local_host_value_row_value_len_get(b));
+}
+
+int fzn_rpc_host_values(fzn_rpc_t *c, const char *key,
+                        void (*each)(void *ctx, const uint8_t host[32], const uint8_t *value, size_t value_len), void *ctx) {
+	const size_t key_len = strlen(key);
+	uint8_t req[2 + 1 + 64];
+	struct host_values_answer a;
+	int text = 0;
+	if (!key_len || key_len > 64 || strchr(key, ' '))
+		return node_unasked(c, FZN_RPC_ERR_MALFORMED, "not a setting's key");
+	req[0] = FZN_CMD_SETTINGS;
+	req[1] = FZN_SETTINGS_LOCAL_OP_HOST_VALUES;
+	req[2] = (uint8_t)key_len;
+	memcpy(req + 3, key, key_len);
+	memset(&a, 0, sizeof a);
+	a.each = each;
+	a.ctx = ctx;
+	const int rc = fzn_rpc_binary(c, req, 3u + req[2], host_values_each, &a, &text);
+	/* NO SUCH OP: a node asked in words, or one from before sec 2355. */
+	if (text) return fail(c, FZN_RPC_ERR_UNKNOWN_MSG_TYPE, "asked of each host by itself");
+	if (rc != FZN_RPC_OK) return rc;
+	if (a.bad || !a.status_seen) return unreadable(c); /* the hosts cut short */
+	if (a.code != FZN_STATUS_OK)
+		return fail(c,
+		            a.code == FZN_STATUS_DENIED ? FZN_RPC_ERR_NOT_AUTHORIZED
+		            : a.code == FZN_STATUS_MALFORMED || a.code == FZN_STATUS_UNSUPPORTED ? FZN_RPC_ERR_UNKNOWN_MSG_TYPE
+		                                                                                 : FZN_RPC_ERR_STORAGE_IO,
+		            a.why[0] ? a.why : "the node refused it");
+	return FZN_RPC_OK;
+}
+
 /* THIS ESTATE'S OTHER HOSTS IN BINARY, sec 1176: a row a host, read as
  * node_siblings reads the text row, then a STATUS. */
 struct siblings_answer {

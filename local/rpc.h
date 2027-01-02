@@ -2124,6 +2124,16 @@ typedef struct fzn_rpc_setting_by {
 } fzn_rpc_setting_by_t;
 int fzn_rpc_setting_by(fzn_rpc_t *c, const char *key, fzn_rpc_setting_by_t *out);
 
+/* ONE SETTING AS EACH OF THIS USER'S HOSTS HAS IT SET (fuzznet sec 2355), this host's too, KEY with
+ * its slash, as host/name: `each`
+ * once a host that has it, VALUE raw and not terminated; one that has it not is not told of. For a
+ * list of hundreds, which asked each host each setting by itself before. A node from before it, or
+ * one asked in words, answers FZN_RPC_ERR_UNKNOWN_MSG_TYPE and `each` is not called: ask each
+ * host's then. */
+int fzn_rpc_host_values(fzn_rpc_t *c, const char *key,
+                        void (*each)(void *ctx, const uint8_t host[32], const uint8_t *value, size_t value_len),
+                        void *ctx);
+
 /* THE ESTATE'S GOVERNANCE (fuzznet secs 1023, 1261): its roots and k, the
  * votes this host holds against a key and for a host's setting, the
  * re-keys, the changes staged to revert, and the profile in force -- each
