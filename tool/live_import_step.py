@@ -15,6 +15,10 @@ caller asks `status` every 20 ms:
        and opened every held mail again to key it (sec 1713), a second's
        work at 3000
 
+A WAIT IS WITHOUT THE TIME NEITHER HAD A PROCESSOR, the daemon's loop or the
+asker, as the kernel counts it: on a machine at three times its processors
+a status took half a second and none of it was the daemon's (sec 2328).
+
 Each phase also counts the answers it timed, and fails with fewer than
 ten: a bound over no answers would pass for nothing.
 
@@ -69,12 +73,19 @@ def slow_ask(sock, line):
 	return buf.decode(errors="replace").rstrip("\n")
 
 
+def no_processor(pid, thread):
+	"""The seconds `thread` of `pid` was ready and not run, of all its life."""
+	with open("/proc/%d/task/%d/schedstat" % (pid, thread)) as f:
+		return int(f.read().split()[1]) / 1e9
+
+
 class prober:
 	"""`status` asked every EVERY seconds until stopped, each answer's wait
 	kept: the longest, and how many there were."""
 
-	def __init__(self, sock):
+	def __init__(self, sock, pid):
 		self.sock = sock
+		self.pid = pid
 		self.worst = 0.0
 		self.count = 0
 		self.wrong = None
@@ -83,14 +94,20 @@ class prober:
 		self.thread.start()
 
 	def run(self):
+		me = threading.get_native_id()
+
+		def unrun():
+			return no_processor(self.pid, self.pid) + no_processor(os.getpid(), me)
+
 		while not self.halt.is_set():
+			before = unrun()
 			began = time.monotonic()
 			try:
 				reply = ask(self.sock, "status")
 			except OSError as e:
 				self.wrong = "status went unanswered: %s" % e
 				return
-			took = time.monotonic() - began
+			took = time.monotonic() - began - (unrun() - before)
 			if not reply.startswith("ok "):
 				self.wrong = "status answered %r" % reply[:80]
 				return
@@ -113,13 +130,13 @@ def write_mbox(path):
 			        % (i % 40, i % 40, i, (i // 60) % 24, i % 60, i, i))
 
 
-def import_all(sock, tag, folder, box):
+def import_all(sock, pid, tag, folder, box):
 	"""Every page of the import, a status asked throughout: the sums of
 	IMPORTED and ALREADY, the pages, the longest page and the prober."""
 	imported = already = pages = 0
 	longest = 0.0
 	at = None
-	probe = prober(sock)
+	probe = prober(sock, pid)
 	try:
 		while True:
 			began = time.monotonic()
@@ -179,14 +196,14 @@ def main(argv):
 					raise failed("add folder answered %r" % folder)
 
 				# a: the import, a status answered throughout.
-				imported, already, pages, longest, probe = import_all(sock, "a", folder[1], box)
+				imported, already, pages, longest, probe = import_all(sock, d.proc.pid, "a", folder[1], box)
 				if imported != MAILS or already != 0:
 					raise failed("a: the import took %d and found %d held, not %d new"
 					             % (imported, already, MAILS))
 				judged("a", probe, pages, longest)
 
 				# b: the same again, every mail known.
-				imported, already, pages, longest, probe = import_all(sock, "b", folder[1], box)
+				imported, already, pages, longest, probe = import_all(sock, d.proc.pid, "b", folder[1], box)
 				if imported != 0 or already != MAILS:
 					raise failed("b: the second import took %d and found %d held, not %d held"
 					             % (imported, already, MAILS))

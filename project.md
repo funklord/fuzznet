@@ -116309,6 +116309,20 @@ end; they are sorted by `qsort` and pointed once.
 *Left*: the tables of `gui/` are Qt's own, and the library's (`node/*.c` beside the daemon) grow by their own rules, which
 this does not touch.
 
+## 2328. The faults four at a time {#faults-in-parts}
+
+Status:  settled 2027-01-02
+Decides: faults-in-parts
+
+`tool/live_faults.py` had grown to 21 phases one after another: 17 to 36 minutes, and on a busy machine past the 2500 s it may
+take, which failed the whole live run for no fault. Each phase has its own stores, so each is now a part in a process of its
+own, four at a time, the longest first; a part's name after the program runs that one alone, as `live_faults.py PROGRAM st`.
+Phases that took ports near one another's each hold their own now: one beside another took 15090 from under a daemon.
+
+`tool/live_import_step.py` bounds what a `status` waits behind an import at 200 ms, and failed at 478 and 465 ms with the
+machine at three times its processors. What the kernel counts as ready and not run, of the daemon's loop and of the asker, is
+taken off: the same build at the same load then waits 29 to 118 ms.
+
 ## 2330. This person's own stolen phone, by a grant to its key, 2027-01-02 {#own-device-out-is-nobody}
 
 Status:  settled 2027-01-02
