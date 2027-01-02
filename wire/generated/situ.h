@@ -1,4 +1,4 @@
-/* Vendored from situ's runtime/c/ at 1.25, unmodified below this
+/* Vendored from situ's runtime/c/ at 1.26, unmodified below this
  * comment. `make schema SITU_DIR=...` re-copies both files and refuses on
  * drift, so this cannot quietly diverge.
  *
@@ -845,7 +845,8 @@ static inline uint32_t situ_min_u32(uint32_t a, uint32_t b)
 /* The bound every leaf of a size expression is held to (14.2b).
  *
  * A length at or past the view's limit saturates against the frame anyway, so
- * holding a *field* to this changes nothing a caller can observe -- and it is
+ * holding a *field* to this changes nothing a caller can observe where the
+ * length only grows with it, which is where it is done (26.1996) -- and it is
  * what keeps the arithmetic that follows inside `int64_t`. Without it a varint
  * a lying message set to 1.6e19 made `(n + 1) * 2` overflow, wrap negative,
  * and read as *zero* once clamped: the member after it then landed a few bytes
@@ -893,6 +894,41 @@ static inline int64_t situ_leaf_i64(int64_t value)
 	if (value >  SITU_LEAF_MAX) { return  SITU_LEAF_MAX; }
 	if (value < -SITU_LEAF_MAX) { return -SITU_LEAF_MAX; }
 	return value;
+}
+
+/* A read held to 2^`bits` - 1 and not to `SITU_LEAF_MAX`, where a size
+ * divides or compares it: `(size + n - 1) / n` over a `u64` of 3 GiB is not
+ * what it is over 2^31 - 1 (26.2020). As many bits as leave the arithmetic
+ * about it in `int64_t`, which is what the compiler worked out. */
+static inline int64_t situ_upto_u64(uint32_t bits, uint64_t value)
+{
+	const uint64_t most = ((uint64_t)1 << bits) - 1u;
+
+	return (int64_t)(value > most ? most : value);
+}
+
+static inline int64_t situ_upto_i64(uint32_t bits, int64_t value)
+{
+	const int64_t most = ((int64_t)1 << bits) - 1;
+
+	return value > most ? most : value < -most ? -most : value;
+}
+
+/* One number of a table, and 0 past its last (26.2038). The table is the
+ * bytes of a literal, `each` to a number, the largest first. */
+static inline int64_t situ_lookup_i64(const char *table, uint32_t each,
+                                      uint32_t count, int64_t index)
+{
+	uint32_t found = 0;
+
+	if (index < 0 || index >= (int64_t)count) {
+		return 0;
+	}
+	for (uint32_t at = 0; at < each; at++) {
+		found = (found << 8)
+		      | (uint8_t)table[(uint32_t)index * each + at];
+	}
+	return (int64_t)found;
 }
 
 /* How many bits are set, for `popcount` (26.899). */
@@ -1631,6 +1667,84 @@ static inline int situ_parse_uint(const uint8_t *data, uint32_t len,
 	return 0;
 }
 
+/* `number u32 n[size]` (26.1983): one integer in `len` bytes, the high byte
+ * first where `radix` is 256 and the low one where it is 257. More bytes than
+ * the value needs are read; a value past `max` is refused, and no bytes at
+ * all are 0. */
+#define SITU_BYTES_HIGH 256u
+#define SITU_BYTES_LOW  257u
+
+static inline uint8_t situ_byte_from_top(const uint8_t *data, uint32_t len,
+        uint32_t radix, uint32_t i)
+{
+	return data[radix == SITU_BYTES_LOW ? len - 1u - i : i];
+}
+
+static inline int situ_parse_bytes(const uint8_t *data, uint32_t len,
+        uint32_t radix, uint64_t max, uint64_t *out)
+{
+	uint64_t value = 0u;
+	uint32_t i;
+
+	for (i = 0u; i < len; i++) {
+		if (value >> 56 != 0u) {
+			return -1;
+		}
+		value = (value << 8) | situ_byte_from_top(data, len, radix, i);
+	}
+	if (value > max) {
+		return -1;
+	}
+	*out = value;
+	return 0;
+}
+
+/* The same in two's complement: `out` is the value's 64 bits, and what is
+ * refused is a value past `max` or below `-max - 1`. */
+static inline int situ_parse_signed_bytes(const uint8_t *data, uint32_t len,
+        uint32_t radix, uint64_t max, uint64_t *out)
+{
+	uint64_t value = 0u;
+	uint32_t i;
+
+	if (len > 0u && situ_byte_from_top(data, len, radix, 0u) >= 0x80u) {
+		value = ~(uint64_t)0u;
+	}
+	for (i = 0u; i < len; i++) {
+		if (value >> 55 != 0u && value >> 55 != 0x1FFu) {
+			return -1;	/* the shift would lose the sign */
+		}
+		value = (value << 8) | situ_byte_from_top(data, len, radix, i);
+	}
+	if ((value >> 63 != 0u ? ~value : value) > max) {
+		return -1;
+	}
+	*out = value;
+	return 0;
+}
+
+/* `[minimal]` on one: no byte the value does not need, so the only spelling
+ * of an unsigned 0 is no bytes. */
+static inline int situ_bytes_minimal(const uint8_t *data, uint32_t len,
+        uint32_t radix)
+{
+	return len == 0u || situ_byte_from_top(data, len, radix, 0u) != 0u;
+}
+
+/* And of a signed one a byte: DER's INTEGER is this. */
+static inline int situ_signed_bytes_minimal(const uint8_t *data, uint32_t len,
+        uint32_t radix)
+{
+	uint32_t top;
+
+	if (len < 2u) {
+		return len == 1u;
+	}
+	top = ((uint32_t)situ_byte_from_top(data, len, radix, 0u) << 8)
+	    | situ_byte_from_top(data, len, radix, 1u);
+	return top >= 0x80u && top < 0xFF80u;
+}
+
 /* `[padded]` (26.948): a fixed-width text number whose digits stop at the
  * first NUL or space, every byte after them to the end of the width being
  * a NUL or a space -- ustar's `0000644` and a NUL. A field with no
@@ -2028,6 +2142,9 @@ static inline int situ_bytes_eq(const uint8_t *a, uint32_t alen,
 {
 	uint32_t i;
 
+	/* A run the frame does not hold has no address, and no bytes. */
+	alen = a == NULL ? 0u : alen;
+	blen = b == NULL ? 0u : blen;
 	if (alen != blen) {
 		return 0;
 	}
