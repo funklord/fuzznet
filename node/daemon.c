@@ -81781,6 +81781,31 @@ static size_t fetch_dried_at(const uint8_t root[FZN_BLOB_HASH_LEN])
 	return i < fetch_n_dried ? i : SIZE_MAX;
 }
 
+/* WHO IS STILL TO BE ASKED OF THE FILE being fetched, sec 2440. A fetch asks at most
+ * FZN_NODE_FILES_PEERS_MAX hosts at once, and it was always the first so many of those
+ * that may have it: a file only a later one held was never found. The one under way began
+ * at the `fetch_from`th and stopped at the `fetch_next`th of `fetch_all`. */
+static size_t fetch_from, fetch_next, fetch_all;
+/* THE ONE TO GO ON WITH where hosts are left to ask, by its root, as a list read again has it
+ * elsewhere: `from` 0 for none. Before the next in turn, or its place would be lost to the next
+ * that nobody has; a file a person asks for meanwhile goes before one that no person did. */
+static struct {
+	uint8_t root[FZN_BLOB_HASH_LEN];
+	size_t from;
+} fetch_later;
+
+/* NOBODY REACHED HAS `root`: set aside until the next round, and the next wanted tried at once. 0
+ * where as many were as a round tries. */
+static int fetch_dry_note(const uint8_t root[FZN_BLOB_HASH_LEN])
+{
+	if (++fetch_dry >= FETCH_DRY_MOST
+	    || !heap_room((void **)&fetch_dried, &fetch_dried_cap, fetch_n_dried + 1u, sizeof(*fetch_dried)))
+		return 0;
+	memcpy(fetch_dried[fetch_n_dried++], root, FZN_BLOB_HASH_LEN);
+	files.fresh = 1;
+	return 1;
+}
+
 static void fetch_pass_over(void)
 {
 	fetch_dry = fetch_n_dried = 0;
@@ -83809,7 +83834,7 @@ static struct pull_target *fetch_target(struct pull_target *pulls, size_t npulls
 static size_t fetch_choose(struct pull_target *pulls, size_t npulls, size_t n, size_t *n_wait, size_t *n_there)
 {
 	const int holding = fzn_metered_holding(&metered);
-	size_t i, t, theirs = n, theirs_far = n, other = n, waits = n, noted = 0;
+	size_t i, t, theirs = n, theirs_far = n, other = n, waits = n, on = n, noted = 0;
 	const uint8_t *there, *there_host = NULL;
 	uint8_t rule_last[FZN_RULE_ID_LEN];
 	int known_last = 0, suspended_last = 0, others = 1;
@@ -83821,6 +83846,22 @@ static size_t fetch_choose(struct pull_target *pulls, size_t npulls, size_t n, s
 			if (there)
 				there_host = there;
 		}
+	/* THE ONE WITH HOSTS LEFT TO ASK, sec 2440: one a person asked for at once, and another where
+	 * nothing holds it, below. */
+	for (i = 0; fetch_later.from && i < n && on == n; i++)
+		if (memcmp(wanted_roots[i], fetch_later.root, FZN_BLOB_HASH_LEN) == 0)
+			on = i;
+	if (on < n) {
+		const struct file_rule *fr = file_rule_of(wanted_roots[on]);
+
+		if (fr && !fr->ruled) {
+			fetch_turn = &fetch_cursor_theirs;
+			return on;
+		}
+	} else {
+		fetch_later.from = 0;
+	}
+	on = n;
 	for (i = 0; i < n; i++) {
 		const size_t at = (fetch_cursor + i) % n;
 		const struct file_rule *fr;
@@ -83864,6 +83905,8 @@ static size_t fetch_choose(struct pull_target *pulls, size_t npulls, size_t n, s
 				noted++;
 				keep_fetched(wanted_roots[at], 1);
 			}
+		} else if (fetch_later.from && memcmp(wanted_roots[at], fetch_later.root, FZN_BLOB_HASH_LEN) == 0) {
+			on = at;
 		} else if (large && metered_file_of(wanted_roots[at])) {
 			++*n_there;
 			waits = waits < n ? waits : at;
@@ -83874,6 +83917,10 @@ static size_t fetch_choose(struct pull_target *pulls, size_t npulls, size_t n, s
 	if (noted)
 		say(FZN_ENTRY_INFO, "files/metered", "%zu file(s) more wait, %zu in all: whoever is reached and may have them is on a "
 		    "connection paid by amount", noted, *n_there);
+	if (on < n) {
+		fetch_turn = &fetch_cursor;
+		return on;
+	}
 	if (theirs < n && fetch_yields && other < n)
 		theirs = n;
 	fetch_yields = 0;
@@ -83889,7 +83936,7 @@ static void fetch_files(struct pull_target *pulls, size_t npulls, uint64_t now)
 	static uint8_t slot_bufs[FZND_FETCH_SLOTS][FZND_PULL_REPLY_MAX];
 	static fzn_partial_t slots[FZND_FETCH_SLOTS];
 	/* THE KNOBS, constants but in sec 692's bench, read once. */
-	static unsigned long window, leaves_a_round;
+	static unsigned long window, leaves_a_round, peers_at_once;
 	static fzn_reasm_t table;
 	static int table_ready;
 	uint8_t request[FZN_MSG_WANT_LEN];
@@ -83901,6 +83948,7 @@ static void fetch_files(struct pull_target *pulls, size_t npulls, uint64_t now)
 	if (!table_ready) {
 		window = FZN_TUNE("FETCH_WINDOW", FZND_FETCH_WINDOW, FZND_FETCH_SLOTS);
 		leaves_a_round = FZN_TUNE("LEAVES_A_ROUND", FZND_FILE_LEAVES_A_ROUND, 1u << 22);
+		peers_at_once = FZN_TUNE("FETCH_PEERS", FZN_NODE_FILES_PEERS_MAX, FZN_NODE_FILES_PEERS_MAX);
 		for (i = 0; i < FZND_FETCH_SLOTS; i++)
 			if (fzn_reasm_slot_init(&slots[i], slot_bufs[i], sizeof(slot_bufs[i]))
 			    != FZN_REASM_OK)
@@ -83973,8 +84021,15 @@ static void fetch_files(struct pull_target *pulls, size_t npulls, uint64_t now)
 		at = *fetch_turn = i;
 		fetch_rule_taken(wanted_roots[at]);
 		fetch_refused = 0;
+		/* FROM WHERE THE ASKING OF THIS ONE STOPPED, sec 2440, if nobody asked so far had it. */
+		fetch_from = 0;
+		if (fetch_later.from && memcmp(fetch_later.root, wanted_roots[at], FZN_BLOB_HASH_LEN) == 0) {
+			fetch_from = fetch_later.from;
+			fetch_later.from = 0;
+		}
+		fetch_all = fetch_targets(npulls);
 		/* WHOEVER MAY HAVE IT, each lent the fetch's reassembly table while it runs. */
-		for (t = 0; t < fetch_targets(npulls) && n_peers < FZN_NODE_FILES_PEERS_MAX; t++) {
+		for (t = fetch_from; t < fetch_all && n_peers < peers_at_once; t++) {
 			struct pull_target *pt = fetch_target(pulls, npulls, t, fetch_rule.ruled
 			                                                                && wanted_lengths[at] > metered_limit,
 			                                      &there);
@@ -83988,6 +84043,7 @@ static void fetch_files(struct pull_target *pulls, size_t npulls, uint64_t now)
 			if (fetch_leg_up(&fetch_legs[n_peers], pt, &table))
 				fetch_n_legs = ++n_peers;
 		}
+		fetch_next = t;
 		/* WHO A FETCH ASKS, and a fetch that did not begin, said (sec 839):
 		 * a lossy run's file that never came said nothing of either. */
 		{
@@ -83996,14 +84052,28 @@ static void fetch_files(struct pull_target *pulls, size_t npulls, uint64_t now)
 
 			say(FZN_ENTRY_DEBUG, "files",
 			    "file %02x%02x%02x%02x: asking %zu peer(s) of %zu pull(s), %zu share(s), "
-			    "%zu contact host(s), %zu group host(s)",
+			    "%zu contact host(s), %zu group host(s), from the %zuth",
 			    r[0], r[1], r[2], r[3], n_peers, npulls, nshares_in, ncontact_targets,
-			    ngroup_shares_in);
+			    ngroup_shares_in, fetch_from + 1u);
 			/* NOBODY TO ASK: one whose every leaf is here needs nobody, only
 			 * its tree made (sec 2171). */
 			for (i = 0; !n_peers && i < n; i++)
 				if (fzn_node_files_all_here(&files, wanted_roots[(at + i) % n]))
 					break;
+			/* NONE IS REACHED of those past the first asked, sec 2440: nobody has it now, and the
+			 * others have their turn. */
+			if (!n_peers && i == n && fetch_from) {
+				const struct file_rule *of = file_rule_of(r);
+
+				fetch_yields = of && !of->ruled;
+				++*fetch_turn;
+				if (!fetch_dry_note(r)) {
+					fetch_waits = 1;
+					fetch_pass_over();
+				}
+				keep_fetched(r, 1);
+				return;
+			}
 			if (!n_peers && i == n) {
 				fetch_waits = 1;
 				return;
@@ -84011,6 +84081,7 @@ static void fetch_files(struct pull_target *pulls, size_t npulls, uint64_t now)
 			if (!n_peers && i) {
 				at = *fetch_turn = (at + i) % n;
 				r = wanted_roots[at];
+				fetch_next = fetch_all;
 				fetch_rule_taken(r);
 			}
 			berr = fzn_node_files_fetching_begin(&fetching, &files, r, n_peers, window,
@@ -84161,6 +84232,14 @@ static void fetch_files(struct pull_target *pulls, size_t npulls, uint64_t now)
 			    (unsigned long long)fetching.h.spool.have, (unsigned long long)fetching.h.leaves,
 			    why ? why : fzn_node_files_err_str(err));
 		}
+		/* THOSE NOT YET ASKED, sec 2440, before it is given up until the next round. */
+		if (!placed && !lost && err != FZN_NODE_FILES_OK && err != FZN_NODE_FILES_ERR_STORE
+		    && fetch_next < fetch_all) {
+			memcpy(fetch_later.root, r, FZN_BLOB_HASH_LEN);
+			fetch_later.from = fetch_next;
+			files.fresh = 1;
+			return;
+		}
 		/* THE NEXT IN TURN, AT ONCE: a file cut off by its budget resumes
 		 * when its turn comes back, and the rest are not kept waiting for a
 		 * round. */
@@ -84171,13 +84250,10 @@ static void fetch_files(struct pull_target *pulls, size_t npulls, uint64_t now)
 			fetch_dry = 0;
 			if (placed)
 				files_back_rest = 0;
-		} else if (++fetch_dry < FETCH_DRY_MOST
-		           && heap_room((void **)&fetch_dried, &fetch_dried_cap, fetch_n_dried + 1u, sizeof(*fetch_dried))) {
-			memcpy(fetch_dried[fetch_n_dried++], r, FZN_BLOB_HASH_LEN);
+		} else if (fetch_dry_note(r)) {
 			/* NOBODY HAD THIS ONE, sec 2205: the next is tried at once, once each and
 			 * so many a round, where one that was only on a device switched off held
 			 * the rest for a round of its own. */
-			files.fresh = 1;
 			*fetch_turn += err == FZN_NODE_FILES_OK;
 		} else {
 			/* AS MANY AS A ROUND TRIES: the next begins at the one after. */

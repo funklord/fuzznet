@@ -5902,8 +5902,8 @@ SABOTAGES = [
 	(
 		'fetch-dry-ends-the-pass',
 		'node/daemon.c',
-		'\t\t} else if (++fetch_dry < FETCH_DRY_MOST\n',
-		'\t\t} else if (0 && ++fetch_dry < FETCH_DRY_MOST\n',
+		'\tif (++fetch_dry >= FETCH_DRY_MOST\n',
+		'\tif (1 || ++fetch_dry >= FETCH_DRY_MOST\n',
 		'each file nobody has holds the rest for a round; live_keep_many a -- sec 2205',
 	),
 	(
@@ -39691,6 +39691,13 @@ SABOTAGES = [
 		'\t\tif (asked && join_ended.how != JOIN_ENDED_NOT) {\n',
 		'\t\tif (0) {\n',
 		'a code already used keeps a host set apart from its name and address; live_held_up c -- sec 2440',
+	),
+	(
+		'files-asked-of-the-first-few',
+		'node/daemon.c',
+		'\t\t    && fetch_next < fetch_all) {\n',
+		'\t\t    && 0) {\n',
+		'a file only a later host holds is never fetched; live_held_up a -- sec 2440',
 	),
 	(
 		"asker-cookie-not-sent",
