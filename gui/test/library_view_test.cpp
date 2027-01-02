@@ -804,6 +804,21 @@ int main(int argc, char **argv)
 		p->tick_method(1, true);
 		CHECK(!strcmp(set_said, "remove setting estate library/duplicates-by"),
 		      "every way ticked again did not clear the setting");
+		/* SET ELSEWHERE SINCE THIS PAGE READ IT, sec 2440: one tick takes away one way,
+		 * and not the other device's change with it. */
+		snprintf(dup_by, sizeof dup_by, "recording sound");
+		p->tick_method(1, false);
+		CHECK(!strcmp(set_said, "set setting estate library/duplicates-by recording"),
+		      "a tick took back what another device had set since");
+		set_said[0] = '\0';
+		snprintf(dup_by, sizeof dup_by, "looks");
+		(void)p->refresh();
+		snprintf(dup_by, sizeof dup_by, "sound");
+		p->tick_method(2, false);
+		CHECK(!strcmp(set_said, "set setting estate library/duplicates-by sound"),
+		      "a way taken out elsewhere was put back");
+		dup_by[0] = '\0';
+		(void)p->refresh();
 		/* A SETTING NOT READ IS NOT ITS DEFAULT, sec 2025: shown as every
 		 * way, one tick wrote over the estate's "sound". */
 		snprintf(dup_by, sizeof dup_by, "sound");

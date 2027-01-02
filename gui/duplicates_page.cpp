@@ -139,15 +139,19 @@ fzn_duplicates_page::fzn_duplicates_page(struct fzn_gui_rpc *rpc, QWidget *paren
 		connect(m_by[k], &QCheckBox::toggled, [this, k](bool) {
 			if (m_reading || unread(2))
 				return;
+			/* THE ONE TICK THAT CHANGED, put into the setting as it is now, sec
+			 * 2440, and not the three as this page last read them: those took back
+			 * what another device had ticked since. */
+			const bool on = m_by[k]->isChecked();
+			read_settings();
+			if (unread(2))
+				return;
 			QStringList words;
 			for (int j = 0; j < 3; j++)
-				if (m_by[j]->isChecked())
+				if (j == k ? on : m_by[j]->isChecked())
 					words << QString::fromLatin1(method_words[j]);
 			/* ONE WAY AT LEAST: none would be the same as not looking. */
 			if (words.isEmpty()) {
-				m_reading = true;
-				m_by[k]->setChecked(true);
-				m_reading = false;
 				m_notice->say(tr("Duplicates are found one way at least; choose \"Not looked for\" to stop."));
 				return;
 			}

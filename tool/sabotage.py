@@ -39665,6 +39665,13 @@ SABOTAGES = [
 		'a tick of what a device keeps takes back what was set since the window read it; library_view_test -- sec 2440',
 	),
 	(
+		'duplicates-tick-writes-the-page',
+		'gui/duplicates_page.cpp',
+		'\t\t\tconst bool on = m_by[k]->isChecked();\n\t\t\tread_settings();\n',
+		'\t\t\tconst bool on = m_by[k]->isChecked();\n',
+		'a tick of how duplicates are found takes back what another device set; library_view_test -- sec 2440',
+	),
+	(
 		"asker-cookie-not-sent",
 		"node/daemon.c",
 		"\t\tf->cookie = shown;\n",
