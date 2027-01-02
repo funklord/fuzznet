@@ -305,6 +305,16 @@
 #define FZND_LOG_RULES_MAX 16u
 #define FZND_SAY_MAX 1024u
 
+/* A TABLE MOVES AS SOON AS IT CAN in a sanitized build, sec 2326: with room to spare it moved past
+ * what a test puts in it, and whoever still held a row of the old one was met by nobody. */
+#ifdef __SANITIZE_ADDRESS__
+#define ROOM_FIRST(n) 1u
+#define ROOM_SPARE(n) 0u
+#else
+#define ROOM_FIRST(n) (n)
+#define ROOM_SPARE(n) (n)
+#endif
+
 static struct {
 	/* THE RULES, OF LOGS AND OF CONVERSATIONS ALIKE, sec 531: one set, read
 	 * whether or not this build writes log files. */
@@ -2648,7 +2658,7 @@ static void keep_line(void *ctx, const char *line, size_t len)
 		return;
 	}
 	if (g->n == g->cap) {
-		size_t cap = g->cap ? g->cap * 2u : 1024u;
+		size_t cap = g->cap ? g->cap * 2u : ROOM_FIRST(1024u);
 		struct gline *more = realloc(g->lines, cap * sizeof(*more));
 
 		if (!more) {
@@ -5684,7 +5694,7 @@ static size_t silent_row(const uint8_t key[FZN_PUBKEY_LEN], const char *host, lo
 	if (strlen(host) >= sizeof(silent[0].host))
 		return (size_t)-1;
 	if (n_silent == silent_room) {
-		size_t room = silent_room ? silent_room * 2u : FZND_ROUND_TARGETS_MAX;
+		size_t room = silent_room ? silent_room * 2u : ROOM_FIRST(FZND_ROUND_TARGETS_MAX);
 		struct silent_row *more = realloc(silent, room * sizeof(*more));
 
 		if (!more)
@@ -5782,7 +5792,7 @@ static struct journal_window *journal_row(const struct pull_target *pt)
 		    && strcmp(journal_windows[i].host, pt->host) == 0)
 			return &journal_windows[i];
 	if (n_journal_windows == journal_windows_room) {
-		size_t room = journal_windows_room ? journal_windows_room * 2u : FZND_ROUND_TARGETS_MAX;
+		size_t room = journal_windows_room ? journal_windows_room * 2u : ROOM_FIRST(FZND_ROUND_TARGETS_MAX);
 		struct journal_window *more = realloc(journal_windows, room * sizeof(*more));
 
 		if (!more)
@@ -6178,7 +6188,7 @@ static void members_known_note(const uint8_t key[FZN_PUBKEY_LEN], uint64_t now, 
 		;
 	if (i == n_members_known) {
 		if (n_members_known == members_known_room) {
-			size_t room = members_known_room ? members_known_room * 2u : 64u;
+			size_t room = members_known_room ? members_known_room * 2u : ROOM_FIRST(64u);
 			uint8_t (*keys)[FZN_PUBKEY_LEN] = realloc(members_known, room * sizeof(*keys));
 			struct member_known_at *at;
 
@@ -6707,7 +6717,7 @@ static int heap_room(void **table, size_t *cap, size_t want, size_t size)
 
 	if (want <= *cap)
 		return 1;
-	want += want / 2u + 16u;
+	want += ROOM_SPARE(want / 2u + 16u);
 	grown = realloc(*table, want * size);
 	if (!grown)
 		return 0;
@@ -7854,7 +7864,7 @@ static void safer_head(void *ctx, const fzn_node_decision_t *d)
 		return;
 	}
 	if (n_safer_sides == safer_sides_room) {
-		size_t room = safer_sides_room ? safer_sides_room * 2u : 8u;
+		size_t room = safer_sides_room ? safer_sides_room * 2u : ROOM_FIRST(8u);
 		struct safer_side *more = realloc(safer_sides, room * sizeof(*more));
 
 		if (!more)
@@ -10827,7 +10837,7 @@ static size_t heard_issuer(const uint8_t issuer[FZN_PUBKEY_LEN], int add)
 	if (!add || n_heard_issuers >= UINT32_MAX - 1u)
 		return (size_t)-1;
 	if (n_heard_issuers == heard_issuers_cap) {
-		size_t cap = heard_issuers_cap ? 2u * heard_issuers_cap : 64u;
+		size_t cap = heard_issuers_cap ? 2u * heard_issuers_cap : ROOM_FIRST(64u);
 		uint8_t (*more)[FZN_PUBKEY_LEN] = realloc(heard_issuers, cap * sizeof(*more));
 
 		if (!more)
@@ -10877,7 +10887,7 @@ static void estate_setter_kept(void *ctx, const fzn_setting_t *s, fzn_setting_ra
 	if (s->scope != FZN_SCOPE_ESTATE || !node_settings.estate || memcmp(s->about, node_settings.estate, FZN_PUBKEY_LEN) != 0)
 		return;
 	if (estate_setters.n == estate_setters.cap) {
-		const size_t cap = estate_setters.cap ? 2u * estate_setters.cap : 16u;
+		const size_t cap = estate_setters.cap ? 2u * estate_setters.cap : ROOM_FIRST(16u);
 		uint8_t (*more)[FZN_PUBKEY_LEN] = realloc(estate_setters.keys, cap * sizeof(*more));
 
 		if (!more) {
@@ -10937,7 +10947,7 @@ static void sibling_digest_keep(const uint8_t key[FZN_PUBKEY_LEN], const fzn_exc
 			h = &siblings_heard[i];
 	if (!h) {
 		if (n_siblings_heard == siblings_heard_cap) {
-			size_t cap = siblings_heard_cap ? siblings_heard_cap * 2u : 8u;
+			size_t cap = siblings_heard_cap ? siblings_heard_cap * 2u : ROOM_FIRST(8u);
 			struct sibling_heard *more = realloc(siblings_heard, cap * sizeof(*more));
 
 			if (!more)
@@ -12823,7 +12833,7 @@ static void fading_look(uint64_t now)
 				break;
 			}
 		if (kept == fading_room) {
-			const size_t room = fading_room ? 2u * fading_room : 8u;
+			const size_t room = fading_room ? 2u * fading_room : ROOM_FIRST(8u);
 			struct fading_one *more = realloc(fading, room * sizeof(*more));
 
 			if (!more)
@@ -14509,7 +14519,7 @@ static void frame_heard(void *ctx, const uint8_t sender[FZN_PUBKEY_LEN])
 		return;
 	}
 	if (n_frames_heard == frames_heard_cap) {
-		size_t cap = frames_heard_cap ? 2u * frames_heard_cap : 16u;
+		size_t cap = frames_heard_cap ? 2u * frames_heard_cap : ROOM_FIRST(16u);
 		struct frame_heard *more = realloc(frames_heard, cap * sizeof(*more));
 
 		if (!more)
@@ -14852,7 +14862,7 @@ static void held_add(struct held_targets *t, const uint8_t id[FZN_NODE_HOSTUP_ID
 		if (memcmp(t->ids[i], id, FZN_NODE_HOSTUP_ID_LEN) == 0)
 			return;
 	if (t->n == t->cap) {
-		size_t cap = t->cap ? 2u * t->cap : 8u;
+		size_t cap = t->cap ? 2u * t->cap : ROOM_FIRST(8u);
 		void *ids = realloc(t->ids, cap * sizeof(*t->ids));
 		void *tags;
 
@@ -14903,7 +14913,7 @@ static struct hostup_woken *woken_of(const uint8_t id[FZN_NODE_HOSTUP_ID_LEN])
 		if (memcmp(hostup_sent[i].id, id, FZN_NODE_HOSTUP_ID_LEN) == 0)
 			return &hostup_sent[i];
 	if (n_hostup_sent == hostup_sent_cap) {
-		size_t cap = hostup_sent_cap ? 2u * hostup_sent_cap : 8u;
+		size_t cap = hostup_sent_cap ? 2u * hostup_sent_cap : ROOM_FIRST(8u);
 		struct hostup_woken *grown = realloc(hostup_sent, cap * sizeof(*grown));
 
 		if (!grown)
@@ -16234,7 +16244,7 @@ static void named_row_one(void *ctx, const fzn_node_list_member_t *m)
 	x.at = m->at;
 	x.allowed = named_publisher(m->host);
 	if (r->n == r->cap) {
-		size_t cap = r->cap ? 2u * r->cap : 8u;
+		size_t cap = r->cap ? 2u * r->cap : ROOM_FIRST(8u);
 		struct named_row *grown = realloc(r->rows, cap * sizeof(*grown));
 
 		if (!grown)
@@ -16416,7 +16426,7 @@ static struct named_asked *named_asked_of(const char *name)
 		if (!strcmp(named_asked[i].name, name))
 			return &named_asked[i];
 	if (n_named_asked == named_asked_cap) {
-		size_t cap = named_asked_cap ? 2u * named_asked_cap : 8u;
+		size_t cap = named_asked_cap ? 2u * named_asked_cap : ROOM_FIRST(8u);
 		struct named_asked *grown = realloc(named_asked, cap * sizeof(*grown));
 
 		if (!grown)
@@ -16754,7 +16764,7 @@ static void speakers_said(void *ctx, const fzn_node_alarm_t *x)
 	if (n >= sizeof(speakers.said[0].subject))
 		return;
 	if (speakers.n_said == speakers.said_cap) {
-		const size_t cap = speakers.said_cap ? 2u * speakers.said_cap : 16u;
+		const size_t cap = speakers.said_cap ? 2u * speakers.said_cap : ROOM_FIRST(16u);
 		struct speaks_row *grown = realloc(speakers.said, cap * sizeof(*grown));
 
 		if (!grown)
@@ -16973,7 +16983,7 @@ static uint64_t speaks_stood(const char *subject, uint64_t now)
 	speakers.n_seen = kept;
 	if (!row) {
 		if (speakers.n_seen == speakers.seen_cap) {
-			const size_t cap = speakers.seen_cap ? 2u * speakers.seen_cap : 16u;
+			const size_t cap = speakers.seen_cap ? 2u * speakers.seen_cap : ROOM_FIRST(16u);
 			struct speaks_seen *grown = realloc(speakers.seen, cap * sizeof(*grown));
 
 			if (!grown) {
@@ -19662,7 +19672,7 @@ static const fzn_contact_estate_t *estate_of(const uint8_t owner[FZN_PUBKEY_LEN]
 		return NULL;
 	estate_builds++;
 	if (estate_cache_n == estate_cache_cap) {
-		size_t cap = estate_cache_cap ? estate_cache_cap * 2u : 16u;
+		size_t cap = estate_cache_cap ? estate_cache_cap * 2u : ROOM_FIRST(16u);
 		struct estate_cached *more = realloc(estate_cache, cap * sizeof(*more));
 
 		/* NO ROOM TO KEEP IT: judged by and closed at the next build. */
@@ -19740,7 +19750,7 @@ static void first_gone_named(void *ctx, const uint8_t owner[FZN_PUBKEY_LEN])
 		if (memcmp(first_gone[i], owner, FZN_PUBKEY_LEN) == 0)
 			return;
 	if (n_first_gone == first_gone_cap) {
-		const size_t cap = first_gone_cap ? first_gone_cap * 2u : 4u;
+		const size_t cap = first_gone_cap ? first_gone_cap * 2u : ROOM_FIRST(4u);
 		uint8_t (*more)[FZN_PUBKEY_LEN] = realloc(first_gone, cap * sizeof(*more));
 
 		if (!more) {
@@ -20297,7 +20307,7 @@ static int worded_take(const fzn_contact_device_t *d, uint64_t until)
 	fresh = i == n_worded;
 	if (fresh) {
 		if (n_worded == worded_cap) {
-			size_t cap = worded_cap ? worded_cap * 2u : 8u;
+			size_t cap = worded_cap ? worded_cap * 2u : ROOM_FIRST(8u);
 			struct worded_host *more = realloc(worded, cap * sizeof(*more));
 
 			if (!more) {
@@ -20791,7 +20801,7 @@ static void asked_sent_note(const uint8_t root[FZN_PUBKEY_LEN])
 	if (asked_was_sent(root))
 		return;
 	if (n_asked_sent == asked_sent_cap) {
-		const size_t cap = asked_sent_cap ? asked_sent_cap * 2u : 8u;
+		const size_t cap = asked_sent_cap ? asked_sent_cap * 2u : ROOM_FIRST(8u);
 		uint8_t(*more)[FZN_PUBKEY_LEN] = realloc(asked_sent, cap * sizeof(*more));
 
 		if (!more)
@@ -20956,7 +20966,7 @@ static int estate_item_listed(void *ctx, uint8_t kind, const uint8_t *record, si
 	if (len > FZN_CONTACT_ESTATE_RECORD_MAX || hop_count > FZN_CHAIN_MAX_HOPS)
 		return 1;
 	if (estate_items_n == estate_items_cap) {
-		size_t cap = estate_items_cap ? estate_items_cap * 2u : 16u;
+		size_t cap = estate_items_cap ? estate_items_cap * 2u : ROOM_FIRST(16u);
 		fzn_contact_estate_item_t *more = realloc(estate_items, cap * sizeof(*more));
 
 		if (!more)
@@ -21094,7 +21104,7 @@ static int kept_row_listed(void *ctx, const uint8_t *row, size_t len)
 	if (len > FZN_CONTACT_ESTATE_ROW_MAX)
 		return 1;
 	if (kept_rows_n == kept_rows_cap) {
-		size_t cap = kept_rows_cap ? kept_rows_cap * 2u : 16u;
+		size_t cap = kept_rows_cap ? kept_rows_cap * 2u : ROOM_FIRST(16u);
 		uint8_t (*more)[FZN_CONTACT_ESTATE_ROW_MAX] = realloc(kept_rows, cap * sizeof(*more));
 		size_t *more_len;
 
@@ -22335,6 +22345,17 @@ static void load_contact_targets(void)
 	targets_followed(&were, contact_targets, ncontact_targets);
 }
 
+/* BY CONTACT, THEN METRIC, and the key for the same order each time. */
+static int contact_target_order(const void *a, const void *b)
+{
+	const struct contact_target *const x = a, *const y = b;
+	const int c = memcmp(x->contact, y->contact, FZN_PUBKEY_LEN);
+
+	if (c || x->metric != y->metric)
+		return c ? c : x->metric < y->metric ? -1 : 1;
+	return memcmp(x->pt.pairing.node, y->pt.pairing.node, FZN_PUBKEY_LEN);
+}
+
 static void contact_targets_anew(void)
 {
 	static struct devices_room room;
@@ -22475,22 +22496,11 @@ static void contact_targets_anew(void)
 			fzn_udp_close(old[j].fd);
 	fzn_wipe(old, old ? n_old * sizeof(*old) : 0u);
 	free(old);
-	/* BY CONTACT, THEN METRIC: insertion, a handful at most. */
-	for (i = 1; i < ncontact_targets; i++)
-		for (j = i; j > 0; j--) {
-			struct contact_target *a = &contact_targets[j - 1u], *b = &contact_targets[j];
-			int c = memcmp(a->contact, b->contact, FZN_PUBKEY_LEN);
-			struct contact_target t;
-
-			if (c < 0 || (c == 0 && a->metric <= b->metric))
-				break;
-			t = *a;
-			*a = *b;
-			*b = t;
-			/* EACH ITS OWN ADDRESS'S TEXT AGAIN: it lies in the target itself. */
-			a->pt.host = a->host;
-			b->pt.host = b->host;
-		}
+	/* EACH ITS OWN ADDRESS'S TEXT AGAIN after: it lies in the target itself. */
+	if (ncontact_targets > 1u)
+		qsort(contact_targets, ncontact_targets, sizeof(*contact_targets), contact_target_order);
+	for (i = 0; i < ncontact_targets; i++)
+		contact_targets[i].pt.host = contact_targets[i].host;
 }
 
 /* A REQUEST THIS USER SENT, its card's host not yet known to be the asked's, or named by another
@@ -22518,7 +22528,7 @@ static int worded_target_add(const fzn_contact_device_t *d)
 	if (!d->port)
 		return 0;
 	if (n_worded_targets == worded_targets_cap) {
-		size_t cap = worded_targets_cap ? worded_targets_cap * 2u : 8u, k;
+		size_t cap = worded_targets_cap ? worded_targets_cap * 2u : ROOM_FIRST(8u), k;
 		struct contact_target *more;
 
 		/* NOT GROWN UNDER A TALK IN FLIGHT, which holds a pointer into the table:
@@ -22529,6 +22539,9 @@ static int worded_target_add(const fzn_contact_device_t *d)
 			return 0;
 		}
 		worded_targets = more;
+		/* EACH ITS OWN ADDRESS'S TEXT AGAIN: it lies in the target itself. */
+		for (k = 0; k < n_worded_targets; k++)
+			worded_targets[k].pt.host = worded_targets[k].host;
 		for (k = worded_targets_cap; k < cap; k++)
 			worded_targets[k].pt.fd = -1;
 		worded_targets_cap = cap;
@@ -28037,7 +28050,7 @@ static void share_gathered(void *ctx, const fzn_setting_t *t, fzn_setting_rank_t
 	if (one.undated)
 		one.since = t->version > UINT64_MAX / 1000u ? UINT64_MAX : t->version * 1000u;
 	if (all->n == all->cap) {
-		const size_t cap = all->cap ? all->cap * 2u : 64u;
+		const size_t cap = all->cap ? all->cap * 2u : ROOM_FIRST(64u);
 		struct share_said *more = realloc(all->rows, cap * sizeof(*more));
 
 		if (!more) {
@@ -29903,7 +29916,7 @@ static void mark_add(const fzn_setting_t *s, uint64_t now)
 	    || (kind == MARK_MUTE_HERE && memcmp(s->about, contact_id->pubkey, FZN_PUBKEY_LEN) != 0))
 		return;
 	if (said_marks.n == said_marks.cap) {
-		const size_t cap = said_marks.cap ? said_marks.cap * 2u : 64u;
+		const size_t cap = said_marks.cap ? said_marks.cap * 2u : ROOM_FIRST(64u);
 
 		if (!(grown = realloc(said_marks.rows, cap * sizeof(*grown)))) {
 			said_marks.failed = 1;
@@ -30124,7 +30137,7 @@ static void away_add(const fzn_setting_t *s)
 	if (s->scope != FZN_SCOPE_HOST || s->key_len != name + 48u || memcmp(s->key, AWAY_PREFIX, name) != 0)
 		return;
 	if (aways.n == aways.cap) {
-		const size_t cap = aways.cap ? aways.cap * 2u : 64u;
+		const size_t cap = aways.cap ? aways.cap * 2u : ROOM_FIRST(64u);
 
 		if (!(grown = realloc(aways.rows, cap * sizeof(*grown)))) {
 			aways.failed = 1;
@@ -30223,7 +30236,7 @@ static int away_named(const struct away_one *o)
 		if (memcmp(away_froms[i].key, o->key, FZN_PUBKEY_LEN) == 0)
 			f = &away_froms[i];
 	if (!f && n_away_froms == away_froms_cap) {
-		const size_t cap = away_froms_cap ? 2u * away_froms_cap : 16u;
+		const size_t cap = away_froms_cap ? 2u * away_froms_cap : ROOM_FIRST(16u);
 		struct away_from *grown = realloc(away_froms, cap * sizeof(*grown));
 
 		/* NO ROOM: looked through afresh this once. */
@@ -31274,7 +31287,7 @@ static void beside_heard(void *ctx, const uint8_t sender[FZN_PUBKEY_LEN], const 
 	if (((unsigned)sender[0] << 8 | sender[1]) + 1u == FZN_TUNE("ELSEWHERE", 0u, 65536u))
 		return;
 	if (n_besides_heard == besides_heard_cap) {
-		const size_t cap = besides_heard_cap ? besides_heard_cap * 2u : 4u;
+		const size_t cap = besides_heard_cap ? besides_heard_cap * 2u : ROOM_FIRST(4u);
 		uint8_t (*more)[FZN_PUBKEY_LEN] = realloc(besides_heard, cap * sizeof(*more));
 
 		if (!more)
@@ -37012,7 +37025,7 @@ static void roster_told(const fzn_group_act_t *a, const uint8_t id[FZN_GROUP_ID_
 		for (i = 0; i < removed->n && memcmp(removed->ids[i], id, FZN_GROUP_ID_LEN) != 0; i++)
 			;
 		if (i == removed->n && removed->n == removed->cap) {
-			size_t cap = removed->cap ? 2u * removed->cap : 4u;
+			size_t cap = removed->cap ? 2u * removed->cap : ROOM_FIRST(4u);
 			uint8_t (*ids)[FZN_GROUP_ID_LEN] = realloc(removed->ids, cap * sizeof(*ids));
 			uint8_t (*by)[FZN_PUBKEY_LEN];
 
@@ -39229,7 +39242,7 @@ static int line_try_again(const uint8_t group[FZN_GROUP_ID_LEN],
 			return 0;
 		}
 	if (n_line_tries == line_tries_room) {
-		size_t room = line_tries_room ? line_tries_room * 2u : 16u;
+		size_t room = line_tries_room ? line_tries_room * 2u : ROOM_FIRST(16u);
 		struct line_try *more = realloc(line_tries, room * sizeof(*more));
 
 		if (!more)
@@ -39981,7 +39994,7 @@ static void group_cut_out(const uint8_t id[FZN_GROUP_ID_LEN])
 			j = &groups_judged[i];
 	if (!j) {
 		if (n_groups_judged == groups_judged_cap) {
-			const size_t cap = groups_judged_cap ? groups_judged_cap * 2u : 8u;
+			const size_t cap = groups_judged_cap ? groups_judged_cap * 2u : ROOM_FIRST(8u);
 			struct group_judged *more = realloc(groups_judged, cap * sizeof(*more));
 
 			if (!more) {
@@ -40769,7 +40782,7 @@ static struct lines_talk *lines_talk_for(struct pull_target *pt, int silences)
 static int lines_add(struct lines_talk *lt, size_t gi)
 {
 	if (lt->n == lt->groups_cap) {
-		size_t cap = lt->groups_cap ? lt->groups_cap * 2u : 16u;
+		size_t cap = lt->groups_cap ? lt->groups_cap * 2u : ROOM_FIRST(16u);
 		size_t *more = realloc(lt->groups, cap * sizeof(*more));
 
 		if (!more)
@@ -41569,7 +41582,7 @@ static void stream_name_add(void *ctx, const char *name, size_t len)
 {
 	(void)ctx;
 	if (n_stream_names == stream_names_cap) {
-		const size_t cap = stream_names_cap ? 2u * stream_names_cap : 8u;
+		const size_t cap = stream_names_cap ? 2u * stream_names_cap : ROOM_FIRST(8u);
 		struct stream_name *more = realloc(stream_names, cap * sizeof(*more));
 
 		if (!more) {
@@ -42074,7 +42087,7 @@ static uint64_t own_stream_fell_back(const uint8_t *who, int member, const char 
 		return last;
 	if (!f) {
 		if (n_stream_floors == stream_floors_cap) {
-			const size_t cap = stream_floors_cap ? 2u * stream_floors_cap : 8u;
+			const size_t cap = stream_floors_cap ? 2u * stream_floors_cap : ROOM_FIRST(8u);
 			struct stream_floor *const more = realloc(stream_floors, cap * sizeof(*more));
 
 			if (!more)
@@ -45751,7 +45764,7 @@ static int sound_queue(const uint8_t root[FZN_PUBKEY_LEN])
 		sound_run_done = 0;
 	}
 	if (sound_waiting == sound_cap) {
-		size_t cap = sound_cap ? sound_cap * 2u : 64u;
+		size_t cap = sound_cap ? sound_cap * 2u : ROOM_FIRST(64u);
 		uint8_t (*more)[FZN_PUBKEY_LEN] = realloc(sound_line, cap * sizeof(*more));
 
 		if (!more)
@@ -47626,7 +47639,7 @@ static struct put_entry *put_queue(const char *path, int public_)
 	const char *base;
 
 	if (put_n == put_cap) {
-		const size_t room = put_cap ? 2u * put_cap : 8u;
+		const size_t room = put_cap ? 2u * put_cap : ROOM_FIRST(8u);
 		struct put_entry *more = realloc(put_list, room * sizeof(*more));
 
 		if (!more)
@@ -47765,7 +47778,7 @@ static int export_later(const fzn_node_file_ref_t *ref, uint64_t offset, uint64_
 	if (!file_client_may())
 		return 0;
 	if (export_n == export_cap) {
-		const size_t room = export_cap ? 2u * export_cap : 4u;
+		const size_t room = export_cap ? 2u * export_cap : ROOM_FIRST(4u);
 		struct export_entry **more = realloc(export_list, room * sizeof(*more));
 
 		if (!more)
@@ -49781,7 +49794,7 @@ static int relay_charge(const uint8_t key[FZN_PUBKEY_LEN], size_t bytes, uint64_
 	}
 	if (i == relay_rows_cap) {
 		if (free_row == relay_rows_cap) {
-			size_t cap = relay_rows_cap ? 2u * relay_rows_cap : FZND_RELAY_QUOTA_ROWS;
+			size_t cap = relay_rows_cap ? 2u * relay_rows_cap : ROOM_FIRST(FZND_RELAY_QUOTA_ROWS);
 			struct relay_row *more = realloc(relay_rows, cap * sizeof(*more));
 
 			if (!more)
@@ -50979,7 +50992,7 @@ static struct friend_way *friend_way_of(const uint8_t target[FZN_PUBKEY_LEN], in
 	if (!make)
 		return NULL;
 	if (n_friend_ways == friend_ways_room) {
-		const size_t room = friend_ways_room ? 2u * friend_ways_room : 16u;
+		const size_t room = friend_ways_room ? 2u * friend_ways_room : ROOM_FIRST(16u);
 		struct friend_way *more = realloc(friend_ways, room * sizeof(*more));
 
 		if (!more)
@@ -55949,7 +55962,7 @@ static struct load_visit *load_visit_of(const uint8_t host[FZN_PUBKEY_LEN], int 
 	if (!make)
 		return NULL;
 	if (n_load_visits == load_visits_room) {
-		const size_t room = load_visits_room ? 2u * load_visits_room : 4u;
+		const size_t room = load_visits_room ? 2u * load_visits_room : ROOM_FIRST(4u);
 		struct load_visit *more = realloc(load_visits, room * sizeof(*more));
 
 		if (!more)
@@ -61332,7 +61345,7 @@ static int local_binary_answer(void *ctx, int fd, fzn_origin_t origin, const fzn
 	if (!call_here(w.call))
 		return local_binary_status(fd, FZN_STATUS_ERROR, "no such call"), 0;
 	if (n_media_channels == media_channels_room) {
-		size_t room = media_channels_room ? 2u * media_channels_room : 4u;
+		size_t room = media_channels_room ? 2u * media_channels_room : ROOM_FIRST(4u);
 		struct media_channel **more = realloc(media_channels, room * sizeof(*more));
 
 		if (!more)
@@ -63999,7 +64012,7 @@ static void typing_heard_from(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t 
 			return;
 		}
 	if (n_typing_heard == typing_heard_cap) {
-		size_t cap = typing_heard_cap ? 2u * typing_heard_cap : 8u;
+		size_t cap = typing_heard_cap ? 2u * typing_heard_cap : ROOM_FIRST(8u);
 		struct typing_heard *more = realloc(typing_heard, cap * sizeof(*more));
 
 		if (!more)
@@ -64035,7 +64048,7 @@ static void typing_owe(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *word)
 			break;
 	if (i == n_typing_owed) {
 		if (n_typing_owed == typing_owed_cap) {
-			size_t cap = typing_owed_cap ? 2u * typing_owed_cap : 8u;
+			size_t cap = typing_owed_cap ? 2u * typing_owed_cap : ROOM_FIRST(8u);
 			struct typing_owed *more = realloc(typing_owed, cap * sizeof(*more));
 
 			if (!more)
@@ -67828,7 +67841,7 @@ static int gives_yet(const uint8_t *setter, uint64_t version, const uint8_t *key
 			return heard_cells.rows[i].at_ms == 0;
 		}
 	if (heard_cells.n == heard_cells.cap) {
-		const size_t cap = heard_cells.cap ? 2u * heard_cells.cap : 32u;
+		const size_t cap = heard_cells.cap ? 2u * heard_cells.cap : ROOM_FIRST(32u);
 		struct heard_cell *more = realloc(heard_cells.rows, cap * sizeof(*more));
 
 		/* NO MEMORY TO KEEP IT WAITING: it waits for the next look, and so counts never. */
@@ -67871,7 +67884,7 @@ static void rule_kept(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t rank
 	if (!rule.denies && !setting_gives_yet(s))
 		return;
 	if (rules_here.n == rules_here.cap) {
-		const size_t cap = rules_here.cap ? 2u * rules_here.cap : 8u;
+		const size_t cap = rules_here.cap ? 2u * rules_here.cap : ROOM_FIRST(8u);
 		struct rule_here *more = realloc(rules_here.rows, cap * sizeof(*more));
 
 		if (!more) {
@@ -67912,7 +67925,7 @@ static void member_kept(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t ra
 	    || fzn_rule_member_read(s->value, s->value_len, m.group, m.who) || !setting_gives_yet(s))
 		return;
 	if (members_here.n == members_here.cap) {
-		const size_t cap = members_here.cap ? 2u * members_here.cap : 16u;
+		const size_t cap = members_here.cap ? 2u * members_here.cap : ROOM_FIRST(16u);
 		struct member_here *more = realloc(members_here.rows, cap * sizeof(*more));
 
 		if (!more) {
@@ -69233,7 +69246,7 @@ static void rule_all(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t rank)
 	    || (a->without && strcmp(rule.who, a->without) == 0))
 		return;
 	if (a->n == a->cap) {
-		const size_t cap = a->cap ? 2u * a->cap : 16u;
+		const size_t cap = a->cap ? 2u * a->cap : ROOM_FIRST(16u);
 		fzn_rule_t *more = realloc(a->rows, cap * sizeof(*more));
 
 		if (!more) {
@@ -69780,7 +69793,7 @@ static int weigh_held(void *ctx, const uint8_t id[32], const uint8_t *name, size
 		return 1;
 	if (!s || memcmp(s->id, id, 32u) != 0 || s->name_len != name_len || (name_len && memcmp(s->name, name, name_len) != 0)) {
 		if (weigh_walk.n_series == weigh_walk.series_cap) {
-			const size_t cap = weigh_walk.series_cap ? weigh_walk.series_cap * 2u : 64u;
+			const size_t cap = weigh_walk.series_cap ? weigh_walk.series_cap * 2u : ROOM_FIRST(64u);
 			struct weigh_series *more = realloc(weigh_walk.series, cap * sizeof(*more));
 
 			if (!more) {
@@ -70518,7 +70531,7 @@ static int rule_ids_add(struct rule_ids *l, const uint8_t id[FZN_RULE_ID_LEN])
 	if (rule_ids_has(l, id))
 		return 1;
 	if (l->n == l->cap) {
-		const size_t cap = l->cap ? 2u * l->cap : 16u;
+		const size_t cap = l->cap ? 2u * l->cap : ROOM_FIRST(16u);
 		uint8_t (*ids)[FZN_RULE_ID_LEN] = realloc(l->ids, cap * sizeof(*ids));
 		char (*by)[RULE_BY_MAX + 1u];
 		uint8_t (*setter)[FZN_PUBKEY_LEN];
@@ -70650,7 +70663,7 @@ static void rule_resumed_one(void *ctx, const fzn_node_alarm_t *x)
 			return;
 		}
 	if (rule_resumed.n == rule_resumed.cap) {
-		const size_t cap = rule_resumed.cap ? 2u * rule_resumed.cap : 16u;
+		const size_t cap = rule_resumed.cap ? 2u * rule_resumed.cap : ROOM_FIRST(16u);
 		struct rule_resumed *rows = realloc(rule_resumed.rows, cap * sizeof(*rows));
 
 		if (!rows) {
@@ -71032,7 +71045,7 @@ static void rule_adopt_one(void *ctx, const fzn_node_alarm_t *x)
 	    || (contact_id && !memcmp(x->host, contact_id->pubkey, FZN_NODE_ALARM_ID_LEN)))
 		return;
 	if (a->n == a->cap) {
-		size_t cap = a->cap ? a->cap * 2u : 16u;
+		size_t cap = a->cap ? a->cap * 2u : ROOM_FIRST(16u);
 		struct rule_heard *grown = realloc(a->rows, cap * sizeof(*grown));
 
 		if (!grown)
@@ -73553,7 +73566,7 @@ static void visit_rights_one(void *ctx, const fzn_setting_t *s, fzn_setting_rank
 	    || fzn_node_visit_without(s->value, s->value_len, 0, of->principal, (uint8_t[FZN_SETTING_VALUE_MAX]){ 0 }) == s->value_len)
 		return;
 	if (of->n == of->cap) {
-		const size_t cap = of->cap ? of->cap * 2u : 8u;
+		const size_t cap = of->cap ? of->cap * 2u : ROOM_FIRST(8u);
 		char (*more)[FZN_SETTING_KEY_MAX + 1u] = realloc(of->keys, cap * sizeof(*more));
 
 		if (!more) {
@@ -73601,7 +73614,7 @@ static void rules_of_one(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t r
 	if (!rule_names(s, of->principal))
 		return;
 	if (of->n == of->cap) {
-		const size_t cap = of->cap ? of->cap * 2u : 8u;
+		const size_t cap = of->cap ? of->cap * 2u : ROOM_FIRST(8u);
 		char (*more)[FZN_SETTING_KEY_MAX + 1u] = realloc(of->keys, cap * sizeof(*more));
 
 		if (!more) {
@@ -75858,13 +75871,13 @@ static int contact_room_made(size_t want)
 {
 	size_t cap, was = ct_cap, fixed_was, fixed_now, i;
 
-	if (want < FZND_CONTACT_TARGETS_MAX)
-		want = FZND_CONTACT_TARGETS_MAX;
+	if (want < ROOM_FIRST(FZND_CONTACT_TARGETS_MAX))
+		want = ROOM_FIRST(FZND_CONTACT_TARGETS_MAX);
 	if (want <= ct_cap)
 		return 1;
 	if (fzn_node_asks_pending(&round_asks) != 0)
 		return 0;
-	cap = want + want / 2u;
+	cap = want + ROOM_SPARE(want / 2u);
 	/* EACH TABLE FROM ITS OWN LENGTH: the talks carry fixed parts besides
 	 * the contact hosts. */
 	if (!grow_table((void **)&contact_targets, was, cap, sizeof(*contact_targets))
@@ -82515,7 +82528,7 @@ static struct tcp_host *tcp_host_of(const uint8_t host[FZN_PUBKEY_LEN], int make
 	if (!make)
 		return NULL;
 	if (n_tcp_hosts == tcp_hosts_room) {
-		const size_t room = tcp_hosts_room ? 2u * tcp_hosts_room : 16u;
+		const size_t room = tcp_hosts_room ? 2u * tcp_hosts_room : ROOM_FIRST(16u);
 		struct tcp_host *more = realloc(tcp_hosts, room * sizeof(*more));
 
 		if (!more)
@@ -86307,7 +86320,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 		load_contact_revocations(store_ops);
 		/* THE ROUND'S TABLES, sec 704, which the pulls' talks need even with
 		 * no contact: made now, or the daemon does not serve. */
-		if (!contact_room(FZND_CONTACT_TARGETS_MAX)) {
+		if (!contact_room(ROOM_FIRST(FZND_CONTACT_TARGETS_MAX))) {
 			say(FZN_ENTRY_ERROR, "node", "no memory for the round's tables");
 			return 1;
 		}

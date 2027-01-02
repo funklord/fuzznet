@@ -37880,6 +37880,13 @@ SABOTAGES = [
 		"a procedure that calls another of its own program through the node waits for itself; live_ext b4 -- sec 2325",
 	),
 	(
+		"worded-host-in-the-old-table",
+		"node/daemon.c",
+		"\t\t\tworded_targets[k].pt.host = worded_targets[k].host;\n",
+		"\t\t\t(void)worded_targets[k].host;\n",
+		"a ninth host taken on its card's word, and the addresses of the eight before are read in memory given back; `make livecheck-san LIVE_ONLY=live_first_host` -- sec 2326",
+	),
+	(
 		"asker-cookie-not-sent",
 		"node/daemon.c",
 		"\t\tf->cookie = shown;\n",

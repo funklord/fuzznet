@@ -116290,6 +116290,24 @@ two programs is the face is an accident of which was started first.
 
 **Tests:** `live_ext` b4. Sabotage: `forward-ask-to-the-socket`, `forward-within-forward`.
 
+## 2326. A table that moves as soon as it can {#tables-move-at-once}
+
+Status:  settled 2027-01-02
+Decides: tables-move-at-once
+
+The fault of sec 2324 stood behind luck: a table grown from 32 places to 48 moves in few runs, and what was
+freed is seldom given to somebody else before it is read. In a sanitized build every growing table of the daemon now starts
+with one place and grows by none to spare (`ROOM_FIRST`, `ROOM_SPARE` in `node/daemon.c`), so each row added moves it and the
+old one is unreadable. 244 live scripts run so by `make livecheck-san`, with no change to them. Any other build is as it was.
+
+It found one more of the kind. The hosts asked and offered for a word passed on (`worded_targets`) each have their address
+beside them and a pointer to it; past eight the table moved and the earlier pointers stayed. Each is set again as the table
+grows. The contacts' own targets were sorted by moving rows about one at a time, with the same pointers set again at the
+end; they are sorted by `qsort` and pointed once.
+
+*Left*: the tables of `gui/` are Qt's own, and the library's (`node/*.c` beside the daemon) grow by their own rules, which
+this does not touch.
+
 ## 2335. A request made by a card is on every device of whoever's card it is, 2027-01-02 {#card-request-everywhere}
 
 Status:  settled 2027-01-02
