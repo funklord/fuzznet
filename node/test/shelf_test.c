@@ -862,6 +862,16 @@ static int ask_absent(void *ctx, const uint8_t *request, size_t request_len, uin
 	return 1;
 }
 
+/* ONE THAT HAS NONE, and while it is asked a verb puts another text in the first place. */
+static int ask_replaced(void *ctx, const uint8_t *request, size_t request_len, uint8_t *reply, size_t reply_cap, size_t *reply_len)
+{
+	fzn_node_shelf_t *w = ctx;
+
+	if (w->wants[0].root[0] == 0x40u)
+		memset(w->wants[0].root, 0x77, FZN_BLOB_HASH_LEN);
+	return ask_absent(ctx, request, request_len, reply, reply_cap, reply_len);
+}
+
 static void test_wants_are_remembered_until_fetched(void)
 {
 	peer_t p = { &A, 0, 0, 0, 0, 0 };
@@ -908,6 +918,11 @@ static void test_wants_are_remembered_until_fetched(void)
 		              && fzn_node_shelf_want(&W, other, small.length) == FZN_NODE_SHELF_ERR_FULL && W.passed == 0u,
 		      "a want gave up its place to a silence");
 		p.quiet_after = 0;
+		/* WHAT CAME OF ONE is not said of the text put in its place meanwhile. */
+		CHECK(fzn_node_shelf_fetch_wants(&W, ask_replaced, &W) == 0u && W.wants[0].root[0] == 0x77u && !W.wants[0].missed
+		              && W.wants[1].missed,
+		      "a text never asked for is taken to be had by nobody");
+		memset(W.wants[0].root, 0x40, sizeof(W.wants[0].root));
 		CHECK(fzn_node_shelf_fetch_wants(&W, ask_absent, &p) == 0u
 		              && fzn_node_shelf_want(&W, big.root, big.length) == FZN_NODE_SHELF_OK && W.passed == 1u
 		              && fzn_node_shelf_fetch_wants(&W, ask, &p) == 1u,

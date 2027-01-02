@@ -21,6 +21,8 @@ static int draft_damaged; /* each text it keeps given but for its last byte */
  * reads, or every draft line while `draft_silent` stands, or all but the reads
  * while `draft_silent_sets` does. */
 static int draft_silent_gets, draft_silent, draft_silent_sets;
+static int draft_unheard; /* what is written is taken, and its answer lost */
+static size_t draft_answer(const char *line, char *reply, size_t cap);
 
 /* Whether `line` goes unanswered: a host's node answers it with nothing. */
 static inline bool draft_unanswered(const char *line)
@@ -31,6 +33,12 @@ static inline bool draft_unanswered(const char *line)
 		return false;
 	if (draft_silent || (draft_silent_sets && w[0] != "get"))
 		return true;
+	if (draft_unheard && w[0] != "get") {
+		char said[64];
+
+		(void)draft_answer(line, said, sizeof said);
+		return true;
+	}
 	if (w[0] == "get" && draft_silent_gets > 0) {
 		draft_silent_gets--;
 		return true;

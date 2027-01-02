@@ -430,7 +430,7 @@ bool fzn_logins_view::save()
 	/* WHAT THE LOGIN CARRIES LEFT AS IT IS where nobody typed in it, sec 2420: a password set
 	 * anew for one whose name was typed wrote the empty field over its network, and for one
 	 * chosen, what the list said before another window changed it. */
-	if (m_attributes->text().trimmed() == m_attributes_given) {
+	if (!m_attributes->isModified() && m_attributes->text().trimmed() == m_attributes_given) {
 		auto *rows = (fzn_rpc_login_t *)calloc(LOGINS_MAX, sizeof(fzn_rpc_login_t));
 		size_t count = 0;
 		const int rc = rows ? fzn_rpc_login_list(&m_rpc->c, audience.constData(), rows, LOGINS_MAX, &count) : FZN_RPC_ERR_SEND_FAILED;
@@ -450,6 +450,9 @@ bool fzn_logins_view::save()
 		pw.fill('\0');
 		return false;
 	}
+	/* AS IT IS NOW: put back to what it was before this, it was taken for not typed in. */
+	m_attributes_given = QString::fromUtf8(a);
+	m_attributes->setModified(false);
 	const bool with_password = !pw.isEmpty();
 
 	if (with_password) {

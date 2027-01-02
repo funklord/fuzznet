@@ -206,14 +206,14 @@ int fzn_people_view::merge_duplicates()
 		m_status->setText(!merged ? QStringLiteral("Not merged: %1").arg(why)
 		                          : tr("%1 merged: %2. %3 not merged, %4 the first of them: %5")
 		                                    .arg(merged)
-		                                    .arg(names.join(QStringLiteral(", ")))
+		                                    .arg(fzn_own_ways(names).join(QStringLiteral(", ")))
 		                                    .arg(refused)
-		                                    .arg(whom, why));
+		                                    .arg(fzn_own_way(whom), why));
 	else if (merged)
 		m_status->setText(QStringLiteral("Merged %1 duplicate%2: %3.")
 		                          .arg(merged)
 		                          .arg(merged == 1 ? "" : "s")
-		                          .arg(names.join(QStringLiteral(", "))));
+		                          .arg(fzn_own_ways(names).join(QStringLiteral(", "))));
 	return merged || !refused ? merged : -1;
 }
 

@@ -729,10 +729,16 @@ static QByteArray key_of(const fzn_rpc_inbox_entry_t *l)
 static QString told_apart(const fzn_rpc_inbox_entry_t *l, const QString &name, const about_lines &a)
 {
 	const QByteArray key = key_of(l);
+	const auto called = a.called.value(QByteArray(l->sender_name, (int)l->sender_name_len));
+	int digits = 4;
 
-	return key.isEmpty() || a.called.value(QByteArray(l->sender_name, (int)l->sender_name_len)).size() < 2
-	               ? name
-	               : QStringLiteral("%1 (%2)").arg(name, QString::fromLatin1(key.left(2).toHex()));
+	if (key.isEmpty() || called.size() < 2)
+		return name;
+	/* AS MANY AS TELL THEM APART: a key whose first four are somebody's is made in an instant. */
+	for (const QByteArray &other : called)
+		while (other != key && digits < 2 * key.size() && other.toHex().startsWith(key.toHex().left(digits)))
+			digits += 2;
+	return QStringLiteral("%1 (%2)").arg(name, QString::fromLatin1(key.toHex().left(digits)));
 }
 
 /* WHO WROTE A LINE, as an edit is checked against it: this user; a group's
@@ -6108,13 +6114,13 @@ bool fzn_conversation_view::ask_block(const QByteArray &writer, const QByteArray
 	}
 	if (by.key.isEmpty()) {
 		m_notice->say(tr("%1 is not in this group any more, and is no contact of yours: nothing here says who they are, so they "
-		                 "cannot be blocked.").arg(said));
+		                 "cannot be blocked.").arg(fzn_own_way(said)));
 		return false;
 	}
 	m_notice->offer(by.contact
 	                        ? tr("Block %1? They are no longer a contact, nothing they ask will reach you, their lines here are not "
-	                             "shown, and they are not told.").arg(said)
-	                        : tr("Block %1? Nothing they ask will reach you, their lines here are not shown, and they are not told.").arg(said),
+	                             "shown, and they are not told.").arg(fzn_own_way(said))
+	                        : tr("Block %1? Nothing they ask will reach you, their lines here are not shown, and they are not told.").arg(fzn_own_way(said)),
 	                tr("Block"), [this, by, said, in]() {
 		                if (in == open_who())
 			                (void)block_writer(by.key, said, true);
@@ -6141,7 +6147,7 @@ bool fzn_conversation_view::open_member_ask(const QByteArray &writer, const QByt
 	if (!find_writer(writer, key, &by))
 		return false;
 	if (by.key.isEmpty()) {
-		m_notice->say(tr("%1 is not in this group any more, so they cannot be asked from here.").arg(said));
+		m_notice->say(tr("%1 is not in this group any more, so they cannot be asked from here.").arg(fzn_own_way(said)));
 		return false;
 	}
 	close_pages();

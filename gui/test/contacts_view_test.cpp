@@ -822,6 +822,10 @@ int main(int argc, char **argv)
 			/* NOR OF ONE WHOSE CARD WAS PASTED, just after one was read off a screen. */
 			CHECK(!v.scan_frame(drawn("HELLO", 3)) && v.scan_frame(drawn(ADA_CARD, 3)) && v.met_offered(), "fixture: she is scanned once more");
 			CHECK(v.add_contact(QString::fromLatin1(ADA_CARD), QString()) && !v.met_offered(), "a card that was pasted offers it");
+			/* NOR UNDER WHAT IS SAID OF ANOTHER'S, which could not be asked with. */
+			CHECK(!v.scan_frame(drawn("HELLO", 3)) && v.scan_frame(drawn(ADA_CARD, 3)) && v.met_offered(), "fixture: and once more");
+			CHECK(!v.add_contact(QStringLiteral("nobody's card"), QString()) && !v.met_offered() && !v.say_met(),
+			      "the one before is marked as met under the answer about another's card");
 		} else {
 			CHECK(!read && !again && contact_adds == before && v.status().contains("cannot read a code"),
 			      "a build that cannot scan did not say so");

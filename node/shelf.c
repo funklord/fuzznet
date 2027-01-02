@@ -1268,12 +1268,20 @@ size_t fzn_node_shelf_fetch_wants(fzn_node_shelf_t *shelf, fzn_node_shelf_ask_t 
 	for (i = 0; i < FZN_NODE_SHELF_WANTS; i++) {
 		fzn_node_shelf_want_t *w = &shelf->wants[i];
 
+		uint8_t root[FZN_BLOB_HASH_LEN];
 		fzn_node_shelf_err_t err;
 
 		if (!w->live)
 			continue;
+		memcpy(root, w->root, sizeof(root));
 		/* EACH WANT ITS OWN SPAN, carried from round to round (sec 839). */
 		err = fetch_with(shelf, w->root, w->length, ask, ask_ctx, &w->span);
+		/* ANOTHER TEXT HAS ITS PLACE, put there as this one was asked for: what came of this
+		 * one is not that one's. */
+		if (!w->live || memcmp(w->root, root, sizeof(root)) != 0) {
+			done += err == FZN_NODE_SHELF_OK;
+			continue;
+		}
 		if (err == FZN_NODE_SHELF_OK) {
 			w->live = 0;
 			done++;

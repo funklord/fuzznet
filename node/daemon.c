@@ -12966,6 +12966,9 @@ static int sealed_line_gone(void *ctx, uint64_t stime)
 
 	if (fzn_messages_month_gone(&node_messages.m, of->group, month))
 		return 1;
+	/* NEITHER KEPT NOR PASSED ON: none stays, whatever its writer's clock said. */
+	if (!of->held && !of->relays)
+		return 1;
 	/* AHEAD OF NOW, sec 2420: written by a clock that was wrong, it says nothing of those after
 	 * it -- one such line kept every later one of its host's here for good. */
 	if (month > of->this_month)

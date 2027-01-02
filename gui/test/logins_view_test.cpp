@@ -190,6 +190,21 @@ int main(int argc, char **argv)
 			carries->clear();
 		CHECK(carries && v.save() && !strcmp(said_set, "set login network login:alice"), "what a login carried could not be taken away");
 	}
+	/* CHANGED AND CHANGED BACK, sec 2420: the second was taken for not typed in, and the window
+	 * said that it was saved. */
+	v.choose(1);
+	v.fill(QStringLiteral("dora"), QStringLiteral("vlan=20"), QString());
+	CHECK(v.save() && !strcmp(said_set, "set login network login:dora vlan=20"), "fixture: one with a network");
+	for (QLineEdit *e : v.findChildren<QLineEdit *>())
+		if (e->accessibleName() == QStringLiteral("What the login carries"))
+			for (const char *now : { "vlan=30", "vlan=20" }) {
+				e->setFocus();
+				e->selectAll();
+				e->insert(QLatin1String(now));
+				said_set[0] = '\0';
+				CHECK(v.who() == "login:dora" && v.save() && QString(said_set) == QStringLiteral("set login network login:dora ") + now,
+				      qPrintable(QStringLiteral("a login given %1 was saved with %2").arg(now, said_set)));
+			}
 	said_password[0] = '\0';
 	/* CHOSEN, its fields filled; removed. */
 	v.choose(0);

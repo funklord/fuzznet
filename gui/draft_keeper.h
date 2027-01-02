@@ -84,6 +84,7 @@ class fzn_draft_keeper : public QObject {
 		const int rc = place.startsWith(QLatin1Char('?')) ? FZN_RPC_ERR_SEND_FAILED : read_all(place, &had);
 		if (rc == FZN_RPC_OK) {
 			m_unread.remove(place);
+			m_tried.remove(place);
 			m_given.insert(place, had);
 			m_here.insert(place, had);
 			return had;
@@ -116,7 +117,7 @@ class fzn_draft_keeper : public QObject {
 			const QString base = m_unread.contains(m_place) ? m_unread.value(m_place) : m_given.value(m_place);
 
 			m_here.insert(m_place, now);
-			if (now != base)
+			if (now != base || m_tried.contains(m_place))
 				m_unkept.insert(m_place);
 			else
 				m_unkept.remove(m_place);
@@ -274,7 +275,7 @@ class fzn_draft_keeper : public QObject {
 					m_put(text);
 			}
 		}
-		if (text == m_given.value(p)) {
+		if (text == m_given.value(p) && !m_tried.contains(p)) {
 			m_unkept.remove(p);
 			return true;
 		}
@@ -285,9 +286,19 @@ class fzn_draft_keeper : public QObject {
 
 			if (rc == FZN_RPC_ERR_SEND_FAILED || rc == FZN_RPC_ERR_TIMEOUT)
 				return false;
-			/* NOT WHERE THE WORDS HERE HOLD THEM ALL, as where this write came through
-			 * once and was not answered. */
-			if (rc == FZN_RPC_OK && had != was && !text.contains(had)) {
+			/* NOT WHAT THIS ONE WROTE and was not answered for: corrected since, or sent, it
+			 * came back beside what it was corrected to. */
+			const bool elsewhere = rc == FZN_RPC_OK && had != was && !m_tried.value(p).contains(had);
+			/* NOTHING IS TYPED HERE ANY MORE, as the line was sent: the other window's words stay
+			 * where they are, and do not come into this field to be sent from it. */
+			if (elsewhere && text.isEmpty()) {
+				m_given.insert(p, text);
+				m_tried.remove(p);
+				m_unkept.remove(p);
+				return true;
+			}
+			/* NOT WHERE THE WORDS HERE HOLD THEM ALL. */
+			if (elsewhere && !text.contains(had)) {
 				const QString both = after(had, was, text);
 
 				if (both != text) {
@@ -299,8 +310,12 @@ class fzn_draft_keeper : public QObject {
 			}
 		}
 		const int rc = write(p, text);
-		if (rc == FZN_RPC_ERR_SEND_FAILED || rc == FZN_RPC_ERR_TIMEOUT)
+		if (rc == FZN_RPC_ERR_SEND_FAILED || rc == FZN_RPC_ERR_TIMEOUT) {
+			if (!m_tried.value(p).contains(text))
+				m_tried[p] << text;
 			return false;
+		}
+		m_tried.remove(p);
 		m_given.insert(p, text);
 		m_unkept.remove(p);
 		return true;
@@ -315,6 +330,8 @@ class fzn_draft_keeper : public QObject {
 	 * node was not read, with what the field was given then; what it has not
 	 * had. */
 	QHash<QString, QString> m_here, m_given, m_unread;
+	/* What was written and not answered for, which the node may have all the same. */
+	QHash<QString, QStringList> m_tried;
 	/* Where an older build kept a place's, not yet taken over. */
 	QHash<QString, QString> m_before;
 	std::function<QString(const QString &, QString *)> m_resolve;

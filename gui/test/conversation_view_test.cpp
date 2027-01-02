@@ -723,6 +723,7 @@ static int pinning_node(void *others, const uint8_t *msg, size_t len, uint8_t *r
 /* TWO CONTACTS CALLED anna IN ONE GROUP, sec 2411, from a node that says whose key wrote each
  * line: newest first, each of the two reacts to the first line, which one wrote and the other
  * tries to edit, as the poll both vote in. What is no such ask is answered with people in it. */
+static bool annas_alike; /* the second's key begins as the first's */
 static int annas_node(void *people, const uint8_t *msg, size_t len, uint8_t *reply, size_t cap, size_t *reply_len)
 {
 	static const struct {
@@ -755,7 +756,7 @@ static int annas_node(void *people, const uint8_t *msg, size_t len, uint8_t *rep
 	const QByteArray group = QByteArray::fromHex(CREW_ID);
 	uint64_t when = 1700005900000ull;
 	for (const auto &l : LINES) {
-		const QByteArray key = QByteArray::fromHex(l.by), id = QByteArray::fromHex(l.id);
+		const QByteArray key = QByteArray::fromHex(annas_alike && !strcmp(l.by, ANNA2) ? "a1a1b2" + QByteArray(l.by).mid(6) : QByteArray(l.by)), id = QByteArray::fromHex(l.id);
 		/* ONE BLOCKED is named by the digits of their key, as the node names them (sec 2297). */
 		const QByteArray name = static_cast<picture_node *>(people)->blocked.contains(key) ? key.left(8).toHex() : QByteArray("anna");
 
@@ -3495,6 +3496,35 @@ int main(int argc, char **argv)
 			(void)two.open("dan");
 			two.set_text("");
 			(void)two.open("bob");
+			draft_rows.clear();
+			/* ONE LINE IN BOTH, corrected in one and sent from the other: what the one has stays its
+			 * own, and is not in the field it was sent from. */
+			(void)one.open("bob");
+			draft_rows[kept_at("dan")] = "see you at";
+			CHECK(one.open("dan") && two.open("dan") && one.text() == "see you at" && two.text() == "see you at", "fixture: one line in both");
+			two.set_text("see you at seven");
+			(void)two.open("bob");
+			CHECK(one.send() && one.text().isEmpty() && draft_rows.value(kept_at("dan")) == "see you at seven",
+			      qPrintable("the other window's line came into the one that had sent its own: " + one.text()));
+			(void)one.open("bob");
+			draft_rows.clear();
+		}
+		/* WHAT THE NODE TOOK AND DID NOT ANSWER FOR is this window's own: corrected, it is not put
+		 * beside what it was; sent, it is not there to be sent again. */
+		for (const bool sent : { false, true }) {
+			fzn_conversation_view one(node, nullptr);
+
+			CHECK(one.open("dan"), "fixture: one window");
+			draft_unheard = 1;
+			one.set_text("hello");
+			/* KEPT ON ITS CLOCK, the line still in the field. */
+			CHECK(pictures_until([&]() { return draft_rows.value(kept_at("dan")) == "hello"; }) && one.text() == "hello",
+			      "fixture: taken, and not answered for");
+			draft_unheard = 0;
+			one.set_text(sent ? "" : "help");
+			(void)one.open("bob");
+			CHECK(draft_rows.value(kept_at("dan")) == (sent ? "" : "help"),
+			      qPrintable("a line whose keeping was not answered for is now " + QString::fromUtf8(draft_rows.value(kept_at("dan")))));
 			draft_rows.clear();
 		}
 		draft_refused = 1;
@@ -7362,6 +7392,12 @@ int main(int argc, char **argv)
 		CHECK(n.open("@crew") && n.lines().size() == 3 && n.lines().value(0).contains("anna (a1a1): from the one")
 		              && n.lines().value(1).contains("anna (a2a2): from the other"),
 		      qPrintable("two called anna are not told apart: " + n.lines().join('|')));
+		/* ONE WHO MADE A KEY that begins as hers does is told from her by more of it. */
+		annas_alike = true;
+		CHECK(n.refresh() && n.lines().value(0).contains("anna (a1a100): from the one") && n.lines().value(1).contains("anna (a1a1b2): from the other"),
+		      qPrintable("one whose key begins as another's reads as her: " + n.lines().join('|')));
+		annas_alike = false;
+		CHECK(n.refresh(), "fixture: as they were");
 		CHECK(!n.lines().join('|').contains("never said") && n.lines().value(0).endsWith("[ha 1, wow 1]"),
 		      qPrintable("one of two annas edited the other's line, or reacted for her: " + n.lines().value(0)));
 		CHECK(n.lines().value(2).count("anna (") == 1 && n.lines().value(2).contains("yes: 1") && n.lines().value(2).contains("no: 1") && n.open_poll(QByteArray::fromHex(ID3)),

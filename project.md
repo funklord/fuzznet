@@ -117329,7 +117329,7 @@ five people counted four; and blocking either from a line was refused (sec 2352)
   with each reaction and vote. A node of before calls the request malformed, and is asked as before, in the same call.
 - **The conversation goes by the key**: who may change a line, whose reaction and vote it is, whom *Block*, *Unblock* and
   *Ask* are about. Somebody who wrote and has left the group can be blocked, too, whom digits alone did not name.
-- **Two of one name are told apart** by the first four digits of their keys, *anna (a1a1)*, on their lines, in a poll's
+- **Two of one name are told apart** by the first four digits of their keys, *anna (a1a1)*, or as many as tell them apart, on their lines, in a poll's
   votes and in what blocking asks, as strangers of one name are (sec 2267). One anna alone is anna.
 - **From a node of before** it all stays as it was: by the name, and refused where two share it.
 
@@ -117397,7 +117397,8 @@ answered and every place is taken, and a fill goes past 256 such.
 - **A contact's tick over a list in two versions**, before this user's devices had joined them: the items added on the other
   device went from every one. Answered as busy, and asked again by the contact's.
 - **The unsent line of a conversation open in two windows**: the first letter typed in one replaced what was begun in the
-  other. Read again first, and what is typed goes after it.
+  other. Read again first, and what is typed goes after it. What a window wrote itself and had no answer for is its own, and a
+  window whose line is sent leaves the other's where it is.
 - **The form of delegated work**, filled when first opened. Untouched, it is filled anew; typed in, the change is said and a
   second press states it.
 - **A login's password set by name**, which wrote the empty field over its network. What nobody typed in is not written.
@@ -117414,6 +117415,8 @@ trees, the alarms, the tasks, `node/mend.c` and the reconcile's rounds go on pas
 - **A checklist saved whole by the typed call** is saved by place, so an item added on another device in that second goes;
   the version is checked against other devices' changes only, and the history holds it. Two windows on one host likewise.
 - **A shared list two sharers give under one id** is answered with the first of them.
+- **A list whose two versions cannot be joined** keeps a contact's ticks waiting for as long as it stands so, and neither of
+  the two is told.
 - **Thirty-two lines disowned that a contact refuses** hold up the ones after them, and a file is asked of the first sixteen
   hosts that may have it, never of the seventeenth.
 - **Roots listed past the thirteenth** are not in the verb's reply, as the votes were not.

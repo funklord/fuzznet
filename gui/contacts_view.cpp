@@ -752,6 +752,7 @@ void fzn_contacts_view::offer_met()
 		return;
 	m_met = m_added;
 	m_met_name = m_added_name;
+	m_met_button->setText(tr("%1 showed it to me").arg(fzn_own_way(m_met_name)));
 	m_met_button->show();
 	say(tr("Asked %1 to be a contact; they answer from their requests. If they are beside you and held out their own screen, say so, "
 	       "and they count as checked.").arg(fzn_own_way(m_met_name)));
@@ -958,6 +959,9 @@ bool fzn_contacts_view::add_contact(const QString &card, const QString &name)
 	char offered[FZN_RPC_PEER_NAME_MAX + 1], where[FZN_RPC_PEER_ADDRESS_MAX + 1];
 	fzn_rpc_peer_request_send_resp_t out;
 
+	/* THE ONE BEFORE IS NOT ASKED ABOUT UNDER THIS ONE'S ANSWER, a refusal too. */
+	m_met_button->hide();
+	m_added.clear();
 	/* READ FIRST, for the name it offers: a card's shape checked here,
 	 * its signature by the node when it is added. */
 	if (fzn_rpc_node_card_read(text.constData(), (size_t)text.size(), offered, sizeof(offered), where,
@@ -992,7 +996,6 @@ bool fzn_contacts_view::add_contact(const QString &card, const QString &name)
 		return false;
 	}
 	m_address_row->hide();
-	m_met_button->hide();
 	m_added = QByteArray((const char *)out.target_host_pubkey, 32); /* the card's person, whatever its name says */
 	m_added_name = QString::fromUtf8(local);
 	m_card_name->clear(); /* the last one's; the name this user gives stays */
