@@ -37936,6 +37936,13 @@ SABOTAGES = [
 		"a wrong AcoustID key put right is tried in 20 minutes; live_no_ends key -- sec 2307",
 	),
 	(
+		"names-put-off-held-for-told",
+		"node/daemon.c",
+		"\t\ta->at_ms = a->was_ms;\n\t\ta->gen = a->was_gen;\n",
+		"",
+		"a name told to a host that was busy is told it again in an hour; live_no_ends name -- sec 2308",
+	),
+	(
 		"tcp-way-moved-rests",
 		"node/tcp_way.c",
 		"\tw->tcp_at = 0;\n\tw->tcp_gap = 0;\n}\n",

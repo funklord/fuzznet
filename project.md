@@ -115949,3 +115949,25 @@ set, and after a wrong one was put right the tune was named within 25 s, the swe
 *Left:* a lookup under way with the old key as the new one is set begins the 20 minutes again. `add sound ROOT` asks at once, as ever.
 
 **Tests:** `live_no_ends` key. Sabotage: `sound-key-*`.
+
+## 2308. A name told to a host that is busy is told it again, 2027-01-02 {#name-told-again}
+
+Status:  settled 2027-01-02
+Decides: name-told-again
+
+**What somebody called themselves could stand unread for an hour.** A group's hosts tell each other what changed in the lines round,
+and are told again hourly (sec 2267). That it was told was noted as it was sent. A host that takes turns, or has answered a member
+who is no contact as much as it will for now (sec 2283), answers *later* to everything, and the name was taken for told. B read much
+of C, was put off, and had just said another name: C had none of it in 300 s, and with A, who knows both, off, would not have
+before the hour.
+
+**Told counts once it is answered.** Nothing heard, *busy* or an error puts back what was noted, and the next round tells it again.
+Measured after: a round, 62 to 66 s. A refusal counts as before: that is how a build from before sec 2267 answers, and asking it each
+round would be for nothing.
+
+*Rejected:* asking again within the round: what a host that is busy needs is not another question.
+
+*Left:* somebody asked to be a contact from the group (sec 2266) is held for told by a *busy* too. The same request goes to the
+host's address each round, and came by that when it was tried; a host that no address is known of would have it in an hour.
+
+**Tests:** `live_no_ends` name. Sabotage: `names-put-off-held-for-told`.

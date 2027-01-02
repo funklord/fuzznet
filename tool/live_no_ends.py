@@ -11,6 +11,9 @@ they run side by side.
     picture  A chooses a picture for the group and is off before B has its bytes; C has them
              not either, and both ask in vain: A back, it is there at once, where each asking
              in vain had doubled the wait, to eight minutes
+    name     A, who knows both, is off; B has read so much of C, who is no contact, that C asks
+             B to ask again later: what B calls themselves comes to C all the same once there is
+             room, and not within the hour
     key      a tune heard with no AcoustID key set is named once one is set, and one refused
              for a wrong key once that is put right, each without being asked for
 
@@ -32,12 +35,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from live_rejoin import command, daemon, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 from live_group_picture import give, jpeg, picture_of  # noqa: E402
+from live_member_name import names  # noqa: E402
 from live_sound import write_tune  # noqa: E402
 import live_trim  # noqa: E402
 
-PHASES = {"file": "ab", "picture": "abc", "key": "a"}
+PHASES = {"file": "ab", "picture": "abc", "name": "abc", "key": "a"}
 # AT MOST THIS LONG from being back, or from the cause being gone.
-WITHIN = {"file": 25.0, "picture": 45.0, "key": 100.0}
+WITHIN = {"file": 25.0, "picture": 45.0, "name": 150.0, "key": 100.0}
 
 
 class acoustid(http.server.BaseHTTPRequestHandler):
@@ -202,6 +206,33 @@ def phase(fuzznetd, which):
 				a_round("b")
 				start("a")
 				tell("the picture came", until("the picture was not with B", lambda: picture_of(socks["b"], group), within))
+
+			elif which == "name":
+				befriend("b", "a")
+				befriend("c", "a")
+				does("a", "add group kin")
+				for host in "bc":
+					does("a", "add member kin " + host)
+				for host in "bc":
+					until("no group at " + host, lambda: said(host, "get epoch kin").endswith(" held"), 100.0)
+				for one, other in ("bc", "cb"):
+					does(one, "add message @kin out %s from-%s" % (os.urandom(16).hex(), one))
+				for one, other in ("bc", "cb"):
+					until("no line of %s" % one, lambda: "from-" + one in said(other, "list message @kin"), 120.0)
+				up["a"].stop()
+				a_round("c", 2)
+				# B SAYS IT AND C WRITES while B's datagrams reach nobody there: so B's next asking
+				# has both, the lines first, and their answer is more than C has room for.
+				with open(mute, "w") as f:
+					f.write(port["c"])
+				does("b", "set setting host person/name called Robert")
+				for i in range(30):
+					does("c", "add message @kin out %s %s" % (os.urandom(16).hex(), "long" * 90))
+				time.sleep(8.0)
+				os.unlink(mute)
+				until("C never put B off", lambda: "asked to ask again" in up["c"].log(), 90.0)
+				tell("the name came", until(lambda: "C has %r" % names(socks["c"]),
+				                            lambda: names(socks["c"]).get(key("b")) == "Robert", within))
 
 			else:
 				def says(ref, what):

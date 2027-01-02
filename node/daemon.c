@@ -37558,7 +37558,7 @@ static size_t n_names_groups, names_groups_cap;
 
 static struct names_asked {
 	uint8_t host[FZN_PUBKEY_LEN], id[FZN_GROUP_ID_LEN];
-	uint64_t gen, at_ms;
+	uint64_t gen, at_ms, was_gen, was_ms; /* and before it was last asked */
 } *names_asked;
 static size_t n_names_asked, names_asked_cap;
 static uint64_t names_swept_ms;
@@ -37823,6 +37823,8 @@ static size_t group_names_ask_now(const uint8_t id[FZN_GROUP_ID_LEN], const uint
 	len = fzn_group_names_ask(&person_names, id, (const uint8_t(*)[FZN_GROUP_NAMES_SUM_LEN])r->sums,
 	                          !a->at_ms && groups_signer(NULL, &mine) ? mine.owner : NULL, a->at_ms ? a->gen : person_names.gen,
 	                          name_counts, g, request, cap);
+	a->was_ms = a->at_ms;
+	a->was_gen = a->gen;
 	a->at_ms = now | 1u;
 	a->gen = person_names.gen;
 	return len;
@@ -37836,16 +37838,27 @@ static void group_names_answered(const uint8_t id[FZN_GROUP_ID_LEN], const uint8
 	fzn_group_t *const g = group_room(&g_room);
 	struct names_taking w = { g, mine.owner, 0, 0 };
 	const uint64_t knew = person_names.gen;
-	struct names_asked *a;
+	struct names_asked *a = names_asked_of(host, id, 0);
+	fzn_status_t code = FZN_STATUS_OK;
 	int more = 0;
 
+	/* NOT TAKEN BY IT, sec 2308: nothing came, or it asks to be asked later. It was held for told all
+	 * the same, and a name changed since stood unread there for the hour. */
+	if (a && a->at_ms && (!reply || (fzn_status_read(reply, reply_len, &code, NULL, NULL) && (code == FZN_STATUS_BUSY || code == FZN_STATUS_ERROR)))) {
+		a->at_ms = a->was_ms;
+		a->gen = a->was_gen;
+		say(FZN_ENTRY_DEBUG, "node/groups", "host %02x%02x%02x%02x %s what the people of group %02x%02x%02x%02x call themselves: told and "
+		    "asked again in the next round", host[0], host[1], host[2], host[3], reply ? "put off" : "did not answer for", id[0], id[1],
+		    id[2], id[3]);
+		return;
+	}
 	if (!g || !reply || !contact_id || !groups_signer(NULL, &mine) || fzn_group_log_get(node_apply.store, id, g) != FZN_GROUP_LOG_OK)
 		return;
 	/* A HOST FROM BEFORE answers a status, and is asked again in an hour. */
 	if (!fzn_group_names_each(reply, reply_len, name_take, &w, &more))
 		return;
 	names_taken_say(&w, id, host);
-	if ((a = names_asked_of(host, id, 0)) != NULL) {
+	if (a) {
 		/* WHAT CAME FROM IT IS NOT NEWS TO IT, unless more was learned of others since it was
 		 * asked, which it has not been told (sec 2294); and the rest are asked for in the next round. */
 		if (a->gen == knew)
