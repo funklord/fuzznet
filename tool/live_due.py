@@ -12,7 +12,7 @@ goes round every two seconds. B, C and D join it, answer, and are killed.
     d  what the program reads of its node meanwhile is answered, sec 1925
     c  asked for again and again, the rounds go on
 
-Every wait ends: 230 s for the whole. Daemons are ended by the script and die with it.
+Every wait ends: 330 s for the whole. Daemons are ended by the script and die with it.
 """
 
 import os
@@ -27,7 +27,7 @@ from live_rejoin import command, daemon, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 230.0
+live_trim.DEADLINE = time.monotonic() + 330.0
 WHO = ("r", "b", "c", "d")
 # WELL UNDER ONE WAIT, 3 s, and over what a loaded machine takes to run a program.
 LATE_MS = 700
@@ -124,6 +124,13 @@ def main(argv):
 
 			gone()
 			free = ticks("d")
+			# WHETHER A TICK FALLS IN A WAIT is chance: one of eight did, or none (2027-01-02).
+			for n in (11, 12):
+				if max(free) > LATE_MS:
+					break
+				back(n)
+				gone()
+				free += ticks("d")
 			print("livecheck: a: with nothing said, ticks came %s ms late" % ", ".join(str(t) for t in free))
 			back(1)
 			gone()

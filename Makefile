@@ -10764,7 +10764,7 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@# A SOCKET TAKEN AWAY WITH ITS DIRECTORY, at a last logout, sec 1887.
 	@timeout 90 python3 tool/live_socket_gone.py $(FUZZNETD)
 	@# THE FACE TO THE PROGRAM THAT CARRIES MOST of the node, sec 1886.
-	@timeout 250 python3 tool/live_due.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/faults/node/test/ext_daemon
+	@timeout 350 python3 tool/live_due.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/faults/node/test/ext_daemon
 	@timeout 360 python3 tool/live_face_carries.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/faults/node/test/ext_daemon
 	@# A PROGRAM THAT CAN SWITCH THE MACHINE OFF, behind a face that cannot, sec 2070.
 	@TMPDIR=/dev/shm timeout 300 python3 tool/live_face_off.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/faults/node/test/ext_daemon

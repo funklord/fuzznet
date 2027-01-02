@@ -230,9 +230,12 @@ def main(argv):
 			down("s2")
 			s2 = up("s2", "s2c")
 			s2.wait_for(PASS_RE, "S2's contact pass")
-			got = passes(s2)[0]
-			if got[1] < 2 or got[2] < 2:
-				raise failed("a: S2 kept %d of R's devices from S and paired %d" % got[1:3])
+			# IN WHICHEVER OF ITS FIRST ROUNDS: beside others, the first passed before S had answered.
+			end = time.monotonic() + 90.0
+			while not any(got[1] >= 2 and got[2] >= 2 for got in passes(s2)):
+				if time.monotonic() > end:
+					raise failed("a: S2 kept and paired of R's devices from S, by its passes: %r" % passes(s2))
+				time.sleep(0.2)
 			# LISTED AS KEPT, sec 645: R's two hosts under R, its user -- by
 			# name at S, and by R's key at S2, which names nobody R.
 			for who, line in (("s", "list device rory"), ("s2", "list device " + keys["r"])):
@@ -264,7 +267,8 @@ def main(argv):
 				if lines(socks[who], who, keys["r2"]):
 					raise failed("a: %s filed R2's line under R2, a device, not its user"
 					             % who.upper())
-			if filed.get(LINE_1) != ("in", "-", "from%20r2"):
+			# SETTLED ALREADY where R2 was told of it before it was asked here.
+			if filed.get(LINE_1) not in (("in", "-", "from%20r2"), ("in", "settled", "from%20r2")):
 				raise failed("a: S and S2 hold %r under R's root" % (filed,))
 			# AND LET IN AS ROOT R'S, sec 1835: a login given to the contact is
 			# any of their devices'.
