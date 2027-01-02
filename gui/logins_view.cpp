@@ -315,6 +315,7 @@ void fzn_logins_view::choose(int row)
 		return;
 	m_who->setText(shown_name(item->data(ROLE_PRINCIPAL).toString()));
 	m_attributes->setText(item->data(ROLE_ATTRIBUTES).toString());
+	m_attributes_given = m_attributes->text().trimmed();
 	m_password->clear();
 	m_chosen = item->data(ROLE_PRINCIPAL).toString();
 	show_devices();
@@ -385,6 +386,7 @@ void fzn_logins_view::fill(const QString &who, const QString &attributes, const 
 {
 	m_who->setText(who);
 	m_attributes->setText(attributes);
+	m_attributes_given.clear();
 	m_password->setText(password);
 }
 
@@ -418,13 +420,30 @@ QString fzn_logins_view::make_password()
 bool fzn_logins_view::save()
 {
 	const QString principal = who();
-	const QByteArray audience = audience_of(m_audience).toUtf8(), p = principal.toUtf8(),
-	                 a = m_attributes->text().trimmed().toUtf8();
-	QByteArray pw = m_password->text().toUtf8();
+	const QByteArray audience = audience_of(m_audience).toUtf8(), p = principal.toUtf8();
+	QByteArray a = m_attributes->text().trimmed().toUtf8(), pw = m_password->text().toUtf8();
 
 	if (principal.isEmpty()) {
 		m_status->setText(tr("Say who may log in first."));
 		return false;
+	}
+	/* WHAT THE LOGIN CARRIES LEFT AS IT IS where nobody typed in it, sec 2420: a password set
+	 * anew for one whose name was typed wrote the empty field over its network, and for one
+	 * chosen, what the list said before another window changed it. */
+	if (m_attributes->text().trimmed() == m_attributes_given) {
+		auto *rows = (fzn_rpc_login_t *)calloc(LOGINS_MAX, sizeof(fzn_rpc_login_t));
+		size_t count = 0;
+		const int rc = rows ? fzn_rpc_login_list(&m_rpc->c, audience.constData(), rows, LOGINS_MAX, &count) : FZN_RPC_ERR_SEND_FAILED;
+
+		for (size_t i = 0; rc == FZN_RPC_OK && i < count; i++)
+			if (p == rows[i].principal)
+				a = rows[i].attributes;
+		free(rows);
+		if (rc != FZN_RPC_OK) {
+			m_status->setText(rows ? failed_words(m_rpc) : tr("Out of memory."));
+			pw.fill('\0');
+			return false;
+		}
 	}
 	if (fzn_rpc_login_set(&m_rpc->c, audience.constData(), p.constData(), a.constData()) != FZN_RPC_OK) {
 		m_status->setText(failed_words(m_rpc));
@@ -502,6 +521,7 @@ bool fzn_logins_view::remove()
 	m_chosen.clear();
 	m_who->clear();
 	m_attributes->clear();
+	m_attributes_given.clear();
 	refresh();
 	m_status->setText(tr("%1 may no longer log in to %2.").arg(shown_name(principal), QString::fromUtf8(audience)));
 	return true;

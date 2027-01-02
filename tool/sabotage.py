@@ -38853,6 +38853,13 @@ SABOTAGES = [
 		'work changed on another device while the form was open is written over with nothing said; delegated_view_test -- sec 2420',
 	),
 	(
+		'login-password-clears-attributes',
+		'gui/logins_view.cpp',
+		'\tif (m_attributes->text().trimmed() == m_attributes_given) {\n',
+		'\tif (0) {\n',
+		'a password set anew for a login typed by name takes its network and its groups away; logins_view_test -- sec 2420',
+	),
+	(
 		"asker-cookie-not-sent",
 		"node/daemon.c",
 		"\t\tf->cookie = shown;\n",

@@ -43,6 +43,8 @@ static int checkers = 1;
 #define HOST_DESK "3333333333333333333333333333333333333333333333333333333333333333"
 static char said_set[300], said_password[300], said_remove[300], said_ask[300], asked[300];
 
+static int vlan_moved; /* alice's network changed since it was listed */
+
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
 	(void)ctx;
@@ -57,7 +59,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (paged && !strcmp(line, "list login network after login:bob"))
 		return (size_t)snprintf(reply, cap, "ok 2 1 0 login:zed,-\n");
 	if (!strcmp(line, "list login network"))
-		return (size_t)snprintf(reply, cap, carol_added ? "ok 0 3 0 login:alice,vlan=20%%20zone=guest "
+		return vlan_moved ? (size_t)snprintf(reply, cap, "ok 0 2 0 login:alice,vlan=99 login:bob,-\n")
+		                  : (size_t)snprintf(reply, cap, carol_added ? "ok 0 3 0 login:alice,vlan=20%%20zone=guest "
 		                                                  "login:bob,- login:carol,vlan=30\n"
 		                                                : "ok 0 2 0 login:alice,vlan=20%%20zone=guest "
 		                                                  "login:bob,-\n");
@@ -164,6 +167,30 @@ int main(int argc, char **argv)
 	CHECK(v.save() && !strcmp(said_set, "set login network login:bob") && !said_password[0],
 	      "a login saved with no password asked for one, or carried attributes");
 
+	/* A PASSWORD FOR ONE THERE IS, its name typed and nothing said of what it carries, sec 2420:
+	 * that stays, and is taken away only where the person empties it. */
+	v.fill(QStringLiteral("alice"), QString(), QStringLiteral("a new one"));
+	CHECK(v.save() && !strcmp(said_set, "set login network login:alice vlan=20 zone=guest"),
+	      "a password set anew took what the login carried away");
+	v.choose(0);
+	vlan_moved = 1;
+	CHECK(v.save() && !strcmp(said_set, "set login network login:alice vlan=99"),
+	      "what a login carried, changed in another window, was put back with a password");
+	vlan_moved = 0;
+	(void)v.refresh();
+	v.choose(1);
+	v.choose(0);
+	{
+		QLineEdit *carries = nullptr;
+
+		for (QLineEdit *e : v.findChildren<QLineEdit *>())
+			if (e->accessibleName() == QStringLiteral("What the login carries"))
+				carries = e;
+		if (carries)
+			carries->clear();
+		CHECK(carries && v.save() && !strcmp(said_set, "set login network login:alice"), "what a login carried could not be taken away");
+	}
+	said_password[0] = '\0';
 	/* CHOSEN, its fields filled; removed. */
 	v.choose(0);
 	CHECK(v.who() == QStringLiteral("login:alice"), "choosing a login did not fill who");

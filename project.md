@@ -117361,3 +117361,65 @@ given. Sabotage: `writer-row-*`, `writers-*`, `line-of-another-of-the-name`, `tw
 for a window and across starts, d free again, e the setting and Now, f the other end metered, g its word forgotten, h a
 program's word, i a catalog's pull from either side. Looked at: 320 by 560, 640 by 360 and a desktop's, light and dark.
 Sabotage: `metered-*`, `netman-*`.
+
+## 2420. One refusal that ended work over many, and whole values from old copies, 2027-01-02 {#many-and-stale-hunt}
+
+Status:  settled 2027-01-02
+Decides: one-refusal-goes-on, no-stale-whole-writes
+
+Two shapes looked for through the daemon, its modules and the windows. ONE FAILURE ENDS WORK OVER MANY: a walk that ends at
+the first refused, and, worst, begins at the same one each time. A WHOLE VALUE WRITTEN FROM A STALE COPY: what was changed
+meanwhile by another window or device goes. Each below was met in a test before it was mended.
+
+**Work that ended at one:**
+
+| what                                                    | what a person met                                           |
+|---------------------------------------------------------|-------------------------------------------------------------|
+| sixteen texts of notes that no device has               | no other note's words came again; a sharer could do it too  |
+| a group's sealed line numbered for another's host       | one member silenced another with one line                   |
+| a group's line stamped years ahead                      | its later lines kept, whatever the rule said                |
+| a group's line that came while the disk was full        | held, marked as filed, and shown nowhere                    |
+| a stolen device's lines in a group its contact has left | what it wrote in the groups after that never told its owner |
+| a new member whose clock runs behind, no history given  | the first lines they wrote sealed for nobody                |
+| more than seven votes to revoke                         | the one wanting a second was in no list                     |
+| an `.eml` in the mbox form, in a folder of pages        | the notes after it skipped, and not said                    |
+| one damaged picture of several sent                     | those after it not sent                                     |
+| several lines deleted, one of them gone since           | those after it stayed, and nothing said how many went       |
+| duplicate people merged, two that will not              | nobody after those two, at any press                        |
+
+What is refused is passed by, and the count and the first reason said. Only silence ends such a walk, since the node will say
+nothing to the next either. A line of an epoch ahead is tried as often as one that will not open, 30 passes, then let go and
+asked for again: the group's log may be what lags. A text gives its place only where it was asked for of somebody who
+answered and every place is taken, and a fill goes past 256 such.
+
+**Old copies written:**
+
+- **A contact's tick over a list in two versions**, before this user's devices had joined them: the items added on the other
+  device went from every one. Answered as busy, and asked again by the contact's.
+- **The unsent line of a conversation open in two windows**: the first letter typed in one replaced what was begun in the
+  other. Read again first, and what is typed goes after it.
+- **The form of delegated work**, filled when first opened. Untouched, it is filled anew; typed in, the change is said and a
+  second press states it.
+- **A login's password set by name**, which wrote the empty field over its network. What nobody typed in is not written.
+
+*Looked at and right:* a setting is written by cell with what it was expected to be, and a whole group, rule or permission as
+it stands (sec 2352's pass); the window's long work goes by steps that pass a refusal by (the catalogue, the month of
+pictures, files sent, lines sent on, notes saved); messages sent later, trimmed, faded and unsent keep a place each; shared
+trees, the alarms, the tasks, `node/mend.c` and the reconcile's rounds go on past a peer or a row.
+
+*Left:*
+
+- **A card that cannot be read holds up every import of cards**, each of them answered as pending (sec 577): to import over
+  it may make a second of somebody. The answer should name it.
+- **A checklist saved whole by the typed call** is saved by place, so an item added on another device in that second goes;
+  the version is checked against other devices' changes only, and the history holds it. Two windows on one host likewise.
+- **A shared list two sharers give under one id** is answered with the first of them.
+- **Thirty-two lines disowned that a contact refuses** hold up the ones after them, and a file is asked of the first sixteen
+  hosts that may have it, never of the seventeenth.
+- **Roots listed past the thirteenth** are not in the verb's reply, as the votes were not.
+- **A damaged row in the store** still ends the trim of messages, the backfill of attachments and a bucket's listing where it
+  stands. A store in that state is mended first (sec 1764).
+
+**Tests:** `shelf_test`, `admin_test`, `groups_test`, `notes_test`, `people_view_test`, `conversation_view_test`,
+`delegated_view_test`, `logins_view_test`; `live_stolen_group` (b the store refusing, d the group left), `live_rpc` k2.
+Sabotage: the entries that name this section.

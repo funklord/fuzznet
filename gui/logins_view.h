@@ -104,6 +104,7 @@ private:
 	QListWidget *m_list;
 	QLineEdit *m_who;
 	QLineEdit *m_attributes;
+	QString m_attributes_given; /* as the field was filled: what it says past that was typed */
 	QLineEdit *m_password;
 	QPushButton *m_make;
 	QPushButton *m_save;
