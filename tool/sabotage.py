@@ -37712,6 +37712,13 @@ SABOTAGES = [
 		"any sixteen bytes prove an address, an older program's zeros too; asker_room_test -- sec 2316",
 	),
 	(
+		"local-answer-not-ended",
+		"node/daemon.c",
+		"\treply[n < cap ? n : 0u] = '\\0';\n",
+		"\t(void)n;\n",
+		"an answer asked for in the process is read past its end, into the log; live_named d -- sec 2317",
+	),
+	(
 		"reply-again-unasked",
 		"node/serve.c",
 		"\treturn !state->on_again || state->on_again(",

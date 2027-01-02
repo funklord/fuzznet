@@ -313,7 +313,7 @@ int fzn_daemon_journal_append(const uint8_t *object, size_t len);
  * this node's own user -- so a daemon running inside the node speaks the
  * verbs it would send to the socket, which its own thread serves and could
  * not answer while blocked writing to it. The reply's length in `reply`,
- * at most `cap`, ending in a newline; 0 when it cannot be asked: before
+ * less than `cap`, ending in a newline and then a 0; 0 when it cannot be asked: before
  * the node serves, inside a wait in turn (from `ready`) unless it is a read,
  * `list` or `get`, in a wait that answers the socket's clients too, as a
  * round's longest do (sec 1925), inside another

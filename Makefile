@@ -8904,21 +8904,21 @@ LIVE_JOBS ?=
 # faults build is needed by both: `livecheck` runs three of its scripts on it.
 LIVE_NEEDS := $(FUZZNETD) $(EXT_DAEMON) $(BRIDGE) $(DEVICE_SIM) $(RPC_PROBE) $(BUILD_DIR)/fuzznet \
               $(BUILD_DIR)/fuzznet-duplicates $(YEAR_PROBE) $(BUILD_DIR)/local/test/rpc_threads_test
+.PHONY: live-needs
+live-needs: $(LIVE_NEEDS)
 livecheck-all: $(LIVE_NEEDS) fuzznetd-faults
 	@python3 tool/test_live_all.py
 	@MAKE="$(MAKE_UNMARKED)" python3 tool/live_all.py $(BUILD_DIR) $(LIVE_JOBS)
 
 # THE LIVE SCRIPTS OVER A SANITIZED DAEMON, sec 889: `sancheck` reaches what
 # the suite does, and two faults only a running node reached were found from
-# outside it. Any report fails, whatever the script said. Its own target,
-# being as long again as `livecheck`.
+# outside it. Any report fails, whatever the script said. Its own target, an
+# hour or so by LIVE_JOBS=14; every script since sec 2317.
 livecheck-san:
 	@test -n "$(BUILD_DIR)" || { echo "BUILD_DIR is empty; refusing"; exit 1; }
 	@case "$(BUILD_DIR)" in /*) echo "BUILD_DIR must be relative; refusing"; exit 1 ;; esac
-	@$(MAKE) --no-print-directory SANITIZE=1 BUILD_DIR=$(BUILD_DIR)-san $(BUILD_DIR)-san/fuzznetd $(BUILD_DIR)-san/fuzznet \
-	 $(BUILD_DIR)-san/tool/san_control
-	@timeout 21000 python3 tool/live_sanitized.py $(BUILD_DIR)-san/fuzznetd $(BUILD_DIR)-san/fuzznet \
-	 $(BUILD_DIR)-san/tool/san_control
+	@$(MAKE) --no-print-directory SANITIZE=1 BUILD_DIR=$(BUILD_DIR)-san live-needs fuzznetd-faults $(BUILD_DIR)-san/tool/san_control
+	@MAKE="$(MAKE_UNMARKED)" timeout 21000 python3 tool/live_sanitized.py $(BUILD_DIR)-san $(LIVE_JOBS)
 
 # A SUB-MAKE MAKE DOES NOT MARK RECURSIVE. sec 525. Make runs a recipe line
 # naming $(MAKE) even under `make -n`, and the sub-make inherits the -n --

@@ -116065,3 +116065,26 @@ once and the rest at 64 KB a second, unless they fetch a file of it meanwhile.
 
 **Tests:** `asker_room_test`, `pair_test`, `live_group_picture` e, where a file of 700 kB comes past a room of 4 kB. Sabotage:
 `asker-cookie-*`, `asker-proved-*`, `asker-short-question-refused`, `asker-room-not-asked`.
+
+## 2317. Every live script over a sanitized daemon, and an answer with no end, 2027-01-02 {#sanitized-all}
+
+Status:  settled 2027-01-02
+Decides: sanitized-all
+
+**`make livecheck-san` ran 31 of 237 live scripts**, by a list of its own, and the whole had never been run. Run, 237 scripts gave
+two reports, both on the scripts it passed over:
+
+- **An answer a daemon asks of itself had no end.** `fzn_daemon_local` gave a length and no 0, its callers read text, and a named file
+  that could not land was logged with what the stack held behind the answer, and read past it. Since sec 1817, in any daemon that
+  links this and asks by it, an extension's too. The answer is ended now, and is shorter than its room by that much; the header
+  says so.
+- **A host that leaves** kept three tables at its end: let go, which changes nothing, so that the next report is a fault.
+
+- **`livecheck-san` runs them all now**, from the recipes as `livecheck-all` does, `LIVE_JOBS` at a time; fourteen took 50 minutes.
+  Only a report fails it: a sanitized daemon is slower and larger and does not run under faketime, so 27 of them ended
+  early, each named with why.
+- **Reports are read from the daemons' standard error**, copied by a wrapper. The runtimes' `log_path` held a report's last line alone:
+  that is what made this one look like a fault of the sanitizer's.
+
+**Tests:** `live_named` d, in a build with faults, where the room is filled before the answer; `test_live_all`. Sabotage:
+`local-answer-not-ended`.

@@ -16565,6 +16565,7 @@ static void named_pass(void)
 		}
 		(void)snprintf(line, sizeof(line), "get file %s %s", r->n.ref, fresh);
 		if (!fzn_daemon_local(line, answer, sizeof(answer)) || strncmp(answer, "ok", 2u) != 0) {
+			answer[strcspn(answer, "\n")] = '\0';
 			say(FZN_ENTRY_WARNING, "node/named", "%s held and not written to %s: %s", r->name, fresh, answer);
 			{
 				char why[160];
@@ -25695,7 +25696,7 @@ int fzn_daemon_setting_derived(const char *key, const char *value, const char **
 
 /* A LOCAL REQUEST IN-PROCESS, sec 835: the line read as the socket reads
  * one, judged as this user, and answered by the same handler. */
-size_t fzn_daemon_local(const char *line, char *reply, size_t cap)
+static size_t asked_in_process(const char *line, char *reply, size_t cap)
 {
 	static int inside;
 	fzn_request_t request;
@@ -25741,6 +25742,24 @@ size_t fzn_daemon_local(const char *line, char *reply, size_t cap)
 	inside = 0;
 	if (n == 0u || n > cap)
 		n = fzn_node_status_line(verdict, FZN_ORIGIN_SAME_USER, reply, cap);
+	return n;
+}
+
+size_t fzn_daemon_local(const char *line, char *reply, size_t cap)
+{
+	size_t n;
+
+	if (!reply || cap < 3u)
+		return 0;
+#ifdef FZN_TEST_FAULTS
+	/* WHAT THE ROOM HELD before shows where an answer's end is not written. */
+	memset(reply, '~', cap);
+	reply[cap - 1u] = '\0';
+#endif
+	/* ENDED WITH A 0, sec 2317: no answer was, and whoever reads it as text, as most do, read on
+	 * into what the room held before, and past its end. */
+	n = asked_in_process(line, reply, cap - 1u);
+	reply[n < cap ? n : 0u] = '\0';
 	return n;
 }
 
@@ -85646,6 +85665,8 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 					(void)fzn_state_dir_wipe(state_bulk_dir, &wiped, &why);
 				sound_stop();
 				catalog_watch_stop_all();
+				fzn_node_serve_release(&state);
+				fzn_node_sessions_release(&granted_sessions);
 				fzn_socket_close(lfd, sock_path);
 				if (ufd >= 0)
 					fzn_udp_close(ufd);

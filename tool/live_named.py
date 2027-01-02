@@ -25,6 +25,7 @@ Exit 0 on a pass, 1 on a failure.
 import fcntl
 import hashlib
 import os
+import re
 import sys
 import tempfile
 import time
@@ -215,6 +216,10 @@ def main(argv):
 			except failed as e:
 				raise failed("%s; A lists %r, and %s %s" % (e, said("a", "list named"), nowhere,
 				                                            "is there" if os.path.exists(nowhere) else "is not"))
+			# AND SAID WHOLE, with nothing after the answer, sec 2317.
+			why = re.findall(r"allow-list held and not written to \S+: (.*)", started["a"].log())
+			if not why or any(w.strip() != "error the disk refused" for w in why):
+				raise failed("d: why it cannot land reads %r" % why[:2])
 			os.mkdir(os.path.dirname(nowhere))
 			polled("a", "list named", lambda g: "allow-list," in g and ",landed" in g.split("allow-list,")[1].split()[0],
 			       "allow-list did not land once it could", 60.0)

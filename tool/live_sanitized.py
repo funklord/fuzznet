@@ -1,123 +1,148 @@
 #!/usr/bin/env python3
-"""The live scripts over a sanitized fuzznetd: `make livecheck-san`, sec 889.
+"""Every live script over sanitized programs: `make livecheck-san`, secs 889 and 2317.
+
+    python3 tool/live_sanitized.py BUILD_DIR [JOBS]
 
 `make sancheck` runs the suite under ASan and UBSan and no live script, so
 what only a running node reaches was not reached: fuzzypickles found a read
 of freed memory and a table of uninitialised rows that way. Here each script
 runs over a sanitized daemon.
 
-Reports go to files, one per process, so a daemon that died and a script that
-passed anyway are both seen: ANY report fails the run, whatever the script
-said. That covers leaks: SIGTERM stops a serving daemon cleanly (sec 897), so
-LeakSanitizer runs at its exit. A daemon a script KILLs, as a crash test does,
-says nothing of them.
+ALL OF THEM, as `make livecheck-all` has them from the recipes. Until sec 2317
+this had a list of its own, 31 of 237, and an answer printed past its end
+went unseen for twenty days, its script not being one of them.
 
-A run with no script run has tested nothing, so a list that reaches none
-fails too.
+ONLY A REPORT FAILS. A sanitized daemon is several times slower, takes ten
+times the memory and will not run under faketime, so some scripts end before
+what they hold; each is named, with why, and what it did not reach is not
+claimed. A script that passed beside a report fails all the same.
 
-BOUNDED FROM INSIDE: each script has its own deadline and this one's bound
-over it, and each stops its daemons as it does under `make livecheck`.
+REPORTS ARE READ FROM STANDARD ERROR: each daemon is started by a few lines
+of shell that copy it to a file. The runtimes' own `log_path` held the last
+line of a report and no more, gcc's two libraries each having its own idea
+of it. That covers leaks: SIGTERM stops a serving daemon cleanly (sec 897),
+so LeakSanitizer runs at its exit; one a script KILLs says nothing of them.
 
-Exit 0 on a pass, 1 on a failure.
+BOUNDED: each command is its recipe's `timeout`, and no more than JOBS run.
+
+Exit 0 when nothing was reported, 1 otherwise, or when nothing ran.
 """
 
 import glob
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 
-# THE FILES AND OBJECTS, the last four, since sec 1002: transfers, a folder of
-# files a friend browses, and named objects had run over no sanitized daemon.
-# AND THE DUPLICATES, last, sec 1704: a sanitized host once ended asking for
-# them with nothing printed (fuzzypickles' 20261205T1854Z).
-SCRIPTS = ("live_events", "live_stickers", "live_location", "live_socket", "live_face",
-           "live_strangers", "live_rot", "live_moved", "live_names", "live_share_sibling", "live_groups",
-           "live_group_backfill", "live_group_hosts", "live_contacts", "live_pairing",
-           "live_relay", "live_siblings", "live_shares", "live_catalog", "live_join", "live_preset", "live_votes",
-           "live_invite",
-           "live_files_many", "live_browse", "live_objects", "live_transfer", "live_duplicates",
-           "live_catalog_pull", "live_catalog_watch", "live_call_waits")
-SCRIPT_S = 2400
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import live_all  # noqa: E402
 
-
-def takes_cli(name, makefile):
-	"""Whether `make livecheck` hands the script `name` the command line after
-	the daemon, read from its recipe, sec 2129: a list of them here fell
-	behind twice, and live_votes and then live_preset stopped at their usage
-	line in every sanitized run. None where no recipe runs it."""
-	lines = re.findall(r"python3 tool/%s\.py \$\(FUZZNETD\)(.*)" % re.escape(name), makefile)
-	return any("$(BUILD_DIR)/fuzznet" in rest.split() for rest in lines) if lines else None
+REPORT = re.compile(r"(ERROR: (?:Address|Leak)Sanitizer|runtime error: ).*")
+WRAPPER = """#!/bin/bash
+# Made by tool/live_sanitized.py: the program, its standard error copied where a report is read.
+exec %s "$@" 2> >(tee -a "$FZN_SAN_LOGS/$FZN_SAN_NAME.$$" >&2)
+"""
+PROGRAMS = ("fuzznetd", "faults/fuzznetd")
 
 
-def reports_seen(control, logs, env):
-	"""Whether a fault of each kind made on purpose is reported where this
-	reads, sec 2128: UBSan's went to standard error alone under gcc's shared
-	libubsan, so this passed over every one a script did not trip on."""
-	for fault, stem in (("null", "ubsan"), ("past", "asan")):
-		subprocess.run([control, fault], env=env, timeout=60, stdout=subprocess.DEVNULL,
-		               stderr=subprocess.DEVNULL)
-		written = glob.glob(os.path.join(logs, stem + ".*"))
-		if not written:
-			print("livecheck: FAILED -- %s made on purpose was reported to no file, so a daemon's would "
-			      "not be seen" % ("undefined behaviour" if fault == "null" else "a read past an allocation"))
+def reports(logs):
+	"""Each file that holds a report, and the report from its first line."""
+	found = []
+	for path in sorted(glob.glob(os.path.join(logs, "*"))):
+		with open(path, errors="replace") as f:
+			said = f.read()
+		m = REPORT.search(said)
+		if m:
+			found.append((os.path.basename(path), said[m.start():]))
+	return found
+
+
+def reports_seen(wrapped, logs, env):
+	"""Whether a fault of each kind made on purpose is seen by what reads a
+	daemon's, sec 2128: a run that could see none would pass."""
+	for fault in ("null", "past"):
+		subprocess.run([wrapped, fault], env=dict(env, FZN_SAN_NAME=fault), timeout=60,
+		               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+		if not reports(logs):
+			print("livecheck: FAILED -- a fault made on purpose, %s, was not seen, so a daemon's would not be" % fault)
 			return False
-		for path in written:
+		for path in glob.glob(os.path.join(logs, "*")):
 			os.unlink(path)
 	return True
 
 
+def wrap(at, program):
+	with open(at, "w") as f:
+		f.write(WRAPPER % program)
+	os.chmod(at, 0o755)
+
+
 def main(argv):
-	if len(argv) not in (2, 3, 4):
-		print("usage: live_sanitized.py PATH_TO_SANITIZED_FUZZNETD [PATH_TO_FUZZNET [PATH_TO_SAN_CONTROL]]",
-		      file=sys.stderr)
+	if len(argv) not in (2, 3) or argv[1][:1] == "/" or (len(argv) == 3 and not argv[2].isdigit()):
+		print("usage: live_sanitized.py BUILD_DIR [JOBS], BUILD_DIR relative and sanitized", file=sys.stderr)
 		return 2
-	here = os.path.dirname(os.path.abspath(__file__))
-	daemon = os.path.abspath(argv[1])
-	cli = os.path.abspath(argv[2]) if len(argv) >= 3 else None
-	failed = []
-	ran = 0
+	build = argv[1]
+	jobs = max(1, int(argv[2])) if len(argv) == 3 else max(1, min(4, (os.cpu_count() or 1) // 6))
+	wrapped = build + "/live-wrapped"
+	if os.path.isdir(wrapped):
+		shutil.rmtree(wrapped)
+	os.makedirs(wrapped + "/faults")
+	for name in PROGRAMS:
+		program = os.path.abspath(os.path.join(build, name))
+		if not os.access(program, os.X_OK):
+			print("live_sanitized: no program at %s" % program, file=sys.stderr)
+			return 2
+		wrap(os.path.join(wrapped, name), program)
+	wrap(wrapped + "/san_control", os.path.abspath(build + "/tool/san_control"))
+	# THE OTHER PROGRAMS OF THE BUILD, where the recipes look for them.
+	for name in ("fuzznet", "fuzznet-bridge", "fuzznet-duplicates", "node", "device", "tool", "local", "faults/node"):
+		if os.path.exists(os.path.join(build, name)):
+			os.symlink(os.path.abspath(os.path.join(build, name)), os.path.join(wrapped, name))
+	waiting = live_all.commands(os.environ.get("MAKE", "make"), wrapped)
+	total, short, lock = len(waiting), [], threading.Lock()
 	with tempfile.TemporaryDirectory(prefix="fzn-san.") as logs:
-		env = dict(os.environ)
-		env["ASAN_OPTIONS"] = "detect_leaks=1:log_path=" + os.path.join(logs, "asan")
-		env["UBSAN_OPTIONS"] = "print_stacktrace=1:log_path=" + os.path.join(logs, "ubsan")
-		if len(argv) == 4 and not reports_seen(os.path.abspath(argv[3]), logs, env):
+		env = dict(os.environ, FZN_SAN_LOGS=logs, ASAN_OPTIONS="detect_leaks=1", UBSAN_OPTIONS="print_stacktrace=1")
+		if not reports_seen(os.path.abspath(wrapped + "/san_control"), logs, env):
 			return 1
-		with open(os.path.join(here, "..", "Makefile")) as f:
-			makefile = f.read()
-		for name in SCRIPTS:
-			path = os.path.join(here, name + ".py")
-			if not os.path.exists(path):
-				continue
-			wants = takes_cli(name, makefile)
-			if wants is None:
-				failed.append(name + " (no recipe of the Makefile runs it)")
-				continue
-			ran += 1
-			try:
-				args = [sys.executable, path, daemon] + ([cli] if cli and wants else [])
-				done = subprocess.run(args, env=env, timeout=SCRIPT_S,
-				                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-				if done.returncode != 0:
-					failed.append(name)
-					print(done.stdout.decode(errors="replace")[-800:])
-			except subprocess.TimeoutExpired:
-				failed.append(name + " (past its bound)")
-			print("livecheck: sanitized: %s %s" % (name, "FAILED" if name in failed else "passed"),
-			      flush=True)
-		reports = sorted(glob.glob(os.path.join(logs, "asan.*"))
-		                 + glob.glob(os.path.join(logs, "ubsan.*")))
-		for report in reports[:6]:
-			with open(report, errors="replace") as f:
-				print("livecheck: --- %s\n%s" % (os.path.basename(report), f.read()[:2000]))
-	if not ran:
-		print("livecheck: FAILED -- no script was found to run")
+		print("livecheck: %d live scripts over sanitized programs, %d at a time" % (total, jobs), flush=True)
+
+		def worker():
+			while True:
+				with lock:
+					if not waiting:
+						return
+					line, _, name = waiting.pop(0)
+				r = subprocess.run(line, shell=True, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+				                   stderr=subprocess.STDOUT, env=dict(env, FZN_SAN_NAME=name))
+				said = r.stdout.decode(errors="replace")
+				with lock:
+					print("livecheck: sanitized: %-24s %s" % (name, live_all.word(r.returncode, said).replace("FAILED", "ended early")),
+					      flush=True)
+					if r.returncode:
+						short.append((name, live_all.why_failed(said)[:200]))
+
+		threads = [threading.Thread(target=worker) for _ in range(jobs)]
+		for t in threads:
+			t.start()
+		for t in threads:
+			t.join()
+		found = reports(logs)
+	shutil.rmtree(wrapped)
+	for name, why in short:
+		print("livecheck: %s ended early: %s" % (name, why))
+	for name, said in found[:12]:
+		print("livecheck: --- %s\n%s" % (name, said[:3000]))
+	if not total or len(short) == total:
+		print("livecheck: FAILED -- no script ran to its end")
 		return 1
-	if reports or failed:
-		print("livecheck: FAILED -- %d report(s), and failed: %s" % (len(reports), failed))
+	if found:
+		print("livecheck: FAILED -- %d report(s): %s" % (len(found), ", ".join(sorted({n.split(".")[0] for n, _ in found}))))
 		return 1
-	print("livecheck: %d live scripts over a sanitized daemon, and no report" % ran)
+	print("livecheck: %d live scripts over sanitized programs, %d of them to their end, and no report" % (total, total - len(short)))
 	return 0
 
 
