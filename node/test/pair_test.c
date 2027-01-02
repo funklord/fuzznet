@@ -3161,6 +3161,21 @@ static void test_votes_travel(const fzn_cap_id_t *cap)
 		      "a member's chained vote, or another capability's, was listed as the root's");
 	}
 
+	/* SINCE WHEN D IS OUT, sec 2332: by the vote issued here and by one learned; of another
+	 * capability or key, or a store that holds no such revocation, no time. */
+	{
+		fzn_cap_id_t another;
+
+		memset(&another, 0x7e, sizeof(another));
+		CHECK(fzn_node_revoked_since(&r.ops, &r_revs, cap, d.id.pubkey) == 1400u
+		              && fzn_node_revoked_since(&m.ops, &m_revs, cap, d.id.pubkey) == 1400u,
+		      "since when a device is revoked is not read from the record issued, or from one learned");
+		CHECK(!fzn_node_revoked_since(&m.ops, &m_revs, &another, d.id.pubkey)
+		              && !fzn_node_revoked_since(&m.ops, &m_revs, cap, n.id.pubkey)
+		              && !fzn_node_revoked_since(&m.ops, &reloaded, cap, d.id.pubkey),
+		      "a device nobody revoked, or not of this, has a time it was revoked at");
+	}
+
 	/* ---- AGAIN, AND OVER THE WIRE: M pulls R's journal through the
 	 * pairing it joined with, from R's running remote hop. It holds R's
 	 * stream already, so nothing is new and nothing is refused. */

@@ -36540,6 +36540,11 @@ static int group_signer_out(void *ctx, const fzn_contact_device_t *d, uint64_t *
 	if (!host_gone(key) && !contact_device_revoked(d) && !own_device_out(key))
 		return 0;
 	*since = fzn_contact_estate_out_since(estate_of(d->owner), d);
+	/* ONE OF THIS PERSON'S OWN, sec 2332, by the estate's own records: at no known time, a
+	 * host that joined after refused what it did in a group while it was theirs, and
+	 * could read no act after it. */
+	if (!*since && ours(d->owner))
+		*since = fzn_node_revoked_since(node_apply.store, alarm_revoked, node_apply.capability, key);
 	{
 		char hex[2u * FZN_PUBKEY_LEN + 1u];
 
@@ -39981,8 +39986,9 @@ static int member_drawn;
  * overnight asks the stolen phone first, as their device still, and takes what it did as its
  * person -- then hears it was taken out, and nothing asks for that act again. So each round
  * every group's log is judged from where it was last judged to the head -- the whole of it
- * once a contact's records have moved -- and cut back to the first act made past its signer's
- * cut, as each host that heard cuts it. Kept in memory: a start judges each log once again. */
+ * once a contact's records, or this estate's own, have moved -- and cut back to the first act
+ * made past its signer's cut, as each host that heard cuts it. Kept in memory: a start judges
+ * each log once again. */
 struct group_judged {
 	uint8_t id[FZN_GROUP_ID_LEN];
 	uint32_t seq;
@@ -39994,6 +40000,8 @@ static size_t n_groups_judged, groups_judged_cap;
 static void group_cut_out(const uint8_t id[FZN_GROUP_ID_LEN])
 {
 	struct group_judged *j = NULL;
+	/* A CONTACT'S RECORDS MOVED, or this estate's own (sec 2332). */
+	const uint64_t gen = estate_rows_gen + fzn_revocation_generation(node_apply.revocations);
 	char hex[2u * FZN_GROUP_ID_LEN + 1u];
 	size_t i, cut = 0;
 	uint32_t judged = 0;
@@ -40019,10 +40027,10 @@ static void group_cut_out(const uint8_t id[FZN_GROUP_ID_LEN])
 		j = &groups_judged[n_groups_judged++];
 		memcpy(j->id, id, FZN_GROUP_ID_LEN);
 		j->seq = 1u;
-		j->gen = estate_rows_gen;
-	} else if (j->gen != estate_rows_gen) {
+		j->gen = gen;
+	} else if (j->gen != gen) {
 		j->seq = 1u;
-		j->gen = estate_rows_gen;
+		j->gen = gen;
 	}
 	err = fzn_group_log_cut_out(&node_groups.log, id, j->seq, &cut, &judged);
 	if (err != FZN_GROUP_LOG_OK) {

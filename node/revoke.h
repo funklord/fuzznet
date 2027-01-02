@@ -239,6 +239,12 @@ fzn_persist_err_t fzn_node_root_records(const fzn_persist_ops_t *store,
                                         uint8_t (*out)[FZN_REVOCATION_LEN], size_t cap,
                                         size_t *count);
 
+/* SINCE WHEN `grantee` is revoked of `capability`, sec 2332: the earliest issue time, in
+ * seconds, of a record that stands in `revocations` and is kept here -- those issued here
+ * (slot 9) and those learned (slot 11). 0 where none says. */
+uint64_t fzn_node_revoked_since(const fzn_persist_ops_t *store, const fzn_revocation_store_t *revocations,
+                                const fzn_cap_id_t *capability, const uint8_t grantee[FZN_PUBKEY_LEN]);
+
 /* THIS ESTATE'S RECORDS AS A CONTACT IS HANDED THEM, sec 781: every root
  * change and quorum setting (slot 13), every vote learned with its signer's
  * chain (slot 11), every admin confirmation with its confirmer's (slot 15),

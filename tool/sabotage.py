@@ -53164,6 +53164,20 @@ SABOTAGES = [
 		"this person's own stolen phone, taken back, logs in by a grant made to its key; live_taken_back only -- sec 2330",
 	),
 	(
+		"own-out-at-no-known-time",
+		"node/daemon.c",
+		"\tif (!*since && ours(d->owner))\n",
+		"\tif (0 && !*since && ours(d->owner))\n",
+		"a host that joined after this person's phone was taken back reads no group that phone acted in; live_taken_back b only -- sec 2332",
+	),
+	(
+		"revoked-since-what-was-taken-back",
+		"node/revoke.c",
+		"\t    || !fzn_revocation_lookup(w->revocations, fzn_revocation_issuer(rec), w->capability, w->grantee, id, &withdrawn)\n",
+		"\t    || (0 && !fzn_revocation_lookup(w->revocations, fzn_revocation_issuer(rec), w->capability, w->grantee, id, &withdrawn))\n",
+		"a revocation this host never admitted says when a device was taken out; pair_test -- sec 2332",
+	),
+	(
 		"auth-contact-device-gone-for-good",
 		"node/daemon.c",
 		"FZN_CONTACT_DEVICE_OK)\n\t       && contact_device_revoked(&d);\n",

@@ -101547,7 +101547,8 @@ time is its issuer's clock.
   person's own hosts only). Seen in the live run: D, no contact of funk's, took the leave from B
   before B heard and kept it, and B refuses it from D at each answer (logged at info).
 - This estate's own device acting at no known time is refused at the head only: what one of the
-  person's own hosts took from it before the mark stands.
+  person's own hosts took from it before the mark stands. Mended for one the estate's records took out,
+  which say when (sec 2332).
 - A device in charge with no chain, taken out by the set alone, is refused by `device` itself,
   and so are its acts from before: a log it helped make does not read to one who joins later.
 - Each log is judged whole after a start and whenever any contact's records move -- every act
@@ -116327,6 +116328,28 @@ by another authority's hand, and the device may be put back.
 
 **Tests:** `live_taken_back`, at the host that took it back, at one that joined since and at one restored. Sabotage:
 `auth-own-device-out-as-itself`.
+
+## 2332. A group's log reads on past this person's own device taken out since, 2027-01-02 {#own-device-out-since}
+
+Status:  settled 2027-01-02
+Decides: own-device-out-since
+
+**A device that joined after Alice took her stolen phone back never held a group the phone had acted in.** Found by
+`live_taken_back`, in two runs of seven, where the phone had tended a group as it was taken out. What a device did in a
+group stands up to when it was taken out and nothing after (sec 2051), and of a contact's the records say when. Of this
+person's own it came out "at no known time", which is refused wherever it comes new: so to a host that joined since, the act
+was refused, and all that stood on it, for good. Her older devices held it, and each told the other at every round of a line
+that does not stand.
+
+**The estate's own records say when as well, and are asked** (`fzn_node_revoked_since`): the earliest that stands. So a
+later host reads what the phone did while it was hers, and refuses what the thief did, as her friends' hosts do. And what
+one of her own hosts took from the phone past that time, before it heard, is cut there too: the logs are judged again as the
+estate's own revocations move.
+
+*Left:* a device marked lost on one host alone, or taken out by the set of those in charge alone, is at no known time still.
+
+**Tests:** `pair_test`, `live_taken_back` b, whose group the stolen device made. Sabotage: `own-out-at-no-known-time`,
+`revoked-since-what-was-taken-back`.
 
 ## 2335. A request made by a card is on every device of whoever's card it is, 2027-01-02 {#card-request-everywhere}
 

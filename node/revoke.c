@@ -688,6 +688,57 @@ static int vote_subject(const fzn_hash_ops_t *hash, fzn_revocation_record_t rec,
 	return hash->hash(hash->ctx, subject, FZN_PUBKEY_LEN, triple, sizeof(triple));
 }
 
+/* ONE RECORD KEPT, walked for the earliest time `grantee` was revoked. */
+struct revoked_since_walk {
+	const fzn_persist_ops_t *store;
+	const fzn_revocation_store_t *revocations;
+	const fzn_cap_id_t *capability;
+	const uint8_t *grantee;
+	uint64_t since;
+	int votes;
+};
+
+static int revoked_since_walked(void *arg, const uint8_t subject[FZN_PUBKEY_LEN])
+{
+	static uint8_t hops[FZN_CHAIN_MAX_HOPS][FZN_HOP_LEN];
+	struct revoked_since_walk *w = arg;
+	uint8_t record[FZN_REVOCATION_LEN], id[FZN_REVOCATION_ID_LEN];
+	fzn_revocation_record_t rec;
+	size_t hop_count = 0;
+	int withdrawn = 0;
+
+	if (!(w->votes ? load_vote(w->store, subject, record, hops, &hop_count)
+	               : load_slot(w->store, FZN_PERSIST_ISSUED_REVOCATION, subject, record))
+	    || fzn_revocation_open(record, sizeof(record), &rec) != FZN_CHAIN_OK || fzn_revocation_is_withdrawal(rec)
+	    || memcmp(fzn_revocation_grantee(rec), w->grantee, FZN_PUBKEY_LEN) != 0
+	    || memcmp(fzn_revocation_capability(rec), w->capability, sizeof(*w->capability)) != 0
+	    /* ONE TAKEN BACK SINCE, or never admitted, has no time of its. */
+	    || !fzn_revocation_lookup(w->revocations, fzn_revocation_issuer(rec), w->capability, w->grantee, id, &withdrawn)
+	    || withdrawn)
+		return 1;
+	if (!w->since || fzn_revocation_issued_at(rec) < w->since)
+		w->since = fzn_revocation_issued_at(rec);
+	return 1;
+}
+
+uint64_t fzn_node_revoked_since(const fzn_persist_ops_t *store, const fzn_revocation_store_t *revocations,
+                                const fzn_cap_id_t *capability, const uint8_t grantee[FZN_PUBKEY_LEN])
+{
+	struct revoked_since_walk w;
+
+	if (!store || !store->load || !revocations || !capability || !grantee)
+		return 0;
+	memset(&w, 0, sizeof(w));
+	w.store = store;
+	w.revocations = revocations;
+	w.capability = capability;
+	w.grantee = grantee;
+	if (!fzn_persist_each(store, FZN_PERSIST_ISSUED_REVOCATION, revoked_since_walked, &w))
+		return 0;
+	w.votes = 1;
+	return fzn_persist_each(store, FZN_PERSIST_VOTE, revoked_since_walked, &w) ? w.since : 0u;
+}
+
 /* A slot-11 row under `subject`: its record and chain. 1 when it loaded and
  * every part opens. */
 /* ONE OF THE ROOT'S RECORDS, walked: into the caller's room while there is
