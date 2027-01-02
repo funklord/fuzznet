@@ -117732,6 +117732,10 @@ hour; and lines went on that way for the rest of its ten minutes.
   is one.
 - **A friend is gone by only while `relay/by-friends` is on**, lines and calls alike.
 
+**Somebody let in, removed, and asked anew was not waited for.** Whom this user let in by a request back is remembered so that
+they do not read as asked (sec 2337), and was remembered past their removal: asked again, by their card, they stood in no list
+of those asked. It ends with the contact now.
+
 *Rejected:* judging each frame, as a call has hundreds a second and who somebody is to a host is read from its store. Ending
 the ways where a contact is removed, a setting turned off and a device taken out, each in its place: four places today, and
 the fifth would be forgotten.
@@ -117752,5 +117756,5 @@ file sent in a group its sender left (sec 2286); what a device taken out is gran
   nothing bounds it. So a stolen device can hold a harmful task up, which stating it anew does not end; a task of another id
   does. Read, and not shown against running nodes.
 
-**Tests:** `relay_test`; `live_friend_relay` f, a call under way for each of the four reasons.
-Sabotage: `relayed-session-*`, `carried-by-a-friend-no-more`, `friend-gone-by-after-the-setting`.
+**Tests:** `relay_test`; `live_friend_relay` f, a call under way for each of the four reasons; `live_card_devices` h.
+Sabotage: `relayed-session-*`, `carried-by-a-friend-no-more`, `friend-gone-by-after-the-setting`, `let-in-outlives-a-removal`.

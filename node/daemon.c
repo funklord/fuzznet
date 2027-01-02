@@ -26386,6 +26386,16 @@ static void let_in_back_note(const uint8_t root[FZN_PUBKEY_LEN])
 	memcpy(let_in_back[n_let_in_back++ % (sizeof(let_in_back) / sizeof(let_in_back[0]))], root, FZN_PUBKEY_LEN);
 }
 
+/* UNTIL THEY ARE REMOVED, sec 2460: asked anew, one let in before was never listed as waited for. */
+static void let_in_back_over(const uint8_t root[FZN_PUBKEY_LEN])
+{
+	size_t i;
+
+	for (i = 0; i < sizeof(let_in_back) / sizeof(let_in_back[0]); i++)
+		if (memcmp(let_in_back[i], root, FZN_PUBKEY_LEN) == 0)
+			memset(let_in_back[i], 0, FZN_PUBKEY_LEN);
+}
+
 static int was_let_in_back(const uint8_t root[FZN_PUBKEY_LEN])
 {
 	size_t i;
@@ -42825,6 +42835,7 @@ static void contact_let_go(const uint8_t key[FZN_PUBKEY_LEN])
 	contact_checked_gone(key);
 	picture_gone(key);
 	line_waits_note(key, 0);
+	let_in_back_over(key);
 	/* WHAT THEY WERE ASKED, sec 2286: it went on to them for a week, and whoever said yes was
 	 * answered by nobody. */
 	if (fzn_contact_asked_drop(node_apply.store, key) != FZN_CONTACT_REQUEST_OK)

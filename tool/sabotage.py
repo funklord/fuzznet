@@ -39420,6 +39420,13 @@ SABOTAGES = [
 		"a call between two contacts goes on through a host told to carry nothing between them; live_friend_relay f -- sec 2460",
 	),
 	(
+		"let-in-outlives-a-removal",
+		"node/daemon.c",
+		"\tlet_in_back_over(key);\n",
+		"\tif (0)\n\t\tlet_in_back_over(key);\n",
+		"somebody let in, removed and asked anew is not listed as waited for; live_card_devices h -- sec 2460",
+	),
+	(
 		"carried-by-a-friend-no-more",
 		"node/daemon.c",
 		"\tcarried_judge();\n",

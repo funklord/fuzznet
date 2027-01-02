@@ -18,6 +18,8 @@ have that card and have met none of her other devices.
        the first is on the tablet and the second is not, until the first is answered
     g  hal, who is refused and not told, has a request that runs out in seconds: not asked anew while
        it stands, and once it has run out asked again with no card, by the name given first
+    h  bob, whom the tablet let in, is removed there and asked anew by his card, his machine
+       off: he is waited for, sec 2460
 
 Against a daemon that keeps a card's request to itself, a never sees it on the tablet.
 
@@ -224,6 +226,14 @@ def main(argv):
 				raise failed("g: not asked anew: %r" % why)
 			took = until("g: hal asked anew, and the phone has it not", lambda: requests("phone").get(keys["hal"]) == "Hal", 5.0)
 			print("livecheck: g: run out, and asked anew with no card: there after %.1f s" % took)
+
+			his = does("bob", "get card bob").split(" ", 1)[1]
+			off("bob")
+			does("tablet", "remove contact bob")
+			does("tablet", "add contact bob " + his)
+			until("h: bob is asked anew, and not waited for, as one let in before: %r" % said("tablet", "list asked"),
+			      lambda: keys["bob"] in said("tablet", "list asked"), 5.0)
+			print("livecheck: h: removed and asked anew, one let in before is waited for")
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e, file=sys.stderr)
 			for who, d in started.items():
