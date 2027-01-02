@@ -359,7 +359,7 @@ static void test_a_session_relayed(void)
 
 		memset(owner, 0x5a, sizeof(owner));
 		memset(seen_owner, 0, sizeof(seen_owner));
-		CHECK(fzn_node_relay_session(&r, &a, 0xa1u, &b, 0xb1u, 100u, owner)
+		CHECK(fzn_node_relay_session(&r, &a, 0xa1u, &b, 0xb1u, 100u, owner, NULL)
 		              && fzn_node_relay_session_to(&r, &b, 0xa1u, 100u, &got, seen_owner)
 		              && memcmp(seen_owner, owner, sizeof(owner)) == 0,
 		      "a session's way did not name who asked for it");
@@ -371,13 +371,13 @@ static void test_a_session_relayed(void)
 		memset(mine, 0x5a, sizeof(mine));
 		memset(other, 0x44, sizeof(other));
 		fzn_node_relay_saw(&r, other, &a, 100u);
-		CHECK(!fzn_node_relay_session(&r, &a, 0xa1u, &b, 0xb1u, 100u, mine), "a session's way goes to where another host is");
-		CHECK(fzn_node_relay_session(&r, &a, 0xa1u, &b, 0xb1u, 101u + FZN_NODE_RELAY_ANOTHERS_S, mine)
-		              && fzn_node_relay_session(&r, &a, 0xa1u, &b, 0xb1u, 100u, other),
+		CHECK(!fzn_node_relay_session(&r, &a, 0xa1u, &b, 0xb1u, 100u, mine, NULL), "a session's way goes to where another host is");
+		CHECK(fzn_node_relay_session(&r, &a, 0xa1u, &b, 0xb1u, 101u + FZN_NODE_RELAY_ANOTHERS_S, mine, NULL)
+		              && fzn_node_relay_session(&r, &a, 0xa1u, &b, 0xb1u, 100u, other, NULL),
 		      "nor where one was long ago, or for that host itself");
-		CHECK(!fzn_node_relay_session(&r, &b, 0xa1u, &b, 0xb1u, 100u, NULL), "a session is relayed from a host to itself");
+		CHECK(!fzn_node_relay_session(&r, &b, 0xa1u, &b, 0xb1u, 100u, NULL, NULL), "a session is relayed from a host to itself");
 	}
-	CHECK(fzn_node_relay_session(&r, &a, 0xa1u, &b, 0xb1u, 100u, NULL), "a session was not relayed");
+	CHECK(fzn_node_relay_session(&r, &a, 0xa1u, &b, 0xb1u, 100u, NULL, NULL), "a session was not relayed");
 	CHECK(fzn_node_relay_session_to(&r, &a, 0xb1u, 101u, &got, NULL) && same(&got, &b),
 	      "a frame from A for B's handle did not go to B");
 	CHECK(fzn_node_relay_session_to(&r, &b, 0xa1u, 101u, &got, NULL) && same(&got, &a),
@@ -392,13 +392,13 @@ static void test_a_session_relayed(void)
 	/* B's way last moved on at 101. */
 	CHECK(!fzn_node_relay_session_to(&r, &b, 0xa1u, 101u + FZN_NODE_RELAY_SESSION_S, &got, NULL),
 	      "a way neither end used went on forwarding past its end");
-	CHECK(fzn_node_relay_session(&r, &a, 0xa1u, &c, 0xb1u, 300u, NULL)
+	CHECK(fzn_node_relay_session(&r, &a, 0xa1u, &c, 0xb1u, 300u, NULL, NULL)
 	              && fzn_node_relay_session_to(&r, &a, 0xb1u, 301u, &got, NULL) && same(&got, &c),
 	      "the same way relayed again did not replace where it goes");
 	for (i = 0; i < FZN_NODE_RELAY_SESSIONS_MAX; i++) {
 		fzn_udp_addr_t x = addr_of("127.0.0.1", (uint16_t)(6000u + i));
 
-		(void)fzn_node_relay_session(&r, &x, 0x1000u + i, &b, 0x2000u + i, 400u + i, NULL);
+		(void)fzn_node_relay_session(&r, &x, 0x1000u + i, &b, 0x2000u + i, 400u + i, NULL, NULL);
 	}
 	{
 		fzn_udp_addr_t last = addr_of("127.0.0.1", (uint16_t)(6000u + FZN_NODE_RELAY_SESSIONS_MAX - 1u));
@@ -423,7 +423,7 @@ static void test_a_session_relayed(void)
 		for (i = 0; i < 100u; i++) {
 			fzn_udp_addr_t x = addr_of("127.0.0.1", (uint16_t)(7000u + i));
 
-			(void)fzn_node_relay_session(&r, &x, 0x3000u + i, &c, 0x4000u + i, 500u, NULL);
+			(void)fzn_node_relay_session(&r, &x, 0x3000u + i, &c, 0x4000u + i, 500u, NULL, NULL);
 		}
 		fzn_node_relay_clock_moved(&r, 86400);
 		for (i = 0; i < 100u; i++) {
@@ -433,6 +433,39 @@ static void test_a_session_relayed(void)
 			       || !fzn_node_relay_session_to(&r, &c, 0x3000u + i, 86901u, &got, NULL);
 		}
 		CHECK(!cut && r.sessions_top <= 250u, "of a hundred sessions relayed some were cut, or ended places were not used again");
+	}
+}
+
+/* WHO IS STILL CARRIED BETWEEN, for the judging below: nobody the key in `ctx` is an end of. */
+static const char *not_with(void *ctx, const uint8_t owner[FZN_PUBKEY_LEN], const uint8_t other[FZN_PUBKEY_LEN])
+{
+	return memcmp(ctx, owner, FZN_PUBKEY_LEN) == 0 || memcmp(ctx, other, FZN_PUBKEY_LEN) == 0 ? "no more" : NULL;
+}
+
+/* A SESSION'S WAYS END WITH WHAT THEY WERE GIVEN FOR, sec 2460, either end being the one it is
+ * over for, while another's go on. */
+static void test_a_sessions_ways_are_judged_again(void)
+{
+	static fzn_node_relay_t r;
+	fzn_udp_addr_t a = addr_of("127.0.0.1", 5001), b = addr_of("127.0.0.1", 5002), c = addr_of("127.0.0.1", 5003), got;
+	uint8_t key[3][FZN_PUBKEY_LEN];
+	size_t gone;
+
+	memset(key[0], 0x0a, FZN_PUBKEY_LEN);
+	memset(key[1], 0x0b, FZN_PUBKEY_LEN);
+	memset(key[2], 0x0c, FZN_PUBKEY_LEN);
+	for (gone = 0; gone < 2u; gone++) {
+		fzn_node_relay_init(&r);
+		CHECK(fzn_node_relay_session(&r, &a, 0xa1u, &b, 0xb1u, 100u, key[0], key[1])
+		              && fzn_node_relay_session(&r, &c, 0xc1u, &b, 0xb2u, 100u, key[2], key[2]),
+		      "two sessions were not relayed");
+		CHECK(fzn_node_relay_sessions_judge(&r, 101u, not_with, key[gone]) == 2u, "a session's two ways did not end");
+		CHECK(!fzn_node_relay_session_to(&r, &a, 0xb1u, 101u, &got, NULL)
+		              && !fzn_node_relay_session_to(&r, &b, 0xa1u, 101u, &got, NULL),
+		      "a session goes on by ways that ended");
+		CHECK(fzn_node_relay_session_to(&r, &c, 0xb2u, 101u, &got, NULL)
+		              && fzn_node_relay_session_to(&r, &b, 0xc1u, 101u, &got, NULL),
+		      "and ended another's with them");
 	}
 }
 
@@ -454,6 +487,7 @@ int main(void)
 	test_where_peers_said_hello();
 	test_a_relay_given_room();
 	test_a_session_relayed();
+	test_a_sessions_ways_are_judged_again();
 	if (failures) {
 		fprintf(stderr, "node relay_test: %d of %d checks failed\n", failures, checks);
 		return 1;

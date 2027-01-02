@@ -117701,3 +117701,56 @@ stand in no name, and "(checked)" is read as the word it is, after the name.
 **Tests:** every view test through `fzn_test_shot`; `call_bar_test`, `conversation_view_test`, `group_view_test`,
 `group_code_view_test`, `calendar_view_test`, `sticker_editor_view_test`, `hosts_view_test`, `contacts_view_test`,
 `qtty_render_test`. Sabotage: the entries that name this section.
+
+## 2460. Who is carried, and by whom, is judged for as long as it goes on, 2027-01-02 {#rights-outlived}
+
+Status:  settled 2027-01-02
+Decides: rights-outlived
+
+Looked for by one shape, as sec 2289 was: a right, a role or a token honoured after its reason is gone. Each of these was
+shown against running nodes before it was mended.
+
+**A session once carried was carried for ever.** A host that carries between two of its user's contacts (sec 1905) asked who
+they are to it, and whether it carries at all, when the session's ways were asked for, and never again: a way ends a minute
+after the last frame, and each frame moves that on. So a friend since removed or blocked, a contact's or one's own device
+taken out as stolen, and two contacts after `relay/between-contacts` or `relay/enabled` was turned off, went on talking
+through the machine for as long as they kept talking, on its owner's line, and the machine went on seeing it. Sec 1905 says of
+the setting that it is held to for every frame.
+
+- **The ways carried are judged again every five seconds** (`fzn_node_relay_sessions_judge`) by what the question is judged
+  by, both ends of them: a way keeps whom it goes to beside who asked for it. What no longer stands ends, both ways of it, and
+  the log says for which reason. What is asked for after that is refused as before.
+
+**A friend's machine was spoken through after the friend was removed.** At the other end of the same: whoever is carried asked
+the friend, got a session by its machine, and kept that one. It is asked for directly each ten minutes, and where that is in
+vain, as it is for two who cannot reach each other, the session goes on. So somebody removed from the contacts, or a friend's
+machine after `relay/by-friends` was turned off, still saw whom this user talked to and when, for the length of a call, or an
+hour; and lines went on that way for the rest of its ten minutes.
+
+- **A session remembers through whose host it goes**, and is let go of, within five seconds, once that is neither a machine of
+  this user's or of the one it is with, nor a friend's who may carry. The next word asks for another, by another way if there
+  is one.
+- **A friend is gone by only while `relay/by-friends` is on**, lines and calls alike.
+
+*Rejected:* judging each frame, as a call has hundreds a second and who somebody is to a host is read from its store. Ending
+the ways where a contact is removed, a setting turned off and a device taken out, each in its place: four places today, and
+the fifth would be forgotten.
+
+*Looked at, and as decided before:* who holds the application's events after `local/events` no longer lets them (sec 899); a
+file sent in a group its sender left (sec 2286); what a device taken out is granted by its key (sec 2330).
+
+*Left:*
+
+- **`relay/by-friends` is of what this host asks.** A session that the other one asked for through a friend comes by that
+  friend, and is answered the way it came, as since sec 1905.
+- **Votes for a group's admin outlive the one they are for.** Somebody proposed, taken out before enough had said yes, and
+  added back is still proposed, with the yeses from before; one more makes an admin of them. Every host must read a group's
+  log alike, so a rule that ends the proposal needs all of a group's hosts to know it. Who says the last yes sees whom it is
+  for.
+- **What a device said of a task before it was taken out is believed after.** One that was at it is given the time of any silent
+  host; but until when its program may be at a harmful one, and when one put off is to be tried again, is the time it wrote, and
+  nothing bounds it. So a stolen device can hold a harmful task up, which stating it anew does not end; a task of another id
+  does. Read, and not shown against running nodes.
+
+**Tests:** `relay_test`; `live_friend_relay` f, a call under way for each of the four reasons.
+Sabotage: `relayed-session-*`, `carried-by-a-friend-no-more`, `friend-gone-by-after-the-setting`.

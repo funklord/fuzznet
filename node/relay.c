@@ -165,7 +165,7 @@ static int anothers(const fzn_node_relay_t *r, const uint8_t key[FZN_PUBKEY_LEN]
 
 int fzn_node_relay_session(fzn_node_relay_t *r, const fzn_udp_addr_t *a, uint32_t a_handle,
                            const fzn_udp_addr_t *b, uint32_t b_handle, uint64_t now,
-                           const uint8_t owner[FZN_PUBKEY_LEN])
+                           const uint8_t owner[FZN_PUBKEY_LEN], const uint8_t other[FZN_PUBKEY_LEN])
 {
 	fzn_node_relay_session_t *one, *two;
 
@@ -181,6 +181,10 @@ int fzn_node_relay_session(fzn_node_relay_t *r, const fzn_udp_addr_t *a, uint32_
 		memcpy(one->owner, owner, FZN_PUBKEY_LEN);
 	else
 		memset(one->owner, 0, FZN_PUBKEY_LEN);
+	if (other)
+		memcpy(one->other, other, FZN_PUBKEY_LEN);
+	else
+		memset(one->other, 0, FZN_PUBKEY_LEN);
 	two = way_place(r, b, a_handle, now, one);
 	two->from = *b;
 	two->to = *a;
@@ -188,7 +192,31 @@ int fzn_node_relay_session(fzn_node_relay_t *r, const fzn_udp_addr_t *a, uint32_
 	two->until = now + FZN_NODE_RELAY_SESSION_S;
 	two->used = 1;
 	memcpy(two->owner, one->owner, FZN_PUBKEY_LEN);
+	memcpy(two->other, one->other, FZN_PUBKEY_LEN);
 	return 1;
+}
+
+size_t fzn_node_relay_sessions_judge(fzn_node_relay_t *r, uint64_t now,
+                                     const char *(*why_not)(void *ctx, const uint8_t owner[FZN_PUBKEY_LEN],
+                                                            const uint8_t other[FZN_PUBKEY_LEN]),
+                                     void *ctx)
+{
+	size_t i, k, ended = 0;
+
+	for (i = 0; r && why_not && i < r->sessions_top; i++) {
+		fzn_node_relay_session_t *w = &r->sessions[i];
+
+		if (!w->used || w->until <= now || !why_not(ctx, w->owner, w->other))
+			continue;
+		/* THE OTHER WAY WITH IT, and any other session of the two: asked of once. */
+		for (k = r->sessions_top; k-- > i;)
+			if (r->sessions[k].used && memcmp(r->sessions[k].owner, w->owner, FZN_PUBKEY_LEN) == 0
+			    && memcmp(r->sessions[k].other, w->other, FZN_PUBKEY_LEN) == 0) {
+				r->sessions[k].used = 0;
+				ended++;
+			}
+	}
+	return ended;
 }
 
 int fzn_node_relay_session_to(fzn_node_relay_t *r, const fzn_udp_addr_t *from, uint32_t handle,

@@ -66,6 +66,9 @@ typedef struct fzn_node_relay_session {
 	/* WHO ASKED FOR IT, sec 1050: each frame forwarded either way is charged
 	 * to this key's relay quota. */
 	uint8_t owner[FZN_PUBKEY_LEN];
+	/* AND THE OTHER END, whom it was asked to: whether the two are still carried between is
+	 * asked of both, sec 2460. */
+	uint8_t other[FZN_PUBKEY_LEN];
 	uint64_t until;
 	int used;
 } fzn_node_relay_session_t;
@@ -135,10 +138,18 @@ int fzn_node_relay_back(const fzn_node_relay_t *r, const uint8_t sender[FZN_PUBK
  * from `b` carrying `a_handle` to `a`, until FZN_NODE_RELAY_SESSION_S passes with
  * neither. Both ways replaced where either is held already, else an ended way's
  * place, else the nearest its end; both owned by `owner`, who asked (sec 1050),
- * NULL for none. 0 when an argument is missing. */
+ * NULL for none, and to `other`, who is at `b`. 0 when an argument is missing. */
 int fzn_node_relay_session(fzn_node_relay_t *r, const fzn_udp_addr_t *a, uint32_t a_handle,
                            const fzn_udp_addr_t *b, uint32_t b_handle, uint64_t now,
-                           const uint8_t owner[FZN_PUBKEY_LEN]);
+                           const uint8_t owner[FZN_PUBKEY_LEN], const uint8_t other[FZN_PUBKEY_LEN]);
+
+/* THE WAYS THAT STAND AT `now` judged again, sec 2460: a way's end moves on with each frame, so
+ * one judged only when it was asked for went on for as long as its ends talked, whatever became
+ * of them. Each that `why_not` gives a reason for ends; how many ways did. */
+size_t fzn_node_relay_sessions_judge(fzn_node_relay_t *r, uint64_t now,
+                                     const char *(*why_not)(void *ctx, const uint8_t owner[FZN_PUBKEY_LEN],
+                                                            const uint8_t other[FZN_PUBKEY_LEN]),
+                                     void *ctx);
 
 /* WHERE A SESSION FRAME from `from` carrying `handle` goes on to, into `to`, and
  * whose way it is, into `owner` when not NULL: 1 when a way stands at `now`, its

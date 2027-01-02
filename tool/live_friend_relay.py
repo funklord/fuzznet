@@ -13,6 +13,8 @@ them both, has a machine each of them reaches, and relays.
     e  a group of A and B alone, and a line each way in it, by C, who learns of no group
     d  C told to carry nothing between its contacts, a line no longer arrives; let again, it
        does
+    f  while a call it carries is on, C is told so, or has A for no contact, or A and B let no
+       friend carry or have C for no contact: the call is carried no longer, sec 2460
 
 Every wait ends: 880 s for the whole, less for each. Daemons are ended by the script and
 die with it.
@@ -186,6 +188,42 @@ def main(argv):
 			if "ours," in ask(socks["c"], "list group"):
 				raise failed("e: C, who is not in the group, holds it")
 			print("livecheck: e: a group of the two alone and a line each way, by C, in %.0f s" % (time.monotonic() - began))
+
+			def stops(call, why):
+				"""Until neither end has had a frame for ten seconds, both speaking all the while."""
+				had, since = {}, time.monotonic()
+				end = since + 60.0
+				while time.monotonic() - since < 10.0:
+					if time.monotonic() > end:
+						raise failed("f: %s, and the call is carried still" % why)
+					speak(call)
+					now = {w: frames(w, call) for w in ("a", "b")}
+					if now != had:
+						had, since = now, time.monotonic()
+					time.sleep(0.1)
+
+			with open(os.path.join(scratch, "card-a"), "w") as f:
+				f.write(does("a", "get card a").split(" ", 1)[1])
+			for who, order, back, why in (
+			                ("c", "set setting host relay/between-contacts off", "set setting host relay/between-contacts on",
+			                 "C was told to carry nothing between its contacts"),
+			                ("ab", "set setting host relay/by-friends off", "set setting host relay/by-friends on",
+			                 "A and B let no friend carry"),
+			                ("c", "remove contact a", "add contact a " + os.path.join(scratch, "card-a"), "C has A for no contact"),
+			                ("ab", "remove contact c", None, "A and B have C for no contact")):
+				call = called("a", "b", "b")
+				heard_anew(call, 60.0, "f: no sound both ways before C's word")
+				for k in who:
+					does(k, order)
+				stops(call, why)
+				ask(socks["a"], "set call %s hangup" % call)
+				ask(socks["b"], "set call %s hangup" % call)
+				until("f: the call never ended", lambda: call not in ask(socks["a"], "list call") + ask(socks["b"], "list call"), 60.0)
+				if back:
+					for k in who:
+						does(k, back)
+					writes("a", "b", "let-again-" + who)
+				print("livecheck: f: %s: the call it carried stopped" % why)
 		except (failed, TimeoutError) as e:
 			print("livecheck: FAILED -- %s" % e, file=sys.stderr)
 			for who in ("a", "b", "c"):

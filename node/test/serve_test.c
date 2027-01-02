@@ -811,7 +811,7 @@ static void test_run_once_relays_a_session(void)
 	           && fzn_session_end_derive(&end, &hash, key, ask, grant, 1),
 	   "fixture: a session between A and B");
 	fzn_node_relay_init(&relay);
-	ok(fzn_node_relay_session(&relay, &at_a, 0x0a0a0a0au, &at_b, end.speaks_to, 1000u, NULL),
+	ok(fzn_node_relay_session(&relay, &at_a, 0x0a0a0a0au, &at_b, end.speaks_to, 1000u, NULL, NULL),
 	   "the session was not relayed");
 	memset(&state, 0, sizeof(state));
 	state.listen_fd = -1;

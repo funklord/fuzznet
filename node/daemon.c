@@ -51810,12 +51810,12 @@ static void session_relay_unmark(const uint8_t host[FZN_PUBKEY_LEN])
  * so, the direct session takes its place. */
 #define FZND_SESSIONS_RELAYED 64u
 static struct {
-	uint8_t host[FZN_PUBKEY_LEN];
+	uint8_t host[FZN_PUBKEY_LEN], by[FZN_PUBKEY_LEN]; /* with whom, and through whose host */
 	uint64_t since;
 	int used;
 } session_relayed[FZND_SESSIONS_RELAYED];
 
-static void session_relayed_note(const uint8_t host[FZN_PUBKEY_LEN], uint64_t now)
+static void session_relayed_note(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t by[FZN_PUBKEY_LEN], uint64_t now)
 {
 	size_t i, at = 0;
 
@@ -51830,6 +51830,7 @@ static void session_relayed_note(const uint8_t host[FZN_PUBKEY_LEN], uint64_t no
 			at = i;
 	}
 	memcpy(session_relayed[at].host, host, FZN_PUBKEY_LEN);
+	memcpy(session_relayed[at].by, by, FZN_PUBKEY_LEN);
 	session_relayed[at].since = now;
 	session_relayed[at].used = 1;
 }
@@ -52219,16 +52220,18 @@ static void session_relayed_answered(void *ctx, const uint8_t *reply, size_t len
 	}
 	{
 		struct pull_target *relay = a->relay;
-		uint8_t host[FZN_PUBKEY_LEN];
+		uint8_t host[FZN_PUBKEY_LEN], by[FZN_PUBKEY_LEN];
 
 		memcpy(host, a->host, FZN_PUBKEY_LEN);
+		if (relay)
+			memcpy(by, relay->pairing.node, FZN_PUBKEY_LEN);
 		a->relayed = 0; /* the grant read as a direct one is, below */
 		if (a->pt)
 			a->pt->caller.via_set = 0;
 		session_granted(a, reply, len);
 		if (relay && fzn_node_sessions_of(&granted_sessions, host)) {
 			relay_ways_ask(relay, host, &fzn_node_sessions_of(&granted_sessions, host)->end);
-			session_relayed_note(host, wall_clock());
+			session_relayed_note(host, by, wall_clock());
 		}
 	}
 }
@@ -52415,6 +52418,10 @@ static struct pull_target *friend_of(const uint8_t target[FZN_PUBKEY_LEN])
 	/* AND THAT FRIEND IS THERE, sec 2287: one that went off as it carried was gone by for the rest
 	 * of its ten minutes, and no other asked. */
 	if (!w || w->until <= wall_clock() || quiet_host_of(w->friend))
+		return NULL;
+	/* NOR WHERE THIS USER HAS NO FRIEND CARRY ANY MORE, sec 2460: who had said yes was gone by
+	 * for the rest of the ten minutes, and each line went on to it. */
+	if (here_flag("relay/by-friends") == 0)
 		return NULL;
 	for (i = 0; i < ncontact_targets; i++)
 		if (!contact_targets[i].down && contact_targets[i].pt.fd >= 0
@@ -77760,6 +77767,88 @@ static fzn_entry_level_t refused_level(const char *why)
 	return why == NOT_SAID_WHERE ? FZN_ENTRY_DEBUG : FZN_ENTRY_WARNING;
 }
 
+/* WHETHER THIS HOST CARRIES BETWEEN `from` AND `to` AT ALL, and why not: its user's settings, and
+ * who the two are to it now. */
+static const char *carries_not(const uint8_t from[FZN_PUBKEY_LEN], const uint8_t to[FZN_PUBKEY_LEN], int can, unsigned hops)
+{
+	fzn_node_relay_asker_t asker, target;
+	const char *no;
+
+	asker_of(from, &asker);
+	no = fzn_node_relay_refuse_relay(&asker, can && host_flag("relay/enabled") == 1, hops, 1);
+	if (no)
+		return no;
+	asker_of(to, &target);
+	return fzn_node_relay_refuse_between(&asker, &target, host_flag("relay/between-contacts") != 0);
+}
+
+/* A SESSION CARRIED, judged again while it talks, sec 2460: a friend since removed or blocked, a
+ * device since taken out and a setting since turned off went on being carried for, as nothing but
+ * their own silence ended the ways. */
+#define RELAYED_JUDGED_MS 5000u
+static const char *relayed_why_not(void *ctx, const uint8_t owner[FZN_PUBKEY_LEN], const uint8_t other[FZN_PUBKEY_LEN])
+{
+	const char *const no = carries_not(owner, other, 1, 1u);
+
+	(void)ctx;
+	if (no)
+		say(FZN_ENTRY_NOTE, "node/peer", "a session of %02x%02x%02x%02x with %02x%02x%02x%02x is carried no longer: %s", owner[0],
+		    owner[1], owner[2], owner[3], other[0], other[1], other[2], other[3], no);
+	return no;
+}
+
+/* WHY WHAT THIS HOST SAYS TO `host` GOES THROUGH `by`'S NO MORE, or NULL: neither a machine of this
+ * user's nor of whoever it is with, it is a friend's, who is a contact yet and let carry. */
+static const char *carried_why_not(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t by[FZN_PUBKEY_LEN])
+{
+	fzn_node_relay_asker_t carrier, with;
+
+	asker_of(by, &carrier);
+	if (carrier.member)
+		return NULL;
+	if (!carrier.contact)
+		return "whose it is is no contact any more";
+	asker_of(host, &with);
+	if (with.contact && memcmp(with.owner, carrier.owner, FZN_PUBKEY_LEN) == 0)
+		return NULL;
+	return here_flag("relay/by-friends") == 0 ? "no friend is to carry for this user" : NULL;
+}
+
+/* THIS HOST'S OWN SESSIONS THAT ANOTHER CARRIES, judged as well, sec 2460: asked directly in vain
+ * each ten minutes, a session went on through a friend's machine for as long as a call did, the
+ * friend removed meanwhile. Let go of here, it is asked for anew by another way. */
+static void carried_judge(void)
+{
+	size_t i;
+
+	for (i = 0; i < FZND_SESSIONS_RELAYED; i++) {
+		const uint8_t *const host = session_relayed[i].host, *const by = session_relayed[i].by;
+		const char *const no = session_relayed[i].used ? carried_why_not(host, by) : NULL;
+		fzn_node_session_t *s;
+
+		if (!no)
+			continue;
+		say(FZN_ENTRY_NOTE, "node/session", "a session with %02x%02x%02x%02x goes through %02x%02x%02x%02x no longer: %s", host[0], host[1],
+		    host[2], host[3], by[0], by[1], by[2], by[3], no);
+		while ((s = fzn_node_sessions_of(&granted_sessions, host)) != NULL)
+			fzn_node_sessions_drop(s);
+		session_relayed[i].used = 0;
+		session_relay_unmark(host);
+	}
+}
+
+static void relayed_judge_tick(void)
+{
+	static uint64_t next;
+	const uint64_t now = mono_ms();
+
+	if (now < next)
+		return;
+	next = now + RELAYED_JUDGED_MS;
+	(void)fzn_node_relay_sessions_judge(&relay_tables, wall_clock(), relayed_why_not, NULL);
+	carried_judge();
+}
+
 /* A SESSION'S WAYS, sec 1045: the asker and the other end, each by its handle,
  * judged as a relayed frame is -- this host relaying at all, for its estate and
  * its contacts, one hop -- and the other end seen lately; charged to the asker's
@@ -77769,22 +77858,10 @@ static size_t relay_session_remote(const uint8_t *sender, const uint8_t *request
                                    size_t reply_cap)
 {
 	const fzn_node_state_t *st = running_admin ? running_admin->state : NULL;
-	fzn_node_relay_asker_t asker;
 	fzn_udp_addr_t to;
 	uint64_t when = 0, now = wall_clock();
-	const char *no;
+	const char *no = carries_not(sender, request + 2, st && st->udp_fd >= 0 && st->asking_from, st ? st->asking_hops : 0u);
 
-	asker_of(sender, &asker);
-	no = fzn_node_relay_refuse_relay(&asker,
-	                                 st && st->udp_fd >= 0 && st->asking_from
-	                                         && host_flag("relay/enabled") == 1,
-	                                 st ? st->asking_hops : 0u, 1);
-	if (!no) {
-		fzn_node_relay_asker_t target;
-
-		asker_of(request + 2, &target);
-		no = fzn_node_relay_refuse_between(&asker, &target, host_flag("relay/between-contacts") != 0);
-	}
 	if (!no && (!fzn_node_relay_where(&relay_tables, request + 2, &to, &when)
 	            || when + FZND_RELAY_SEEN_S < now))
 		no = NOT_SAID_WHERE;
@@ -77793,7 +77870,7 @@ static size_t relay_session_remote(const uint8_t *sender, const uint8_t *request
 	if (!no && !fzn_node_relay_session(&relay_tables, st->asking_from,
 	                                   fzn_get_be32(request + 2 + FZN_PUBKEY_LEN), &to,
 	                                   fzn_get_be32(request + 2 + FZN_PUBKEY_LEN + 4u), now,
-	                                   sender))
+	                                   sender, request + 2))
 		no = "the session's ways would not keep, or are asked from where another host is";
 	if (no) {
 		say(refused_level(no), "node/peer", "a relay for %02x%02x%02x%02x refused: %s",
@@ -91082,6 +91159,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			LOOP_TIMED("leaving_tick", leaving_tick());
 			session_probe_direct();
 			LOOP_TIMED("sessions_renew_tick", sessions_renew_tick());
+			LOOP_TIMED("relayed_judge_tick", relayed_judge_tick());
 			LOOP_TIMED("fresh_tick", fresh_tick());
 			/* THE OBJECTS HELD TO THEIR WINDOW, written as it passes, sec 1034. */
 			if (node_objects.rate && node_records.now_ms)
