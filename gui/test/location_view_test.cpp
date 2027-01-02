@@ -1016,6 +1016,9 @@ int main(int argc, char **argv)
 
 			s.set_now(NOW);
 			CHECK(s.refresh() && settle(s) && s.ask_devices(), "fixture: asked where they are");
+			/* AND THE VIEW OF BEFORE, which reads again 27 s after it asked: here, on a slow machine, and in the
+			 * window's thread, which was taken for this one. */
+			d.ask_from_threads(true);
 			s.ask_from_threads(true);
 			slow_asks = 0;
 			slow_in_window = 0;
