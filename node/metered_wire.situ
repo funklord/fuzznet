@@ -1,0 +1,88 @@
+// A connection paid by amount, said between hosts and to the programs here:
+// project.md sec 2400.
+//
+// FZN_CMD_METERED (36, wire/cmd.h). Between hosts, below 128: `again` says
+// that what this host refused for its connection's sake is served now, and is
+// answered with a STATUS. On the local leg, 128 and up: `state` is answered
+// with a state_row and then a STATUS; `say` is a program telling what the
+// device's system told it, and `now` a person's choice not to wait, both
+// answered with a STATUS alone.
+
+target buffer;
+endian big;
+
+enum op : u8 {
+	again     = 1,
+	state     = 128,
+	state_row = 129,
+	say       = 130,
+	now       = 131,
+	default   = error,
+}
+
+// What is known of a connection, by one that may know.
+enum word : u8 {
+	unknown = 0,
+	free    = 1,
+	metered = 2,
+	default = error,
+}
+
+// Whose word holds.
+enum why : u8 {
+	nobody  = 0,   // nobody knows: taken for one that is not metered
+	system  = 1,   // the machine's network manager
+	program = 2,   // a program here, by `say`
+	chosen  = 3,   // the setting net/metered
+	default = error,
+}
+
+struct nothing {
+}
+
+// METERED whether this host's connection is, WHY by whose word; SYSTEM,
+// PROGRAM and CHOSEN what each says, and NOW 1 where a person chose not to
+// wait on it. FOR_S since METERED last changed, in this run. LIMIT the bytes
+// above which a file nobody asked for in person waits. WAITING the files that
+// wait here for this host's connection, and THERE those that wait for another
+// device's. ASKED 1 where another device has asked for such a file of this
+// host and was told to wait, ASKED_S since the first of them did.
+struct state_row {
+	u8   metered [max = 1];
+	why  why;
+	word system;
+	word program;
+	word chosen;
+	u8   now [max = 1];
+	u64  for_s;
+	u64  limit;
+	u32  waiting;
+	u64  waiting_bytes;
+	u32  there;
+	u64  there_bytes;
+	u8   asked [max = 1];
+	u64  asked_s;
+}
+
+struct say {
+	word word;
+}
+
+// ON 1 to move them now, 0 to wait again.
+struct now {
+	u8   on [max = 1];
+}
+
+struct message {
+	u8   cmd [must_eq = 36];
+	op   op;
+
+	variant body switch (op) {
+		case op.again:     nothing   again;
+		case op.state:     nothing   state;
+		case op.state_row: state_row state_row;
+		case op.say:       say       say;
+		case op.now:       now       now;
+		default: error;
+	}
+}

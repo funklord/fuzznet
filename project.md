@@ -108504,7 +108504,7 @@ hello 172), so by arithmetic, a month of rounds a minute apart:
 
 and as much again at most where its siblings can reach it. **Nothing says battery or metered to
 fuzznetd today**: no setting, no verb; sec 1728 decided it does not know the interface, and its
-budget is for files on a leg. So asking two is worth 260 MB a month; rounds two minutes apart are
+budget is for files on a leg (sec 2400 has both now, and what waits for it). So asking two is worth 260 MB a month; rounds two minutes apart are
 worth 195 at eight, for twice the wait. Not built: whether a phone
 should trade it is the holder's.
 
@@ -117171,6 +117171,88 @@ does; a build from before; somebody rung in again by another; killed and started
 blocked by another. `live_group_call` has the hand-over off, as it tests a call carried on by who left it. Not tried:
 phones. Sabotage: `carry-*`, `sessions-crossed-*`, `rpc-call-carrier-rings-lost`, `call-bar-moved-unsaid`,
 `call-bar-ends-anothers`, `call-bar-contact-offered`.
+
+## 2400. A connection paid by amount: large files wait for Wi-Fi, 2027-01-02 {#metered}
+
+Status:  settled 2027-01-02
+Decides: metered
+
+A phone on mobile data, or a laptop on that phone's hotspot, copied the library's videos as it did at home. The one thing to
+do about it was `net/budget`, a number for each leg (sec 1728), and no photo backup or messenger asks for that: each waits
+for Wi-Fi with what is large, says so, and has a button for the person who will not.
+
+**Who says what the connection costs**, the first that says anything:
+
+1. **The setting `net/metered`**, for this host: unset follows the rest, on is always, off is never.
+2. **A program here**, `set metered system yes|no|unknown` or its binary twin: a phone's system tells an application and no
+   daemon. Kept across a start, in the file `metered`, since the application may be up later than the node.
+3. **NetworkManager's property `Metered`** on the system bus (`node/netman.h`), asked without waiting and again at the
+   manager's signals: yes and guessed yes, no and guessed no, and unknown. netcfgd answers under the same name (`netcfgd-nm`),
+   so it is asked by the same lines. No library: the D-Bus spoken is that of `node/login1.c`.
+
+Nobody saying anything is a connection that is free, as before.
+
+**What waits:** a file over `net/metered-size` bytes, 2 MiB unless set, that nobody asked for in person -- the copies
+`library/keep` makes, pictures fetched because their conversation is open, a sticker pack seen -- and a file catalog's pull
+whole, its list and its pieces. **What goes on:** messages, the journal, notes, logs, small files, voice messages of any
+length, a call, and everything a person asks for, from either end. One under way as the connection changes stops where it
+is and goes on from there.
+
+Who asked is kept: a file wanted over that size has a line in `asked-by`, so that one a person asked for is not taken for one
+that waits after a start, nor the other way round. A program fetching for what it shows says `fetch file REF itself`; without
+the word it is a person, as it is from a program of before. Asked for in person afterwards, it goes at once.
+
+**Both ends pay**, so a host on such a connection also refuses its siblings a large file they ask for by themselves, with a
+status of its own, `metered` (7). That it is by itself is the rule each such request names already (sec 2068); a request with
+none is a person's. Contacts are never refused: what they were sent is theirs to have. The one refused passes that host over
+for large files it makes copies of, and for nothing else, tries any other that has the file, and is told by a word of two
+bytes (`node/metered_wire.situ`, `again`) as the connection is another or its person chose not to wait. Where that word is
+lost, or the host forgot over a start whom it owes one, it asks again after five minutes.
+
+**A person's Now** is for one file -- it is fetched as asked for -- or for all: `set metered now` holds until the connection
+is one that is not paid for, and is not remembered for the next.
+
+**Said where files and work are:** the estate's work lists each that waits ("holiday.mp4 waits for Wi-Fi", "boat.mp4 waits for the
+Wi-Fi of the device that has it"), not counted as work, with *Get it now*; a line over it and over the library says how many
+and how large, with *Get them now*; a conversation says once that large pictures wait, and of the one chosen that it does.
+Under the legs stand what the system says, *Always* and *Never*. `metered-show`, `metered-set` and `metered-now` in the
+command; `catalog-pull` says why it stands still.
+
+**A file that is on the phone alone** waits with it, and a phone that is never on Wi-Fi is never copied. A host keeps since
+when its siblings have been refused, and after three days the line says it there, with *Copy them now*. Which files they are
+the library says already (sec 2215).
+
+*Rejected:*
+
+- **A record of each host's connection in the journal**: signed, kept sixty days and sent to everybody at each step out of
+  the door, to say what matters for the minutes somebody asks for a file.
+- **The phone waiting alone, its siblings not told**: the laptop keeping photographs fetches them off the phone, and that is
+  the larger half of a phone's traffic.
+- **The status `busy`**, which needs no older peer to learn a word: the asker comes back each second.
+- **A wait by the window alone**: nothing holds while it is closed, and a daemon with none is never told.
+- **The wait for everything over the size, a person's too**, as some do with a question each time: a person who asks for a
+  film on a train has answered it.
+- **Seven megabytes, or a size for each kind**: 2 MiB is above nearly every photograph sent in a conversation and below a
+  camera's own. One figure, and the setting for who wants another.
+
+*Left:*
+
+- **A round still asks as many siblings as ever.** Sec 2174 has the arithmetic, 390 MB a month at eight and 130 at two, for
+  four times the wait; it was not measured anew here, and whether to trade it is the holder's.
+- **The phone's own word is not wired in any program yet.** `gui/metered_feed.h` asks Android's ConnectivityManager and tells
+  the node; a face makes one beside its first window, and its manifest wants ACCESS_NETWORK_STATE. It compiles for Android
+  (Qt 6.12, NDK 27) and has not run on a phone.
+- **A sibling on the same hotspot** costs nothing to reach and is treated as though it did.
+- **A peer from before** cannot read status 7: for a file it goes to another holder or waits for its next look, and a
+  catalog's pull fails there and is begun again at its next time. One that asks without naming a rule, from before sec 2068,
+  is served.
+- Messages' texts from the shelf and the logs are not held to any size.
+
+**Tests:** `metered_test`, `netman_test` (against a bus of its own), `metered_wire_vectors`, `login1_reply_vectors`, `rpc_test`,
+`work_view_test`, `leg_view_test`, `conversation_view_test`, and `live_metered` (two daemons, each with a network manager of
+the script's own): a small comes and a large waits, b in person, c for a window and across starts, d free again, e the setting
+and Now, f the other end metered, g its word forgotten, h a program's word, i a catalog's pull from either side. Looked at:
+320 by 560, 640 by 360 and a desktop's, light and dark. Sabotage: `metered-*`.
 
 ## 2410. Checked on a phone, in person, and seen where it matters, 2027-01-02 {#checked-where-it-matters}
 

@@ -50,3 +50,10 @@ struct inhibitor size=28..262184
 struct list size=8
   @0x0000   4         u32        rows_len  little max=1048576
   @0x0004   4         u32        pad  little must_eq=0
+
+struct variant_u32 size=8
+  @0x0000   1         u8         sig_len  must_eq=1
+  @0x0001   1         u8         sig  must_eq=117
+  @0x0002   1         u8         sig_end  must_eq=0
+  @0x0003   1         u8         pad  must_eq=0
+  @0x0004   4         u32        value  little

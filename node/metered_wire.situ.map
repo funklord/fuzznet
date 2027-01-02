@@ -1,0 +1,62 @@
+# situ capability map v1
+# schema: metered_wire.situ
+# core:   offset size align repr atomic
+#
+# Core axes are always shown. Any other axis appears only where it has
+# been weakened below its strongest value.
+#
+# Offsets are byte values, or byte:bit where a field does not start on
+# a byte boundary. Sizes are bytes unless suffixed with `bit`.
+#
+# A struct's size is a bare number where it is fixed, `min..max` where
+# it is bounded, and `min..` where nothing bounds it.
+
+struct message size=2..57 mutate=Shifting repr=ValueConverted atomic=NonAtomic
+  message.cmd                            offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  message.op                             offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  message.body                           offset=AbsoluteStatic(0x02) size=Bounded(0, 55) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting
+  message.body.again                     offset=AbsoluteStatic(0x02) size=Fixed(0) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.state                     offset=AbsoluteStatic(0x02) size=Fixed(0) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.state_row                 offset=AbsoluteStatic(0x02) size=Fixed(55) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.state_row.metered         offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  message.body.state_row.why             offset=AbsoluteStatic(0x03) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  message.body.state_row.system          offset=AbsoluteStatic(0x04) size=Fixed(1) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord
+  message.body.state_row.program         offset=AbsoluteStatic(0x05) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  message.body.state_row.chosen          offset=AbsoluteStatic(0x06) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  message.body.state_row.now             offset=AbsoluteStatic(0x07) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  message.body.state_row.for_s           offset=AbsoluteStatic(0x08) size=Fixed(8) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  message.body.state_row.limit           offset=AbsoluteStatic(0x10) size=Fixed(8) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  message.body.state_row.waiting         offset=AbsoluteStatic(0x18) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  message.body.state_row.waiting_bytes   offset=AbsoluteStatic(0x1C) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
+  message.body.state_row.there           offset=AbsoluteStatic(0x24) size=Fixed(4) align=Aligned(4) repr=ValueConverted atomic=AtomicWord
+  message.body.state_row.there_bytes     offset=AbsoluteStatic(0x28) size=Fixed(8) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  message.body.state_row.asked           offset=AbsoluteStatic(0x30) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  message.body.state_row.asked_s         offset=AbsoluteStatic(0x31) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  message.body.say                       offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.say.word                  offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  message.body.now                       offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.now.on                    offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+
+struct nothing size=0
+
+struct now size=1
+  now.on                                 offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+
+struct say size=1
+  say.word                               offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+
+struct state_row size=55 repr=ValueConverted atomic=NonAtomic
+  state_row.metered                      offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  state_row.why                          offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  state_row.system                       offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  state_row.program                      offset=AbsoluteStatic(0x03) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  state_row.chosen                       offset=AbsoluteStatic(0x04) size=Fixed(1) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord
+  state_row.now                          offset=AbsoluteStatic(0x05) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  state_row.for_s                        offset=AbsoluteStatic(0x06) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  state_row.limit                        offset=AbsoluteStatic(0x0E) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  state_row.waiting                      offset=AbsoluteStatic(0x16) size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  state_row.waiting_bytes                offset=AbsoluteStatic(0x1A) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  state_row.there                        offset=AbsoluteStatic(0x22) size=Fixed(4) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  state_row.there_bytes                  offset=AbsoluteStatic(0x26) size=Fixed(8) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  state_row.asked                        offset=AbsoluteStatic(0x2E) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  state_row.asked_s                      offset=AbsoluteStatic(0x2F) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic

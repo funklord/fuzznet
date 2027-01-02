@@ -1077,6 +1077,10 @@ static int pull_wait(fzn_rpc_t *node, const opts_t *o)
 				say(tr("the pull of %s stopped: %s\n"), o->root, p.why);
 			return 1;
 		}
+		/* IT STANDS STILL for a connection, sec 2400: why, once. */
+		if (p.why[0] && strcmp(p.why, said.why) != 0)
+			say("%s: %s\n", o->root, p.why);
+		memcpy(said.why, p.why, sizeof(said.why));
 		if (p.stage != said.stage || p.fetched != said.fetched
 		    || (p.stage == FZN_RPC_CATALOG_LISTING && p.pieces != said.pieces)) {
 			if (p.stage == FZN_RPC_CATALOG_ASKING)

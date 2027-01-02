@@ -2060,6 +2060,18 @@ int fzn_node_files_fetching_next(fzn_node_files_fetching_t *f, uint64_t now_ms, 
 	return 0;
 }
 
+size_t fzn_node_files_fetching_peer(const fzn_node_files_fetching_t *f, uint32_t tag)
+{
+	const size_t at = tag & 0xffu;
+
+	if (!f || f->phase == 2)
+		return SIZE_MAX;
+	if (tag & FZN_NODE_FILES_TAG_HOLDS)
+		return at < f->n_peers ? at : SIZE_MAX;
+	return at < FZN_TRANSFER_MAX_ASSIGNS && f->out[at].live && f->out[at].gen == tag >> 8 ? f->out[at].peer
+	                                                                                      : SIZE_MAX;
+}
+
 void fzn_node_files_fetching_take(fzn_node_files_fetching_t *f, uint32_t tag,
                                   const uint8_t *reply, size_t reply_len, uint64_t now_ms)
 {

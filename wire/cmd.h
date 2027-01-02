@@ -47,5 +47,6 @@
 #define FZN_CMD_CATALOG 33u   /* a file catalog granted, pulled and served (sec 2056) */
 #define FZN_CMD_OPENING 34u   /* a round's first questions, several in one message (sec 2174) */
 #define FZN_CMD_TASKS 35u     /* tasks done once by the best host, the local leg's alone (sec 2212) */
+#define FZN_CMD_METERED 36u   /* a connection paid by amount: asked again, and said here (sec 2400) */
 
 #endif /* FZN_WIRE_CMD_H */

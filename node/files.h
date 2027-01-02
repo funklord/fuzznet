@@ -796,6 +796,8 @@ int fzn_node_files_fetching_next(fzn_node_files_fetching_t *f, uint64_t now_ms, 
 
 void fzn_node_files_fetching_take(fzn_node_files_fetching_t *f, uint32_t tag,
                                   const uint8_t *reply, size_t reply_len, uint64_t now_ms);
+/* WHICH OF THE FETCH'S PEERS `tag` asked: SIZE_MAX for a question no longer out. */
+size_t fzn_node_files_fetching_peer(const fzn_node_files_fetching_t *f, uint32_t tag);
 
 int fzn_node_files_fetching_over(const fzn_node_files_fetching_t *f);
 

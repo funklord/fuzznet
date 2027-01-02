@@ -315,6 +315,11 @@ struct message size=2..2138 mutate=Shifting address=Unstable repr=ValueConverted
   message.body.dup_copy_row.here         offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
   message.body.dup_copy_row.holders      offset=Dynamic size=Fixed(4) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
   message.body.dup_copy_row.kept         offset=Dynamic size=Fixed(1) align=Unaligned repr=MemoryIdentical atomic=AtomicWord address=Unstable
+  message.body.fetch_itself              offset=AbsoluteStatic(0x02) size=Fixed(73) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.fetch_itself.root         offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.fetch_itself.whole        offset=AbsoluteStatic(0x22) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  message.body.fetch_itself.key          offset=AbsoluteStatic(0x23) size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
+  message.body.fetch_itself.length       offset=AbsoluteStatic(0x43) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
   message.body.fetch                     offset=AbsoluteStatic(0x02) size=Fixed(73) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
   message.body.fetch.root                offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.fetch.whole               offset=AbsoluteStatic(0x22) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord

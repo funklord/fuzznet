@@ -1,7 +1,8 @@
 // What login1's ListInhibitors answers over the system bus, as D-Bus lays it
 // out: project.md sec 1830. D-Bus is little-endian where the sender says so,
 // and the sender here is this machine's own logind; a big-endian machine's
-// answer is refused by its first byte.
+// answer is refused by its first byte. And what NetworkManager answers over the
+// same bus to one property asked for (`variant_u32`), sec 2400.
 //
 // Every string is a length, its bytes and a NUL, and every value starts on
 // its own alignment from the message's start -- so an inhibitor, aligned to 8
@@ -47,4 +48,14 @@ struct inhibitor {
 	pad_to(4);
 	u32  uid;
 	u32  pid;
+}
+
+// The body of Properties.Get for a property that is a number: a variant, its
+// signature `u`, then the number at its own alignment.
+struct variant_u32 {
+	u8   sig_len [must_eq = 1];
+	u8   sig [must_eq = 117];
+	u8   sig_end [must_eq = 0];
+	u8   pad [must_eq = 0];
+	u32  value;
 }

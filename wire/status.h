@@ -32,7 +32,8 @@ typedef enum fzn_status {
 	FZN_STATUS_ERROR = 3,       /* this host could not */
 	FZN_STATUS_UNSUPPORTED = 4, /* this host does no such thing */
 	FZN_STATUS_SHEDDING = 5,    /* this host is loaded and sheds this kind now */
-	FZN_STATUS_BUSY = 6         /* this host is taking turns: ask again */
+	FZN_STATUS_BUSY = 6,        /* this host is taking turns: ask again */
+	FZN_STATUS_METERED = 7      /* this host is on a connection paid by amount, and says when it is not (sec 2400) */
 } fzn_status_t;
 
 /* A STATUS WRITTEN into `out`: its length, 0 when `cap` is short or `code` is

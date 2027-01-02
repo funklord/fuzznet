@@ -23,6 +23,7 @@ SAME(FZN_STATUS_ERROR, FZN_STATUS_CODE_ERROR);
 SAME(FZN_STATUS_UNSUPPORTED, FZN_STATUS_CODE_UNSUPPORTED);
 SAME(FZN_STATUS_SHEDDING, FZN_STATUS_CODE_SHEDDING);
 SAME(FZN_STATUS_BUSY, FZN_STATUS_CODE_BUSY);
+SAME(FZN_STATUS_METERED, FZN_STATUS_CODE_METERED);
 typedef char same_length_max[FZN_STATUS_LEN_MAX == FZN_STATUS_MESSAGE_SIZE_MAX ? 1 : -1];
 #undef SAME
 
@@ -106,6 +107,8 @@ const char *fzn_status_name(fzn_status_t code)
 		return "shedding";
 	case FZN_STATUS_BUSY:
 		return "busy";
+	case FZN_STATUS_METERED:
+		return "metered";
 	}
 	return "unknown";
 }

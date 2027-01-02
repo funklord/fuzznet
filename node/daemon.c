@@ -823,6 +823,8 @@ static size_t address_local(fzn_origin_t origin, const fzn_request_t *request, c
                             size_t cap);
 static size_t leg_local(fzn_origin_t origin, const fzn_request_t *request, char *reply,
                          size_t cap);
+/* `get metered` and `set metered`, sec 2400. */
+static size_t metered_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap);
 /* WHO IS RESPONSIBLE FOR A KEY, sec 820, over the estate's hosts. */
 static fzn_node_responsible_t node_responsible;
 static size_t streams_local(fzn_origin_t origin, const fzn_request_t *request, char *reply,
@@ -1395,6 +1397,8 @@ static size_t local_handle(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_t 
 		n = address_local(origin, request, reply, reply_cap);
 	if (!n)
 		n = leg_local(origin, request, reply, reply_cap);
+	if (!n)
+		n = metered_local(origin, request, reply, reply_cap);
 	if (!n && node_responsible.host_at)
 		n = fzn_node_responsible_local(&node_responsible, origin, request, reply, reply_cap);
 	if (!n)
@@ -3164,6 +3168,10 @@ static size_t suspended_refused(const fzn_opened_t *req, uint8_t *reply, size_t 
 	return fzn_status_write(reply, cap, FZN_STATUS_SHEDDING, "that rule is suspended in this estate");
 }
 
+/* A LARGE FILE NOBODY ASKED FOR IN PERSON refused while this host's connection is paid by
+ * amount, sec 2400, below: its STATUS written and its length, or 0. */
+static size_t metered_refused(const fzn_node_admin_t *admin, const fzn_opened_t *req, uint8_t *reply, size_t cap);
+
 /* WHETHER WHAT SERVING A REQUEST COST IS THE RULE'S IT NAMES, sec 2131: only of
  * a request granted to a host of this estate. A rule's id is a hash of its text
  * and no secret, and what is counted for one here judges its budget (sec 2081),
@@ -3294,6 +3302,8 @@ static size_t served_remote(void *ctx, fzn_node_remote_result_t result, const fz
 	/* A RULE SUSPENDED IN THIS ESTATE IS SERVED NOTHING, sec 2081: an asker that has not heard
 	 * of the suspension yet, or one that runs here alone, stops here. */
 	else if (req && result == FZN_NODE_REMOTE_GRANTED && (n = suspended_refused(req, reply, reply_cap)) > 0)
+		;
+	else if (req && result == FZN_NODE_REMOTE_GRANTED && (n = metered_refused(ctx, req, reply, reply_cap)) > 0)
 		;
 	else if (req && ctx && result == FZN_NODE_REMOTE_GRANTED)
 		n = answered_remote((fzn_node_admin_t *)ctx, req, family, reply, reply_cap);
@@ -3556,10 +3566,17 @@ static struct file_rule {
 } *file_rules;
 static size_t n_file_rules, file_rules_room;
 
+/* WHO ASKED, of the large ones, read back after a restart, and a file that waits for another
+ * host's connection, sec 2400, below. */
+static void asked_by_load(void);
+static void asked_by_forget(const uint8_t root[FZN_BLOB_HASH_LEN]);
+static void metered_file_gone(const uint8_t root[FZN_BLOB_HASH_LEN]);
+
 static const struct file_rule *file_rule_of(const uint8_t root[FZN_BLOB_HASH_LEN])
 {
 	size_t i;
 
+	asked_by_load();
 	for (i = 0; i < n_file_rules; i++)
 		if (memcmp(file_rules[i].root, root, FZN_BLOB_HASH_LEN) == 0)
 			return &file_rules[i];
@@ -3572,9 +3589,15 @@ static void file_rule_forget(const uint8_t root[FZN_BLOB_HASH_LEN])
 
 	if (f)
 		file_rules[f - file_rules] = file_rules[--n_file_rules];
+	asked_by_forget(root);
+	metered_file_gone(root);
 }
 
 static int file_rule_stands(const uint8_t root[FZN_BLOB_HASH_LEN]);
+#ifdef FZN_SPOOL_FILE_ON
+/* A PERSON ASKED FOR `root`, which may be under way for a rule, or passed over. Below. */
+static void fetch_by_person(const uint8_t root[FZN_BLOB_HASH_LEN]);
+#endif
 
 /* `root` WANTED for the rule `text` of `cls`, `label` its words; `text` NULL: by a person. */
 static void file_rule_note(const uint8_t root[FZN_BLOB_HASH_LEN], fzn_rule_class_t cls, const char *text,
@@ -3583,6 +3606,7 @@ static void file_rule_note(const uint8_t root[FZN_BLOB_HASH_LEN], fzn_rule_class
 	struct file_rule *f = NULL;
 	size_t i;
 
+	asked_by_load();
 	for (i = 0; i < n_file_rules && !f; i++)
 		if (memcmp(file_rules[i].root, root, FZN_BLOB_HASH_LEN) == 0)
 			f = &file_rules[i];
@@ -3611,11 +3635,389 @@ static void file_rule_note(const uint8_t root[FZN_BLOB_HASH_LEN], fzn_rule_class
 		f = &file_rules[n_file_rules++];
 		memcpy(f->root, root, FZN_BLOB_HASH_LEN);
 	}
+	/* WHOEVER NOTES A RULE asks again after a restart, whatever was asked before. */
+	if (text)
+		asked_by_forget(root);
 	f->ruled = text != NULL;
 	f->cls = cls;
 	if (text)
 		fzn_rule_id_of(cls, text, strlen(text), f->id);
 	(void)snprintf(f->label, sizeof(f->label), "%s", label ? label : "");
+}
+
+
+/* ---- a connection paid by amount, sec 2400 ----
+ *
+ * WHILE THIS HOST'S CONNECTION IS METERED (`node/metered.h`), a file larger than
+ * net/metered-size that nobody asked for in person is neither fetched here nor
+ * served to another of the estate's hosts, which tells the one from the other by
+ * the rule its request names (sec 2136). What a person asks for goes, in either
+ * direction, and so do messages, the journal and everything small.
+ *
+ * THE OTHER END IS TOLD as it asks, by a STATUS of its own, and asks for nothing
+ * large by itself until this host says that it may again, or METERED_THERE_MS
+ * have passed: nothing is told round the estate at every change of network. */
+#include "metered.h"
+#include "netman.h"
+#include "../wire/generated/metered_wire.h"
+#include "../wire/generated/metered_wire_build.h"
+#include "../wire/generated/catalog_sync.h"
+
+#define METERED_SIZE 2097152u
+#define METERED_THERE_MS 300000u
+/* A WORD IS SENT so often, and so many times, as nobody waits for its answer. */
+#define METERED_AGAIN_MS 15000u
+#define METERED_AGAIN_TRIES 4u
+/* HOW OFTEN THE SETTINGS are read for it. */
+#define METERED_LOOK_MS 500u
+#define RULE_PICTURES "message/pictures"
+#define PICTURES_LABEL "pictures in conversations"
+
+static fzn_metered_t metered;
+static fzn_netman_t metered_system;
+static uint64_t metered_limit = METERED_SIZE;
+/* THE HOSTS THAT SAID their connection is metered; and THE HOSTS TOLD SO by this
+ * one, owed a word, with the wall clock's second of the first that asked. */
+static fzn_metered_hosts_t metered_there, metered_told;
+static uint64_t metered_told_s;
+/* FILES WANTED HERE that a metered host may have, and nobody else reached has. */
+static struct metered_file {
+	uint8_t root[FZN_BLOB_HASH_LEN], host[FZN_PUBKEY_LEN];
+} *metered_files;
+static size_t n_metered_files, metered_files_room;
+
+/* NOTHING HOLDS ANY MORE what waited, here or at another: it is taken up now. Below. */
+static void metered_files_go(void);
+static int host_flag(const char *key);
+static uint64_t host_number(const char *key, uint64_t def);
+static uint64_t wall_ms(void);
+static uint64_t mono_ms(void);
+static void metered_save(void);
+static fzn_node_files_t files;
+static int files_on;
+static const char *state_core_dir;
+static int heap_room(void **rows, size_t *cap, size_t n, size_t each);
+static int unhex32(const uint8_t *w, size_t n, uint8_t out[FZN_PUBKEY_LEN]);
+
+/* WHETHER `root` OF `length` BYTES, wanted here, WAITS for this host's connection. */
+static int metered_waits(const uint8_t root[FZN_BLOB_HASH_LEN], uint64_t length)
+{
+	const struct file_rule *f = fzn_metered_holding(&metered) ? file_rule_of(root) : NULL;
+
+	return f && f->ruled && fzn_metered_waits(&metered, length, metered_limit, 0);
+}
+
+static struct metered_file *metered_file_of(const uint8_t root[FZN_BLOB_HASH_LEN])
+{
+	size_t i;
+
+	for (i = 0; i < n_metered_files; i++)
+		if (!memcmp(metered_files[i].root, root, FZN_BLOB_HASH_LEN))
+			return &metered_files[i];
+	return NULL;
+}
+
+static void metered_file_gone(const uint8_t root[FZN_BLOB_HASH_LEN])
+{
+	struct metered_file *f = metered_file_of(root);
+
+	if (f)
+		*f = metered_files[--n_metered_files];
+}
+
+/* `root` WAITS FOR `host`'s connection. */
+static void metered_file_note(const uint8_t root[FZN_BLOB_HASH_LEN], const uint8_t host[FZN_PUBKEY_LEN])
+{
+	struct metered_file *f = metered_file_of(root);
+
+	if (!f) {
+		if (!heap_room((void **)&metered_files, &metered_files_room, n_metered_files + 1u, sizeof(*metered_files))) {
+			say(FZN_ENTRY_WARNING, "files/metered", "no memory to note a file that waits for another device's connection: "
+			    "it waits unsaid");
+			return;
+		}
+		f = &metered_files[n_metered_files++];
+		memcpy(f->root, root, FZN_BLOB_HASH_LEN);
+		say(FZN_ENTRY_INFO, "files/metered", "file %02x%02x%02x%02x waits: %02x%02x%02x%02x is on a connection paid by "
+		    "amount and nobody else reached has it", root[0], root[1], root[2], root[3], host[0], host[1], host[2], host[3]);
+	}
+	memcpy(f->host, host, FZN_PUBKEY_LEN);
+}
+
+/* `host` MAY BE ASKED AGAIN: those that waited for it go. */
+static void metered_there_over(const uint8_t host[FZN_PUBKEY_LEN], const char *why)
+{
+	size_t i = 0, went = 0;
+
+	(void)fzn_metered_hosts_forget(&metered_there, host);
+	while (i < n_metered_files) {
+		if (memcmp(metered_files[i].host, host, FZN_PUBKEY_LEN) != 0) {
+			i++;
+			continue;
+		}
+		metered_files[i] = metered_files[--n_metered_files];
+		went++;
+	}
+	say(FZN_ENTRY_INFO, "files/metered", "%02x%02x%02x%02x is asked for large files again, %s: %zu waited for it", host[0],
+	    host[1], host[2], host[3], why, went);
+	metered_files_go();
+}
+
+/* `host` SAID that its connection is metered, refusing what was asked of it. */
+static void metered_there_said(const uint8_t host[FZN_PUBKEY_LEN])
+{
+	const int was = fzn_metered_hosts_note(&metered_there, host,
+	                                       mono_ms() + FZN_TUNE("METERED_THERE_MS", METERED_THERE_MS, 86400000u));
+
+	if (was > 0)
+		say(FZN_ENTRY_INFO, "files/metered", "%02x%02x%02x%02x is on a connection paid by amount: nothing large is asked "
+		    "of it by itself until it says so, or a few minutes have passed", host[0], host[1], host[2], host[3]);
+	else if (was < 0)
+		say(FZN_ENTRY_WARNING, "files/metered", "no memory to note that a device is on a connection paid by amount: it is "
+		    "asked again at once");
+}
+
+/* WHETHER AN ANSWER IS THAT REFUSAL. */
+static int metered_status(const uint8_t *reply, size_t reply_len)
+{
+	fzn_status_t code;
+
+	return reply && reply_len && reply[0] == FZN_CMD_STATUS && fzn_status_read(reply, reply_len, &code, NULL, NULL)
+	       && code == FZN_STATUS_METERED;
+}
+
+static size_t metered_refused(const fzn_node_admin_t *admin, const fzn_opened_t *req, uint8_t *reply, size_t cap)
+{
+	uint8_t rule[FZN_RULE_ID_LEN], root[FZN_BLOB_HASH_LEN], cookie[FZN_MSG_COOKIE_LEN];
+	int ruled = 0, named = 0, was;
+	fzn_entry_name_t cause, origin;
+	const uint8_t *in = NULL;
+	size_t in_len = 0;
+	uint64_t first = 0, count = 0;
+	uint32_t transfer = 0;
+	fzn_msg_type_t type;
+	fzn_node_file_status_t st;
+
+	/* ONLY THIS PERSON'S OTHER HOSTS: what a contact was sent is theirs to have now. */
+	if (!fzn_metered_holding(&metered) || !rule_counts_from(admin, FZN_NODE_REMOTE_GRANTED, req)
+	    || fzn_cause_open(req->payload, req->payload_len, rule, &ruled, &cause, &origin, &named, &in, &in_len)
+	               != FZN_CAUSE_OK
+	    || !ruled || in_len < 2u)
+		return 0;
+	if (in[0] == FZN_CMD_CATALOG) {
+		if (in[1] != FZN_CATALOG_SYNC_OP_VERSION_ASK && in[1] != FZN_CATALOG_SYNC_OP_VERSION_FROM
+		    && in[1] != FZN_CATALOG_SYNC_OP_BLOB)
+			return 0;
+	} else if (!files_on || fzn_msg_peek(in, in_len, &type) != FZN_MSG_OK
+	           || (type == FZN_MSG_HAVE_QUERY ? fzn_msg_have_query_parse(in, in_len, root) != FZN_MSG_OK
+	                                          : type != FZN_MSG_WANT
+	                                                    || fzn_msg_want_parse(in, in_len, &transfer, cookie, root, &first,
+	                                                                          &count)
+	                                                               != FZN_MSG_OK)
+	           || fzn_node_files_status(&files, root, &st) != FZN_NODE_FILES_OK
+	           || !fzn_metered_waits(&metered, st.length, metered_limit, 0)) {
+		return 0;
+	}
+	was = fzn_metered_hosts_note(&metered_told, req->sender, 0u);
+	if (!metered_told_s) {
+		metered_told_s = wall_clock();
+		metered_save();
+	}
+	if (was)
+		say(FZN_ENTRY_INFO, "files/metered", "%02x%02x%02x%02x asks by itself for %s: told that this device is on a "
+		    "connection paid by amount%s", req->sender[0], req->sender[1], req->sender[2], req->sender[3],
+		    in[0] == FZN_CMD_CATALOG ? "a file catalog" : "a large file",
+		    was < 0 ? ", and with no memory to say when it is over" : "");
+	return fzn_status_write(reply, cap, FZN_STATUS_METERED, "this device is on a connection paid by amount");
+}
+
+/* ANOTHER HOST'S WORD that what it refused it serves now. 0 for what is no such thing. */
+static size_t metered_word(void *ctx, const uint8_t *sender, const uint8_t *request, size_t request_len, uint8_t *reply,
+                           size_t reply_cap)
+{
+	situ_msg_t m;
+	situ_view_t v;
+
+	(void)ctx;
+	if (!sender || !request || !request_len || request[0] != FZN_CMD_METERED)
+		return 0;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)request, (uint32_t)request_len);
+	if (request_len > UINT32_MAX || fzn_metered_wire_message_view(&m, 0u, (uint32_t)request_len, &v) != SITU_OK
+	    || fzn_metered_wire_message_validate(v) != SITU_OK
+	    || fzn_metered_wire_message_op_get(v) != FZN_METERED_WIRE_OP_AGAIN)
+		return fzn_status_write(reply, reply_cap, FZN_STATUS_MALFORMED, "not a word of a connection");
+	if (fzn_metered_hosts_of(&metered_there, sender))
+		metered_there_over(sender, "as it says");
+	return fzn_status_write(reply, reply_cap, FZN_STATUS_OK, NULL);
+}
+
+/* WHAT A PROGRAM HERE SAID, and who has waited since when, kept across a restart: a
+ * phone's node starts before the program that hears of its network. */
+static int metered_path(char *out, size_t cap)
+{
+	const int n = state_core_dir ? snprintf(out, cap, "%s/metered", state_core_dir) : -1;
+
+	return n > 0 && (size_t)n < cap;
+}
+
+static void metered_save(void)
+{
+	char path[1100], tmp[1110];
+	FILE *f;
+
+	if (!metered_path(path, sizeof(path)) || snprintf(tmp, sizeof(tmp), "%s.new", path) >= (int)sizeof(tmp))
+		return;
+	if (metered.program == FZN_METERED_UNKNOWN && !metered_told_s) {
+		(void)store_file_gone(path);
+		return;
+	}
+	if (!(f = store_file_new(tmp)))
+		return;
+	fprintf(f, "%u %llu\n", (unsigned)metered.program, (unsigned long long)metered_told_s);
+	if (fclose(f) == 0)
+		(void)store_file_moved(tmp, path);
+	else
+		(void)store_file_gone(tmp);
+}
+
+static void metered_load(void)
+{
+	char path[1100];
+	unsigned program = 0;
+	unsigned long long since = 0;
+	FILE *f;
+
+	if (!metered_path(path, sizeof(path)) || !(f = fopen(path, "r")))
+		return;
+	if (fscanf(f, "%u %llu", &program, &since) == 2 && program <= FZN_METERED_PAID) {
+		metered.program = (fzn_metered_word_t)program;
+		metered_told_s = since;
+		say(FZN_ENTRY_DEBUG, "files/metered", "a program here last said that the connection is %s",
+		    program == FZN_METERED_PAID   ? "paid by amount"
+		    : program == FZN_METERED_FREE ? "not paid by amount"
+		                                  : "not known");
+	}
+	fclose(f);
+}
+
+/* ---- who asked for a large file, across a restart ----
+ *
+ * WHAT A FILE IS WANTED FOR is in memory (sec 2136), and who wants it says so again
+ * after a restart -- but a person does not, and neither does a picture that a
+ * conversation shown before had fetched. Lost, the first would wait for a
+ * connection somebody chose not to wait for, and the second be fetched on one
+ * nobody chose to pay for. `asked-by` in the state directory: a line a file. */
+static struct asked_by {
+	uint8_t root[FZN_BLOB_HASH_LEN];
+	int person;
+} *asked_bys;
+static size_t n_asked_bys, asked_bys_room;
+
+static int asked_by_path(char *out, size_t cap)
+{
+	const int n = state_core_dir ? snprintf(out, cap, "%s/asked-by", state_core_dir) : -1;
+
+	return n > 0 && (size_t)n < cap;
+}
+
+static void asked_by_save(void)
+{
+	char path[1100], tmp[1110], hex[2u * FZN_BLOB_HASH_LEN + 1u];
+	FILE *f;
+	size_t i;
+
+	if (!asked_by_path(path, sizeof(path)) || snprintf(tmp, sizeof(tmp), "%s.new", path) >= (int)sizeof(tmp))
+		return;
+	if (!n_asked_bys) {
+		(void)store_file_gone(path);
+		return;
+	}
+	if (!(f = store_file_new(tmp)))
+		return;
+	for (i = 0; i < n_asked_bys; i++) {
+		hex_of(asked_bys[i].root, FZN_BLOB_HASH_LEN, hex);
+		fprintf(f, "%s %c\n", hex, asked_bys[i].person ? 'p' : 'i');
+	}
+	if (fclose(f) == 0)
+		(void)store_file_moved(tmp, path);
+	else
+		(void)store_file_gone(tmp);
+}
+
+static int asked_by_put(const uint8_t root[FZN_BLOB_HASH_LEN], int person)
+{
+	size_t i;
+
+	for (i = 0; i < n_asked_bys && memcmp(asked_bys[i].root, root, FZN_BLOB_HASH_LEN) != 0; i++)
+		;
+	if (i < n_asked_bys && asked_bys[i].person == person)
+		return 0;
+	if (i == n_asked_bys) {
+		if (!heap_room((void **)&asked_bys, &asked_bys_room, n_asked_bys + 1u, sizeof(*asked_bys))) {
+			say(FZN_ENTRY_WARNING, "files/metered", "no memory to remember who asked for a file: after a restart it is "
+			    "taken for one asked for in person");
+			return 0;
+		}
+		memcpy(asked_bys[n_asked_bys++].root, root, FZN_BLOB_HASH_LEN);
+	}
+	asked_bys[i].person = person;
+	return 1;
+}
+
+/* `root`, wanted here, ASKED FOR by a person or by itself. */
+static void asked_by_note(const uint8_t root[FZN_BLOB_HASH_LEN], int person)
+{
+	fzn_node_file_status_t st;
+
+	if (fzn_node_files_status(&files, root, &st) != FZN_NODE_FILES_OK || st.whole || st.length <= metered_limit)
+		return;
+	if (asked_by_put(root, person))
+		asked_by_save();
+}
+
+static void asked_by_forget(const uint8_t root[FZN_BLOB_HASH_LEN])
+{
+	size_t i;
+
+	for (i = 0; i < n_asked_bys; i++)
+		if (!memcmp(asked_bys[i].root, root, FZN_BLOB_HASH_LEN)) {
+			asked_bys[i] = asked_bys[--n_asked_bys];
+			asked_by_save();
+			return;
+		}
+}
+
+static void asked_by_load(void)
+{
+	static int loaded;
+	char path[1100], line[2u * FZN_BLOB_HASH_LEN + 8u];
+	uint8_t root[FZN_BLOB_HASH_LEN];
+	FILE *f;
+
+	if (loaded || !state_core_dir || !files_on)
+		return;
+	loaded = 1;
+	if (!asked_by_path(path, sizeof(path)) || !(f = fopen(path, "r")))
+		return;
+	while (fgets(line, sizeof(line), f)) {
+		const int person = line[2u * FZN_BLOB_HASH_LEN + 1u] == 'p';
+
+		/* ONE NO LONGER WANTED has nobody asking. */
+		if (!unhex32((const uint8_t *)line, 2u * FZN_BLOB_HASH_LEN, root) || !file_rule_stands(root))
+			continue;
+		file_rule_note(root, person ? FZN_RULE_UNKNOWN : FZN_RULE_DEFAULT, person ? NULL : RULE_PICTURES,
+		               person ? NULL : PICTURES_LABEL);
+		(void)asked_by_put(root, person);
+	}
+	fclose(f);
+	say(FZN_ENTRY_DEBUG, "files/metered", "%zu large file(s) wanted from before the start, with who asked", n_asked_bys);
+}
+
+/* A FILE THE NODE TOOK UP BY ITSELF for a conversation, and no person asked for. */
+static void asked_by_itself(const uint8_t root[FZN_BLOB_HASH_LEN])
+{
+	file_rule_note(root, FZN_RULE_DEFAULT, RULE_PICTURES, PICTURES_LABEL);
+	asked_by_note(root, 0);
 }
 
 /* THE ID OF THE COPIES `library/keep` HAS MADE: one for every host's. */
@@ -28858,9 +29260,12 @@ static void sticker_seen(void *ctx, const uint8_t *contact, uint8_t direction,
 		return;
 	}
 	if (direction == FZN_MESSAGE_IN && ref.length <= FZN_STICKER_PACK_MAX_LEN
-	    && fzn_node_files_want(&files, ref.root, ref.length) == FZN_NODE_FILES_OK)
+	    && fzn_node_files_want(&files, ref.root, ref.length) == FZN_NODE_FILES_OK) {
+		if (!file_rule_of(ref.root))
+			asked_by_itself(ref.root);
 		say(FZN_ENTRY_DEBUG, "sticker", "pack %02x%02x%02x%02x wanted, %llu bytes", ref.root[0],
 		    ref.root[1], ref.root[2], ref.root[3], (unsigned long long)ref.length);
+	}
 #endif
 }
 
@@ -49042,6 +49447,11 @@ static void keep_ask_again(const uint8_t root[FZN_PUBKEY_LEN])
 
 #define KEEP_COPIES_LABEL "copies library/keep has made"
 
+/* WHAT THE WALK UNDER WAY HAS FOUND that waits for a connection not paid by amount, and what
+ * the last whole one did, sec 2400. */
+static size_t keep_metered, keep_metered_last;
+static uint64_t keep_metered_bytes, keep_metered_last_bytes;
+
 /* THE CATALOGUE'S ROWS MOVED, as they are when it grows: for the fault build,
  * where a row held over what may grow it then reads as something else. */
 static void catalog_moved(void)
@@ -49094,6 +49504,20 @@ static int keep_one(const uint8_t root[FZN_PUBKEY_LEN], uint64_t now)
 			news_round_due = 1;
 		}
 		return 0;
+	}
+	/* A LARGE ONE WAITS for a connection that is not paid by amount, sec 2400: counted by the walk,
+	 * and begun by the one after the connection changes. */
+	{
+		fzn_node_file_ref_t of;
+		const int read = fzn_node_file_ref_read(ref, &of);
+		const uint64_t length = read ? of.length : 0u;
+
+		fzn_wipe(&of, sizeof(of));
+		if (read && fzn_metered_waits(&metered, length, metered_limit, 0)) {
+			keep_metered++;
+			keep_metered_bytes += length;
+			return 0;
+		}
 	}
 	n = (size_t)snprintf(arg, sizeof(arg), "file %s", hex);
 	memset(&req, 0, sizeof(req));
@@ -49334,6 +49758,19 @@ static void keep_fetched(const uint8_t root[FZN_PUBKEY_LEN], int dry)
 			kept_copies.begun[i].dry = dry;
 }
 
+/* WHAT WAITED MAY COME NOW, sec 2400: walked again at once, with nothing set aside. */
+static void keep_go_on(void)
+{
+	size_t i;
+
+	memset(kept_copies.aside, 0, sizeof(kept_copies.aside));
+	for (i = 0; i < kept_copies.n_begun; i++)
+		kept_copies.begun[i].dry = 0;
+	kept_copies.begins.on = kept_copies.begins.done = 0;
+	kept_copies.look = 1;
+	kept_copies.next = 0;
+}
+
 static int keep_begun_has(const uint8_t root[FZN_PUBKEY_LEN])
 {
 	size_t i;
@@ -49376,6 +49813,12 @@ static void keep_begun_tick(uint64_t now)
 				k->since = now;
 			if (kept_copies.moved > now)
 				kept_copies.moved = now;
+			/* NOR IS WAITING FOR A CONNECTION that is not paid by amount, sec 2400. */
+			if (metered_waits(k->root, st.length)) {
+				k->since = now;
+				i++;
+				continue;
+			}
 			/* STANDING STILL IS NOT WAITING ITS TURN: one asked for that nobody has,
 			 * or none of them moving. */
 			if (now - k->since < stall || (!k->dry && now - kept_copies.moved < stall)) {
@@ -49408,8 +49851,11 @@ static int keep_room(void)
 	size_t i, live = 0;
 
 	for (i = 0; i < kept_copies.n_begun; i++) {
-		live += !kept_copies.begun[i].dry;
-		bytes += kept_copies.begun[i].dry ? 0u : kept_copies.begun[i].length;
+		const struct keep_begun *k = &kept_copies.begun[i];
+		const int idle = k->dry || metered_waits(k->root, k->length);
+
+		live += !idle;
+		bytes += idle ? 0u : k->length;
 	}
 	/* MANY AT ONCE, once half have come: the store is listed anew after each beginning. */
 	if (live >= most)
@@ -49464,8 +49910,16 @@ static void keep_walked(struct keep_walk *w, uint64_t now)
 	if (w == &kept_copies.begins && keep_keyless)
 		say(FZN_ENTRY_DEBUG, "library", "%zu file(s) are not kept here yet, %.16s... the first: their references have "
 		    "not come, looked for as they do", keep_keyless, keep_keyless_first);
-	if (w == &kept_copies.begins)
+	if (w == &kept_copies.begins) {
+		if (keep_metered && !keep_metered_last)
+			say(FZN_ENTRY_INFO, "library", "%zu file(s) kept here, %llu bytes, wait for a connection that is not paid by "
+			    "amount", keep_metered, (unsigned long long)keep_metered_bytes);
+		keep_metered_last = keep_metered;
+		keep_metered_last_bytes = keep_metered_bytes;
 		keep_keyless = 0;
+		keep_metered = 0;
+		keep_metered_bytes = 0;
+	}
 }
 
 /* WHAT IS NOT HERE BEGUN, a slice of the catalogue, while there is room. */
@@ -49480,6 +49934,8 @@ static void keep_begin_some(uint64_t now, unsigned classes)
 		size_t held = 0;
 
 		(void)fzn_node_files_list(&files, NULL, 0u, &held);
+		keep_metered = 0;
+		keep_metered_bytes = 0;
 	}
 	for (; w->passed < node_catalog.count; w->passed++, w->at++) {
 		if (((w->passed & 63u) == 63u && mono_ms() - from >= KEEP_WALK_MS) || !keep_room())
@@ -49636,7 +50092,8 @@ static void keep_tick(void)
  * printed and heard, sec 1704), `keeping` (a copy library/keep fetches, sec
  * 1473), `fetching` (a file asked for, arriving), `removing` (copies
  * another trumps, waiting to go), `backing-up` and `restoring` (this device's
- * state, sec 2192); DONE and TOTAL in UNIT
+ * state, sec 2192), `waiting` and `waiting-there` (what this device's connection
+ * or another's being paid by amount holds back, sec 2400); DONE and TOTAL in UNIT
  * (`files`, `bytes` or `leaves`); SINCE the wall-clock second it began, 0
  * where not known; WHAT a person's words for it -- a fetch's begun with
  * `root=ROOT ` so a view can stop it (sec 1810). Read from what the host
@@ -49672,6 +50129,9 @@ static void jobs_name(const uint8_t root[FZN_PUBKEY_LEN], char *out, size_t cap)
 		if (out[i] == '\n' || out[i] == '\r')
 			out[i] = ' ';
 }
+
+/* THE CATALOG'S PULL THAT WAITS so, its label, or NULL for none. Below. */
+static const char *file_catalog_held(void);
 
 static size_t jobs_said(char *out, size_t cap)
 {
@@ -49765,6 +50225,17 @@ static size_t jobs_said(char *out, size_t cap)
 	/* KEEPING: the copies library/keep fetches, as many as are here of all it keeps, since
 	 * when any was wanting -- one file's name said nothing of the thousands after it (sec
 	 * 2205). A long one's own line is how far the one is. */
+	/* WAITING FOR A CONNECTION that is not paid by amount, sec 2400. */
+	{
+		size_t waits = keep_metered_last;
+
+		for (i = 0; i < kept_copies.n_begun; i++)
+			waits += metered_waits(kept_copies.begun[i].root, kept_copies.begun[i].length) != 0;
+		if (fzn_metered_holding(&metered) && waits)
+			at = jobs_line(out, cap, at, "waiting", 0u, waits, "files", 0u, "copies of the library's files");
+	}
+	if (file_catalog_held())
+		at = jobs_line(out, cap, at, "waiting", 0u, 0u, "files", 0u, file_catalog_held());
 	if (kept_copies.n_begun) {
 		size_t shown_long = 0;
 
@@ -49793,7 +50264,7 @@ static size_t jobs_said(char *out, size_t cap)
 		for (i = 0; i < n_want && i < JOBS_FETCHING_MAX + 1u && shown < JOBS_FETCHING_MAX; i++) {
 			if (fzn_node_files_status(&files, want[i], &st) != FZN_NODE_FILES_OK || st.whole
 			    || (st.total && st.held == st.total)
-			    || keep_begun_has(want[i]))
+			    || (keep_begun_has(want[i]) && !metered_file_of(want[i])))
 				continue;
 			/* ITS ROOT AHEAD OF ITS NAME, sec 1810: what a view needs to
 			 * stop it, `remove file ROOT`. */
@@ -49801,7 +50272,12 @@ static size_t jobs_said(char *out, size_t cap)
 			hex_of(want[i], FZN_BLOB_HASH_LEN, what + 5u);
 			what[5u + 2u * FZN_BLOB_HASH_LEN] = ' ';
 			jobs_name(want[i], what + 6u + 2u * FZN_BLOB_HASH_LEN, sizeof(what) - 6u - 2u * FZN_BLOB_HASH_LEN);
-			at = jobs_line(out, cap, at, "fetching", st.held, st.total, "leaves", 0u, what);
+			/* OR WAITING, sec 2400, for this device's connection or another's. */
+			at = jobs_line(out, cap, at,
+			               metered_waits(want[i], lengths[i]) ? "waiting"
+			               : metered_file_of(want[i])         ? "waiting-there"
+			                                                  : "fetching",
+			               st.held, st.total, "leaves", 0u, what);
 			shown++;
 		}
 	}
@@ -49977,6 +50453,17 @@ static size_t files_local_refs(void *ctx, fzn_origin_t origin, const fzn_request
 	fzn_request_t req = *request;
 	char hex[2u * FZN_NODE_FILE_REF_LEN + 1u];
 
+	/* `fetch file ROOT|REF itself`, sec 2400: by a program for what it shows, and no person. */
+	static const char ITSELF[] = " itself";
+	fzn_request_t plain = *request;
+	const int itself = request->parsed == FZN_VERB_FETCH && at && left > sizeof(ITSELF)
+	                   && !memcmp(at + left - (sizeof(ITSELF) - 1u), ITSELF, sizeof(ITSELF) - 1u);
+
+	if (itself) {
+		plain.arg_len = left -= sizeof(ITSELF) - 1u;
+		req = plain;
+		request = &plain;
+	}
 	if (!at || !fzn_next_word(&at, &left, &subject, &subject_len))
 		return fzn_node_files_local(ctx, origin, request, reply, reply_cap);
 #ifdef FZN_FILES_ON
@@ -50161,9 +50648,18 @@ static size_t files_local_refs(void *ctx, fzn_origin_t origin, const fzn_request
 #endif
 		if (named && n >= 2u && reply[0] == 'o' && reply[1] == 'k') {
 			/* A PERSON'S, sec 2136: a rule that asks this way notes itself after. */
-			if (request->parsed == FZN_VERB_FETCH)
+			if (request->parsed == FZN_VERB_FETCH && itself) {
+				/* NOR DOES IT TAKE A FILE from the person or the rule that wanted it. */
+				if (fresh)
+					asked_by_itself(which);
+			} else if (request->parsed == FZN_VERB_FETCH) {
 				file_rule_note(which, FZN_RULE_UNKNOWN, NULL, NULL);
-			else if (request->parsed == FZN_VERB_REMOVE)
+				asked_by_note(which, 1);
+				metered_file_gone(which);
+#ifdef FZN_SPOOL_FILE_ON
+				fetch_by_person(which);
+#endif
+			} else if (request->parsed == FZN_VERB_REMOVE)
 				file_rule_forget(which);
 			if (request->parsed == FZN_VERB_FETCH && left >= 4u && !memcmp(at, " at ", 4u)) {
 				if (fresh)
@@ -57058,6 +57554,274 @@ static void load_tick(struct pull_target *pulls, size_t npulls, int between)
 	}
 }
 
+static const char *metered_by_words(fzn_metered_why_t why)
+{
+	return why == FZN_METERED_BY_CHOICE    ? "as set here"
+	       : why == FZN_METERED_BY_PROGRAM ? "as a program here says"
+	       : why == FZN_METERED_BY_SYSTEM  ? "as the network manager says"
+	                                       : "as nobody says otherwise";
+}
+
+/* A PASS OF IT: what is known looked at, and those told to wait told that it is over. */
+static void metered_tick(struct pull_target *pulls, size_t npulls, int between)
+{
+	static int begun, held_before;
+	static uint64_t looked_ms;
+	static const char *why_said;
+	const uint64_t ms = mono_ms();
+	fzn_metered_why_t why;
+	size_t i, k;
+	int flag;
+
+	if (!begun) {
+		begun = 1;
+		fzn_netman_init(&metered_system);
+		metered_load();
+	}
+	if (fzn_netman_tick(&metered_system, ms))
+		say(FZN_ENTRY_INFO, "files/metered", "the network manager says %u of the connection: %s", (unsigned)metered_system.value,
+		    metered_system.says == FZN_METERED_PAID   ? "paid by amount"
+		    : metered_system.says == FZN_METERED_FREE ? "not paid by amount"
+		                                              : "not known");
+	if (metered_system.why && (!why_said || strcmp(why_said, metered_system.why) != 0))
+		say(FZN_ENTRY_DEBUG, "files/metered", "no network manager's word of the connection: %s", metered_system.why);
+	why_said = metered_system.why;
+	metered.system = metered_system.says;
+	if (!looked_ms || ms - looked_ms >= METERED_LOOK_MS) {
+		looked_ms = ms ? ms : 1u;
+		flag = host_flag("net/metered");
+		metered.chosen = flag < 0 ? FZN_METERED_UNKNOWN : flag ? FZN_METERED_PAID : FZN_METERED_FREE;
+		metered_limit = host_number("net/metered-size", METERED_SIZE);
+	}
+	if (fzn_metered_judge(&metered, ms)) {
+		(void)fzn_metered_by(&metered, &why);
+		say(FZN_ENTRY_NOTE, "files/metered", "the connection is %s, %s: files over %llu bytes that nobody asked for in "
+		    "person %s", metered.metered ? "paid by amount" : "no longer paid by amount", metered_by_words(why),
+		    (unsigned long long)metered_limit, metered.metered ? "wait for another" : "go again");
+		publish("metered", NULL);
+	}
+	if (held_before && !fzn_metered_holding(&metered)) {
+		for (i = 0; i < metered_told.count; i++)
+			metered_told.rows[i].at_ms = metered_told.rows[i].tries = 0;
+		metered_files_go();
+	}
+	/* NOBODY WAITS FOR THIS DEVICE ANY MORE, and where it starts so, once whoever knows of the
+	 * connection has had the time to say. */
+	if (metered_told_s && !fzn_metered_holding(&metered)
+	    && (held_before || ms - metered.since_ms >= FZN_TUNE("METERED_TOLD_MS", 60000u, 600000u))) {
+		metered_told_s = 0;
+		metered_save();
+	}
+	held_before = fzn_metered_holding(&metered);
+	if (between && !held_before)
+		for (i = 0; i < metered_told.count;) {
+			static const uint8_t word[] = { FZN_CMD_METERED, FZN_METERED_WIRE_OP_AGAIN };
+			fzn_metered_host_t *t = &metered_told.rows[i];
+			uint32_t msg = 0;
+
+			if (ms < t->at_ms) {
+				i++;
+				continue;
+			}
+			if (t->tries++ >= METERED_AGAIN_TRIES) {
+				metered_told.rows[i] = metered_told.rows[--metered_told.count];
+				continue;
+			}
+			t->at_ms = ms + FZN_TUNE("METERED_AGAIN_MS", METERED_AGAIN_MS, 600000u);
+			for (k = 0; k < npulls && (pulls[k].gone || !pulls[k].port || pulls[k].caller.fd < 0
+			                           || memcmp(pulls[k].pairing.node, t->key, FZN_PUBKEY_LEN) != 0);
+			     k++)
+				;
+			if (k < npulls && fzn_caller_send(&pulls[k].caller, word, sizeof(word), wall_clock() + 60u, &msg))
+				say(FZN_ENTRY_DEBUG, "files/metered", "%02x%02x%02x%02x told that it may ask for large files again",
+				    t->key[0], t->key[1], t->key[2], t->key[3]);
+			i++;
+		}
+	/* ONE NOT HEARD FROM SINCE may be on another connection by now: asked again. */
+	for (i = 0; i < metered_there.count;) {
+		uint8_t host[FZN_PUBKEY_LEN];
+
+		if (ms < metered_there.rows[i].at_ms) {
+			i++;
+			continue;
+		}
+		memcpy(host, metered_there.rows[i].key, sizeof(host));
+		metered_there_over(host, "having said nothing for a while");
+	}
+}
+
+
+/* HOW MANY FILES WAIT HERE, for this host's connection and for another's. */
+static size_t files_wanted_all(uint64_t *bytes);
+static uint8_t (*wanted_roots)[FZN_BLOB_HASH_LEN];
+static uint64_t *wanted_lengths;
+
+static void metered_counted(size_t *waiting, uint64_t *waiting_bytes, size_t *there, uint64_t *there_bytes)
+{
+	*waiting = *there = 0;
+	*waiting_bytes = *there_bytes = 0;
+#ifdef FZN_SPOOL_FILE_ON
+	if (files_on && (fzn_metered_holding(&metered) || n_metered_files)) {
+		const size_t n = files_wanted_all(NULL);
+		size_t i;
+
+		for (i = 0; i < n; i++) {
+			if (metered_waits(wanted_roots[i], wanted_lengths[i])) {
+				++*waiting;
+				*waiting_bytes += wanted_lengths[i];
+			} else if (metered_file_of(wanted_roots[i])) {
+				++*there;
+				*there_bytes += wanted_lengths[i];
+			}
+		}
+	}
+#endif
+#if defined(FZN_CATALOG_ON) && defined(FZN_FILES_ON)
+	if (fzn_metered_holding(&metered)) {
+		*waiting += keep_metered_last;
+		*waiting_bytes += keep_metered_last_bytes;
+	}
+#endif
+}
+
+/* A PERSON CHOSE to move them now, or to wait after all: why it could not be, or NULL. */
+static const char *metered_now(int on)
+{
+	if (on && !metered.metered)
+		return "this connection is not paid by amount: nothing waits for it";
+	if (metered.now != on)
+		say(FZN_ENTRY_NOTE, "files/metered", on ? "a person chose not to wait: large files move over this connection, "
+		    "though it is paid by amount, until it is another" : "a person chose to wait again: large files that nobody "
+		    "asked for in person do not move over this connection");
+	metered.now = on;
+	publish("metered", NULL);
+	return NULL;
+}
+
+/* WHAT THE DEVICE'S OWN SYSTEM SAYS, by a program here that it tells. */
+static void metered_told_here(fzn_metered_word_t word)
+{
+	if (metered.program == word)
+		return;
+	metered.program = word;
+	metered_save();
+	say(FZN_ENTRY_INFO, "files/metered", "a program here says that the connection is %s",
+	    word == FZN_METERED_PAID   ? "paid by amount"
+	    : word == FZN_METERED_FREE ? "not paid by amount"
+	                               : "not known to it");
+}
+
+/* `get metered`, `set metered system yes|no|unknown` and `set metered now|wait`. */
+static size_t metered_local(fzn_origin_t origin, const fzn_request_t *request, char *reply, size_t cap)
+{
+	static const char USAGE[] = "malformed get metered, set metered system yes|no|unknown, set metered now|wait\n";
+	static const char *const WORDS[] = { "unknown", "no", "yes" };
+	const uint8_t *at = request->arg, *w, *t;
+	size_t left = request->arg_len, w_len, t_len, waiting, there;
+	uint64_t waiting_bytes, there_bytes;
+	fzn_metered_why_t why;
+	const char *no;
+	int i;
+
+	if (!at || (request->parsed != FZN_VERB_GET && request->parsed != FZN_VERB_SET)
+	    || !fzn_next_word(&at, &left, &w, &w_len) || w_len != 7u || memcmp(w, "metered", 7u) != 0)
+		return 0;
+	if (origin != FZN_ORIGIN_SAME_USER)
+		return (size_t)snprintf(reply, cap, "denied what this connection costs is its own user's\n");
+	if (request->parsed == FZN_VERB_GET) {
+		if (fzn_next_word(&at, &left, &w, &w_len))
+			return (size_t)snprintf(reply, cap, "%s", USAGE);
+		metered_counted(&waiting, &waiting_bytes, &there, &there_bytes);
+		(void)fzn_metered_by(&metered, &why);
+		return (size_t)snprintf(reply, cap,
+		                        "ok %s by=%s system=%s program=%s chosen=%s %s limit=%llu waiting=%zu,%llu there=%zu,%llu "
+		                        "asked=%llu\n",
+		                        metered.metered ? "metered" : "free",
+		                        why == FZN_METERED_BY_CHOICE    ? "setting"
+		                        : why == FZN_METERED_BY_PROGRAM ? "program"
+		                        : why == FZN_METERED_BY_SYSTEM  ? "system"
+		                                                        : "nobody",
+		                        WORDS[metered.system], WORDS[metered.program], WORDS[metered.chosen],
+		                        metered.now ? "now" : "wait", (unsigned long long)metered_limit, waiting,
+		                        (unsigned long long)waiting_bytes, there, (unsigned long long)there_bytes,
+		                        (unsigned long long)metered_told_s);
+	}
+	if (!fzn_next_word(&at, &left, &w, &w_len))
+		return (size_t)snprintf(reply, cap, "%s", USAGE);
+	if (w_len == 6u && !memcmp(w, "system", 6u)) {
+		if (!fzn_next_word(&at, &left, &t, &t_len) || fzn_next_word(&at, &left, &w, &w_len))
+			return (size_t)snprintf(reply, cap, "%s", USAGE);
+		for (i = 0; i < 3; i++)
+			if (strlen(WORDS[i]) == t_len && !memcmp(WORDS[i], t, t_len)) {
+				metered_told_here((fzn_metered_word_t)i);
+				return (size_t)snprintf(reply, cap, "ok\n");
+			}
+		return (size_t)snprintf(reply, cap, "%s", USAGE);
+	}
+	i = w_len == 3u && !memcmp(w, "now", 3u);
+	if ((!i && !(w_len == 4u && !memcmp(w, "wait", 4u))) || fzn_next_word(&at, &left, &t, &t_len))
+		return (size_t)snprintf(reply, cap, "%s", USAGE);
+	no = metered_now(i);
+	return no ? (size_t)snprintf(reply, cap, "error %s\n", no) : (size_t)snprintf(reply, cap, "ok\n");
+}
+
+/* THE SAME IN BINARY, FZN_CMD_METERED. */
+static int local_metered(int fd, fzn_origin_t origin, const uint8_t *msg, size_t len)
+{
+	situ_msg_t m;
+	situ_view_t v, b;
+	uint8_t row[FZN_METERED_WIRE_STATE_ROW_SIZE_FIXED], out[sizeof(row) + 2u];
+	uint32_t row_len = 0, out_len = 0;
+	const char *no;
+
+	if (origin != FZN_ORIGIN_SAME_USER)
+		return local_binary_status(fd, FZN_STATUS_DENIED, "what this connection costs is its own user's"), 0;
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (len > UINT32_MAX || fzn_metered_wire_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_metered_wire_message_validate(v) != SITU_OK)
+		return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a question of a connection"), 0;
+	switch (fzn_metered_wire_message_op_get(v)) {
+	case FZN_METERED_WIRE_OP_STATE: {
+		const uint64_t ms = mono_ms(), now = wall_clock();
+		size_t waiting, there;
+		uint64_t waiting_bytes, there_bytes;
+		fzn_metered_why_t why;
+
+		metered_counted(&waiting, &waiting_bytes, &there, &there_bytes);
+		(void)fzn_metered_by(&metered, &why);
+		if (fzn_metered_wire_state_row_build(row, sizeof(row), (uint8_t)(metered.metered != 0), (fzn_metered_wire_why_t)why,
+		                                     (fzn_metered_wire_word_t)metered.system,
+		                                     (fzn_metered_wire_word_t)metered.program,
+		                                     (fzn_metered_wire_word_t)metered.chosen, (uint8_t)(metered.now != 0),
+		                                     metered.since_ms ? (ms - metered.since_ms) / 1000u : 0u, metered_limit,
+		                                     waiting > UINT32_MAX ? UINT32_MAX : (uint32_t)waiting, waiting_bytes,
+		                                     there > UINT32_MAX ? UINT32_MAX : (uint32_t)there, there_bytes,
+		                                     (uint8_t)(metered_told_s != 0),
+		                                     metered_told_s && now > metered_told_s ? now - metered_told_s : 0u, &row_len)
+		            != SITU_OK
+		    || fzn_metered_wire_message_build_state_row(out, sizeof(out), (uint8_t)FZN_CMD_METERED, row, row_len, &out_len)
+		               != SITU_OK)
+			return local_binary_status(fd, FZN_STATUS_ERROR, "the answer would not write"), 0;
+		if (!local_put(&fd, out, out_len))
+			return 0;
+		return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+	}
+	case FZN_METERED_WIRE_OP_SAY:
+		if (fzn_metered_wire_message_body_say_view(v, &b) != SITU_OK)
+			break;
+		metered_told_here((fzn_metered_word_t)fzn_metered_wire_say_word_get(b));
+		return local_binary_status(fd, FZN_STATUS_OK, NULL), 0;
+	case FZN_METERED_WIRE_OP_NOW:
+		if (fzn_metered_wire_message_body_now_view(v, &b) != SITU_OK)
+			break;
+		no = metered_now(fzn_metered_wire_now_on_get(b) != 0);
+		return local_binary_status(fd, no ? FZN_STATUS_ERROR : FZN_STATUS_OK, no), 0;
+	default:
+		break;
+	}
+	return local_binary_status(fd, FZN_STATUS_MALFORMED, "not a question of a connection"), 0;
+}
+
 /* `visited` the name its host gave, or NULL for one of the estate's, named by its setting. */
 static int load_row_put(int fd, const uint8_t key[FZN_PUBKEY_LEN], int own, unsigned kind, uint64_t age_s, int waits,
                         const char *visited, const uint8_t *sample, size_t sample_len)
@@ -61410,7 +62174,8 @@ static int moved_rest_op(const uint8_t *msg, size_t len)
 		return msg[1] >= FZN_CONTACTS_LOCAL_OP_REMOVE_NAMED && msg[1] <= FZN_CONTACTS_LOCAL_OP_REQUEST_SENT;
 #ifdef FZND_LIBRARY
 	case FZN_CMD_FILES:
-		return msg[1] >= FZN_FILES_LOCAL_OP_FETCH && msg[1] <= FZN_FILES_LOCAL_OP_REFERENCE_ROW;
+		return (msg[1] >= FZN_FILES_LOCAL_OP_FETCH && msg[1] <= FZN_FILES_LOCAL_OP_REFERENCE_ROW)
+		       || msg[1] == FZN_FILES_LOCAL_OP_FETCH_ITSELF;
 #endif
 	default:
 		return 0;
@@ -61990,18 +62755,23 @@ static int rest_files(int fd, fzn_origin_t origin, situ_view_t v)
 	int n, pub;
 	const uint8_t op = fzn_files_local_message_op_get(v);
 
+	const char *const itself = op == FZN_FILES_LOCAL_OP_FETCH_ITSELF ? " itself" : "";
+
 	switch (op) {
 	case FZN_FILES_LOCAL_OP_FETCH:
-		if (fzn_files_local_message_body_fetch_view(v, &b) != SITU_OK)
+	case FZN_FILES_LOCAL_OP_FETCH_ITSELF:
+		if ((op == FZN_FILES_LOCAL_OP_FETCH ? fzn_files_local_message_body_fetch_view(v, &b)
+		                                    : fzn_files_local_message_body_fetch_itself_view(v, &b))
+		    != SITU_OK)
 			break;
 		if (fzn_files_local_fetch_whole_get(b)) {
 			rest_ref(ref, fzn_files_local_fetch_root_ptr(b), fzn_files_local_fetch_key_ptr(b),
 			         fzn_files_local_fetch_length_get(b));
-			return rest_change(fd, origin, FZN_VERB_FETCH, arg, snprintf(arg, sizeof(arg), "file %s", ref));
+			return rest_change(fd, origin, FZN_VERB_FETCH, arg, snprintf(arg, sizeof(arg), "file %s%s", ref, itself));
 		}
 		hex_of(fzn_files_local_fetch_root_ptr(b), FZN_PUBKEY_LEN, hex);
 		hex[2u * FZN_PUBKEY_LEN] = '\0';
-		return rest_change(fd, origin, FZN_VERB_FETCH, arg, snprintf(arg, sizeof(arg), "file %s", hex));
+		return rest_change(fd, origin, FZN_VERB_FETCH, arg, snprintf(arg, sizeof(arg), "file %s%s", hex, itself));
 	case FZN_FILES_LOCAL_OP_PUT_BEGIN:
 	case FZN_FILES_LOCAL_OP_PUT:
 		if ((op == FZN_FILES_LOCAL_OP_PUT ? fzn_files_local_message_body_put_view(v, &b)
@@ -62158,6 +62928,8 @@ static int local_binary_answer(void *ctx, int fd, fzn_origin_t origin, const fzn
 		return local_legs(fd, origin, msg, len);
 	if (len && msg[0] == FZN_CMD_TELEMETRY)
 		return local_loads(fd, origin, msg, len);
+	if (len && msg[0] == FZN_CMD_METERED)
+		return local_metered(fd, origin, msg, len);
 	if (len && msg[0] == FZN_CMD_TIME)
 		return local_clocks(fd, origin, msg, len);
 	if (len && msg[0] == FZN_CMD_SETTINGS)
@@ -80025,6 +80797,7 @@ _Static_assert(FZND_PULL_REPLY_MAX >= FZN_NODE_FILES_REPLY_MAX,
 struct fetch_leg {
 	fzn_caller_t caller;
 	int fd;
+	uint8_t host[FZN_PUBKEY_LEN];
 };
 
 static fzn_node_files_fetching_t fetching;
@@ -80061,6 +80834,16 @@ static uint64_t fetch_length;
 
 /* THE RULE THE FETCH UNDER WAY IS FOR, sec 2136: `ruled` 0 for a file a person or a line asked. */
 static struct file_rule fetch_rule;
+/* THE HOST THAT REFUSED IT for its connection's sake, sec 2400, where one did. */
+static uint8_t fetch_refused_by[FZN_PUBKEY_LEN];
+static int fetch_refused;
+
+static void fetch_by_person(const uint8_t root[FZN_BLOB_HASH_LEN])
+{
+	if (fetch_active && !memcmp(fetching.root, root, FZN_BLOB_HASH_LEN))
+		fetch_rule.ruled = 0;
+	fetch_pass_over();
+}
 
 /* WHETHER THE FILES FETCHED FOR A RULE WAIT, sec 2137: asked by what would want one, and by the
  * queue that fetches what is wanted already, so neither goes round the other. */
@@ -80138,6 +80921,16 @@ static int file_rule_stands(const uint8_t root[FZN_BLOB_HASH_LEN])
 
 static void fetch_answered(void *ctx, const uint8_t *reply, size_t reply_len)
 {
+	/* REFUSED for its connection's sake, sec 2400: the fetch gives it up as one without the file. */
+	if (metered_status(reply, reply_len)) {
+		const size_t k = fzn_node_files_fetching_peer(&fetching, (uint32_t)(uintptr_t)ctx);
+
+		if (k < fetch_n_legs) {
+			memcpy(fetch_refused_by, fetch_legs[k].host, sizeof(fetch_refused_by));
+			fetch_refused = 1;
+			metered_there_said(fetch_legs[k].host);
+		}
+	}
 	/* THE LEAVES CHECKED AND WRITTEN, the rule's time too. */
 	if (fetch_rule.ruled)
 		rule_enter(fetch_rule.id, fetch_rule.cls, fetch_rule.label);
@@ -80188,7 +80981,10 @@ static void fetch_stop_for(const uint8_t root[FZN_BLOB_HASH_LEN])
 	fetch_active = 0;
 	fetch_rule_stored(placed);
 	say(FZN_ENTRY_INFO, "files", "file %02x%02x%02x%02x: its fetch stopped %s", root[0], root[1], root[2],
-	    root[3], fetch_rule.ruled && rule_suspended(fetch_rule.id) ? "with its rule suspended" : "by hand");
+	    root[3], fetch_rule.ruled && rule_suspended(fetch_rule.id) ? "with its rule suspended"
+	             : fetch_rule.ruled && metered_waits(root, fetch_length)
+	                     ? "as the connection is paid by amount: what came is kept, and the rest waits"
+	                     : "by hand");
 }
 
 /* A LINK TO `pt`: its caller, on a socket of its own of `pt`'s family. */
@@ -80205,6 +81001,7 @@ static int fetch_leg_up(struct fetch_leg *l, const struct pull_target *pt, fzn_r
 	 * the fetch runs. */
 	fzn_caller_branch(&l->caller, &pt->caller, fd, table);
 	l->fd = fd;
+	memcpy(l->host, pt->pairing.node, sizeof(l->host));
 	return 1;
 }
 
@@ -80967,16 +81764,43 @@ static struct {
 
 static void file_catalog_version_answered(void *ctx, const uint8_t *reply, size_t reply_len)
 {
+	if (metered_status(reply, reply_len))
+		metered_there_said(file_catalog_pull_host);
 	fzn_file_catalog_pull_take(&file_catalog_pull, FZN_FILE_CATALOG_PULL_ASK_VERSION, (uint32_t)(uintptr_t)ctx, reply,
 	                           reply_len, wall_ms());
 }
 
 static void file_catalog_blob_answered(void *ctx, const uint8_t *reply, size_t reply_len)
 {
+	if (metered_status(reply, reply_len))
+		metered_there_said(file_catalog_pull_host);
 	rule_enter(file_catalog_rule.id, FZN_RULE_CATALOG, file_catalog_rule.label);
 	fzn_file_catalog_pull_take(&file_catalog_pull, FZN_FILE_CATALOG_PULL_ASK_BLOB, (uint32_t)(uintptr_t)ctx, reply,
 	                           reply_len, wall_ms());
 	rule_leave();
+}
+
+/* THE PULL HELD, sec 2400: this host's connection is paid by amount, or the source's by its own
+ * word, unless nothing is to be asked of it now. */
+static int file_catalog_waits;
+
+static void file_catalog_held_judged(void)
+{
+	const int there = fzn_metered_hosts_of(&metered_there, file_catalog_pull_host) != NULL;
+	const int waits = (fzn_metered_holding(&metered) || there)
+	                  && file_catalog_pull.stage != FZN_FILE_CATALOG_PULL_LISTING;
+
+	if (waits && !file_catalog_waits)
+		say(FZN_ENTRY_INFO, "catalog/pull", "the pull of %s waits: %s", file_catalog_pull_root,
+		    there ? "its source is on a connection paid by amount" : "this connection is paid by amount");
+	else if (!waits && file_catalog_waits && file_catalog_pull.stage != FZN_FILE_CATALOG_PULL_LISTING)
+		say(FZN_ENTRY_INFO, "catalog/pull", "the pull of %s goes on", file_catalog_pull_root);
+	file_catalog_waits = waits;
+}
+
+static const char *file_catalog_held(void)
+{
+	return file_catalog_pulling && file_catalog_waits ? file_catalog_rule.label : NULL;
 }
 
 /* `host`'S CATALOG OF `root`, the rule the pull begun now is for. */
@@ -81084,6 +81908,9 @@ static void file_catalog_pump(void)
 			return;
 		}
 	}
+	file_catalog_held_judged();
+	if (file_catalog_waits)
+		return;
 	rule_enter(file_catalog_rule.id, FZN_RULE_CATALOG, file_catalog_rule.label);
 	while (fzn_node_asks_pending(&round_asks) < FZN_NODE_ASKS_MAX
 	       && fzn_file_catalog_pull_next(&file_catalog_pull, wall_ms(), 1, &kind, &tag, request,
@@ -81275,11 +82102,16 @@ static int local_file_catalog_pull_state(int fd)
 	static uint8_t body[2u + 8u * 7u + 2u + FZN_FILE_CATALOG_SYNC_WHY_MAX + 8u + FZN_FILE_CATALOG_SYNC_ROOT_MAX
 	                    + FZN_FILE_CATALOG_DIR_MAX];
 	uint32_t body_len = 0;
-	const size_t why_len = strlen(p->why);
+	/* WHY IT STANDS STILL, sec 2400, where it waits for a connection. */
+	const char *const why = p->why[0] || !file_catalog_held() ? p->why
+	                        : fzn_metered_hosts_of(&metered_there, file_catalog_pull_host)
+	                                ? "waits: its source is on a connection paid by amount"
+	                                : "waits: this connection is paid by amount";
+	const size_t why_len = strlen(why);
 
 	if (fzn_catalog_sync_pull_row_build(body, sizeof(body), (fzn_catalog_sync_pull_stage_t)p->stage, p->number,
 	                                    p->n_pieces, p->held, p->fetched, p->bytes, p->bytes_fetched, p->waited_ms,
-	                                    (uint16_t)p->in_flight, (const uint8_t *)p->why, (uint32_t)why_len,
+	                                    (uint16_t)p->in_flight, (const uint8_t *)why, (uint32_t)why_len,
 	                                    (const uint8_t *)file_catalog_pull_root, (uint32_t)strlen(file_catalog_pull_root),
 	                                    (const uint8_t *)file_catalog_pull_into, (uint32_t)strlen(file_catalog_pull_into),
 	                                    &body_len)
@@ -81964,10 +82796,20 @@ static void fetch_files(struct pull_target *pulls, size_t npulls, uint64_t now)
 		fetch_stop_for(stopped);
 		files.fresh = 1;
 	}
+	/* NOR DOES A LARGE ONE NOBODY ASKED FOR go on over a connection paid by amount, sec 2400; one
+	 * whose every leaf is here asks nobody anything. */
+	if (fetch_active && fetch_rule.ruled && !fetch_tree_on() && metered_waits(fetching.root, fetch_length)) {
+		uint8_t stopped[FZN_BLOB_HASH_LEN];
+
+		memcpy(stopped, fetching.root, sizeof(stopped));
+		fetch_stop_for(stopped);
+		files.fresh = 1;
+	}
 	files_back_tick();
 	if (!fetch_active) {
 		const struct file_rule *fr = NULL;
 		int listed_before = 0;
+		size_t n_wait = 0;
 
 		if (!files.fresh)
 			return;
@@ -81991,6 +82833,11 @@ static void fetch_files(struct pull_target *pulls, size_t npulls, uint64_t now)
 			if (fetch_is_dried(wanted_roots[(fetch_cursor + i) % n]))
 				continue;
 			fr = file_rule_of(wanted_roots[(fetch_cursor + i) % n]);
+			/* NOR ONE THAT WAITS for this host's connection, sec 2400. */
+			if (fr && fr->ruled && metered_waits(fr->root, wanted_lengths[(fetch_cursor + i) % n])) {
+				n_wait++;
+				continue;
+			}
 			if (!fr || !fr->ruled || !files_suspended(fr->id))
 				break;
 		}
@@ -82001,6 +82848,11 @@ static void fetch_files(struct pull_target *pulls, size_t npulls, uint64_t now)
 			fetch_pass_over();
 			return;
 		}
+		if (i == n && n_wait) {
+			say(FZN_ENTRY_DEBUG, "files/metered", "%zu of %zu file(s) wanted wait for a connection that is not paid by "
+			    "amount, and the others for their rules", n_wait, n);
+			return;
+		}
 		if (i == n) {
 			say(FZN_ENTRY_DEBUG, "node/rule-budget", "%zu file(s) wanted, each for a rule suspended: none fetched", n);
 			return;
@@ -82009,6 +82861,7 @@ static void fetch_files(struct pull_target *pulls, size_t npulls, uint64_t now)
 		memset(&fetch_rule, 0, sizeof(fetch_rule));
 		if (fr)
 			fetch_rule = *fr;
+		fetch_refused = 0;
 		/* THE PULL PEERS -- the siblings a round adds among them, sec 586 --
 		 * AND THE CONTACTS SHARING WITH THIS NODE, sec 493 -- a contact's node
 		 * answers for what it made public or shared here -- AND, sec 631's 6b,
@@ -82035,6 +82888,14 @@ static void fetch_files(struct pull_target *pulls, size_t npulls, uint64_t now)
 			    && contact_targets[u - nshares_in].down)
 				continue;
 			(void)caller;
+			/* NOR ONE ON A CONNECTION PAID BY AMOUNT, by its own word, for a large file nobody
+			 * asked for in person, sec 2400. */
+			if (fetch_rule.ruled && wanted_lengths[fetch_cursor] > metered_limit
+			    && fzn_metered_hosts_of(&metered_there, pt->pairing.node)) {
+				memcpy(fetch_refused_by, pt->pairing.node, sizeof(fetch_refused_by));
+				fetch_refused = 1;
+				continue;
+			}
 			/* NOT OVER A LEG PAST ITS BUDGET, sec 1210: a file is the bulk a
 			 * metered leg is budgeted against; messages and the journal
 			 * still cross it. */
@@ -82068,6 +82929,21 @@ static void fetch_files(struct pull_target *pulls, size_t npulls, uint64_t now)
 			for (i = 0; !n_peers && i < n; i++)
 				if (fzn_node_files_all_here(&files, wanted_roots[(fetch_cursor + i) % n]))
 					break;
+			/* NOBODY BUT A HOST WHOSE CONNECTION IS PAID FOR, sec 2400: this one waits for it, and
+			 * the others have their turn. */
+			if (!n_peers && i == n && fetch_refused && fetch_dry + 1u < FETCH_DRY_MOST
+			    && heap_room((void **)&fetch_dried, &fetch_dried_cap, fetch_n_dried + 1u, sizeof(*fetch_dried))) {
+				uint8_t waits[FZN_BLOB_HASH_LEN];
+
+				memcpy(waits, r, sizeof(waits));
+				memcpy(fetch_dried[fetch_n_dried++], waits, FZN_BLOB_HASH_LEN);
+				fetch_dry++;
+				fetch_cursor++;
+				metered_file_note(waits, fetch_refused_by);
+				files.fresh = 1;
+				keep_fetched(waits, 1);
+				return;
+			}
 			if (!n_peers && i == n) {
 				fetch_waits = 1;
 				return;
@@ -82179,6 +83055,10 @@ static void fetch_files(struct pull_target *pulls, size_t npulls, uint64_t now)
 		fetch_rule_stored(placed);
 		if (err == FZN_NODE_FILES_OK && here)
 			file_rule_forget(r);
+		else if (fetch_refused && fetch_rule.ruled && !placed)
+			metered_file_note(r, fetch_refused_by);
+		else if (placed)
+			metered_file_gone(r);
 		if (err == FZN_NODE_FILES_OK && here) {
 			if (placed)
 				say(FZN_ENTRY_INFO, "files", "file %02x%02x%02x%02x, %llu bytes, whole from %zu peer(s)",
@@ -82242,6 +83122,18 @@ static void fetch_files(struct pull_target *pulls, size_t npulls, uint64_t now)
 		}
 		keep_fetched(r, !placed && !lost && !(here && err == FZN_NODE_FILES_OK));
 	}
+}
+
+/* WHAT WAITED FOR A CONNECTION GOES, sec 2400: the list gone through from now, and what
+ * library/keep has copied here looked for anew, those set aside among them. */
+static void metered_files_go(void)
+{
+	fetch_pass_over();
+	fetch_waits = 0;
+	files.fresh = 1;
+#if defined(FZN_CATALOG_ON) && defined(FZN_FILES_ON)
+	keep_go_on();
+#endif
 }
 
 /* A CONTACT'S FILE REQUEST, and a grantee forgotten: the admin's hooks.
@@ -87959,6 +88851,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			admin.logs_remote = logs_remote;
 #endif
 			admin.load_remote = load_remote;
+			admin.metered_word = metered_word;
 #ifdef FZN_SPOOL_FILE_ON
 			{
 				char shelf_dir[FZN_NODE_SHELF_DIR_MAX];
@@ -89302,6 +90195,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			LOOP_TIMED("backup_tick", backup_tick());
 			LOOP_TIMED("secret_tick", secret_tick());
 			LOOP_TIMED("load_tick", load_tick(pulls, npulls, !round_step));
+			LOOP_TIMED("metered_tick", metered_tick(pulls, npulls, !round_step));
 			LOOP_TIMED("ring_tick", ring_tick());
 			LOOP_TIMED("way_probe_tick", way_probe_tick(pulls, npulls, !round_step));
 			LOOP_TIMED("look_tick", look_tick(pulls, npulls, !round_step));

@@ -24,7 +24,7 @@ static void test_every_code(void)
 	static const fzn_status_t codes[] = { FZN_STATUS_OK,        FZN_STATUS_DENIED,
 		                              FZN_STATUS_MALFORMED, FZN_STATUS_ERROR,
 		                              FZN_STATUS_UNSUPPORTED, FZN_STATUS_SHEDDING,
-		                              FZN_STATUS_BUSY };
+		                              FZN_STATUS_BUSY, FZN_STATUS_METERED };
 	uint8_t buf[FZN_STATUS_LEN_MAX];
 	size_t i, n, why_len;
 	const uint8_t *why;
@@ -65,7 +65,7 @@ static void test_a_reason(void)
 	      "a long reason was not cut to FZN_STATUS_WHY_MAX");
 	CHECK(fzn_status_write(buf, FZN_STATUS_HEAD_LEN + 3u, FZN_STATUS_DENIED, "four") == 0u,
 	      "a status was written past its buffer");
-	CHECK(fzn_status_write(buf, sizeof(buf), (fzn_status_t)7, NULL) == 0u,
+	CHECK(fzn_status_write(buf, sizeof(buf), (fzn_status_t)8, NULL) == 0u,
 	      "a code the schema does not name was written");
 }
 

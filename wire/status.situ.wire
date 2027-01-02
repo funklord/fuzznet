@@ -19,7 +19,7 @@ endian big
 target buffer
 
 enum code : u8 unknown=error
-  ok=0 denied=1 malformed=2 error=3 unsupported=4 shedding=5 busy=6
+  ok=0 denied=1 malformed=2 error=3 unsupported=4 shedding=5 busy=6 metered=7
 
 struct message size=3..203
   @0x0000   1         u8         cmd  must_eq=19

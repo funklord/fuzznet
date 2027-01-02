@@ -157,6 +157,12 @@ static const char *const usage_pieces[] = {
 	      "  load-show [--every S]                      (how hard each of your machines\n"
 	      "                 works: its load, processors, memory and graphics, two\n"
 	      "                 seconds measured; with --every again each S, until stopped)\n"
+	      "  metered-show                               (whether this host's connection is paid\n"
+	      "                 by amount, who says so, and what waits for another)\n"
+	      "  metered-set --value yes|no|default         (say so for this host, whatever the\n"
+	      "                 system says; default follows the system)\n"
+	      "  metered-now [--off]                        (move the large files that wait,\n"
+	      "                 over this connection all the same; --off waits after all)\n"
 	      "  sync-load                                  (what waits to sync and whether the\n"
 	      "                                             rounds clear it; 1 when they do not)\n"
 	      "  rule-load [--estate | --host KEY]          (the load each rule makes: what it\n"
@@ -3028,6 +3034,7 @@ typedef struct cli_opts {
 	const char *seconds, *start; /* notes-alarm-put-off, notes-skip, notes-detach, notes-split */
 	const char *every;           /* hostup-hold: a hold again each period */
 	int dismiss;
+	int off; /* metered-now: to wait after all */
 	int here; /* message-mute's, on this device alone: sec 2180 */
 	const char *hours, *days; /* quiet-hours', sec 2288 */
 	int force, estate; /* retention-add past the estate's bounds, and the estate's rules: sec 2069;
@@ -10978,6 +10985,8 @@ static int parse_options(int argc, char **argv, const char *cmd, cli_opts_t *o) 
 			o->private_tier = 1;
 		} else if (strcmp(argv[i], "--dismiss") == 0) {
 			o->dismiss = 1;
+		} else if (strcmp(argv[i], "--off") == 0) {
+			o->off = 1;
 		} else if (strcmp(argv[i], "--here") == 0) {
 			o->here = 1;
 		} else if (strcmp(argv[i], "--force") == 0) {
@@ -11558,6 +11567,49 @@ static int do_load_show(const cli_opts_t *o) {
 	return rc == FZN_RPC_OK ? 0 : call_failed(rc);
 }
 
+/* A CONNECTION PAID BY AMOUNT, sec 2400. */
+static int do_metered_show(void) {
+	static const char *const WHO[] = { "nobody says otherwise", "the network manager says so", "a program here says so",
+		                           "the setting net/metered says so" };
+	char size[24];
+	fzn_rpc_metered_t m;
+	const int rc = fzn_rpc_metered(&g_call, &m);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("this connection is %s: %s\n", m.metered ? "paid by amount" : "not paid by amount", WHO[m.by & 3]);
+	if (m.metered && m.now) printf("large files move over it all the same, as somebody chose, until it is another\n");
+	else if (m.metered) printf("files over %s that nobody asked for wait for another\n", size_words(m.limit, size, sizeof size));
+	if (m.waiting) printf("%u file(s) wait, %s\n", (unsigned)m.waiting, size_words(m.waiting_bytes, size, sizeof size));
+	if (m.there)
+		printf("%u file(s) wait for the connection of the host that has them, %s\n", (unsigned)m.there,
+		       size_words(m.there_bytes, size, sizeof size));
+	if (m.asked_s) {
+		const time_t at = time(NULL) - (time_t)m.asked_s;
+		struct tm day;
+		char when[32] = "-";
+		if (localtime_r(&at, &day)) (void)strftime(when, sizeof when, "%Y-%m-%d %H:%M", &day);
+		printf("your other hosts wait for this one's large files since %s\n", when);
+	}
+	return 0;
+}
+
+static int do_metered_set(const cli_opts_t *o) {
+	const char *v = o->value;
+	int rc;
+	if (v && !strcmp(v, "default")) rc = fzn_rpc_config_clear(&g_call, "net.metered", 11);
+	else if (v && (!strcmp(v, "yes") || !strcmp(v, "no")))
+		rc = fzn_rpc_config_set(&g_call, "net.metered", 11, v[0] == 'y' ? "on" : "off", v[0] == 'y' ? 2 : 3, NULL, 0, NULL);
+	else {
+		say("metered-set takes --value yes, no or default\n");
+		return 2;
+	}
+	return rc == FZN_RPC_OK ? 0 : call_failed(rc);
+}
+
+static int do_metered_now(const cli_opts_t *o) {
+	const int rc = fzn_rpc_metered_now(&g_call, !o->off);
+	return rc == FZN_RPC_OK ? 0 : call_failed(rc);
+}
+
 static fzn_rpc_visited_t *g_visited;
 static size_t g_visited_room;
 static int visited_read(size_t *n) {
@@ -11943,6 +11995,9 @@ static void held_said(const char *socket) {
 static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "status") == 0) return do_status();
 	if (strcmp(cmd, "load-show") == 0) return do_load_show(o);
+	if (strcmp(cmd, "metered-show") == 0) return do_metered_show();
+	if (strcmp(cmd, "metered-set") == 0) return do_metered_set(o);
+	if (strcmp(cmd, "metered-now") == 0) return do_metered_now(o);
 	if (strcmp(cmd, "sync-load") == 0) return do_sync_load();
 	if (strcmp(cmd, "rule-load") == 0) return do_rule_load(o);
 	if (strcmp(cmd, "call-watch") == 0) return do_call_watch();

@@ -301,6 +301,11 @@ typedef struct fzn_node_admin {
 	size_t (*load_remote)(void *ctx, const uint8_t *sender, const uint8_t *request,
 	                      size_t request_len, uint8_t *reply, size_t reply_cap);
 	void *load_ctx;
+	/* A MEMBER'S WORD that what it refused for its connection's sake it serves now
+	 * (`node/metered.h`), sec 2400. 0 for what is not one. */
+	size_t (*metered_word)(void *ctx, const uint8_t *sender, const uint8_t *request,
+	                       size_t request_len, uint8_t *reply, size_t reply_cap);
+	void *metered_ctx;
 	/* A FILE CATALOG ASKED FOR BY A MEMBER, sec 2056: a FZN_CMD_CATALOG
 	 * request between hosts, answered or refused by the hook as this host's
 	 * grants say; 0 for what is not one. Contacts never reach it. */

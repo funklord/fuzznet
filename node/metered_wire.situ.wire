@@ -1,0 +1,64 @@
+# situ wire signature v4
+# schema: metered_wire.situ
+#
+# What the bytes mean, and nothing about what they cost. Committed and
+# checked so that a change here is a change somebody reviews.
+#
+# One line per member: where it starts, how wide it is, and every
+# constraint a sender has to satisfy or a receiver may rely on.
+# Positions are byte offsets, or byte:bit off a boundary; `~` marks one
+# the data decides rather than the schema.
+#
+# A construct whose contract is a list rather than an extent -- a
+# variant's arms, a tlv region's grammar, an indexed region's offset
+# table, the bytes a tag covers -- states it on `name what: value`
+# lines below the members, one line per entry so that a diff names the
+# entry that moved.
+
+endian big
+target buffer
+
+enum op : u8 unknown=error
+  again=1 state=128 state_row=129 say=130 now=131
+
+enum word : u8 unknown=error
+  unknown=0 free=1 metered=2
+
+enum why : u8 unknown=error
+  nobody=0 system=1 program=2 chosen=3
+
+struct message size=2..57
+  @0x0000   1         u8         cmd  must_eq=36
+  @0x0001   1         op         op
+  @0x0002   0..55     variant    body
+  body switch: op
+  body case 1: again nothing -
+  body case 128: state nothing -
+  body case 129: state_row state_row -
+  body case 130: say say -
+  body case 131: now now -
+  body case default: error
+
+struct nothing size=0
+
+struct now size=1
+  @0x0000   1         u8         on  max=1
+
+struct say size=1
+  @0x0000   1         word       word
+
+struct state_row size=55
+  @0x0000   1         u8         metered  max=1
+  @0x0001   1         why        why
+  @0x0002   1         word       system
+  @0x0003   1         word       program
+  @0x0004   1         word       chosen
+  @0x0005   1         u8         now  max=1
+  @0x0006   8         u64        for_s  big
+  @0x000e   8         u64        limit  big
+  @0x0016   4         u32        waiting  big
+  @0x001a   8         u64        waiting_bytes  big
+  @0x0022   4         u32        there  big
+  @0x0026   8         u64        there_bytes  big
+  @0x002e   1         u8         asked  max=1
+  @0x002f   8         u64        asked_s  big

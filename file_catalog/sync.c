@@ -1904,7 +1904,7 @@ static void version_taken(fzn_file_catalog_pull_t *p, const uint8_t *reply, size
 	}
 	p->unanswered = 0;
 	if (reply_len && reply[0] == FZN_CMD_STATUS && fzn_status_read(reply, reply_len, &code, &why, &why_len)) {
-		if (code == FZN_STATUS_BUSY || code == FZN_STATUS_SHEDDING) {
+		if (code == FZN_STATUS_BUSY || code == FZN_STATUS_SHEDDING || code == FZN_STATUS_METERED) {
 			p->ask_at_ms = now_ms + BUSY_AGAIN_MS;
 			return;
 		}
@@ -1999,7 +1999,7 @@ void fzn_file_catalog_pull_take(fzn_file_catalog_pull_t *p, int kind, uint32_t t
 	/* A REFUSAL is the source's word, not a blob's: said, and the pull
 	 * stopped -- but a source taking turns is only not answering now. */
 	if (reply && reply_len && reply[0] == FZN_CMD_STATUS && fzn_status_read(reply, reply_len, &code, &why, &why_len)) {
-		if (code != FZN_STATUS_BUSY && code != FZN_STATUS_SHEDDING) {
+		if (code != FZN_STATUS_BUSY && code != FZN_STATUS_SHEDDING && code != FZN_STATUS_METERED) {
 			pull_fail(p, "the source refused a piece: %.*s", (int)why_len, why ? (const char *)why : "no reason given");
 			return;
 		}

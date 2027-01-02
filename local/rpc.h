@@ -876,6 +876,10 @@ int fzn_rpc_blob_fetch(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN],
  * `offset` and wraps to the rest; asked again while the file arrives it is
  * a seek. The reference is the one this node holds for `root`. */
 int fzn_rpc_blob_fetch_at(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN], uint64_t offset);
+/* THE SAME FOR A PROGRAM THAT SHOWS IT, sec 2400, asked for by no person: on a connection paid by
+ * amount a large one waits. By a host from before, as fzn_rpc_blob_fetch_ref. */
+int fzn_rpc_blob_fetch_itself(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN],
+                              const uint8_t key[32], uint64_t size, fzn_rpc_blob_fetch_resp_t *out);
 int fzn_rpc_blob_fetch_ref(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN],
                             const uint8_t key[32], uint64_t size, fzn_rpc_blob_fetch_resp_t *out);
 /* `key` NULL exports a blob this host can open without being told one. */
@@ -977,6 +981,36 @@ typedef struct fzn_rpc_load {
 	size_t card_count;
 } fzn_rpc_load_t;
 int fzn_rpc_loads(fzn_rpc_t *c, unsigned every_s, void (*each)(void *ctx, const fzn_rpc_load_t *l), void *ctx);
+
+/* A CONNECTION PAID BY AMOUNT, fuzznet sec 2400: whether this host's is one, who says so, and what
+ * waits for another. A word is what one of those who may know said. */
+typedef enum { FZN_RPC_METERED_UNKNOWN = 0, FZN_RPC_METERED_FREE = 1, FZN_RPC_METERED_PAID = 2 } fzn_rpc_metered_word_t;
+typedef enum {
+	FZN_RPC_METERED_BY_NOBODY = 0,
+	FZN_RPC_METERED_BY_SYSTEM = 1,  /* the network manager */
+	FZN_RPC_METERED_BY_PROGRAM = 2, /* a program here, as a phone's tells it: fzn_rpc_metered_say */
+	FZN_RPC_METERED_BY_CHOICE = 3,  /* the setting net/metered */
+} fzn_rpc_metered_by_t;
+typedef struct fzn_rpc_metered {
+	int metered;
+	fzn_rpc_metered_by_t by;
+	fzn_rpc_metered_word_t system, program, chosen;
+	int now;             /* a person chose not to wait, for this connection */
+	uint64_t limit;      /* a file over this many bytes waits, where nobody asked for it in person */
+	uint32_t waiting;    /* files that wait for this host's connection, and their bytes */
+	uint64_t waiting_bytes;
+	uint32_t there;      /* and for the connection of the estate's host that has them */
+	uint64_t there_bytes;
+	uint64_t asked_s;    /* since when others of the estate wait for this one, seconds ago; 0 they do not */
+} fzn_rpc_metered_t;
+/* A host before sec 2400 answers FZN_RPC_ERR_UNKNOWN_MSG_TYPE to each of the three. */
+int fzn_rpc_metered(fzn_rpc_t *c, fzn_rpc_metered_t *out);
+/* WHAT THE DEVICE'S SYSTEM SAYS, by a program it tells and fuzznet cannot ask: kept until said
+ * anew, UNKNOWN taking it back. */
+int fzn_rpc_metered_say(fzn_rpc_t *c, fzn_rpc_metered_word_t word);
+/* NOT TO WAIT, or to wait after all, until the connection is another. Refused on one that is not
+ * paid by amount. */
+int fzn_rpc_metered_now(fzn_rpc_t *c, int on);
 int fzn_rpc_peer_request_list(fzn_rpc_t *c, fzn_rpc_peer_request_list_resp_t *out);
 /* THE USERS THIS ONE ASKED, sec 1986: each sent a request by a card
  * (fzn_rpc_peer_request_send) and not yet answered, into `out` -- which

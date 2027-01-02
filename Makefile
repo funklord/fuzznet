@@ -283,7 +283,7 @@ GEN_SRCS  := wire/generated/frame.c wire/generated/frame_relate.c \
              wire/generated/machines_local.c \
              wire/generated/logins_local.c \
              wire/generated/identity_local.c \
-             wire/generated/time_local.c wire/generated/tasks_local.c wire/generated/settings_local.c wire/generated/want.c wire/generated/login_wire.c wire/generated/visit_wire.c wire/generated/age_wire.c wire/generated/load_wire.c wire/generated/draft_row.c wire/generated/visited_row.c wire/generated/ring_refusal_row.c wire/generated/login1_reply.c wire/generated/lost_row.c wire/generated/rule_load_row.c wire/generated/opening_wire.c wire/generated/backup_file.c wire/generated/file_catalog_row.c wire/generated/catalog_sync.c wire/generated/catalog_journal.c \
+             wire/generated/time_local.c wire/generated/tasks_local.c wire/generated/settings_local.c wire/generated/want.c wire/generated/login_wire.c wire/generated/visit_wire.c wire/generated/age_wire.c wire/generated/load_wire.c wire/generated/metered_wire.c wire/generated/draft_row.c wire/generated/visited_row.c wire/generated/ring_refusal_row.c wire/generated/login1_reply.c wire/generated/lost_row.c wire/generated/rule_load_row.c wire/generated/opening_wire.c wire/generated/backup_file.c wire/generated/file_catalog_row.c wire/generated/catalog_sync.c wire/generated/catalog_journal.c \
              wire/generated/notes_local.c wire/generated/search_wire.c wire/generated/search_local.c \
              wire/generated/heard_row.c wire/generated/last_way_row.c wire/generated/person_picture_row.c wire/generated/person_name_record.c wire/generated/group_code_record.c wire/generated/session_frame_wire.c \
              wire/generated/group_act_record.c wire/generated/group_line_wire.c \
@@ -321,7 +321,7 @@ GEN_TEST_SRCS := wire/generated/call_vectors.c wire/generated/status_vectors.c \
                  wire/generated/machines_local_vectors.c \
                  wire/generated/logins_local_vectors.c \
                  wire/generated/identity_local_vectors.c \
-                 wire/generated/reach_local_vectors.c wire/generated/time_local_vectors.c wire/generated/tasks_local_vectors.c wire/generated/want_vectors.c wire/generated/age_wire_vectors.c wire/generated/load_wire_vectors.c wire/generated/draft_row_vectors.c wire/generated/visited_row_vectors.c wire/generated/ring_refusal_row_vectors.c wire/generated/login1_reply_vectors.c wire/generated/lost_row_vectors.c wire/generated/rule_load_row_vectors.c wire/generated/opening_wire_vectors.c wire/generated/backup_file_vectors.c wire/generated/file_catalog_row_vectors.c wire/generated/catalog_sync_vectors.c wire/generated/catalog_journal_vectors.c wire/generated/visit_wire_vectors.c wire/generated/login_wire_vectors.c \
+                 wire/generated/reach_local_vectors.c wire/generated/time_local_vectors.c wire/generated/tasks_local_vectors.c wire/generated/want_vectors.c wire/generated/age_wire_vectors.c wire/generated/load_wire_vectors.c wire/generated/metered_wire_vectors.c wire/generated/draft_row_vectors.c wire/generated/visited_row_vectors.c wire/generated/ring_refusal_row_vectors.c wire/generated/login1_reply_vectors.c wire/generated/lost_row_vectors.c wire/generated/rule_load_row_vectors.c wire/generated/opening_wire_vectors.c wire/generated/backup_file_vectors.c wire/generated/file_catalog_row_vectors.c wire/generated/catalog_sync_vectors.c wire/generated/catalog_journal_vectors.c wire/generated/visit_wire_vectors.c wire/generated/login_wire_vectors.c \
                  wire/generated/settings_local_vectors.c wire/generated/notes_local_vectors.c \
                  wire/generated/search_wire_vectors.c wire/generated/search_local_vectors.c \
                  wire/generated/heard_row_vectors.c wire/generated/last_way_row_vectors.c wire/generated/person_picture_row_vectors.c wire/generated/person_name_record_vectors.c wire/generated/group_code_record_vectors.c wire/generated/session_frame_wire_vectors.c \
@@ -360,7 +360,7 @@ SRCS      := constant_time/constant_time.c session/commitment.c \
              node/revoke.c node/roots.c node/trusted.c node/spare.c node/secret.c node/client.c node/rule.c node/contact_check.c node/power.c node/way.c node/tcp_way.c node/roster.c node/succession.c node/notes.c \
              node/journal.c node/journal_place.c node/journal_lost.c node/message_keys.c node/opjournal.c node/apply.c node/settings.c node/siblings.c node/heard.c node/last_way.c node/person_picture.c node/person_name.c node/asker_room.c node/group_code.c node/contact_meet.c node/events.c node/routing.c node/contact_devices.c node/contact_card.c node/contact_request.c node/group_act.c node/group_log.c node/scratch.c node/group_line.c node/group_lines.c node/groups.c node/streams.c node/catalog.c node/catalog_search.c node/library_binary.c node/space.c node/library_log.c node/file_refs.c node/asks.c node/talk.c node/state_dir.c node/apart.c node/relay.c node/holdings.c node/buckets.c node/reconcile.c node/handover.c \
              messages/line.c messages/attachment.c messages/reply.c messages/names.c messages/messages.c node/messages.c node/search.c node/search_binary.c node/messages_binary.c node/contacts_binary.c node/groups_binary.c \
-             node/file_holds.c node/attachments.c node/records.c node/objects.c node/objects_binary.c node/task.c node/tasks.c node/tasks_binary.c node/hostup.c node/hostup_user.c node/machine_load.c node/nvidia_load.c node/load_watch.c node/ring.c node/wake.c node/login1.c node/alarms.c node/named.c node/rrpc_binary.c node/decisions.c node/decisions_binary.c node/invite.c node/visit.c node/offer.c node/presets.c node/votes.c local/client_config.c node/responsible.c \
+             node/file_holds.c node/attachments.c node/records.c node/objects.c node/objects_binary.c node/task.c node/tasks.c node/tasks_binary.c node/hostup.c node/hostup_user.c node/machine_load.c node/nvidia_load.c node/load_watch.c node/ring.c node/wake.c node/login1.c node/netman.c node/metered.c node/alarms.c node/named.c node/rrpc_binary.c node/decisions.c node/decisions_binary.c node/invite.c node/visit.c node/offer.c node/presets.c node/votes.c local/client_config.c node/responsible.c \
              contact/contact.c \
              log/rules.c \
              node/received.c node/members.c \
@@ -467,7 +467,7 @@ HDRS      := constant_time/constant_time.h session/commitment.h \
              node/revoke.h node/roots.h node/trusted.h node/spare.h node/secret.h node/client.h node/rule.h node/contact_check.h node/power.h node/way.h node/roster.h node/succession.h node/notes.h \
              node/journal.h node/journal_place.h node/journal_lost.h node/message_keys.h node/opjournal.h node/apply.h node/settings.h node/siblings.h node/heard.h node/last_way.h node/person_picture.h node/person_name.h node/asker_room.h node/group_code.h node/contact_meet.h node/events.h node/routing.h node/contact_devices.h node/contact_card.h node/contact_request.h node/group_act.h node/group_log.h node/scratch.h node/group_line.h node/group_lines.h node/groups.h node/streams.h node/catalog.h node/catalog_search.h node/library_binary.h node/space.h node/library_log.h node/file_refs.h node/asks.h node/talk.h node/state_dir.h node/apart.h node/relay.h node/holdings.h node/buckets.h node/reconcile.h node/handover.h \
              messages/line.h messages/attachment.h messages/reply.h messages/names.h messages/messages.h node/messages.h node/search.h node/search_binary.h node/messages_binary.h node/contacts_binary.h node/groups_binary.h node/asked.h node/round_parts.h \
-             node/file_holds.h node/attachments.h node/records.h node/duplicates.h node/objects.h node/objects_binary.h node/task.h node/tasks.h node/tasks_binary.h node/hostup.h node/hostup_user.h node/machine_load.h node/nvidia_load.h node/load_watch.h node/ring.h node/ring_held.h node/wake.h node/wake_words.h node/login1.h node/alarms.h node/named.h node/rrpc_binary.h node/decisions.h node/decisions_binary.h node/invite.h node/visit.h node/offer.h node/presets.h node/votes.h local/client_config.h node/responsible.h node/sibling_turn.h node/word.h \
+             node/file_holds.h node/attachments.h node/records.h node/duplicates.h node/objects.h node/objects_binary.h node/task.h node/tasks.h node/tasks_binary.h node/hostup.h node/hostup_user.h node/machine_load.h node/nvidia_load.h node/load_watch.h node/ring.h node/ring_held.h node/wake.h node/wake_words.h node/login1.h node/netman.h node/metered.h node/alarms.h node/named.h node/rrpc_binary.h node/decisions.h node/decisions_binary.h node/invite.h node/visit.h node/offer.h node/presets.h node/votes.h local/client_config.h node/responsible.h node/sibling_turn.h node/word.h \
              contact/contact.h \
              log/rules.h \
              node/received.h node/members.h \
@@ -617,7 +617,7 @@ TEST_SRCS := chain/test/chain_test.c chain/test/revocation_test.c \
              session/test/random_test.c local/test/vocabulary_test.c \
              local/test/client_test.c local/test/escape_test.c \
              node/test/types_test.c node/test/meter_test.c node/test/rule_load_test.c node/test/opening_test.c node/test/rule_budget_test.c node/test/sync_load_test.c node/test/round_parts_test.c node/test/schema_test.c node/test/settings_registry_test.c location/test/location_test.c \
-             node/test/log_list_test.c node/test/clocks_test.c node/test/ages_test.c node/test/drafts_test.c node/test/visited_test.c node/test/login1_test.c node/test/hostup_user_test.c node/test/backup_file_test.c \
+             node/test/log_list_test.c node/test/clocks_test.c node/test/ages_test.c node/test/drafts_test.c node/test/visited_test.c node/test/login1_test.c node/test/netman_test.c node/test/metered_test.c node/test/hostup_user_test.c node/test/backup_file_test.c \
              location/test/tpv_test.c location/test/gpsd_test.c \
              sticker/test/sticker_test.c messages/test/attachment_test.c messages/test/reply_test.c messages/test/names_test.c media/test/screen_test.c search/test/search_test.c search/test/remote_test.c \
              term/test/term_gfx_test.c \
@@ -776,6 +776,8 @@ TEST_BINS := $(BUILD_DIR)/chain/test/chain_test \
              $(BUILD_DIR)/node/test/drafts_test \
              $(BUILD_DIR)/node/test/visited_test \
              $(BUILD_DIR)/node/test/login1_test \
+             $(BUILD_DIR)/node/test/netman_test \
+             $(BUILD_DIR)/node/test/metered_test \
              $(BUILD_DIR)/node/test/hostup_user_test \
              $(BUILD_DIR)/node/test/backup_file_test \
              $(BUILD_DIR)/node/test/schema_test \
@@ -869,6 +871,7 @@ TEST_BINS := $(BUILD_DIR)/chain/test/chain_test \
              $(BUILD_DIR)/wire/test/visit_wire_vectors \
              $(BUILD_DIR)/wire/test/age_wire_vectors \
              $(BUILD_DIR)/wire/test/load_wire_vectors \
+             $(BUILD_DIR)/wire/test/metered_wire_vectors \
              $(BUILD_DIR)/wire/test/draft_row_vectors \
              $(BUILD_DIR)/wire/test/visited_row_vectors \
              $(BUILD_DIR)/wire/test/ring_refusal_row_vectors \
@@ -4185,7 +4188,7 @@ RPC_OBJS := $(BUILD_DIR)/local/rpc.o $(BUILD_DIR)/local/rpc_err.o $(BUILD_DIR)/l
             $(BUILD_DIR)/wire/generated/logins_local.o \
             $(BUILD_DIR)/wire/generated/identity_local.o \
             $(BUILD_DIR)/wire/generated/reach_local.o $(BUILD_DIR)/wire/generated/time_local.o $(BUILD_DIR)/wire/generated/tasks_local.o \
-            $(BUILD_DIR)/wire/generated/load_wire.o $(BUILD_DIR)/wire/generated/settings_local.o $(BUILD_DIR)/wire/generated/notes_local.o \
+            $(BUILD_DIR)/wire/generated/load_wire.o $(BUILD_DIR)/wire/generated/metered_wire.o $(BUILD_DIR)/wire/generated/settings_local.o $(BUILD_DIR)/wire/generated/notes_local.o \
             $(BUILD_DIR)/wire/generated/search_local.o $(BUILD_DIR)/wire/generated/catalog_sync.o
 # A call's sound through a scripted node, sec 1235: the client and the codec.
 $(BUILD_DIR)/local/test/call_sound_test: $(BUILD_DIR)/local/test/call_sound_test.o $(RPC_OBJS) \
@@ -5754,6 +5757,12 @@ $(BUILD_DIR)/wire/test/load_wire_vectors: wire/generated/load_wire_vectors.c \
 	@mkdir -p $(dir $@)
 	$(CC) $(GEN_CFLAGS) -Iwire/generated $(filter %.c,$^) -o $@
 
+$(BUILD_DIR)/wire/test/metered_wire_vectors: wire/generated/metered_wire_vectors.c \
+                                             wire/generated/metered_wire.c wire/generated/situ.c \
+                                             $(wildcard wire/generated/*.h)
+	@mkdir -p $(dir $@)
+	$(CC) $(GEN_CFLAGS) -Iwire/generated $(filter %.c,$^) -o $@
+
 $(BUILD_DIR)/wire/test/age_wire_vectors: wire/generated/age_wire_vectors.c \
                                          wire/generated/age_wire.c wire/generated/situ.c \
                                          $(wildcard wire/generated/*.h)
@@ -6548,7 +6557,7 @@ $(BUILD_DIR)/node/test/peer_persist_test: \
 # Local permissions, sec 852.
 # Who watches whose load, sec 1867: the messages and what is decided.
 $(BUILD_DIR)/node/test/load_watch_test: $(BUILD_DIR)/node/test/load_watch_test.o $(BUILD_DIR)/node/load_watch.o \
-                                        $(BUILD_DIR)/wire/generated/load_wire.o $(BUILD_DIR)/wire/generated/situ.o
+                                        $(BUILD_DIR)/wire/generated/load_wire.o $(BUILD_DIR)/wire/generated/metered_wire.o $(BUILD_DIR)/wire/generated/situ.o
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ -o $@
 
@@ -7274,7 +7283,7 @@ FUZZNETD_SHELF_OBJS := $(BUILD_DIR)/node/shelf.o $(BUILD_DIR)/node/files.o \
 # The fuzznetd daemon. Its main() is in node/, so the pattern rule resolves
 # "serve.h" without -Inode. FUZZNETD_LINK is everything but that main: the
 # node as a call (sec 670), which another daemon's main links too.
-FUZZNETD_LINK = $(BUILD_DIR)/node/daemon.o $(BUILD_DIR)/node/contact_check.o $(BUILD_DIR)/wire/generated/contact_pair.o $(BUILD_DIR)/node/power.o $(BUILD_DIR)/wire/generated/power_row.o $(BUILD_DIR)/node/way.o $(BUILD_DIR)/node/tcp_way.o $(BUILD_DIR)/node/schema_files.o $(BUILD_DIR)/net/stream.o $(BUILD_DIR)/node/spare.o $(BUILD_DIR)/node/secret.o $(BUILD_DIR)/node/client.o $(BUILD_DIR)/node/machine_load.o $(BUILD_DIR)/node/nvidia_load.o $(BUILD_DIR)/node/load_watch.o $(BUILD_DIR)/node/ring.o $(BUILD_DIR)/wire/generated/load_wire.o $(if $(RECORD_STORE_FILE_ON),$(BUILD_DIR)/node/mend.o $(BUILD_DIR)/node/fork_follow.o $(BUILD_DIR)/node/twin.o) $(BUILD_DIR)/node/backup_file.o $(BUILD_DIR)/wire/generated/backup_file.o $(BUILD_DIR)/node/drafts.o $(BUILD_DIR)/wire/generated/draft_row.o $(BUILD_DIR)/node/visited.o $(BUILD_DIR)/wire/generated/visited_row.o $(BUILD_DIR)/wire/generated/ring_refusal_row.o $(BUILD_DIR)/node/auth.o $(BUILD_DIR)/node/auth_wire.o $(BUILD_DIR)/wire/generated/login_wire.o $(BUILD_DIR)/node/challenge_mschap.o $(BUILD_DIR)/node/password_monocypher.o $(BUILD_DIR)/device/device.o $(MEDIA_TAGS_OBJS) $(MEDIA_SOUND_OBJS) $(BUILD_DIR)/node/duplicates.o \
+FUZZNETD_LINK = $(BUILD_DIR)/node/daemon.o $(BUILD_DIR)/node/contact_check.o $(BUILD_DIR)/wire/generated/contact_pair.o $(BUILD_DIR)/node/power.o $(BUILD_DIR)/wire/generated/power_row.o $(BUILD_DIR)/node/way.o $(BUILD_DIR)/node/tcp_way.o $(BUILD_DIR)/node/schema_files.o $(BUILD_DIR)/net/stream.o $(BUILD_DIR)/node/spare.o $(BUILD_DIR)/node/secret.o $(BUILD_DIR)/node/client.o $(BUILD_DIR)/node/machine_load.o $(BUILD_DIR)/node/nvidia_load.o $(BUILD_DIR)/node/load_watch.o $(BUILD_DIR)/node/ring.o $(BUILD_DIR)/wire/generated/load_wire.o $(BUILD_DIR)/wire/generated/metered_wire.o $(if $(RECORD_STORE_FILE_ON),$(BUILD_DIR)/node/mend.o $(BUILD_DIR)/node/fork_follow.o $(BUILD_DIR)/node/twin.o) $(BUILD_DIR)/node/backup_file.o $(BUILD_DIR)/wire/generated/backup_file.o $(BUILD_DIR)/node/drafts.o $(BUILD_DIR)/wire/generated/draft_row.o $(BUILD_DIR)/node/visited.o $(BUILD_DIR)/wire/generated/visited_row.o $(BUILD_DIR)/wire/generated/ring_refusal_row.o $(BUILD_DIR)/node/auth.o $(BUILD_DIR)/node/auth_wire.o $(BUILD_DIR)/wire/generated/login_wire.o $(BUILD_DIR)/node/challenge_mschap.o $(BUILD_DIR)/node/password_monocypher.o $(BUILD_DIR)/device/device.o $(MEDIA_TAGS_OBJS) $(MEDIA_SOUND_OBJS) $(BUILD_DIR)/node/duplicates.o \
               $(BUILD_DIR)/persist/delta.o $(BUILD_DIR)/persist/cache.o $(if $(PERSIST_FILE_ON),$(BUILD_DIR)/persist/file_names.o $(BUILD_DIR)/persist/start_rows.o) $(BUILD_DIR)/node/verify_memo.o $(BUILD_DIR)/node/pressure.o $(BUILD_DIR)/node/live.o $(BUILD_DIR)/node/reach.o $(BUILD_DIR)/node/metric.o \
               $(BUILD_DIR)/node/guard.o $(BUILD_DIR)/node/unheard.o $(BUILD_DIR)/node/newcomer.o $(BUILD_DIR)/net/bearer.o $(BUILD_DIR)/location/location.o \
               $(BUILD_DIR)/location/tpv.o $(JSON_WALK_OBJS) $(BUILD_DIR)/location/gpsd.o $(NODE_SERVE_OBJS) \
@@ -7311,7 +7320,7 @@ FUZZNETD_LINK = $(BUILD_DIR)/node/daemon.o $(BUILD_DIR)/node/contact_check.o $(B
               $(BUILD_DIR)/node/search_binary.o $(BUILD_DIR)/wire/generated/search_local.o \
               $(BUILD_DIR)/messages/line.o $(BUILD_DIR)/wire/generated/line_record.o $(BUILD_DIR)/messages/attachment.o $(BUILD_DIR)/log/retain.o \
               $(BUILD_DIR)/node/file_holds.o $(BUILD_DIR)/node/attachments.o \
-              $(BUILD_DIR)/node/records.o $(BUILD_DIR)/node/objects.o $(BUILD_DIR)/node/objects_binary.o $(BUILD_DIR)/node/task.o $(BUILD_DIR)/node/tasks.o $(BUILD_DIR)/node/tasks_binary.o $(BUILD_DIR)/wire/generated/tasks_local.o $(BUILD_DIR)/node/hostup.o $(BUILD_DIR)/node/hostup_user.o $(BUILD_DIR)/node/wake.o $(BUILD_DIR)/node/login1.o $(BUILD_DIR)/wire/generated/login1_reply.o $(BUILD_DIR)/node/alarms.o $(BUILD_DIR)/node/named.o $(BUILD_DIR)/node/rrpc_binary.o $(BUILD_DIR)/wire/generated/rrpc_local.o $(BUILD_DIR)/node/rate.o $(BUILD_DIR)/node/decisions.o $(BUILD_DIR)/node/decisions_binary.o $(BUILD_DIR)/node/invite.o $(BUILD_DIR)/node/presets.o $(BUILD_DIR)/node/votes.o $(BUILD_DIR)/node/responsible.o \
+              $(BUILD_DIR)/node/records.o $(BUILD_DIR)/node/objects.o $(BUILD_DIR)/node/objects_binary.o $(BUILD_DIR)/node/task.o $(BUILD_DIR)/node/tasks.o $(BUILD_DIR)/node/tasks_binary.o $(BUILD_DIR)/wire/generated/tasks_local.o $(BUILD_DIR)/node/hostup.o $(BUILD_DIR)/node/hostup_user.o $(BUILD_DIR)/node/wake.o $(BUILD_DIR)/node/login1.o $(BUILD_DIR)/node/netman.o $(BUILD_DIR)/node/metered.o $(BUILD_DIR)/wire/generated/login1_reply.o $(BUILD_DIR)/node/alarms.o $(BUILD_DIR)/node/named.o $(BUILD_DIR)/node/rrpc_binary.o $(BUILD_DIR)/wire/generated/rrpc_local.o $(BUILD_DIR)/node/rate.o $(BUILD_DIR)/node/decisions.o $(BUILD_DIR)/node/decisions_binary.o $(BUILD_DIR)/node/invite.o $(BUILD_DIR)/node/presets.o $(BUILD_DIR)/node/votes.o $(BUILD_DIR)/node/responsible.o \
               $(BUILD_DIR)/log/entry.o $(BUILD_DIR)/wire/generated/entry_record.o $(BUILD_DIR)/log/capture.o $(BUILD_DIR)/log/cause.o $(BUILD_DIR)/wire/generated/cause_wire.o \
               $(BUILD_DIR)/node/meter.o $(BUILD_DIR)/node/meter_binary.o $(BUILD_DIR)/node/sync_load.o $(BUILD_DIR)/fault/fault.o \
               $(BUILD_DIR)/node/rule_load.o $(BUILD_DIR)/wire/generated/rule_load_row.o $(BUILD_DIR)/node/rule_budget.o \
@@ -7836,6 +7845,16 @@ endif
 # What login1 says holds the machine up, sec 1830.
 $(BUILD_DIR)/node/test/login1_test: $(BUILD_DIR)/node/test/login1_test.o $(BUILD_DIR)/node/login1.o \
                                     $(BUILD_DIR)/wire/generated/login1_reply.o $(BUILD_DIR)/wire/generated/situ.o
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $^ -o $@
+
+# What NetworkManager says of the connection, and what waits for it, sec 2400.
+$(BUILD_DIR)/node/test/netman_test: $(BUILD_DIR)/node/test/netman_test.o $(BUILD_DIR)/node/netman.o \
+                                    $(BUILD_DIR)/wire/generated/login1_reply.o $(BUILD_DIR)/wire/generated/situ.o
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $^ -o $@
+$(BUILD_DIR)/node/test/metered_test: $(BUILD_DIR)/node/test/metered_test.o $(BUILD_DIR)/node/metered.o \
+                                     $(BUILD_DIR)/wire/generated/metered_wire.o $(BUILD_DIR)/wire/generated/situ.o
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $^ -o $@
 
@@ -9955,7 +9974,7 @@ SITU_SPECS := chain/hop_record.situ chain/revocation_record.situ chain/manifest_
               node/machines_local.situ \
               node/logins_local.situ \
               node/identity_local.situ \
-              node/time_local.situ node/tasks_local.situ node/settings_local.situ node/notes_local.situ node/want.situ node/login_wire.situ node/visit_wire.situ node/age_wire.situ node/load_wire.situ node/draft_row.situ node/visited_row.situ node/ring_refusal_row.situ node/login1_reply.situ node/lost_row.situ node/rule_load_row.situ node/opening_wire.situ node/backup_file.situ file_catalog/file_catalog_row.situ file_catalog/catalog_sync.situ file_catalog/catalog_journal.situ \
+              node/time_local.situ node/tasks_local.situ node/settings_local.situ node/notes_local.situ node/want.situ node/login_wire.situ node/visit_wire.situ node/age_wire.situ node/load_wire.situ node/metered_wire.situ node/draft_row.situ node/visited_row.situ node/ring_refusal_row.situ node/login1_reply.situ node/lost_row.situ node/rule_load_row.situ node/opening_wire.situ node/backup_file.situ file_catalog/file_catalog_row.situ file_catalog/catalog_sync.situ file_catalog/catalog_journal.situ \
               search/search_ask.situ search/search_wire.situ node/search_local.situ
 
 # THE WIDGETS, RENDERED BY QTTY ONTO A CHARACTER CELL GRID. sec 158.
@@ -10108,6 +10127,8 @@ else
 	@TMPDIR=/dev/shm timeout 420 python3 tool/live_kept.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# WHAT TAKES SPACE, and files let go of on one device alone, sec 2301.
 	@TMPDIR=/dev/shm timeout 300 python3 tool/live_space.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
+	@# A CONNECTION PAID BY AMOUNT: what nobody asked for in person waits, sec 2400.
+	@TMPDIR=/dev/shm timeout 600 python3 tool/live_metered.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# A FILE ON A DEVICE SAID TO BE THERE, whatever came first, sec 2315.
 	@TMPDIR=/dev/shm timeout 400 python3 tool/live_claimed.py $(BUILD_DIR)/faults/fuzznetd
 	@# A NOTE'S TEXT AFTER ITS RECORD: its alarm rings, its list is joined, sec 2340.
@@ -11295,6 +11316,10 @@ schema:
 	         --out $(BUILD_DIR)/.gen.new node/load_wire.situ >/dev/null 2>&1
 	@$(BUILD_DIR)/.situ-head/bin/situc gen-tests --target c --prefix fzn_load_wire \
 	         --out $(BUILD_DIR)/.gen.new node/load_wire.situ node/load_wire.vectors >/dev/null 2>&1
+	@$(BUILD_DIR)/.situ-head/bin/situc build --target c --prefix fzn_metered_wire --layer edit \
+	         --out $(BUILD_DIR)/.gen.new node/metered_wire.situ >/dev/null 2>&1
+	@$(BUILD_DIR)/.situ-head/bin/situc gen-tests --target c --prefix fzn_metered_wire \
+	         --out $(BUILD_DIR)/.gen.new node/metered_wire.situ node/metered_wire.vectors >/dev/null 2>&1
 	@$(BUILD_DIR)/.situ-head/bin/situc build --target c --prefix fzn_age_wire --layer edit \
 	         --out $(BUILD_DIR)/.gen.new node/age_wire.situ >/dev/null 2>&1
 	@$(BUILD_DIR)/.situ-head/bin/situc gen-tests --target c --prefix fzn_age_wire \
@@ -11687,7 +11712,7 @@ schema:
 	          login_wire.c login_wire.h login_wire_build.h login_wire_vectors.c \
 	          visit_wire.c visit_wire.h visit_wire_build.h visit_wire_vectors.c \
 	          age_wire.c age_wire.h age_wire_build.h age_wire_vectors.c \
-	          load_wire.c load_wire.h load_wire_build.h load_wire_vectors.c \
+	          load_wire.c load_wire.h load_wire_build.h load_wire_vectors.c metered_wire.c metered_wire.h metered_wire_build.h metered_wire_vectors.c \
 	          draft_row.c draft_row.h draft_row_edit.h draft_row_build.h draft_row_vectors.c \
 	          visited_row.c visited_row.h visited_row_build.h visited_row_vectors.c \
 	          ring_refusal_row.c ring_refusal_row.h ring_refusal_row_build.h ring_refusal_row_vectors.c \

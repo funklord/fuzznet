@@ -48,6 +48,7 @@ enum op : u8 {
 	dup_member  = 160, // an answer: one copy in a group
 	dup_copies  = 161, // every copy compared, as `list duplicates copies [FROM]` (sec 1973)
 	dup_copy_row = 162, // an answer: one copy
+	fetch_itself = 163, // a file fetched for a window that shows it, asked for by no person, as `fetch file REF itself` (sec 2400)
 	fetch       = 170, // a file fetched, as `fetch file ROOT|REF` (sec 2000)
 	put_begin   = 171, // a put begun a step at a time, as `add put PATH [public]`
 	put_id      = 172, // an answer: the put's id
@@ -610,6 +611,7 @@ struct message {
 		case op.dup_member:  dup_member  dup_member;
 		case op.dup_copies:  dup_from    dup_copies;
 		case op.dup_copy_row: dup_copy_row dup_copy_row;
+		case op.fetch_itself: fetch        fetch_itself;
 		case op.fetch:       fetch         fetch;
 		case op.put_begin:   put_ask       put_begin;
 		case op.put_id:      put_id        put_id;

@@ -30,6 +30,8 @@
 #include "../../wire/generated/rrpc_local_build.h"
 #include "../../wire/generated/meter_local_build.h"
 #include "../../wire/generated/load_wire_build.h"
+#include "../../wire/generated/metered_wire.h"
+#include "../../wire/generated/metered_wire_build.h"
 #include "../../wire/generated/reach_local_build.h"
 #include "../../wire/generated/identity_local.h"
 #include "../../wire/generated/identity_local_build.h"
@@ -10339,6 +10341,82 @@ static void test_loads(void)
 	      "a pace no node takes was asked for");
 }
 
+/* A CONNECTION PAID BY AMOUNT, sec 2400: the bytes of node/metered_wire.vectors' row. */
+static void test_metered(void)
+{
+	static struct bscript held, short_one, none, refused, old, before;
+	static struct script verbs = { { "malformed what was asked\n" }, 0, 1, 0, { { 0 } } };
+	static struct script verb = { { "malformed fetch file REF\n" }, 0, 1, 0, { { 0 } } };
+	static struct script lines = { { "ok metered by=system system=yes program=unknown chosen=unknown wait limit=9 "
+		                         "waiting=2,30 there=1,11 asked=1700000000", "ok", "ok" }, 0, 3, 0, { { 0 } } };
+	static uint8_t row[FZN_METERED_WIRE_STATE_ROW_SIZE_FIXED], msg[sizeof(row) + 2u];
+	const uint8_t root[32] = { 7 }, key[32] = { 9 };
+	fzn_rpc_blob_fetch_resp_t got;
+	fzn_rpc_metered_t m;
+	uint32_t n = 0, len = 0;
+
+	CHECK(fzn_metered_wire_state_row_build(row, sizeof(row), 1u, FZN_METERED_WIRE_WHY_PROGRAM, FZN_METERED_WIRE_WORD_FREE,
+	                                       FZN_METERED_WIRE_WORD_METERED, FZN_METERED_WIRE_WORD_UNKNOWN, 1u, 60u, 2097152u,
+	                                       3u, 9000000u, 1u, 5000000u, 1u, 86400u, &n) == SITU_OK
+	              && fzn_metered_wire_message_build_state_row(msg, sizeof(msg), (uint8_t)FZN_CMD_METERED, row, n, &len) == SITU_OK,
+	      "fixture: a connection's row");
+	framed(&held, 0, msg, len);
+	status_onto(&held, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &held);
+	CHECK(fzn_rpc_metered(&c, &m) == FZN_RPC_OK && held.asked_len[0] == 2u && held.asked[0][0] == FZN_CMD_METERED
+	              && held.asked[0][1] == FZN_METERED_WIRE_OP_STATE && m.metered && m.by == FZN_RPC_METERED_BY_PROGRAM
+	              && m.system == FZN_RPC_METERED_FREE && m.program == FZN_RPC_METERED_PAID
+	              && m.chosen == FZN_RPC_METERED_UNKNOWN && m.now && m.limit == 2097152u && m.waiting == 3u
+	              && m.waiting_bytes == 9000000u && m.there == 1u && m.there_bytes == 5000000u && m.asked_s == 86400u,
+	      "what a connection costs was not read as the node said it");
+	framed(&short_one, 0, msg, len - 1u);
+	status_onto(&short_one, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &short_one);
+	CHECK(fzn_rpc_metered(&c, &m) != FZN_RPC_OK, "a row cut short was read");
+	status_onto(&none, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &none);
+	CHECK(fzn_rpc_metered(&c, &m) != FZN_RPC_OK, "an ok with no row was taken for a connection that costs nothing");
+	/* SAID, AND NOT TO WAIT. */
+	status_onto(&refused, 0, FZN_STATUS_OK, NULL);
+	status_onto(&refused, 1, FZN_STATUS_ERROR, "nothing waits for it");
+	bon(&c, &refused);
+	CHECK(fzn_rpc_metered_say(&c, FZN_RPC_METERED_PAID) == FZN_RPC_OK && refused.asked_len[0] == 3u
+	              && refused.asked[0][1] == FZN_METERED_WIRE_OP_SAY && refused.asked[0][2] == FZN_METERED_WIRE_WORD_METERED,
+	      "what the system says was not told in the schema's bytes");
+	CHECK(fzn_rpc_metered_now(&c, 1) != FZN_RPC_OK && strstr(c.error, "nothing waits") && refused.asked_len[1] == 3u
+	              && refused.asked[1][1] == FZN_METERED_WIRE_OP_NOW && refused.asked[1][2] == 1u,
+	      "a person's Now was not asked in the schema's bytes, or its refusal not passed on");
+	/* A NODE FROM BEFORE, asked by the verb after, which it does not know either. */
+	status_onto(&old, 0, FZN_STATUS_MALFORMED, "no such thing");
+	bon(&c, &old);
+	c.answer = scripted;
+	c.answer_ctx = &verbs;
+	CHECK(fzn_rpc_metered(&c, &m) == FZN_RPC_ERR_UNKNOWN_MSG_TYPE && strstr(c.error, "too old")
+	              && !strcmp(verbs.asked[0], "get metered"),
+	      "an older node's refusal is passed on in its own words");
+	/* BY THE VERBS, as a program's own ask carries them. */
+	on(&c, &lines);
+	CHECK(fzn_rpc_metered(&c, &m) == FZN_RPC_OK && m.metered && !m.now && m.by == FZN_RPC_METERED_BY_SYSTEM
+	              && m.system == FZN_RPC_METERED_PAID && m.chosen == FZN_RPC_METERED_UNKNOWN && m.limit == 9u
+	              && m.waiting == 2u && m.waiting_bytes == 30u && m.there == 1u && m.there_bytes == 11u && m.asked_s > 86400u,
+	      "what a connection costs was not read off the verb's line");
+	CHECK(fzn_rpc_metered_say(&c, FZN_RPC_METERED_FREE) == FZN_RPC_OK && fzn_rpc_metered_now(&c, 0) == FZN_RPC_OK
+	              && !strcmp(lines.asked[1], "set metered system no") && !strcmp(lines.asked[2], "set metered wait"),
+	      "what the system says, or to wait after all, was not said by the verbs");
+	/* A FILE FOR WHAT SHOWS IT, and by a node from before as any. */
+	status_onto(&before, 0, FZN_STATUS_MALFORMED, NULL);
+	status_onto(&before, 1, FZN_STATUS_OK, NULL);
+	bon(&c, &before);
+	c.answer = scripted;
+	c.answer_ctx = &verb;
+	CHECK(fzn_rpc_blob_fetch_itself(&c, root, key, 5u, &got) == FZN_RPC_OK
+	              && before.asked[0][1] == FZN_FILES_LOCAL_OP_FETCH_ITSELF && before.asked[1][1] == FZN_FILES_LOCAL_OP_FETCH
+	              && before.asked_len[0] == before.asked_len[1]
+	              && !memcmp(before.asked[0] + 2, before.asked[1] + 2, before.asked_len[0] - 2u)
+	              && strstr(verb.asked[0], "0000000000000005 itself"),
+	      "a file nobody asked for in person was not asked for so, or not at all by a node from before");
+}
+
 /* THE LEGS IN BINARY, sec 1183: the unmeasured count, a measured leg and
  * one nothing has been observed on, read as the text rows are, with sec
  * 1210's figures -- the last ANSWER's age, not the last observation's; a
@@ -11011,6 +11089,7 @@ int main(void)
 	test_clocks_in_binary();
 	test_legs_in_binary();
 	test_loads();
+	test_metered();
 	test_catalog_calls();
 	test_deliveries_in_binary();
 	test_lines_after_a_place();

@@ -59,6 +59,7 @@ typedef enum fzn_files_local_op {
 	FZN_FILES_LOCAL_OP_DUP_MEMBER = 160,
 	FZN_FILES_LOCAL_OP_DUP_COPIES = 161,
 	FZN_FILES_LOCAL_OP_DUP_COPY_ROW = 162,
+	FZN_FILES_LOCAL_OP_FETCH_ITSELF = 163,
 	FZN_FILES_LOCAL_OP_FETCH = 170,
 	FZN_FILES_LOCAL_OP_PUT_BEGIN = 171,
 	FZN_FILES_LOCAL_OP_PUT_ID = 172,
@@ -123,6 +124,7 @@ static inline int fzn_files_local_op_is_known(fzn_files_local_op_t value)
 	case FZN_FILES_LOCAL_OP_DUP_MEMBER:
 	case FZN_FILES_LOCAL_OP_DUP_COPIES:
 	case FZN_FILES_LOCAL_OP_DUP_COPY_ROW:
+	case FZN_FILES_LOCAL_OP_FETCH_ITSELF:
 	case FZN_FILES_LOCAL_OP_FETCH:
 	case FZN_FILES_LOCAL_OP_PUT_BEGIN:
 	case FZN_FILES_LOCAL_OP_PUT_ID:
@@ -8368,7 +8370,7 @@ static inline fzn_files_local_op_t fzn_files_local_message_op_get(situ_view_t vi
 /* message.body : variant  at AbsoluteStatic(0x02)
  * size=Bounded(0, 2136) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting
  */
-/** `body` is a variant: exactly one of `library`, `library_row`, `library_file`, `file`, `file_row`, `remove`, `share`, `shares`, `share_row`, `catalog_add`, `tags`, `tags_page`, `tags_done`, `music`, `music_row`, `photos`, `photo_row`, `sound`, `sound_page`, `sound_done`, `music_file`, `put_cancel`, `word`, `keep`, `duplicates`, `duplicates_row`, `fetch_at`, `shared_with`, `shared_file`, `holders`, `holder_row`, `dup_groups`, `dup_member`, `dup_copies`, `dup_copy_row`, `fetch`, `put_begin`, `put_id`, `put_poll`, `put_state`, `put`, `put_done`, `export_part`, `reference`, `reference_row`, `library_since`, `library_gone`, `library_state`, `library_sole`, `library_sole_row`, `space`, `space_state`, `space_row`, `space_files`, `space_file`, `space_free`, `space_went` is
+/** `body` is a variant: exactly one of `library`, `library_row`, `library_file`, `file`, `file_row`, `remove`, `share`, `shares`, `share_row`, `catalog_add`, `tags`, `tags_page`, `tags_done`, `music`, `music_row`, `photos`, `photo_row`, `sound`, `sound_page`, `sound_done`, `music_file`, `put_cancel`, `word`, `keep`, `duplicates`, `duplicates_row`, `fetch_at`, `shared_with`, `shared_file`, `holders`, `holder_row`, `dup_groups`, `dup_member`, `dup_copies`, `dup_copy_row`, `fetch_itself`, `fetch`, `put_begin`, `put_id`, `put_poll`, `put_state`, `put`, `put_done`, `export_part`, `reference`, `reference_row`, `library_since`, `library_gone`, `library_state`, `library_sole`, `library_sole_row`, `space`, `space_state`, `space_row`, `space_files`, `space_file`, `space_free`, `space_went` is
  * present, and which one is in the discriminant. The variant has no
  * accessor of its own -- there is no one thing to hand back -- and
  * each arm's members are below, guarded.
@@ -9215,6 +9217,23 @@ static inline situ_err_t fzn_files_local_message_body_dup_copy_row_view(situ_vie
 
 #define FZN_FILES_LOCAL_MESSAGE_BODY_DUP_COPY_ROW_KEPT_VALUE_MAX 2u
 
+/** message.body.fetch_itself, present when the discriminant selects `op.fetch_itself`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_files_local_message_body_fetch_itself_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_files_local_message_op_get(view) != 163u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_FILES_LOCAL_FETCH_SIZE_FIXED, out);
+}
+
+#define FZN_FILES_LOCAL_MESSAGE_BODY_FETCH_ITSELF_WHOLE_VALUE_MAX 1u
+
 /** message.body.fetch, present when the discriminant selects `op.fetch`.
  *
  * Reading another arm's bytes as this one's stays inside the view
@@ -10024,6 +10043,13 @@ static inline situ_err_t fzn_files_local_message_required(const uint8_t *data, u
 				*need = situ_need_u32(at, part);
 				return SITU_ERR_TRUNCATED;
 			}
+		} else if (fzn_files_local_message_op_get(view) == 163u) {
+			e = fzn_files_local_fetch_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
 		} else if (fzn_files_local_message_op_get(view) == 170u) {
 			e = fzn_files_local_fetch_required(data + pos,
 			                situ_remaining_u32(have, pos), &part);
@@ -10250,28 +10276,29 @@ situ_err_t fzn_files_local_message_check(situ_view_t view, uint32_t *which);
 #define FZN_FILES_LOCAL_MESSAGE_BODY_DUP_MEMBER_CHECK 35u
 #define FZN_FILES_LOCAL_MESSAGE_BODY_DUP_COPIES_CHECK 36u
 #define FZN_FILES_LOCAL_MESSAGE_BODY_DUP_COPY_ROW_CHECK 37u
-#define FZN_FILES_LOCAL_MESSAGE_BODY_FETCH_CHECK 38u
-#define FZN_FILES_LOCAL_MESSAGE_BODY_PUT_BEGIN_CHECK 39u
-#define FZN_FILES_LOCAL_MESSAGE_BODY_PUT_ID_CHECK 40u
-#define FZN_FILES_LOCAL_MESSAGE_BODY_PUT_POLL_CHECK 41u
-#define FZN_FILES_LOCAL_MESSAGE_BODY_PUT_STATE_CHECK 42u
-#define FZN_FILES_LOCAL_MESSAGE_BODY_PUT_CHECK 43u
-#define FZN_FILES_LOCAL_MESSAGE_BODY_PUT_DONE_CHECK 44u
-#define FZN_FILES_LOCAL_MESSAGE_BODY_EXPORT_PART_CHECK 45u
-#define FZN_FILES_LOCAL_MESSAGE_BODY_REFERENCE_CHECK 46u
-#define FZN_FILES_LOCAL_MESSAGE_BODY_REFERENCE_ROW_CHECK 47u
-#define FZN_FILES_LOCAL_MESSAGE_BODY_LIBRARY_SINCE_CHECK 48u
-#define FZN_FILES_LOCAL_MESSAGE_BODY_LIBRARY_GONE_CHECK 49u
-#define FZN_FILES_LOCAL_MESSAGE_BODY_LIBRARY_STATE_CHECK 50u
-#define FZN_FILES_LOCAL_MESSAGE_BODY_LIBRARY_SOLE_CHECK 51u
-#define FZN_FILES_LOCAL_MESSAGE_BODY_LIBRARY_SOLE_ROW_CHECK 52u
-#define FZN_FILES_LOCAL_MESSAGE_BODY_SPACE_CHECK 53u
-#define FZN_FILES_LOCAL_MESSAGE_BODY_SPACE_STATE_CHECK 54u
-#define FZN_FILES_LOCAL_MESSAGE_BODY_SPACE_ROW_CHECK 55u
-#define FZN_FILES_LOCAL_MESSAGE_BODY_SPACE_FILES_CHECK 56u
-#define FZN_FILES_LOCAL_MESSAGE_BODY_SPACE_FILE_CHECK 57u
-#define FZN_FILES_LOCAL_MESSAGE_BODY_SPACE_FREE_CHECK 58u
-#define FZN_FILES_LOCAL_MESSAGE_BODY_SPACE_WENT_CHECK 59u
+#define FZN_FILES_LOCAL_MESSAGE_BODY_FETCH_ITSELF_CHECK 38u
+#define FZN_FILES_LOCAL_MESSAGE_BODY_FETCH_CHECK 39u
+#define FZN_FILES_LOCAL_MESSAGE_BODY_PUT_BEGIN_CHECK 40u
+#define FZN_FILES_LOCAL_MESSAGE_BODY_PUT_ID_CHECK 41u
+#define FZN_FILES_LOCAL_MESSAGE_BODY_PUT_POLL_CHECK 42u
+#define FZN_FILES_LOCAL_MESSAGE_BODY_PUT_STATE_CHECK 43u
+#define FZN_FILES_LOCAL_MESSAGE_BODY_PUT_CHECK 44u
+#define FZN_FILES_LOCAL_MESSAGE_BODY_PUT_DONE_CHECK 45u
+#define FZN_FILES_LOCAL_MESSAGE_BODY_EXPORT_PART_CHECK 46u
+#define FZN_FILES_LOCAL_MESSAGE_BODY_REFERENCE_CHECK 47u
+#define FZN_FILES_LOCAL_MESSAGE_BODY_REFERENCE_ROW_CHECK 48u
+#define FZN_FILES_LOCAL_MESSAGE_BODY_LIBRARY_SINCE_CHECK 49u
+#define FZN_FILES_LOCAL_MESSAGE_BODY_LIBRARY_GONE_CHECK 50u
+#define FZN_FILES_LOCAL_MESSAGE_BODY_LIBRARY_STATE_CHECK 51u
+#define FZN_FILES_LOCAL_MESSAGE_BODY_LIBRARY_SOLE_CHECK 52u
+#define FZN_FILES_LOCAL_MESSAGE_BODY_LIBRARY_SOLE_ROW_CHECK 53u
+#define FZN_FILES_LOCAL_MESSAGE_BODY_SPACE_CHECK 54u
+#define FZN_FILES_LOCAL_MESSAGE_BODY_SPACE_STATE_CHECK 55u
+#define FZN_FILES_LOCAL_MESSAGE_BODY_SPACE_ROW_CHECK 56u
+#define FZN_FILES_LOCAL_MESSAGE_BODY_SPACE_FILES_CHECK 57u
+#define FZN_FILES_LOCAL_MESSAGE_BODY_SPACE_FILE_CHECK 58u
+#define FZN_FILES_LOCAL_MESSAGE_BODY_SPACE_FREE_CHECK 59u
+#define FZN_FILES_LOCAL_MESSAGE_BODY_SPACE_WENT_CHECK 60u
 
 #ifdef __cplusplus
 }

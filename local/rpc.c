@@ -62,6 +62,8 @@
 #include "../wire/generated/meter_local.h"
 #include "../wire/generated/load_wire.h"
 #include "../wire/generated/load_wire_build.h"
+#include "../wire/generated/metered_wire.h"
+#include "../wire/generated/metered_wire_build.h"
 #include "../wire/generated/reach_local.h"
 #include "../wire/generated/reach_local_build.h"
 #include "../wire/generated/time_local.h"
@@ -2974,6 +2976,14 @@ static int file_fetch_binary(fzn_rpc_t *c, const uint8_t root[32], const uint8_t
 	return rest_files_ask(c, fzn_files_local_fetch_build(body, sizeof body, root, key ? 1u : 0u, key ? key : zero,
 	                                                     key ? size : 0u, &body_len),
 	                      body, &body_len, fzn_files_local_message_build_fetch, 0, NULL, text);
+}
+
+/* `fetch file REF itself` in binary, sec 2400. */
+static int file_fetch_itself_binary(fzn_rpc_t *c, const uint8_t root[32], const uint8_t key[32], uint64_t size, int *text) {
+	uint8_t body[80];
+	uint32_t body_len = 0;
+	return rest_files_ask(c, fzn_files_local_fetch_build(body, sizeof body, root, 1u, key, size, &body_len), body,
+	                      &body_len, fzn_files_local_message_build_fetch_itself, 0, NULL, text);
 }
 
 /* `get reference ROOT` in binary: the 144 hex the verbs write. */
@@ -7882,6 +7892,25 @@ int fzn_rpc_file_share(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN], 
 	memset(&a, 0, sizeof a);
 	const int rc = file_binary(c, req, 36 + to_len, &a, &text);
 	return text ? node_file_share(c, root, to, share) : rc;
+}
+
+int fzn_rpc_blob_fetch_itself(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN],
+                              const uint8_t key[32], uint64_t size, fzn_rpc_blob_fetch_resp_t *out) {
+	int text = 0;
+	memset(out, 0, sizeof *out);
+	int rc = file_fetch_itself_binary(c, root, key, size, &text);
+	if (text) {
+		char hex[65], key_hex[65], arg[16 + 144 + 8];
+		const char *rest = NULL;
+		size_t rest_len = 0;
+		fzn_hex_encode(root, 32, hex);
+		fzn_hex_encode(key, 32, key_hex);
+		rc = fzn_rpc_node(c, "fetch", arg, (size_t)snprintf(arg, sizeof arg, "file %s%s%016llx itself", hex, key_hex,
+		                                                    (unsigned long long)size), &rest, &rest_len);
+	}
+	/* A HOST FROM BEFORE calls the question malformed, and knows a file's fetch. */
+	if (rc != FZN_RPC_ERR_MALFORMED && rc != FZN_RPC_ERR_UNKNOWN_MSG_TYPE) return rc;
+	return fzn_rpc_blob_fetch_ref(c, root, key, size, out);
 }
 
 int fzn_rpc_file_shares(fzn_rpc_t *c, const uint8_t root[FZN_RPC_BLOB_HASH_LEN],
@@ -16728,6 +16757,152 @@ int fzn_rpc_loads(fzn_rpc_t *c, unsigned every_s, void (*each)(void *ctx, const 
 		return fail(c, a.code == FZN_STATUS_DENIED ? FZN_RPC_ERR_NOT_AUTHORIZED : FZN_RPC_ERR_STORAGE_IO,
 		            a.why[0] ? a.why : "the node refused it");
 	return FZN_RPC_OK;
+}
+
+/* A CONNECTION PAID BY AMOUNT, sec 2400. */
+struct metered_answer {
+	fzn_rpc_metered_t *out;
+	int rows, bad, status_seen;
+	fzn_status_t code;
+	char why[FZN_STATUS_WHY_MAX + 1];
+};
+
+static void metered_each(void *ctx, const uint8_t *msg, size_t len) {
+	struct metered_answer *a = ctx;
+	const uint8_t *why = NULL;
+	size_t why_len = 0;
+	situ_msg_t m;
+	situ_view_t v, b;
+	if (a->bad) return;
+	if (len && msg[0] == FZN_CMD_STATUS) {
+		if (a->status_seen || !fzn_status_read(msg, len, &a->code, &why, &why_len)) {
+			a->bad = 1;
+			return;
+		}
+		a->status_seen = 1;
+		snprintf(a->why, sizeof a->why, "%.*s", (int)why_len, why ? (const char *)why : "");
+		return;
+	}
+	situ_msg_init(&m, (uint8_t *)(uintptr_t)msg, (uint32_t)len);
+	if (a->status_seen || a->rows || !a->out || len > UINT32_MAX
+	    || fzn_metered_wire_message_view(&m, 0u, (uint32_t)len, &v) != SITU_OK
+	    || fzn_metered_wire_message_validate(v) != SITU_OK
+	    || fzn_metered_wire_message_op_get(v) != FZN_METERED_WIRE_OP_STATE_ROW
+	    || fzn_metered_wire_message_body_state_row_view(v, &b) != SITU_OK) {
+		a->bad = 1;
+		return;
+	}
+	a->rows = 1;
+	a->out->metered = fzn_metered_wire_state_row_metered_get(b);
+	a->out->by = (fzn_rpc_metered_by_t)fzn_metered_wire_state_row_why_get(b);
+	a->out->system = (fzn_rpc_metered_word_t)fzn_metered_wire_state_row_system_get(b);
+	a->out->program = (fzn_rpc_metered_word_t)fzn_metered_wire_state_row_program_get(b);
+	a->out->chosen = (fzn_rpc_metered_word_t)fzn_metered_wire_state_row_chosen_get(b);
+	a->out->now = fzn_metered_wire_state_row_now_get(b);
+	a->out->limit = fzn_metered_wire_state_row_limit_get(b);
+	a->out->waiting = fzn_metered_wire_state_row_waiting_get(b);
+	a->out->waiting_bytes = fzn_metered_wire_state_row_waiting_bytes_get(b);
+	a->out->there = fzn_metered_wire_state_row_there_get(b);
+	a->out->there_bytes = fzn_metered_wire_state_row_there_bytes_get(b);
+	/* ASKED THIS SECOND is asked all the same. */
+	a->out->asked_s = fzn_metered_wire_state_row_asked_get(b)
+	                          ? fzn_metered_wire_state_row_asked_s_get(b) + !fzn_metered_wire_state_row_asked_s_get(b)
+	                          : 0u;
+}
+
+static int metered_ask(fzn_rpc_t *c, const uint8_t *ask, size_t ask_len, fzn_rpc_metered_t *out, int *text) {
+	struct metered_answer a;
+	memset(&a, 0, sizeof a);
+	a.out = out;
+	const int rc = fzn_rpc_binary(c, ask, ask_len, metered_each, &a, text);
+	if (*text || rc != FZN_RPC_OK) return rc;
+	if (a.bad || !a.status_seen || (out && a.code == FZN_STATUS_OK && !a.rows)) return unreadable(c);
+	if (a.code == FZN_STATUS_MALFORMED)
+		return fail(c, FZN_RPC_ERR_UNKNOWN_MSG_TYPE, "this fuzznet is too old to say what its connection costs");
+	if (a.code != FZN_STATUS_OK)
+		return fail(c, a.code == FZN_STATUS_DENIED ? FZN_RPC_ERR_NOT_AUTHORIZED : FZN_RPC_ERR_STORAGE_IO,
+		            a.why[0] ? a.why : "the node refused it");
+	return FZN_RPC_OK;
+}
+
+/* THE SAME BY THE VERBS, where no socket is asked: a host's own ask carries lines. */
+static int metered_text(fzn_rpc_t *c, const char *verb, const char *arg, const char **rest, size_t *rest_len) {
+	const int rc = fzn_rpc_node(c, verb, arg, strlen(arg), rest, rest_len);
+	return rc == FZN_RPC_ERR_MALFORMED
+	               ? fail(c, FZN_RPC_ERR_UNKNOWN_MSG_TYPE, "this fuzznet is too old to say what its connection costs")
+	               : rc;
+}
+
+int fzn_rpc_metered(fzn_rpc_t *c, fzn_rpc_metered_t *out) {
+	static const char *const WORDS[] = { "unknown", "no", "yes" }, *const BY[] = { "nobody", "system", "program", "setting" };
+	uint8_t ask[8];
+	uint32_t ask_len = 0;
+	char line[256], state[16], by[16], word[3][16], now[8];
+	unsigned long long n[6];
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	int text = 0, rc;
+	memset(out, 0, sizeof *out);
+	if (fzn_metered_wire_message_build_state(ask, sizeof ask, (uint8_t)FZN_CMD_METERED, NULL, 0u, &ask_len) != SITU_OK)
+		return encode_failed(c);
+	rc = metered_ask(c, ask, ask_len, out, &text);
+	if (!text) return rc;
+	rc = metered_text(c, "get", "metered", &rest, &rest_len);
+	if (rc != FZN_RPC_OK) return rc;
+	snprintf(line, sizeof line, "%.*s", (int)(rest_len < sizeof line ? rest_len : sizeof line - 1u), rest);
+	if (sscanf(line, "%15s by=%15s system=%15s program=%15s chosen=%15s %7s limit=%llu waiting=%llu,%llu there=%llu,%llu "
+	           "asked=%llu", state, by, word[0], word[1], word[2], now, &n[0], &n[1], &n[2], &n[3], &n[4], &n[5]) != 12)
+		return unreadable(c);
+	out->metered = !strcmp(state, "metered");
+	out->now = !strcmp(now, "now");
+	for (int i = 0; i < 4; i++)
+		if (!strcmp(by, BY[i])) out->by = (fzn_rpc_metered_by_t)i;
+	for (int i = 0; i < 3; i++) {
+		if (!strcmp(word[0], WORDS[i])) out->system = (fzn_rpc_metered_word_t)i;
+		if (!strcmp(word[1], WORDS[i])) out->program = (fzn_rpc_metered_word_t)i;
+		if (!strcmp(word[2], WORDS[i])) out->chosen = (fzn_rpc_metered_word_t)i;
+	}
+	out->limit = n[0];
+	out->waiting = (uint32_t)n[1];
+	out->waiting_bytes = n[2];
+	out->there = (uint32_t)n[3];
+	out->there_bytes = n[4];
+	if (n[5]) {
+		const time_t at = time(NULL);
+		out->asked_s = at > (time_t)n[5] ? (uint64_t)at - n[5] : 1u;
+	}
+	return FZN_RPC_OK;
+}
+
+int fzn_rpc_metered_say(fzn_rpc_t *c, fzn_rpc_metered_word_t word) {
+	uint8_t body[1], ask[8];
+	uint32_t n = 0, ask_len = 0;
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	int text = 0;
+	if (fzn_metered_wire_say_build(body, sizeof body, (fzn_metered_wire_word_t)word, &n) != SITU_OK
+	    || fzn_metered_wire_message_build_say(ask, sizeof ask, (uint8_t)FZN_CMD_METERED, body, n, &ask_len) != SITU_OK)
+		return encode_failed(c);
+	const int rc = metered_ask(c, ask, ask_len, NULL, &text);
+	return !text ? rc
+	             : metered_text(c, "set",
+	                            word == FZN_RPC_METERED_PAID   ? "metered system yes"
+	                            : word == FZN_RPC_METERED_FREE ? "metered system no"
+	                                                           : "metered system unknown",
+	                            &rest, &rest_len);
+}
+
+int fzn_rpc_metered_now(fzn_rpc_t *c, int on) {
+	uint8_t body[1], ask[8];
+	uint32_t n = 0, ask_len = 0;
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	int text = 0;
+	if (fzn_metered_wire_now_build(body, sizeof body, (uint8_t)(on != 0), &n) != SITU_OK
+	    || fzn_metered_wire_message_build_now(ask, sizeof ask, (uint8_t)FZN_CMD_METERED, body, n, &ask_len) != SITU_OK)
+		return encode_failed(c);
+	const int rc = metered_ask(c, ask, ask_len, NULL, &text);
+	return !text ? rc : metered_text(c, "set", on ? "metered now" : "metered wait", &rest, &rest_len);
 }
 
 /* THIS HOST'S SAMPLING IN BINARY, sec 1249: one row, then a STATUS. */

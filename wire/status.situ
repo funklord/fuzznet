@@ -14,6 +14,7 @@ enum code : u8 {
 	unsupported = 4,   // this host does no such thing
 	shedding    = 5,   // this host is loaded and sheds this kind now
 	busy        = 6,   // this host is taking turns: ask again
+	metered     = 7,   // this host is on a connection paid by amount: it says when it is not (sec 2400)
 	default     = error,
 }
 
