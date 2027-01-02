@@ -3913,7 +3913,7 @@ SABOTAGES = [
 	(
 		"library-view-save-open",
 		"gui/library_view.cpp",
-		"\t\tst->out.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);\n",
+		"\t\tst->out.to().setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);\n",
 		"",
 		"a part saved is written private, 0600 -- sec 1493",
 	),
@@ -39889,6 +39889,13 @@ SABOTAGES = [
 		"two who never met go on in a call through a machine whose user's carrying was ended; live_call_carried t -- sec 2460",
 	),
 	(
+		"saved-over-before-it-is-whole",
+		"gui/staged_file.h",
+		"\t\tm_picked = fzn_picked_uri(path);\n\t\tif",
+		"\t\tm_picked = true;\n\t\tif",
+		"a save that fails or is stopped takes the file with it that it was to replace; library_view_test, sticker_editor_view_test -- sec 2461",
+	),
+	(
 		"asker-cookie-not-sent",
 		"node/daemon.c",
 		"\t\tf->cookie = shown;\n",
@@ -49979,8 +49986,8 @@ SABOTAGES = [
 	(
 		'picked-save-qfile-only',
 		'gui/staged_file.h',
-		'\treturn in.open(QIODevice::ReadOnly) && fzn_open_picked(to, QIODevice::WriteOnly | QIODevice::Truncate)\n',
-		'\treturn in.open(QIODevice::ReadOnly) && to.open(QIODevice::WriteOnly | QIODevice::Truncate)\n',
+		'\t\t\treturn fzn_open_picked(m_direct, QIODevice::WriteOnly | QIODevice::Truncate);\n',
+		'\t\t\treturn m_direct.open(QIODevice::WriteOnly | QIODevice::Truncate);\n',
 		'a save into a picked name with brackets is written whole, not 0 bytes; conversation_view_test, hosts_view_test -- sec 2015',
 	),
 	(

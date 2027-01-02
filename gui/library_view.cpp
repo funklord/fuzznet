@@ -1440,7 +1440,7 @@ bool fzn_library_view::save_slices(const QByteArray &root, const QString &path)
 	struct slices {
 		QByteArray root;
 		QString path, name;
-		QFile out;
+		fzn_save_out out;
 		fzn_rpc_library_play_resp_t slice;
 		uint64_t at = 0;
 	};
@@ -1448,20 +1448,20 @@ bool fzn_library_view::save_slices(const QByteArray &root, const QString &path)
 	st->root = root;
 	st->path = path;
 	st->name = chosen_name();
-	st->out.setFileName(path);
-	if (!fzn_open_picked(st->out, QIODevice::WriteOnly | QIODevice::Truncate)) {
-		say(tr("%1 could not be written: %2").arg(fzn_picked_shown(path), st->out.errorString()));
+	if (!st->out.begin(path)) {
+		say(tr("%1 could not be written: %2").arg(fzn_picked_shown(path), st->out.to().errorString()));
 		return false;
 	}
 	if (!path.startsWith(QLatin1String("content:")))
-		st->out.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+		st->out.to().setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
 	m_stop->setText(tr("Stop saving"));
 	m_stop->show();
 	m_work->start(
 	        [this, st]() {
 		        fzn_rpc_library_play_resp_t *slice = &st->slice;
-		        auto ended = [this, st](const QString &said) {
-			        st->out.close();
+		        auto ended = [this, st](const QString &said, bool keep = false) {
+			        if (!keep)
+				        st->out.drop();
 			        m_stop->hide();
 			        say(said);
 			        return (int)FZN_WORK_DONE;
@@ -1471,16 +1471,19 @@ bool fzn_library_view::save_slices(const QByteArray &root, const QString &path)
 		            != FZN_RPC_OK)
 			        return ended(failed_words(m_rpc));
 		        if (slice->data_len
-		            && st->out.write((const char *)slice->data, (qint64)slice->data_len) != (qint64)slice->data_len)
-			        return ended(tr("%1 could not be written: %2").arg(fzn_picked_shown(st->path), st->out.errorString()));
+		            && st->out.to().write((const char *)slice->data, (qint64)slice->data_len) != (qint64)slice->data_len)
+			        return ended(tr("%1 could not be written: %2").arg(fzn_picked_shown(st->path), st->out.to().errorString()));
 		        st->at += slice->data_len;
 		        if (slice->underrun || !slice->data_len) {
 			        const bool whole = !slice->underrun && slice->complete;
 			        if (!st->at)
 				        return ended(tr("Nothing of %1 has arrived to save yet.").arg(fzn_own_way(st->name)));
+			        if (!st->out.keep())
+				        return ended(tr("%1 could not be written: %2").arg(fzn_picked_shown(st->path), st->out.to().errorString()));
 			        return ended(whole ? tr("Saved %1 to %2.").arg(fzn_size_words(st->at), st->path)
 			                           : tr("Saved the %1 that has arrived to %2; the rest is still coming.")
-			                                     .arg(fzn_size_words(st->at), st->path));
+			                                     .arg(fzn_size_words(st->at), st->path),
+			                     true);
 		        }
 		        /* HOW MUCH IS SAVED, slice by slice (sec 1705): in its own
 		         * status, not the host's notice -- a count, not an act. */
@@ -1488,8 +1491,7 @@ bool fzn_library_view::save_slices(const QByteArray &root, const QString &path)
 		        return (int)FZN_WORK_MORE;
 	        },
 	        [this, st]() {
-		        st->out.close();
-		        st->out.remove();
+		        st->out.drop();
 		        m_stop->hide();
 		        say(tr("Stopped saving %1; nothing was kept.").arg(fzn_own_way(st->name)));
 	        });

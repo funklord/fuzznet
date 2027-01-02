@@ -14,6 +14,9 @@
 #include "../phone_layout.h"
 #include "../text_box_canvas.h"
 
+#include <signal.h>
+#include <sys/resource.h>
+
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
@@ -238,6 +241,24 @@ static void text_box_drawn_on_the_art()
 	CHECK(QString::fromUtf8(f.readAll()).contains("text 12 10 20 48 24 FFFFFFFF 96643CFF 15\n"),
 	      "the text box, fill, ink and turn did not reach the spec");
 	f.close();
+
+	/* A DISK THAT FILLS, sec 2461: the spec kept before is there yet. */
+	{
+		struct rlimit had, few;
+		f.open(QIODevice::ReadOnly);
+		const QByteArray before = f.readAll();
+		f.close();
+		getrlimit(RLIMIT_FSIZE, &had);
+		few = had;
+		few.rlim_cur = 8;
+		signal(SIGXFSZ, SIG_IGN);
+		setrlimit(RLIMIT_FSIZE, &few);
+		const bool saved = ed.save_spec(spec, &error);
+		setrlimit(RLIMIT_FSIZE, &had);
+		f.open(QIODevice::ReadOnly);
+		CHECK(!saved && before.size() > 8 && f.readAll() == before, "a spec that could not be written was said saved, or took the one before with it");
+		f.close();
+	}
 
 	fzn_sticker_editor_view again(node, nullptr);
 	auto *fill2 = again.findChild<QLineEdit *>(QStringLiteral("sticker_editor_text_fill"));

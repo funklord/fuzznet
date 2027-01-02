@@ -117874,3 +117874,16 @@ program that puts its work off for longer than a week is asked again after one.
 `sessions_test`, `tasks_test`.
 Sabotage: `relayed-session-*`, `carried-by-a-friend-no-more`, `friend-gone-by-after-the-setting`, `let-in-outlives-a-removal`,
 `task-held-up-*`, `session-left-outlives-the-drop`, `call-link-by-a-friend-no-more`.
+
+## 2461. A save over a file that is there takes the old one's place only when it is whole, 2027-01-02 {#saved-when-whole}
+
+Every save by the GUI opened the place asked for and emptied it, and then wrote. A disk that filled, a daemon that stopped
+answering half way, or the person pressing *Stop saving* -- which said that nothing was kept, and was right: the file that was
+there before was gone too. `fzn_save_out` (`gui/staged_file.h`) writes beside it and takes its place with the last byte. It is
+the way out of a sticker pack's spec, a file of the library saved as it arrives, and every staged copy: an attachment, an
+export, a pack. A backup was written so already.
+
+*Written in place yet:* what a phone's picker gives, where nothing may be made beside it, and a file in a folder that lets
+nothing new be made.
+
+**Tests:** `library_view_test`, `sticker_editor_view_test` with a disk that fills. Sabotage `saved-over-before-it-is-whole`.

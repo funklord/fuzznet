@@ -1437,6 +1437,19 @@ int main(int argc, char **argv)
 		CHECK(said_saving.startsWith("Saving movie.mkv: ") && said_saving.endsWith(" so far..."),
 		      "a long save said nothing of how far it had got between its slices");
 		saving_view = nullptr;
+		/* OVER ONE THAT IS THERE, sec 2461, and the node goes silent: that one is as it was. */
+		{
+			QFile old(to);
+			old.open(QIODevice::WriteOnly | QIODevice::Truncate);
+			old.write("what was there");
+			old.close();
+			silent = 1;
+			(void)v.save_to(to);
+			settle(v);
+			silent = 0;
+			CHECK(old.open(QIODevice::ReadOnly) && old.readAll() == "what was there" && !v.status().startsWith("Saved"),
+			      "a save that failed took the file with it that it was to replace");
+		}
 		QFile::remove(to);
 	}
 	/* A NAME TOO LONG FOR THE LIBRARY, refused before its bytes are stored. */

@@ -1149,13 +1149,12 @@ bool fzn_sticker_editor_view::save_spec(const QString &path, QString *error_out)
 			*error_out = why;
 		return false;
 	}
-	QFile f(path);
-	if (!fzn_open_picked(f, QIODevice::WriteOnly | QIODevice::Truncate) || f.write(text) != text.size()) {
+	fzn_save_out out;
+	if (!out.begin(path) || out.to().write(text) != text.size() || !out.keep()) {
 		if (error_out)
 			*error_out = tr("could not write %1").arg(shown_path(path));
 		return false;
 	}
-	f.close();
 	m_spec_path = path;
 	if (m_folder.isEmpty() && !path.startsWith(QLatin1String("content:")))
 		set_pack_folder(QFileInfo(path).absolutePath());

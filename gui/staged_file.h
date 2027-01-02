@@ -15,6 +15,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QIODevice>
+#include <QSaveFile>
 #include <QStandardPaths>
 #include <QString>
 #include <QTemporaryFile>
@@ -139,15 +140,65 @@ inline QString fzn_stage_out(const QString &where, QTemporaryFile &staged)
 	return staged.fileName();
 }
 
+/* WHAT IS WRITTEN WHERE THE PERSON ASKED, a little at a time or at once, sec 2461: what was there
+ * stays until all of the new is, so that a disk that fills, or a save stopped half way, does not
+ * take the old one with it. Written over in place only where there is no other way: a picker's
+ * place, and a file in a folder where no other may be made. */
+class fzn_save_out {
+public:
+	bool begin(const QString &path)
+	{
+		m_picked = fzn_picked_uri(path);
+		if (m_picked) {
+			m_direct.setFileName(path);
+			return fzn_open_picked(m_direct, QIODevice::WriteOnly | QIODevice::Truncate);
+		}
+		m_beside.setFileName(path);
+		m_beside.setDirectWriteFallback(true);
+		return m_beside.open(QIODevice::WriteOnly);
+	}
+	QFileDevice &to() { return m_picked ? static_cast<QFileDevice &>(m_direct) : static_cast<QFileDevice &>(m_beside); }
+	/* ALL OF IT IS WRITTEN: put in its place. */
+	bool keep()
+	{
+		if (!m_picked)
+			return m_beside.commit();
+		const bool ok = m_direct.flush() && m_direct.error() == QFileDevice::NoError;
+		m_direct.close();
+		return ok;
+	}
+	/* NOT TO BE: what was there is as it was, but for a picker's place. */
+	void drop()
+	{
+		if (m_picked) {
+			m_direct.close();
+			(void)m_direct.remove();
+			return;
+		}
+		m_beside.cancelWriting();
+		(void)m_beside.commit();
+	}
+
+private:
+	bool m_picked = false;
+	QFile m_direct;
+	QSaveFile m_beside;
+};
+
 /* THE STAGED COPY COPIED OUT to where it was asked for, when one was made;
  * a path written by the node itself needs nothing. */
 inline bool fzn_stage_out_done(const QString &where, const QTemporaryFile &staged)
 {
 	if (staged.fileName().isEmpty())
 		return true;
-	QFile in(staged.fileName()), to(where);
-	return in.open(QIODevice::ReadOnly) && fzn_open_picked(to, QIODevice::WriteOnly | QIODevice::Truncate)
-	       && fzn_copy_whole(in, to) && to.flush();
+	QFile in(staged.fileName());
+	fzn_save_out out;
+	if (!in.open(QIODevice::ReadOnly) || !out.begin(where))
+		return false;
+	if (fzn_copy_whole(in, out.to()))
+		return out.keep();
+	out.drop();
+	return false;
 }
 
 /* WHERE A FILE IS, SAID TO THE PERSON: a path as it is, and a picked
