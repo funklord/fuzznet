@@ -16,6 +16,7 @@ extern "C" {
 
 static QMap<QByteArray, QByteArray> draft_rows;
 static int draft_refused, draft_sets;
+static int draft_damaged; /* each text it keeps given but for its last byte */
 /* A NODE THAT DOES NOT ANSWER, for a while: the next `draft_silent_gets`
  * reads, or every draft line while `draft_silent` stands, or all but the reads
  * while `draft_silent_sets` does. */
@@ -46,7 +47,7 @@ static size_t draft_answer(const char *line, char *reply, size_t cap)
 	if (draft_refused)
 		return (size_t)snprintf(reply, cap, "error this node keeps no drafts\n");
 	if (w[0] == "get") {
-		const QByteArray text = draft_rows.value(w[2]);
+		const QByteArray kept = draft_rows.value(w[2]), text = draft_damaged ? kept.chopped(qMin<qsizetype>(kept.size(), 1)) : kept;
 		const size_t from = w.size() > 3 ? (size_t)w[3].toUInt() : 0u;
 		size_t n, wrote = 0;
 

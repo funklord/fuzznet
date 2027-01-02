@@ -53,7 +53,8 @@ Three stores over loopback, A a contact of B and of C, each host running through
        knows no leaving, the word is malformed
     k  C hangs up and A rings C into it again (`set call ID ring KEY`): C rings
        and answers; asked again, A is told that C is in the call
-    l  A hangs up: over at B and C, offered to neither
+    l  A leaves it, as in j, and hangs up after: over at B and C, offered to neither. And
+       leaving twice says ok twice
     m  a call of two made one of three: A rings B alone, B answers, and A rings C
        into it; C answers, and C's frame reaches B
 
@@ -517,7 +518,11 @@ def main(argv):
 				raise failed("k: A rang C, who is in the call: %r" % said)
 			print("livecheck: k: A rang C into the call again, and C answered")
 
-			# l: OVER FOR EVERYBODY.
+			# l: OVER FOR EVERYBODY, by whoever's host carries it, out of it already or not.
+			for _ in range(2):
+				expect(socks["a"], "a", "set call %s leave" % call, "ok")
+			if rows(socks["b"]).get(call, [""])[0] != "up":
+				raise failed("l: A, leaving twice, ended it for B")
 			expect(socks["a"], "a", "set call %s hangup" % call, "ok")
 			for who in ("b", "c"):
 				until("l: %s still held the call" % who.upper(), lambda: call not in rows(socks[who]))
@@ -528,7 +533,7 @@ def main(argv):
 				got = history(socks[who], "@cabin").get(call)
 				if got != (("out" if who == "a" else "in"), "answered"):
 					raise failed("l: %s keeps the call as %r" % (who.upper(), got))
-			print("livecheck: l: A hung up, and the call is over at all three and offered to none")
+			print("livecheck: l: A hung up, having left it, and the call is over at all three and offered to none")
 
 			# m: A THIRD BROUGHT INTO A CALL OF TWO.
 			rung = ask(socks["a"], "add call bea audio").split()

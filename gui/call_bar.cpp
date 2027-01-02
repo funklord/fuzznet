@@ -790,7 +790,11 @@ void fzn_call_bar::ask_people()
 {
 	size_t n = 0;
 
-	m_people.clear();
+	/* THOSE OF BEFORE STAND where the node misses an ask: with nobody in it the call was one of two,
+	 * and the button that said Leave hung up, for everybody where this user had rung it. */
+	if (m_people_of != m_up_id)
+		m_people.clear();
+	m_people_of = m_up_id;
 	if (m_up_id.isEmpty())
 		return;
 	std::vector<fzn_rpc_call_person_t> got(FZN_CALL_PEOPLE_MAX);
@@ -835,13 +839,20 @@ bool fzn_call_bar::goes_on() const
 QString fzn_call_bar::name_of(const QByteArray &user)
 {
 	const auto it = m_names.constFind(user);
+	const auto none = m_unnamed.constFind(user);
 	char name[FZN_RPC_PEER_NAME_MAX + 1];
 
 	if (it != m_names.constEnd())
 		return *it;
-	if (fzn_rpc_user_name(&m_rpc->c, (const uint8_t *)user.constData(), name, sizeof name) && name[0]) {
-		m_names.insert(user, QString::fromUtf8(name));
-		return QString::fromUtf8(name);
+	/* THAT SOMEBODY IS NO CONTACT holds for a while too: a name is every contact read, and the people
+	 * are drawn four times a second. */
+	if (none == m_unnamed.constEnd() || now() < *none || now() - *none >= FZN_CALL_BAR_UNNAMED_S) {
+		if (fzn_rpc_user_name(&m_rpc->c, (const uint8_t *)user.constData(), name, sizeof name) && name[0]) {
+			m_names.insert(user, QString::fromUtf8(name));
+			m_unnamed.remove(user);
+			return QString::fromUtf8(name);
+		}
+		m_unnamed.insert(user, now());
 	}
 	/* NO CONTACT: by what they call themselves, once that is known. */
 	const QString called = m_faces->called(user);

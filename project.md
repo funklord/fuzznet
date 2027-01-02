@@ -116734,6 +116734,36 @@ a caller's device that stays on needs none of it.
 Sabotage: `sound-*`, `live-join-few-slots`, `call-longer-not-kept`, `call-going-unsaid`, `call-why-told-to-all`,
 `call-left-ends-it`, `call-rung-again-not`, `rpc-call-people-mine-lost`, `group-call-*`.
 
+## 2352. Ended by whoever left it, and other faults read out of the new pages, 2027-01-02 {#read-before-sent}
+
+Status:  settled 2027-01-02
+Decides: read-before-sent
+
+Found by reading the pages of secs 2320 to 2355 before they went out, and each shown by steps that did it.
+
+- **"End for everyone" never worked once one had left the call.** Whoever rang it, out of it while their device carried it on, was
+  refused: "the call ended: left". The only way was to join it again. The node ends it now for whoever's host carries it. And as
+  leaving may be asked again where its answer did not come, the second is answered as the first and no window follows an
+  unanswered leaving with a hang-up, which would now end the call for everybody.
+- **One missed ask turned Leave into Hang up**, which for whoever rang it ends it for all: the people were forgotten before they were
+  asked for. They stand until an answer comes.
+- **A file ready to send was gone without a word, and the words went without it**, where the node refused its list or gave one cut
+  short: both were read as an empty list. Now it stays as it is, and can be sent. An older node that knows no such list has none.
+- **A name written for one card, and put away, went onto the next person's card.** Put away, the field is emptied.
+- **A call with strangers in it read all contacts up to 20 times a second**, in the window's own thread: 0.8 s at a stretch with a
+  node that took 150 ms. That somebody is no contact is held for 15 s.
+- **"Block anna" blocked the first anna.** A line says its writer's name alone, and two contacts may share one (sec 893). Where two
+  do, it is refused, with what to do. *Left:* the lines hidden of one blocked go by the name too, so of two annas in one group
+  those of both are hidden; that wants the writer's key beside each line.
+
+Two tests of a window that goes on while its node is slow measured time, and failed on a loaded machine with nothing at fault. They
+ask now which thread waited, and one that waited 5 s for the view to be done waits a minute: 40 runs of 40 at once on three
+processors, where 7 of 120 had crashed on a view of the case before.
+
+**Tests:** `call_bar_test`, `conversation_view_test`, `contacts_view_test`, `live_group_call` l. Sabotage: `call-left-never-ended`,
+`call-left-twice-refused`, `call-leaving-unanswered-hung-up`, `call-people-gone-at-a-miss`, `call-strangers-named-each-time`,
+`staged-refused-is-none`, `staged-unread-is-none`, `card-name-kept-past-its-card`, `block-first-of-the-name`.
+
 ## 2355. Three hundred hosts in charge of: quick, found, and asked many at once, 2027-01-02 {#hundreds-in-charge}
 
 Status:  settled 2027-01-02

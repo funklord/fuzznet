@@ -65,6 +65,8 @@ struct fzn_gui_rpc;
 /* A PICTURE THAT STOPPED is blanked after this long without another, not
  * left standing as though live (fuzzypickles, seen on two emulators). */
 #define FZN_CALL_BAR_STILL_MS 1500
+/* How long somebody found to be no contact is taken to be none, in seconds. */
+#define FZN_CALL_BAR_UNNAMED_S 15u
 
 /* HOW OFTEN who speaks, and their pictures, are drawn again in a call of several. */
 #define FZN_CALL_BAR_PEOPLE_MS 250
@@ -219,8 +221,10 @@ private:
 	/* THE PEOPLE OF THE CALL UP, sec 2350: the node's rows, asked at each refresh and each second
 	 * of a call of several; empty from a node that does not say. */
 	std::vector<struct fzn_rpc_call_person> m_people;
+	QString m_people_of; /* the call they are of */
 	class fzn_call_people *m_people_shown;
 	QHash<QByteArray, QString> m_names;
+	QHash<QByteArray, quint64> m_unnamed; /* no contact, as of when */
 	class QTimer *m_people_ticker;
 	void ask_people();
 	void show_people();

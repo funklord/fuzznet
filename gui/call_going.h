@@ -27,10 +27,17 @@
 #include <string.h>
 
 /* OUT OF THE CALL `id`: left where it goes on for the others, else ended. A node from before
- * knows only the second. */
+ * knows only the second, and refuses the first. ONE THAT DOES NOT ANSWER is asked to leave again and
+ * never to hang up: the leaving may have been done, and then a hang-up ends it for everybody. */
 static inline bool fzn_call_let_go(fzn_rpc_t *c, const char *id)
 {
-	return fzn_rpc_call_leave(c, id) == FZN_RPC_OK || fzn_rpc_respond(c, id, "hangup") == FZN_RPC_OK;
+	int rc = fzn_rpc_call_leave(c, id);
+
+	if (rc == FZN_RPC_ERR_SEND_FAILED || rc == FZN_RPC_ERR_TIMEOUT)
+		rc = fzn_rpc_call_leave(c, id);
+	if (rc == FZN_RPC_OK || rc == FZN_RPC_ERR_SEND_FAILED || rc == FZN_RPC_ERR_TIMEOUT)
+		return rc == FZN_RPC_OK;
+	return fzn_rpc_respond(c, id, "hangup") == FZN_RPC_OK;
 }
 
 /* INTO THE CALL `id`, and out of every other up or ringing out: those, by id, in `*ended`. False

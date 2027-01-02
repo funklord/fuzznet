@@ -758,7 +758,17 @@ int main(int argc, char **argv)
 		CHECK(read && field && shown && contact_adds == before
 		              && v.status() == "Shared from Mail. ada's card: press Ask to ask them to be a contact.",
 		      "a card offered was not shown filled in and said, or was sent");
-		CHECK(!v.offer_card(QStringLiteral("not a card")) && contact_adds == before
+		/* THE NAME GIVEN TO ONE PUT AWAY is not given to the next one's. */
+		v.set_card_names(QStringLiteral("robin"), QString());
+		for (QPushButton *b : v.findChildren<QPushButton *>())
+			if (b->text() == "Cancel" && b->parentWidget()->isVisibleTo(&v))
+				b->click();
+		CHECK(v.offer_card(QString::fromLatin1(ADA_CARD)) && contact_adds == before, "fixture: offered again");
+		for (QPushButton *b : v.findChildren<QPushButton *>())
+			if (b->text() == "Ask" && b->isVisibleTo(&v))
+				b->click();
+		CHECK(contact_adds == before + 1 && !strncmp(last, "add contact ada ", 16), qPrintable(QString("a card was asked under another's name: ") + last));
+		CHECK(!v.offer_card(QStringLiteral("not a card")) && contact_adds == before + 1
 		              && v.status() == "That is not a fuzznet card: it begins FZC1:.",
 		      "words that are no card were not said so when offered");
 	}

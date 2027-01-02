@@ -64,9 +64,10 @@ class fzn_staged_hold {
 	QLockFile m_lock;
 };
 
-/* THE FILES KEPT FOR `key`, 32 bytes: false where the node did not say, and then nothing may be
- * written over them. A node that keeps none has none. */
-inline bool fzn_staged_read(fzn_rpc_t *c, const QByteArray &key, QVector<fzn_staged_file> *out)
+/* THE FILES KEPT FOR `key`, 32 bytes: 1 where the node said, 0 where it was silent, -1 where it
+ * refused or what it said does not read; and but for 1 nothing may be written over them, nor be taken
+ * to have gone. A node too old to keep any has none. */
+inline int fzn_staged_read(fzn_rpc_t *c, const QByteArray &key, QVector<fzn_staged_file> *out)
 {
 	const QByteArray place = FZN_STAGED_PLACE + key.toHex();
 	QByteArray text(131072, Qt::Uninitialized);
@@ -75,8 +76,14 @@ inline bool fzn_staged_read(fzn_rpc_t *c, const QByteArray &key, QVector<fzn_sta
 
 	out->clear();
 	if (rc != FZN_RPC_OK)
-		return rc != FZN_RPC_ERR_SEND_FAILED && rc != FZN_RPC_ERR_TIMEOUT;
-	for (const QJsonValue &v : QJsonDocument::fromJson(text.left((qsizetype)n)).array()) {
+		return rc == FZN_RPC_ERR_UNKNOWN_MSG_TYPE || rc == FZN_RPC_ERR_MALFORMED   ? 1
+		       : rc == FZN_RPC_ERR_SEND_FAILED || rc == FZN_RPC_ERR_TIMEOUT ? 0 : -1;
+	if (!n)
+		return 1;
+	const QJsonDocument kept = QJsonDocument::fromJson(text.left((qsizetype)n));
+	if (!kept.isArray())
+		return -1;
+	for (const QJsonValue &v : kept.array()) {
 		const QJsonObject made = v.toObject();
 		const fzn_staged_file f = { v.isString() ? v.toString() : made.value(QLatin1String("path")).toString(),
 			                    made.value(QLatin1String("by")).toString() };
@@ -84,7 +91,7 @@ inline bool fzn_staged_read(fzn_rpc_t *c, const QByteArray &key, QVector<fzn_sta
 		if (!f.path.isEmpty())
 			*out << f;
 	}
-	return true;
+	return 1;
 }
 
 /* `files` KEPT instead of what was; none, and nothing is. What the client says of it: one that

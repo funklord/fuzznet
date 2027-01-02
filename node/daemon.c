@@ -65167,7 +65167,18 @@ static size_t calls_local(fzn_origin_t origin, const fzn_request_t *request, cha
 
 		return refused ? (size_t)snprintf(reply, cap, "error %s\n", refused) : (size_t)snprintf(reply, cap, "ok\n");
 	}
-	if (!(c = call_here(call))) {
+	c = call_here(call);
+	/* ONE THIS USER LEFT, which goes on through this host: theirs to end for everybody still, and
+	 * leaving it again says what is so, where the answer to the first did not come. */
+	if (!c && standing_has(call) && request->parsed == FZN_VERB_SET && subject_len == 4u) {
+		struct live_kept *const k = kept_of(call, 0);
+
+		if (k && k->left && left == 5u && memcmp(at, "leave", 5u) == 0)
+			return (size_t)snprintf(reply, cap, "ok\n");
+		if (k && k->left && left == 6u && memcmp(at, "hangup", 6u) == 0 && (c = fzn_live_find(&node_calls, call)) != NULL)
+			say(FZN_ENTRY_INFO, "node/call", "a call this user had left is ended for everybody in it");
+	}
+	if (!c) {
 		/* ENDED IN THE LAST 30 s, sec 1082: `get call ID` says why. */
 		const struct call_ended *e = call_ended_of(call);
 

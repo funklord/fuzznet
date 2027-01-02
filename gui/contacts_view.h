@@ -242,6 +242,7 @@ private:
 	QPushButton *m_scan_card = nullptr;
 	QByteArray m_scanned;
 	void stop_camera();
+	void close_card();
 	class QComboBox *m_precision = nullptr;
 	class QLabel *m_share_whom = nullptr;
 	class QWidget *m_requests_box = nullptr;

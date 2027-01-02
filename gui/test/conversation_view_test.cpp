@@ -198,7 +198,7 @@ static int lines_before_refused = -1;
  * own message/typing is off. */
 /* THE CREW, sec 2156: a group whose lines name this user, bob and somebody who
  * left; two of its members are called anna. How often its roster was asked. */
-static int crew_on, crew_asked, crew_read;
+static int crew_on, crew_asked, crew_read, crew_two_bobs;
 #define CREW_ID "c4e30000000000000000000000000000000000000000000000000000000000c4"
 #define ZED "0570000000000000000000000000000000000000000000000000000000000000"
 #define SELF "5e1f000000000000000000000000000000000000000000000000000000000005"
@@ -987,6 +987,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	/* THE CREW'S LINES, newest first: anna names this user twice as others call
 	 * them, this user names bob by a name of the day, one names somebody not
 	 * here as `mum`, whom nobody here is. */
+	if (crew_two_bobs && !strcmp(line, "list contact 0"))
+		return (size_t)snprintf(reply, cap, "ok 2 0 bob," BOB " bob," ANNA1 "\n");
 	if (crew_on && !strcmp(line, "list contact 0"))
 		return (size_t)snprintf(reply, cap, "ok 3 0 bob," BOB " anna," ANNA1 " Anna%%20Berg," ANNA2 "\n");
 	if (crew_on && !strcmp(line, "get identity"))
@@ -4987,6 +4989,13 @@ int main(int argc, char **argv)
 		/* KEPT FOR WHOM IT WAS CHOSEN FOR, and put away by Remove. */
 		CHECK(f.open("bob") && f.staged().isEmpty() && f.staged_said().isEmpty() && f.open("bea") && f.staged().size() == 1,
 		      "a file chosen for one conversation followed to another, or was lost");
+		/* A NODE THAT REFUSES ITS LIST, or gives one that does not read: what is ready stays ready. */
+		draft_refused = 1;
+		CHECK(f.refresh() && f.staged().size() == 1 && !f.staged_said().isEmpty(), "a list refused emptied the row");
+		draft_refused = 0;
+		draft_damaged = 1;
+		CHECK(f.refresh() && f.staged().size() == 1, "a list that does not read emptied the row");
+		draft_damaged = 0;
 		f.unstage();
 		f.set_text("");
 		CHECK(f.staged().isEmpty() && f.staged_said().isEmpty() && QFile::exists(us), "Remove kept the file, or deleted the person's own");
@@ -6925,6 +6934,11 @@ int main(int argc, char **argv)
 		      qPrintable("blocking a contact is asked as " + n.status()));
 		CHECK(n.take_offer() && people.blocked.keys() == QList<QByteArray>({ bob }), "a contact was not blocked by their key");
 		people.blocked.clear();
+		/* TWO CONTACTS OF THAT NAME: nobody is blocked for the other. */
+		crew_two_bobs = 1;
+		CHECK(!n.line_act(1, "Block bob") && people.blocked.isEmpty() && n.status().startsWith("You have 2 contacts called bob, "),
+		      qPrintable("one of two of a name is blocked with " + n.status()));
+		crew_two_bobs = 0;
 		/* ASKED TO BE A CONTACT, as from the group's own page. */
 		fzn_meet_ask *ask = n.meet_page();
 		/* WHAT WAS OFFERED of a line goes with the lines the page is over. */

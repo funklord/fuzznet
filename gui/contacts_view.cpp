@@ -267,8 +267,7 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	connect(ask_card, &QPushButton::clicked, [this]() {
 		if (add_cards(m_card->text())) {
 			stop_camera();
-			m_card->clear();
-			m_card_row->hide();
+			close_card();
 		}
 	});
 	qtkit_enter_key(m_card, Qt::EnterKeySend);
@@ -279,8 +278,7 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	connect(m_card_self, &QLineEdit::returnPressed, [ask_card]() { ask_card->click(); });
 	connect(cancel_card, &QPushButton::clicked, [this]() {
 		stop_camera();
-		m_card->clear();
-		m_card_row->hide();
+		close_card();
 	});
 	auto *col = new QVBoxLayout(this);
 	/* THE REQUESTS ONLY WHEN SOMEBODY ASKS (sec 1800): a title, an empty
@@ -720,8 +718,7 @@ bool fzn_contacts_view::scan_frame(const QImage &frame)
 	m_scanned = text;
 	if (fzn_group_join_view::is_code(QString::fromLatin1(text))) {
 		stop_camera();
-		m_card->clear();
-		m_card_row->hide();
+		close_card();
 		return look_at_group(QString::fromLatin1(text));
 	}
 	if (!text.startsWith("FZC1:")) {
@@ -736,9 +733,17 @@ bool fzn_contacts_view::scan_frame(const QImage &frame)
 	m_card->setText(QString::fromLatin1(text));
 	if (!add_contact(m_card->text(), m_card_name->text()))
 		return false;
-	m_card->clear();
-	m_card_row->hide();
+	close_card();
 	return true;
+}
+
+/* THE CARD PUT AWAY, with what its person was to be called: left in the field, a name given to one and
+ * cancelled was given to whoever's card came next. */
+void fzn_contacts_view::close_card()
+{
+	m_card->clear();
+	m_card_name->clear();
+	m_card_row->hide();
 }
 
 bool fzn_contacts_view::look_at_group(const QString &code)

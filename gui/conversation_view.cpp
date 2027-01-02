@@ -3349,7 +3349,7 @@ QStringList fzn_conversation_view::staged() { return m_staged.value(open_who());
  * user may have sent a file since or staged one more. What this one added is added and what it took
  * out is taken out; what the node had and has no more, another window sent or took out. False
  * where the node is silent, which is tried again on a clock: a list not emptied after a send would
- * offer the file again. A node that refuses keeps none, and the files are here alone.
+ * offer the file again. Where it refuses, the files are here alone for as long.
  *
  * WHAT ANOTHER WINDOW MADE -- a picture pasted or changed, a host's copy -- goes with that window,
  * and stays in the list, not shown here, while it lives. */
@@ -3362,10 +3362,15 @@ bool fzn_conversation_view::sync_staged(const QByteArray &who, bool saying)
 
 	if (key.size() != 32)
 		return false;
-	if (!fzn_staged_read(&m_rpc->c, key, &held)) {
+	const int said = fzn_staged_read(&m_rpc->c, key, &held);
+	if (said != 1) {
 		m_staged_unkept.insert(who);
 		m_staged_again->start();
-		return false;
+		/* REFUSED, or not to be read: what is staged here stays as it is, and may be sent. Taken for
+		 * an empty list, it emptied the row without a word, and the words went without their file. */
+		if (said < 0 && open && m_staged.contains(m_contact.toUtf8()))
+			m_staged[who] += m_staged.take(m_contact.toUtf8());
+		return said < 0;
 	}
 	const QStringList base = m_staged_base.value(who);
 	/* AND THOSE CHOSEN while there was only the name. */
@@ -5886,6 +5891,7 @@ bool fzn_conversation_view::find_writer(const QByteArray &writer, written_by *ou
 	const QByteArray group = open_who().mid(1);
 	fzn_rpc_group_show_resp_t show;
 	fzn_rpc_peer_list_resp_t peers;
+	QSet<QByteArray> called; /* whoever is called that */
 
 	*out = written_by();
 	memset(&show, 0, sizeof show);
@@ -5895,27 +5901,36 @@ bool fzn_conversation_view::find_writer(const QByteArray &writer, written_by *ou
 		return false;
 	}
 	out->group = QByteArray((const char *)show.chat_id, 32);
-	for (size_t i = 0; i < show.member_count && out->key.isEmpty(); i++) {
+	for (size_t i = 0; i < show.member_count; i++) {
 		const fzn_rpc_group_member_entry_t *m = &show.members[i];
 		const QByteArray key((const char *)m->root_pubkey, 32);
 
 		if (m->name_len ? QByteArray(m->name, (int)m->name_len) == writer : key.left(8).toHex() == writer) {
+			called << key;
 			out->key = key;
 			out->contact = m->name_len != 0;
 		}
 	}
 	free(show.members);
-	if (!out->key.isEmpty())
+	if (!out->key.isEmpty() && !out->contact)
 		return true;
 	/* WHO LEFT THE GROUP is a contact still, where they were one. */
 	memset(&peers, 0, sizeof peers);
 	if (fzn_rpc_peer_list(&m_rpc->c, &peers) == FZN_RPC_OK)
-		for (size_t i = 0; i < peers.count && out->key.isEmpty(); i++)
+		for (size_t i = 0; i < peers.count; i++)
 			if (QByteArray(peers.entries[i].name, (int)peers.entries[i].name_len) == writer) {
+				called << QByteArray((const char *)peers.entries[i].root_pubkey, 32);
 				out->key = QByteArray((const char *)peers.entries[i].root_pubkey, 32);
 				out->contact = true;
 			}
 	fzn_rpc_peer_list_release(&peers);
+	/* TWO OF ONE NAME, which two contacts may have (sec 893): a line says the name alone, and the first
+	 * of them was blocked, whoever had written it. */
+	if (called.size() > 1) {
+		m_notice->say(tr("You have %n contacts called %1, and a line says no more than that. Give each a name of their own under "
+		                 "Contacts, then try again.", nullptr, (int)called.size()).arg(QString::fromUtf8(writer)));
+		return false;
+	}
 	return true;
 }
 

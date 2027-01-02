@@ -146,7 +146,8 @@ struct several {
 	QStringList people, told;
 	QString going;   /* the standing call, as listed */
 	QString others;  /* other calls listed beside it */
-	bool up = true, refuses = false;
+	bool up = true, refuses = false, misses = false, leaves_unsaid = false;
+	int names = 0; /* how often the contacts were asked for */
 	int muted = -1;  /* who says they are muted */
 	QString ended = QStringLiteral("left");
 };
@@ -160,6 +161,9 @@ static size_t several_node(void *ctx, const char *line, char *reply, size_t cap)
 	const QString l = QString::fromUtf8(line);
 	QString out = QStringLiteral("error no such thing");
 
+	if (s->misses && l.endsWith(" people"))
+		return 0;
+	s->names += l == "list contact 0";
 	if (l == "list call") {
 		const QString own = s->up ? QStringLiteral(IN ",up,3,%1," CABIN).arg(several_key(0)) : QString();
 		const QStringList all = QStringList({ own, s->others }).filter(QStringLiteral(","));
@@ -178,6 +182,8 @@ static size_t several_node(void *ctx, const char *line, char *reply, size_t cap)
 		out = QStringLiteral("ok 1 0 cabin,3," CABIN ",0");
 	} else if (l.startsWith("set call ")) {
 		s->told << l.mid(9);
+		if (s->leaves_unsaid && l.endsWith(" leave"))
+			return 0;
 		out = s->refuses ? QStringLiteral("error they are in the call") : QStringLiteral("ok");
 		if (!s->refuses && l == "set call " IN " answer") {
 			s->up = true;
@@ -995,6 +1001,26 @@ int main(int argc, char **argv)
 			several_shot(&page, 320, 640, "group_caller_finger");
 			CHECK(w.minimumSizeHint().width() <= 320, "the caller's buttons ask more width than a cover screen has");
 		}
+		/* ONE ASK MISSED, and who is in it stands: Leave stays Leave. */
+		s.misses = true;
+		w.tick();
+		CHECK(w.refresh() && w.buttons().contains("Leave") && !w.buttons().contains("Hang up") && who->said().contains("bo"),
+		      qPrintable("an ask the node missed made the call of several one of two: " + w.buttons().join(", ")));
+		s.misses = false;
+		/* SOMEBODY WHO IS NO CONTACT: that is not asked at each picture of them. */
+		const auto names_in_twenty = [&]() {
+			s.names = 0;
+			for (int i = 0; i < 20; i++)
+				(void)w.refresh();
+			return s.names;
+		};
+		const int known = names_in_twenty();
+		s.people << QStringLiteral("11,2,0,0,%1").arg(several_key(20));
+		CHECK(w.refresh(), "fixture: a stranger in it");
+		const int with_one = names_in_twenty();
+		CHECK(with_one < known + 3, qPrintable(QString("the contacts were asked for %1 times in 20, and %2 with a stranger in it").arg(known).arg(with_one)));
+		s.people.removeLast();
+		(void)w.refresh();
 		QStringList offered;
 		fzn_menu_set_exec([&offered](QMenu *menu, QWidget *, const QPoint &) {
 			QAction *pick = nullptr;
@@ -1026,6 +1052,18 @@ int main(int argc, char **argv)
 		CHECK(w.refresh() && w.buttons().contains("Answer and leave the call in cabin"), "Answer did not say that it leaves the call of several");
 		CHECK(w.answer() && s.told == QStringList({ SECOND " answer", IN " leave" }), qPrintable("answering did not leave the call of several: " + s.told.join(", ")));
 		s.others.clear();
+
+		/* A LEAVING NOT ANSWERED may have been done: no hang-up after it, which would end it for all. */
+		{
+			fzn_gui_rpc c;
+
+			fzn_gui_rpc_init(&c, several_node, &s);
+			s.leaves_unsaid = true;
+			s.told.clear();
+			CHECK(!fzn_call_let_go(&c.c, IN) && s.told == QStringList({ IN " leave", IN " leave" }),
+			      qPrintable("a leaving not answered was followed by: " + s.told.join(", ")));
+			s.leaves_unsaid = false;
+		}
 
 		/* LEFT BY WHOEVER CARRIES IT: it goes on through here, said so, and is theirs to end or join. */
 		s.going = QStringLiteral(IN ",3,-," CABIN ",300,2,1");
