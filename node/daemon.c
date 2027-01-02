@@ -473,6 +473,18 @@ static void say(fzn_entry_level_t level, const char *subsystem, const char *fmt,
  * not here yet. And what a contact shares, which came with no event at all. Told at the loop's
  * next pass, once for all that came in it, and twice a second at most. */
 static int notes_came;
+/* AND COUNTED into the notes' stamp, sec 2340: a text and a key are no rows of the notes' own, so
+ * what was worked out while one was missing stood as it was -- an event of another device's that
+ * never rang here, a list ticked on two never joined, a picture in a shared note not given. */
+static uint64_t notes_opened;
+
+static void notes_open(int came)
+{
+	if (!came)
+		return;
+	notes_came = 1;
+	notes_opened++;
+}
 
 /* A PEER'S NOTES SYNC, answered and said at debug: who asked, as which kind
  * of asker, and how much went back. A group member who pulls nothing a
@@ -484,7 +496,7 @@ static size_t notes_remote_said(void *ctx, const uint8_t *sender, int shared,
 	size_t n = fzn_node_notes_remote(ctx, sender, shared, request, request_len, reply, reply_cap);
 
 	/* A WRAP KEY GIVEN HERE, which opens a note held. */
-	notes_came |= n && request_len >= 2u && request[0] == FZN_CMD_NOTES && request[1] == FZN_NOTES_SYNC_GIVE;
+	notes_open(n && request_len >= 2u && request[0] == FZN_CMD_NOTES && request[1] == FZN_NOTES_SYNC_GIVE);
 	say(FZN_ENTRY_DEBUG, "notes", "sync from %02x%02x%02x%02x as %s: %zu byte(s) asked, %zu answered",
 	    sender ? sender[0] : 0u, sender ? sender[1] : 0u, sender ? sender[2] : 0u,
 	    sender ? sender[3] : 0u, shared ? "a sharer's contact" : "this estate", request_len, n);
@@ -13493,7 +13505,7 @@ static void notes_after_peers(void)
 
 static void wraps_said(const char *host, fzn_notes_sync_err_t werr, const fzn_notes_wrap_tally_t *wt)
 {
-	notes_came |= wt->taken != 0u;
+	notes_open(wt->taken != 0u);
 	if (werr != FZN_NOTES_SYNC_OK)
 		say(FZN_ENTRY_WARNING, "notes/wrap", "wrap keys with %s: %s", host,
 		        fzn_notes_sync_err_str(werr));
@@ -19394,7 +19406,7 @@ static void shares_settle(void)
 
 		if (!st->live)
 			continue;
-		notes_came |= tally->learned || st->wraps.tally.taken;
+		notes_open(tally->learned || st->wraps.tally.taken);
 		if (st->pull_err != FZN_NOTES_SYNC_OK)
 			say(FZN_ENTRY_WARNING, "notes/received", "shared notes from %s: %s", target->host,
 			        fzn_notes_sync_err_str(st->pull_err));
@@ -19428,7 +19440,7 @@ static void shares_settle(void)
 			size_t k = want_texts(v, 0), count = v->count, got;
 
 			got = fzn_node_shelf_fetch_wants(&shelf, peer_ask, &asking);
-			notes_came |= got != 0u;
+			notes_open(got != 0u);
 			if (got)
 				say(FZN_ENTRY_INFO, "notes/received", "%zu shared text(s) from %s", got,
 				        target->host);
@@ -41519,7 +41531,7 @@ static uint64_t notes_stamp(void *ctx)
 	(void)ctx;
 	/* A RECORD WRITTEN OR FILED moves it too: mail marked read (sec 1693)
 	 * is one, and a view reads the notes again on this number alone. */
-	return note_cache.changes + scope_rows_moved + store_delta.writes + store_delta.flushed
+	return note_cache.changes + scope_rows_moved + notes_opened + store_delta.writes + store_delta.flushed
 	       + store_delta.dropped + node_records_cache.written;
 }
 
@@ -75422,7 +75434,7 @@ static int shelf_place(void *ctx, const uint8_t *root, uint64_t length, const ui
 	}
 	if (fzn_node_shelf_place(sh, root, length, data, data_len, complete) != FZN_NODE_SHELF_OK)
 		return 0;
-	notes_came |= *complete;
+	notes_open(*complete);
 	return 1;
 }
 
@@ -79088,7 +79100,7 @@ static void fetch_texts(struct pull_target *pulls, size_t npulls, uint64_t now)
 			continue;
 		got = fzn_node_shelf_fetch_wants(&shelf, peer_ask, &asking);
 
-		notes_came |= got != 0u;
+		notes_open(got != 0u);
 		if (got)
 			say(FZN_ENTRY_INFO, "shelf/fetch", "%zu text(s) from %s", got, pulls[t].host);
 	}
@@ -79142,6 +79154,8 @@ static void history_texts(struct pull_target *pulls, size_t npulls, uint64_t now
 			if (silent_peer(&pulls[t]) || !peer_in_estate(&pulls[t]))
 				continue;
 			if (fzn_node_shelf_fetch(&shelf, root, length, peer_ask, &asking) == FZN_NODE_SHELF_OK) {
+				/* WHAT A LIST WAS written over, which two versions are joined by. */
+				notes_open(1);
 				got++;
 				break;
 			}
@@ -79230,7 +79244,7 @@ static void texts_more(void)
 
 			got = fzn_node_shelf_fetch_wants(&shelf, peer_ask, &asking);
 		}
-		notes_came |= got != 0u;
+		notes_open(got != 0u);
 		if (got)
 			say(FZN_ENTRY_INFO, "notes/received", "%zu shared text(s) from %s", got,
 			        target.host);

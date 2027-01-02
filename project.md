@@ -116400,3 +116400,18 @@ line its sender's person disowned, which are the reader's to keep (sec 2062).
 *Left:* a desktop that passed one over before this keeps the words: its record was read, and is not read again.
 
 **Tests:** `messages_test`. Sabotage: `unsent-older-than-a-mark-lost`.
+
+### An appointment made on one device rang on no other {#text-after-its-note}
+
+A note's record comes in a round and its text, or the key that opens it, a moment or a round after. What the host works out of
+the notes' texts -- the next alarm, which events are moved, the files a note names, the lists that two devices changed -- it
+keeps until the notes' stamp moves; a record moved it, and a text did not. So an event was walked while it had no text, found to
+have no alarm, and not walked again until some other note was written: on a quiet estate the phone said nothing of what was put
+in at the desktop, each time it was tried. A list ticked on two devices apart could stay two versions, a picture in a shared note
+was not given by a device that had its record first, and the notebook went on showing "(not here yet)". **A text or a key that
+comes now moves the stamp as a record does** (`notes_open`), so each of them is looked at again by what already looks.
+
+*Left:* whether a file that no readable note names may go, while a note here has no text yet, is answered without that note.
+
+**Tests:** `live_text_late` a for the alarm and b for the list; the picture and the notebook by reading alone, which ask by the
+same stamp. Sabotage: `notes-stamp-without-texts`.

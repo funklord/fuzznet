@@ -53121,6 +53121,13 @@ SABOTAGES = [
 		"\tif (1 || !notes_came || (told_ms",
 		"a note's text, and what a contact shares, come with no word to whoever shows them; live_started_again e -- sec 2305",
 	),
+	(
+		"notes-stamp-without-texts",
+		"node/daemon.c",
+		"scope_rows_moved + notes_opened + store_delta.writes",
+		"scope_rows_moved + store_delta.writes",
+		"an event made on one device never rings on another, its text having come after its record; live_text_late a -- sec 2340",
+	),
 ]
 
 
