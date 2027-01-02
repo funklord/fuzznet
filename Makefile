@@ -10788,6 +10788,8 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@timeout 680 python3 tool/live_rules.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@timeout 430 python3 tool/live_tcp_call.py $(BUILD_DIR)/faults/fuzznetd
 	@timeout 900 python3 tool/live_friend_relay.py $(BUILD_DIR)/faults/fuzznetd
+	@# AND BY A MACHINE OF ANOTHER ESTATE both are paired to, sec 2460.
+	@TMPDIR=/dev/shm timeout 280 python3 tool/live_hub_relay.py $(BUILD_DIR)/faults/fuzznetd
 	@# WHOEVER IS BACK IS SENT WHAT WAITS at once, sec 2287.
 	@TMPDIR=/dev/shm timeout 430 python3 tool/live_back_at_once.py $(BUILD_DIR)/faults/fuzznetd
 	@TMPDIR=/dev/shm timeout 430 python3 tool/live_tcp_moved.py $(BUILD_DIR)/faults/fuzznetd

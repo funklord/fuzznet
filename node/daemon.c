@@ -52363,7 +52363,8 @@ static struct pull_target *session_relay_of(const struct pull_target *pt)
 		    && relayed_of(&contact_targets[i].pt, now) < 0 && !quiet_host_of(contact_targets[i].pt.pairing.node))
 			cands[n++] = &contact_targets[i].pt;
 	for (i = 0; loop_pulls && loop_npulls && i < *loop_npulls && n < 16u; i++)
-		if (&loop_pulls[i] != pt && loop_pulls[i].fd >= 0 && !silent_peer(&loop_pulls[i]))
+		/* NOT ONE THAT WAITS TO BE LET IN: what goes by it is judged, and ended, as by a stranger's. */
+		if (&loop_pulls[i] != pt && loop_pulls[i].fd >= 0 && !loop_pulls[i].waits && !silent_peer(&loop_pulls[i]))
 			cands[n++] = &loop_pulls[i];
 	/* AND A FRIEND'S, sec 1905, whom it was asked of. */
 	if (n < 16u && (cands[n] = friend_of(pt->pairing.node)) != NULL)
@@ -78099,8 +78100,47 @@ static const char *relayed_why_not(void *ctx, const uint8_t owner[FZN_PUBKEY_LEN
 	return no;
 }
 
+/* WHETHER `key` IS A MACHINE OF ANOTHER ESTATE that this host was paired to and asks each round, a
+ * rented one it relays by. Not one paired under this estate, nor by a key that was ever its root,
+ * which are judged as members; nor one not let in yet. */
+static int asked_of_another(const uint8_t key[FZN_PUBKEY_LEN])
+{
+	fzn_chain_hop_t hop;
+	size_t i;
+
+	for (i = 0; loop_pulls && loop_npulls && i < *loop_npulls; i++) {
+		const struct pull_target *const pt = &loop_pulls[i];
+
+		if (memcmp(pt->pairing.node, key, FZN_PUBKEY_LEN) != 0 || pt->gone || pt->waits || pt->caller.fd < 0 || peer_in_estate(pt))
+			continue;
+		return fzn_hop_open(pt->pairing.chain[0], FZN_HOP_LEN, &hop) == FZN_CHAIN_OK
+		       && !fzn_node_roots_known(running_admin ? running_admin->roots : NULL, fzn_hop_grantor(hop));
+	}
+	return 0;
+}
+
+/* WHETHER `host` AND `by` ARE KEPT AS ONE PERSON'S, who is asked yet: a member of a group need be no
+ * contact (sec 1908), and the one of theirs speaks for the other all the same. */
+static int kept_as_one_s(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t by[FZN_PUBKEY_LEN])
+{
+	static fzn_contact_device_t with, carrier;
+	size_t t;
+
+	if (!running_admin || !running_admin->store
+	    || (running_admin->roots && fzn_root_view_hand_cut(&running_admin->roots->view, by))
+	    || fzn_contact_device_get(running_admin->store, host, &with) != FZN_CONTACT_DEVICE_OK
+	    || fzn_contact_device_get(running_admin->store, by, &carrier) != FZN_CONTACT_DEVICE_OK
+	    || memcmp(with.owner, carrier.owner, FZN_PUBKEY_LEN) != 0)
+		return 0;
+	for (t = 0; t < ncontact_targets; t++)
+		if (memcmp(contact_targets[t].contact, with.owner, FZN_PUBKEY_LEN) == 0)
+			return 1;
+	return 0;
+}
+
 /* WHY WHAT THIS HOST SAYS TO `host` GOES THROUGH `by`'S NO MORE, or NULL: neither a machine of this
- * user's nor of whoever it is with, it is a friend's, who is a contact yet and let carry. */
+ * user's nor of whoever it is with, nor one of another estate's this host is paired to, it is a
+ * friend's, who is a contact yet and let carry. */
 static const char *carried_why_not(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t by[FZN_PUBKEY_LEN])
 {
 	fzn_node_relay_asker_t carrier, with;
@@ -78109,7 +78149,7 @@ static const char *carried_why_not(const uint8_t host[FZN_PUBKEY_LEN], const uin
 	if (carrier.member)
 		return NULL;
 	if (!carrier.contact)
-		return "whose it is is no contact any more";
+		return asked_of_another(by) || kept_as_one_s(host, by) ? NULL : "whose it is is no contact any more";
 	asker_of(host, &with);
 	if (with.contact && memcmp(with.owner, carrier.owner, FZN_PUBKEY_LEN) == 0)
 		return NULL;

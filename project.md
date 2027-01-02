@@ -117696,7 +117696,7 @@ What `#many-and-stale-hunt` left, each met in a test first, and the same two sha
   will not answer just now still ends the pass: that is not damage, and the next pass begins again. A bucket is made again
   from the pieces that fit and its items' own rows; where one of those rows cannot be read just now, not until it can: made
   without it, the bucket was whole, never looked at again, and the line in no list another device was given.
-  Nor is a tick or an item asked of another (sec 2420) let go of as the store fails to list their notes: only once it lists
+  Nor is a tick or an item asked of another (sec 2195) let go of as the store fails to list their notes: only once it lists
   them and the list is not among them.
 - **A device's record** ends that device's lines only, and its stream is read there at once: another's is set back to before
   it and asked for, this host's own is said lost in its slot (sec 2178).
@@ -117838,6 +117838,11 @@ hour; and lines went on that way for the rest of its ten minutes.
 - **A session remembers through whose host it goes**, and is let go of, within five seconds, once that is neither a machine of
   this user's or of the one it is with, nor a friend's who may carry. The next word asks for another, by another way if there
   is one.
+- **Nor is a machine let go of that is nobody's here and was chosen all the same.** A host of another estate that this one is
+  paired to without joining it, a rented one say, carries (sec 1051), and is neither a member nor a contact: as first written
+  the rule above cut a call by it each five seconds, and it was two to three seconds silent each time. It stands while this
+  host is paired to it. So do two machines of somebody who is in a group with this user and is no contact. One that was let in
+  under this estate, or by a key that was ever its root, is judged as a member; one that waits to be let in carries nothing.
 - **A friend is gone by only while `relay/by-friends` is on**, lines and calls alike.
 
 **Somebody let in, removed, and asked anew was not waited for.** Whom this user let in by a request back is remembered so that
@@ -117872,11 +117877,11 @@ program that puts its work off for longer than a week is asked again after one.
   log alike, so a rule that ends the proposal needs all of a group's hosts to know it. Who says the last yes sees whom it is
   for.
 
-**Tests:** `relay_test`; `live_friend_relay` f, a call under way for each of the four reasons; `live_card_devices` h;
-`live_call_carried` t;
+**Tests:** `relay_test`; `live_friend_relay` f, a call under way for each of the four reasons; `live_hub_relay`;
+`live_card_devices` h; `live_call_carried` t;
 `sessions_test`, `tasks_test`.
 Sabotage: `relayed-session-*`, `carried-by-a-friend-no-more`, `friend-gone-by-after-the-setting`, `let-in-outlives-a-removal`,
-`task-held-up-*`, `session-left-outlives-the-drop`, `call-link-by-a-friend-no-more`.
+`task-held-up-*`, `session-left-outlives-the-drop`, `call-link-by-a-friend-no-more`, `carried-by-one-paired-no-more`.
 
 ## 2461. A save over a file that is there takes the old one's place only when it is whole, 2027-01-02 {#saved-when-whole}
 

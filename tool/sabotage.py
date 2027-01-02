@@ -39917,6 +39917,13 @@ SABOTAGES = [
 		"a tick asked of another is let go of as the store fails to list for a moment; notes_test -- sec 2440",
 	),
 	(
+		"carried-by-one-paired-no-more",
+		"node/daemon.c",
+		"\t\treturn asked_of_another(by) || kept_as_one_s(host, by) ? NULL : \"whose it is is no contact any more\";\n",
+		"\t\treturn \"whose it is is no contact any more\";\n",
+		"a call by a machine of another estate this host is paired to is cut each five seconds; live_hub_relay a -- sec 2460",
+	),
+	(
 		"asker-cookie-not-sent",
 		"node/daemon.c",
 		"\t\tf->cookie = shown;\n",
