@@ -885,8 +885,8 @@ fzn_group_log_err_t fzn_node_groups_secret(const fzn_node_groups_t *g,
 }
 
 /* A GROUP'S LOST-FORK SECRETS, sec 1520: one record, so a pass reads one
- * subject a group -- a version, then (epoch, secret) entries, at most one
- * an epoch kept. Its subject hashes 37 bytes where an epoch's hashes 36,
+ * subject a group -- a version, then (epoch, secret) entries, more than one
+ * of an epoch where it lost more than one fork (sec 2440). Its subject hashes 37 bytes where an epoch's hashes 36,
  * so the two never meet. */
 #define FORKED_ENTRY_LEN (4u + FZN_GROUP_SECRET_LEN)
 #define FORKED_MAX (1u + FZN_GROUP_EPOCHS_KEPT * FORKED_ENTRY_LEN)
@@ -929,15 +929,16 @@ static uint32_t forked_epoch(const uint8_t *e)
 	return (uint32_t)e[0] << 24 | (uint32_t)e[1] << 16 | (uint32_t)e[2] << 8 | e[3];
 }
 
-/* KEPT BEFORE IT IS FORGOTTEN: epoch's lost secret, replacing one held
- * for that epoch; the oldest epoch's let go when the record is full. */
+/* KEPT BEFORE IT IS FORGOTTEN: epoch's lost secret, once, beside another lost
+ * of that epoch; the oldest epoch's let go when the record is full. */
 static void forked_keep(const fzn_node_groups_t *g, const uint8_t *id, uint32_t epoch, const uint8_t *secret)
 {
 	static uint8_t bytes[FORKED_MAX];
 	size_t n = forked_load(g, id, bytes), i;
 	uint8_t *e;
 
-	for (i = 0; i < n && forked_epoch(bytes + 1u + i * FORKED_ENTRY_LEN) != epoch; i++)
+	for (i = 0; i < n && (forked_epoch(bytes + 1u + i * FORKED_ENTRY_LEN) != epoch
+	                      || memcmp(bytes + 1u + i * FORKED_ENTRY_LEN + 4u, secret, FZN_GROUP_SECRET_LEN) != 0); i++)
 		;
 	if (i == n && n == FZN_GROUP_EPOCHS_KEPT) {
 		size_t oldest = 0;
@@ -983,17 +984,18 @@ fzn_group_log_err_t fzn_node_groups_forked_secrets(const fzn_node_groups_t *g,
 }
 
 fzn_group_log_err_t fzn_node_groups_forked_forget(const fzn_node_groups_t *g, const uint8_t id[FZN_GROUP_ID_LEN],
-                                                  uint32_t epoch)
+                                                  uint32_t epoch, const uint8_t secret[FZN_GROUP_SECRET_LEN])
 {
 	static uint8_t bytes[FORKED_MAX];
 	size_t n, i;
 	int ok = 1;
 
-	if (!g || !g->log.store || !g->log.store->load || !g->log.hash || !id)
+	if (!g || !g->log.store || !g->log.store->load || !g->log.hash || !id || !secret)
 		return FZN_GROUP_LOG_ERR_MALFORMED;
 	n = forked_load(g, id, bytes);
 	for (i = 0; i < n; i++)
-		if (forked_epoch(bytes + 1u + i * FORKED_ENTRY_LEN) == epoch) {
+		if (forked_epoch(bytes + 1u + i * FORKED_ENTRY_LEN) == epoch
+		    && memcmp(bytes + 1u + i * FORKED_ENTRY_LEN + 4u, secret, FZN_GROUP_SECRET_LEN) == 0) {
 			memmove(bytes + 1u + i * FORKED_ENTRY_LEN, bytes + 1u + (i + 1u) * FORKED_ENTRY_LEN,
 			        (n - i - 1u) * FORKED_ENTRY_LEN);
 			ok = forked_save(g, id, bytes, --n);
@@ -1527,6 +1529,12 @@ fzn_group_log_err_t fzn_node_groups_tend(const fzn_node_groups_t *g,
 				to[n++] = &held->hosts[i];
 		if (!n)
 			return FZN_GROUP_LOG_OK;
+		/* ONE DRAWN BEFORE, sec 2440, whose act lost a fork to one that keys nothing, a host's
+		 * naming itself: kept apart, for what this host sealed under it. The new one went over
+		 * it, and those lines opened for nobody. Not used again: who is in the epoch may be
+		 * others now. */
+		if (fzn_node_groups_secret(g, id, cur, secret) == FZN_GROUP_LOG_OK)
+			forked_keep(g, id, cur, secret);
 		if (!g->rng->fill(g->rng->ctx, secret, sizeof(secret))
 		    || !fzn_group_epoch_commit(g->log.hash, id, cur, secret, commit)
 		    || !secret_keep(g, id, cur, secret))

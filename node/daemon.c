@@ -42142,7 +42142,7 @@ static size_t group_reissue(const fzn_group_t *g, const fzn_contact_device_t *ow
 		if (fzn_group_lines_reissue(&group_lines, g->id, fzn_contact_device_key(own), epochs[k], lost[k],
 		                            secret, contact_aead_ops, contact_rng_ops, &now)
 		    == FZN_GROUP_LINES_OK)
-			(void)fzn_node_groups_forked_forget(&node_groups, g->id, epochs[k]);
+			(void)fzn_node_groups_forked_forget(&node_groups, g->id, epochs[k], lost[k]);
 		issued += now;
 	}
 	if (issued)

@@ -333,9 +333,9 @@ fzn_group_log_err_t fzn_node_groups_forked_secrets(const fzn_node_groups_t *g,
                                                    const uint8_t id[FZN_GROUP_ID_LEN], uint32_t *epochs,
                                                    uint8_t (*secrets)[FZN_GROUP_SECRET_LEN], size_t cap,
                                                    size_t *n);
-/* Epoch `epoch`'s lost secret let go: its lines are sealed again. */
+/* `secret`, lost of epoch `epoch`, let go: its lines are sealed again. */
 fzn_group_log_err_t fzn_node_groups_forked_forget(const fzn_node_groups_t *g, const uint8_t id[FZN_GROUP_ID_LEN],
-                                                  uint32_t epoch);
+                                                  uint32_t epoch, const uint8_t secret[FZN_GROUP_SECRET_LEN]);
 
 /* THIS HOST'S DUTIES TO GROUP `id`, each act made counted into `*made`:
  *

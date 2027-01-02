@@ -7744,6 +7744,20 @@ SABOTAGES = [
 		"a lost fork's secret is kept for this host's own lines before it is forgotten -- sec 1520",
 	),
 	(
+		"groups-secret-drawn-over",
+		"node/groups.c",
+		"\t\t\tforked_keep(g, id, cur, secret);\n",
+		"\t\t\t(void)0;\n",
+		"a secret drawn again goes over the first, and lines sealed under it open for nobody -- sec 2440",
+	),
+	(
+		"groups-one-lost-secret-an-epoch",
+		"node/groups.c",
+		"\t                      || memcmp(bytes + 1u + i * FORKED_ENTRY_LEN + 4u, secret, FZN_GROUP_SECRET_LEN) != 0); i++)\n",
+		"\t                      || 0); i++)\n",
+		"an epoch that lost two forks keeps one secret of the two -- sec 2440",
+	),
+	(
 		"conversation-view-watch-never-started",
 		"gui/conversation_view.cpp",
 		"\tm_watch->start();\n",
@@ -51015,8 +51029,8 @@ SABOTAGES = [
 	(
 		'group-secret-kept-for-nobody',
 		'node/groups.c',
-		'\t\tif (!n)\n\t\t\treturn FZN_GROUP_LOG_OK;\n\t\tif (!g->rng->fill(',
-		'\t\tif (0)\n\t\t\treturn FZN_GROUP_LOG_OK;\n\t\tif (!g->rng->fill(',
+		'\t\tif (!n)\n\t\t\treturn FZN_GROUP_LOG_OK;\n\t\t/* ONE DRAWN BEFORE, sec 2440',
+		'\t\tif (0)\n\t\t\treturn FZN_GROUP_LOG_OK;\n\t\t/* ONE DRAWN BEFORE, sec 2440',
 		'a host alone in its group, with a bad prekey, fails its tend at every round; groups_test -- sec 2221',
 	),
 	(

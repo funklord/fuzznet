@@ -579,7 +579,7 @@ static void test_a_secret_drawn_on_a_lost_fork_is_let_go(void)
 			CHECK(fzn_node_groups_forked_secrets(&b->groups, id, epochs, secrets, 4, &n) == FZN_GROUP_LOG_OK
 			              && n == 1 && epochs[0] == g.epoch && secrets[0][0] == 0x99,
 			      "the lost fork's secret was not kept apart for this host's own lines");
-			CHECK(fzn_node_groups_forked_forget(&b->groups, id, g.epoch) == FZN_GROUP_LOG_OK
+			CHECK(fzn_node_groups_forked_forget(&b->groups, id, g.epoch, secrets[0]) == FZN_GROUP_LOG_OK
 			              && fzn_node_groups_forked_secrets(&b->groups, id, epochs, secrets, 4, &n)
 			                         == FZN_GROUP_LOG_ERR_ABSENT
 			              && n == 0,
@@ -594,6 +594,54 @@ static void test_a_secret_drawn_on_a_lost_fork_is_let_go(void)
 		CHECK(fzn_node_groups_secret_committed(&b->groups, &g, g.epoch, got) == FZN_GROUP_LOG_OK,
 		      "the committed secret, once taken, was not handed out for a line");
 	}
+}
+
+/* THE EPOCH'S SECRET DRAWN AGAIN, sec 2440: the act that drew the first lost its place in the log
+ * to one that keys nothing, so the epoch has no commitment and the next duty draws another. The
+ * first went under it, with every line this host had sealed by then. */
+static void test_a_secret_drawn_again_keeps_the_first(void)
+{
+	struct user *a = &users[0], *b = &users[1];
+	static fzn_group_t g;
+	uint8_t id[FZN_GROUP_ID_LEN], subject[32], in[FZN_GROUP_ID_LEN + 4u], first[1u + 32u];
+	uint8_t secrets[4][FZN_GROUP_SECRET_LEN], got[FZN_GROUP_SECRET_LEN];
+	uint32_t epochs[4];
+	size_t n = 0;
+
+	user_up(a, 0x11u);
+	user_up(b, 0x22u);
+	(void)fzn_node_groups_act(&a->groups, FZN_GROUP_ACT_CREATE, NULL, NULL, 0u, 0u, id);
+	(void)tend(a, id);
+	(void)fzn_node_groups_act(&a->groups, FZN_GROUP_ACT_ADD, id, b->device.owner, 0u, 0u, NULL);
+	(void)fzn_group_log_get(&a->ops, id, &g);
+	CHECK(!fzn_group_commit(&g, g.epoch), "fixture: the new epoch has a secret already");
+	memcpy(in, id, FZN_GROUP_ID_LEN);
+	in[FZN_GROUP_ID_LEN] = (uint8_t)(g.epoch >> 24);
+	in[FZN_GROUP_ID_LEN + 1u] = (uint8_t)(g.epoch >> 16);
+	in[FZN_GROUP_ID_LEN + 2u] = (uint8_t)(g.epoch >> 8);
+	in[FZN_GROUP_ID_LEN + 3u] = (uint8_t)g.epoch;
+	(void)HASH.hash(HASH.ctx, subject, sizeof(subject), in, sizeof(in));
+	first[0] = 1u;
+	memset(first + 1, 0x99, 32u);
+	(void)mem_save(&a->store, FZN_PERSIST_GROUP_EPOCH, subject, first, sizeof(first));
+	(void)tend(a, id);
+	(void)fzn_group_log_get(&a->ops, id, &g);
+	CHECK(fzn_node_groups_secret_committed(&a->groups, &g, g.epoch, got) == FZN_GROUP_LOG_OK && got[0] != 0x99,
+	      "the epoch was not given another secret than the one whose act lost");
+	CHECK(fzn_node_groups_forked_secrets(&a->groups, id, epochs, secrets, 4, &n) == FZN_GROUP_LOG_OK && n == 1
+	              && epochs[0] == g.epoch && secrets[0][0] == 0x99,
+	      "the secret drawn first was not kept, and what was sealed under it opens for nobody");
+	/* AND A SECOND LOST, of the same epoch: beside the first, each let go by itself. */
+	memset(first + 1, 0x77, 32u);
+	(void)mem_save(&a->store, FZN_PERSIST_GROUP_EPOCH, subject, first, sizeof(first));
+	(void)fzn_node_groups_secret_committed(&a->groups, &g, g.epoch, got);
+	CHECK(fzn_node_groups_forked_secrets(&a->groups, id, epochs, secrets, 4, &n) == FZN_GROUP_LOG_OK && n == 2
+	              && secrets[0][0] == 0x99 && secrets[1][0] == 0x77,
+	      "the second secret an epoch lost went over the first");
+	(void)fzn_node_groups_forked_forget(&a->groups, id, g.epoch, secrets[1]);
+	CHECK(fzn_node_groups_forked_secrets(&a->groups, id, epochs, secrets, 4, &n) == FZN_GROUP_LOG_OK && n == 1
+	              && secrets[0][0] == 0x99,
+	      "letting go of one lost secret took the other of its epoch");
 }
 
 /* A's ACTS A FORK DROPS, as the daemon keeps them. */
@@ -3861,6 +3909,7 @@ int main(void)
 	test_a_line_read_in_pieces();
 	test_removals_in_every_order();
 	test_a_secret_drawn_on_a_lost_fork_is_let_go();
+	test_a_secret_drawn_again_keeps_the_first();
 	test_acts_a_fork_dropped_come_back();
 	test_a_host_named_survives_a_fork();
 	test_a_line_is_read_by_members_alone();

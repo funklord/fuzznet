@@ -117666,6 +117666,10 @@ What `#many-and-stale-hunt` left, each met in a test first, and the same two sha
   person asks for meanwhile goes before one that no person did (sec 2400). Where others wait, one gives up its place after
   20 s if at its rate the rest is no matter of moments; what came is kept.
 - **A group's lines** are looked at from the first still owed, which since sec 2170 costs one row for 8192 that are not.
+- **A group's line written as another device names itself.** The act that gave the epoch its secret then lost its place in
+  the log to one that gives none, so the host drew another secret over the first, and the line it had sealed was opened by
+  nobody, ever. The first is kept apart, as one lost to another's is (sec 1520), and the line is issued again. An epoch
+  may have lost more than one. The first is not used again: who is in the epoch may be others by then.
 - **The join of a host set apart** goes behind what else it is to be told. By a code used or past its time it is struck out,
   and that is said.
 - **The catalogue.** A piece the source lacks is passed by and the pull says how many. A damaged newest version is believed
