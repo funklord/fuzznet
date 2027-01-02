@@ -21,6 +21,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QTimer>
 #include <QMouseEvent>
 #include <QScrollBar>
 #include <QTemporaryDir>
@@ -59,6 +60,9 @@ static int refuse_send;
 /* EVERY LINE SENT, in order, and who is not reached (sec 2320). */
 static QStringList adds;
 static QByteArray refuse_to;
+/* STOPPED once two lines went, before the next file is begun. */
+static fzn_share_view *stop_at_two;
+static int refuse_at; /* the line, counted from 1 in `adds`, that is refused */
 
 /* THE NODE'S QUEUE (sec 1709): on, an add held running, and whether its
  * put was cancelled. */
@@ -128,7 +132,9 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strncmp(line, "add ", 4)) {
 		snprintf(last_add, sizeof last_add, "%s", line);
 		adds << QString::fromUtf8(line);
-		if (refuse_send || (!refuse_to.isEmpty() && strstr(line, refuse_to.constData())))
+		if (stop_at_two && adds.size() == 2)
+			QTimer::singleShot(0, stop_at_two, []() { stop_at_two->stop(); });
+		if (refuse_send || adds.size() == refuse_at || (!refuse_to.isEmpty() && strstr(line, refuse_to.constData())))
 			return (size_t)snprintf(reply, cap, "denied bob is not reachable\n");
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}
@@ -580,6 +586,63 @@ int main(int argc, char **argv)
 		adds.clear();
 		CHECK(settled(w, w.send()) && adds.size() == 4 && adds[0].contains("nnn.txt") && !adds[0].contains("words") && adds[2].contains("long%20words"),
 		      "words too long to go with a file did not go after it, or a long name was refused");
+
+		/* OF WORDS IN SEVERAL LINES, those that went are not sent again, here or handed over. */
+		QStringList lots;
+		for (int i = 0; i < 40; i++)
+			lots << QString(60, QLatin1Char('a' + i % 26));
+		const QString page = lots.join(QLatin1Char('\n'));
+		CHECK(!w.set_files({}) && w.set_text(page), "fixture: a page of words");
+		press(0);
+		press(2);
+		adds.clear();
+		CHECK(settled(w, w.send()) && adds.size() >= 6 && adds.size() % 2 == 0, "fixture: a page to each of two");
+		const int each = (int)adds.size() / 2;
+		CHECK(w.set_text(page), "fixture: the page again");
+		press(0);
+		press(2);
+		adds.clear();
+		refuse_at = 2;
+		CHECK(settled(w, w.send()) && adds.size() == 2 + each && w.all_chosen() == QStringList({ "bob" }), "fixture: its second line refused for bob");
+		refuse_at = 0;
+		press(1);
+		adds.clear();
+		refuse_at = 2;
+		CHECK(settled(w, w.send()) && adds.size() == 2 + each && w.all_chosen() == QStringList({ "bob" }), "fixture: refused once more");
+		refuse_at = 0;
+		opens = true;
+		words.clear();
+		CHECK(w.send() && given == QStringList({ "bob" }) && !words.isEmpty() && page.endsWith(words) && words.size() < page.size() - 900,
+		      "the lines of a page that went, one each time, were sent again or put before them again");
+
+		/* STOPPED AFTER ONE FILE EACH, and one of them chosen alone: only what they have not had. */
+		CHECK(w.set_files({ beach, plan }) && w.set_text("hi"), "fixture: two files to two");
+		press(0);
+		press(2);
+		adds.clear();
+		stop_at_two = &w;
+		const bool begun = w.send();
+		CHECK(begun && seen([&]() { return !w.working(); }), "fixture: one file to each");
+		stop_at_two = nullptr;
+		CHECK(adds.size() == 2 && w.all_chosen().size() == 2, "fixture: stopped");
+		press(2);
+		given.clear();
+		words = "none yet";
+		CHECK(w.send() && given == QStringList({ "bob", plan }) && words.isEmpty(), "who had a file is given it again once chosen alone");
+		/* ALL OF IT THERE. */
+		CHECK(w.set_files({ beach }) && !w.set_text(QString()), "fixture: one file");
+		press(0);
+		press(2);
+		adds.clear();
+		refuse_to = "family";
+		CHECK(settled(w, w.send()) && w.all_chosen() == QStringList({ "@family" }), "fixture: bob has it alone");
+		refuse_to.clear();
+		press(2);
+		press(0);
+		given.clear();
+		CHECK(!w.send() && given.isEmpty() && w.status() == "All of it went to bob already." && w.shared().contains("beach.jpg"),
+		      "a file was put before who has it");
+		w.decline();
 
 		/* A FINGER'S SIZES. */
 		{

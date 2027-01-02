@@ -136,8 +136,10 @@ bool fzn_share_view::set_files(const QStringList &paths)
 
 	m_files.clear();
 	/* SHARED ANEW, it goes to whoever it is sent to, had they it before or not. */
-	if (!m_busy)
+	if (!m_busy) {
 		m_gone.clear();
+		m_gone_pieces.clear();
+	}
 	for (const QString &path : paths) {
 		if (path.isEmpty())
 			continue;
@@ -202,6 +204,7 @@ void fzn_share_view::let_go()
 	m_text->clear();
 	m_text->hide();
 	m_gone.clear();
+	m_gone_pieces.clear();
 	m_ticked.clear();
 	if (m_prepare)
 		for (int i = 0; i < m_list->count(); i++)
@@ -396,6 +399,18 @@ void fzn_share_view::may_send()
 static QString gone_file(const QString &to, const QString &path) { return to + QLatin1Char('\n') + path; }
 static QString gone_words(const QString &to, const QString &words) { return to + QLatin1String("\n\n") + words; }
 
+/* OF `words`, WHAT `to` HAS NOT HAD: all but the lines that went, where it took several and one of
+ * them was refused. */
+QString fzn_share_view::words_left(const QString &to, const QString &words) const
+{
+	const QString key = gone_words(to, words);
+
+	if (m_gone.contains(key))
+		return QString();
+	const int went = m_gone_pieces.value(key);
+	return went ? QString::fromUtf8(QByteArrayList(fzn_line_pieces(words.toUtf8()).mid(went)).join("\n")) : words;
+}
+
 /* WHAT GOES, AS IT STOOD WHEN SEND WAS PRESSED, and what came of it at each conversation. */
 struct fzn_share_view::sending {
 	struct place {
@@ -425,9 +440,18 @@ bool fzn_share_view::send()
 		return false;
 	}
 	if (m_prepare && to.size() == 1) {
-		const QStringList files = m_files;
-		const QString words = m_text->text();
+		/* WHAT THEY HAVE ALREADY, from a sending to several that was stopped or did not reach
+		 * everybody, is not put before them again. */
+		QStringList files;
+		for (const QString &path : std::as_const(m_files))
+			if (!m_gone.contains(gone_file(to[0], path)))
+				files << path;
+		const QString words = words_left(to[0], m_text->text());
 
+		if (files.isEmpty() && words.trimmed().isEmpty()) {
+			m_notice->say(tr("All of it went to %1 already.").arg(fzn_conversation_name(to[0])));
+			return false;
+		}
 		if (!m_prepare(to[0], files, words)) {
 			m_notice->say(tr("The conversation with %1 could not be opened. Nothing was sent.").arg(fzn_conversation_name(to[0])));
 			return false;
@@ -576,7 +600,7 @@ void fzn_share_view::sent(const sending &st)
 		}
 		/* A PAGE'S WORTH SHARED goes as several lines, sec 1775. */
 		bool all = true;
-		for (int i = 0; i < pieces.size() && all; i++) {
+		for (int i = m_gone_pieces.value(gone_words(p.to, st.words)); i < pieces.size() && all; i++) {
 			const QByteArray &text = pieces[i];
 			if (i)
 				QThread::msleep(2); /* in order, by the millisecond */
@@ -589,7 +613,9 @@ void fzn_share_view::sent(const sending &st)
 				missed.insert(p.to);
 				why = failed_words(m_rpc);
 				/* TO ONE, only what did not go is left. */
-				if (st.places.size() == 1)
+				if (st.places.size() > 1)
+					m_gone_pieces.insert(gone_words(p.to, st.words), i);
+				else
 					rest = QString::fromUtf8(QByteArrayList(pieces.mid(i)).join("\n"));
 			}
 		}

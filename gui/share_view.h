@@ -25,6 +25,7 @@
 
 #include "notebook_view.h"
 
+#include <QHash>
 #include <QSet>
 #include <QString>
 #include <QStringList>
@@ -120,6 +121,8 @@ private:
 	QStringList m_ticked;
 	bool m_busy = false;
 	QSet<QString> m_gone;
+	QHash<QString, int> m_gone_pieces; /* of words past one line, how many went, where not all did */
+	QString words_left(const QString &to, const QString &words) const;
 	void fill();
 	/* What is held, said, and Send offered or not. */
 	void say_shared();

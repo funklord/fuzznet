@@ -116120,10 +116120,11 @@ the window.
   and Signal show a page with the picture and a field, which here is the conversation itself, so that one sees whom it goes to.
 - **Several are ticked, and it goes to them from the page**, "Send to 3", with the words written there in one line with the first
   file (sec 2290). Words past 244 bytes go after it, as before. Whom something did not reach stays ticked and is said; sent
-  again, nobody has a file twice. The page sent to one alone until now.
+  again, nobody has a file twice, nor a line of a long text that took several. One of them chosen alone after that, or after
+  Stop, is given in their conversation only what they have not had. The page sent to one alone until now.
 - **A consumer calls two things**: `fzn_share_view::on_prepare`, which is given whom, the files and the words, shows that
   conversation and hands them to `fzn_conversation_view::share_in`. That one takes a function called with each file once nothing
-  here needs it, for the copies a phone's share target makes. Without `on_prepare` the page chooses one and sends, as it did,
+  here needs it, for the copies a phone's share target makes; one shared into two conversations is given back after the second. Without `on_prepare` the page chooses one and sends, as it did,
   but for the words, which go with the file.
 - **Each of several files staged has a cross**, its picture or its name beside it; Delete does the same from the picture, the
   keyboard goes on to the next, and a screen reader is told what was taken out and what is left. With a finger it is 48 pixels and leaves
@@ -116133,10 +116134,17 @@ the window.
   they were chosen in. The node keeps their paths with what is typed, at `files/` and the key (`gui/staged_kept.h`), and the list
   of conversations says "Draft: 2 file(s)". A file that is there no more is named as the conversation is opened, once. So is a
   picture pasted or changed, which goes with its window as sec 2302 decides, and a copy made for a share.
+- **Two windows have one list.** It is read before it is written, as a conversation is opened or read again and before Send, and
+  each window adds what was chosen in it and takes out what was sent or removed in it. A file sent from one is not sent from the
+  other: Send says so, sends nothing, and leaves the words. One chosen in the other window since is not sent unseen, and stands
+  in the row after. What a window made is kept with the name of a lock that window holds: no other window shows it, nor takes it
+  out, until the window is gone.
+- **A list the node did not take is given to it again**, each 15 seconds, as another conversation is opened and as the window
+  closes: not emptied after a send, it would offer the file once more. Where the node does not say what it keeps, no file is sent.
 - **A file with a name of more than 64 bytes** was refused by the share page; its name is shortened, as in a conversation.
 
 *Rejected:* keeping the pictures this program made past their window: a changed one may hold what somebody meant to send to one
-person and never did, and what would remove it is a sweep that cannot tell a second window's from a dead one's. The uncut original
+person and never did, and a sweep for what dead windows left is one more thing that deletes. The uncut original
 put back in a changed one's place, which would send what was covered. A box at the closing of the window, "2 files are not sent":
 it is asked at each close, and there is nothing to answer where they are kept. Sending at the press for one person with the words
 beside it: a slip of the finger has then sent a photograph.
@@ -116144,9 +116152,11 @@ beside it: a slip of the finger has then sent a photograph.
 *Left:* the order cannot be changed, so the words go with the first one chosen. Sent to several, a picture cannot be changed first.
 Words on the share page that name a member of a group do not tell them (sec 2156). Where a program is killed and not closed, a
 picture it had made is found again and sent, and its file stays in the cache after. A file is listed no more once Send is pressed,
-so one on its way as the window closes is not offered again.
+so one on its way as the window closes is not offered again. Two programs, not two windows of one, that write the list in the
+same moment: the later write stands, as the node has no "only if it is still this" for it.
 
 **Tests:** `share_view_test`, `conversation_view_test`, `conversations_view_test`. Sabotage: `shared-in-*`, `staged-one-*`,
+`staged-two-*`, `staged-sent-*`,
 `staged-row-*`, `staged-kept-*`, `share-several-*`.
 
 ## 2321. A voice message faster, moved within, and the next one after, 2027-01-02 {#voice-played}
