@@ -1441,7 +1441,7 @@ bool fzn_conversations_view::refresh()
 				const QByteArray place(waits[(int)k].place, (int)waits[(int)k].place_len);
 				/* FILES CHOSEN AND NOT SENT, sec 2320, wait as words do. */
 				if (place.startsWith(FZN_STAGED_PLACE)) {
-					QStringList paths;
+					QVector<fzn_staged_file> paths;
 
 					(void)fzn_staged_read(&m_rpc->c, QByteArray::fromHex(place.mid((int)strlen(FZN_STAGED_PLACE))), &paths);
 					if (!paths.isEmpty())

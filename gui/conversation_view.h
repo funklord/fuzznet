@@ -131,8 +131,9 @@ public:
 	/* WHAT ANOTHER PROGRAM SHARED, for `conversation`, which is opened where it is not (sec 2320):
 	 * the files staged and the words put in the box after what is written there. Nothing is sent
 	 * until the person presses Send. `over`, where given, is called with each file once nothing
-	 * here needs it -- sent, taken out, or the view gone -- for a host that made copies for the
-	 * share to remove them. It may be called as the view is destroyed, so it uses what it is
+	 * here needs it -- sent, taken out, or the view gone, and in every conversation it was shared
+	 * to here -- for a host that made copies for the share to remove them. A copy is one view's:
+	 * shared to two views it is two copies. It may be called as the view is destroyed, so it uses what it is
 	 * given and nothing of the host's windows. False where there is nothing to prepare. */
 	bool share_in(const QString &conversation, const QStringList &files, const QString &words,
 	              std::function<void(const QString &path)> over = nullptr);
@@ -662,16 +663,24 @@ private:
 	/* WHAT IS STAGED, by whose conversation it is for; and the words each file being sent
 	 * goes with, as sent and as written, by conversation and path, until it has gone. */
 	QHash<QByteArray, QStringList> m_staged;
-	/* THE SAME AS THE NODE KEEPS THEM, sec 2320: those asked for once, by key, and not over a list
-	 * it did not say. What was kept and is here no more is said as the conversation opens. */
-	QSet<QByteArray> m_staged_read;
+	/* THE SAME AS THE NODE KEEPS THEM, sec 2320, for every window of this user: what it was last
+	 * known to hold, by conversation, which says what another window has added or taken out since;
+	 * and the conversations whose list it has not had, tried again on a clock. What was kept and
+	 * is here no more is said as the conversation opens. */
+	QHash<QByteArray, QStringList> m_staged_base;
+	QSet<QByteArray> m_staged_unkept;
+	class QTimer *m_staged_again = nullptr;
+	class fzn_staged_hold *m_staged_hold = nullptr; /* what this view made goes with it */
 	QStringList m_staged_gone;
-	bool read_staged();
+	bool sync_staged(const QByteArray &who, bool saying = false);
+	void sync_unkept();
 	void say_staged_gone();
-	void keep_staged(const QByteArray &who);
 	void set_staged(const QByteArray &who, const QStringList &paths);
-	/* A HOST'S COPIES, by path, and what to call when one is over. */
+	/* A HOST'S COPIES, by path, and what to call when one is over: once no conversation has it
+	 * staged and none is still to be sent it, `m_tries` by conversation and path. */
 	QHash<QString, std::function<void(const QString &)>> m_lent;
+	QSet<QPair<QString, QString>> m_tries;
+	bool still_wanted(const QString &path) const;
 	QHash<QString, QPair<QByteArray, QString>> m_captions;
 	class fzn_staged_bar *m_staged_bar = nullptr;
 	QByteArray m_change_file; /* the file whose words are being changed */

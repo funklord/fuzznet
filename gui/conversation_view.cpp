@@ -1375,6 +1375,15 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	}
 	m_reply_row->hide();
 	m_staged_bar = new fzn_staged_bar(this);
+	m_staged_hold = new fzn_staged_hold;
+	m_staged_again = new QTimer(this);
+	m_staged_again->setObjectName(QStringLiteral("staged_again"));
+	m_staged_again->setSingleShot(true);
+	m_staged_again->setInterval(15000);
+	connect(m_staged_again, &QTimer::timeout, [this]() {
+		sync_unkept();
+		show_staged();
+	});
 	connect(m_staged_bar->button(), &QPushButton::clicked, [this]() { unstage(); });
 	m_staged_bar->on_edit([this](const QString &path) { (void)edit_staged(path); });
 	m_staged_bar->on_take_out([this](const QString &path) { (void)unstage(path); });
@@ -1644,6 +1653,10 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 fzn_conversation_view::~fzn_conversation_view()
 {
 	m_drafts->keep();
+	/* A FILE SENT WHOSE LIST WAS NOT EMPTIED would be offered again: once more, unless the node has
+	 * just been silent. */
+	if (!m_drafts->holding())
+		sync_unkept();
 	delete m_drafts;
 	delete m_saving;
 	delete m_art;
@@ -1653,6 +1666,7 @@ fzn_conversation_view::~fzn_conversation_view()
 	qDeleteAll(m_kept);
 	for (auto it = m_lent.cbegin(); it != m_lent.cend(); ++it)
 		it.value()(it.key());
+	delete m_staged_hold; /* after what was made here */
 	delete m_copies;
 	delete m_faces;
 	delete m_rpc;
@@ -1769,8 +1783,11 @@ bool fzn_conversation_view::open(const QString &contact)
 	m_names->done();
 	reply_to(QByteArray());
 	/* A NODE THAT HAS JUST NOT ANSWERED is not waited for twice. */
-	if (!m_drafts->unread())
-		(void)read_staged();
+	if (!m_drafts->unread()) {
+		(void)sync_staged(open_who(), true);
+		if (other)
+			sync_unkept();
+	}
 	show_staged();
 	/* A GROUP BY ITS NAME, as the list of conversations says it, not by
 	 * its `@` address (fuzzypickles' Android walk, item 11). */
@@ -2426,6 +2443,11 @@ bool fzn_conversation_view::refresh()
 		/* Not long work's offer, which is its Stop (sec 1710). */
 		if (m_notice->offering() && !working())
 			m_notice->clear();
+	}
+	/* A FILE SENT FROM ANOTHER WINDOW is its line here now, and stands in the row no more. */
+	if (r && !staged().isEmpty() && !m_picture_edit->opened()) {
+		(void)sync_staged(open_who());
+		show_staged();
 	}
 	show_ticks();
 	/* TAKEN BACK, DELETED OR FADED while it plays: what is gone from here is not heard on. */
@@ -3309,35 +3331,81 @@ bool fzn_conversation_view::words_for_file(QByteArray *out)
 /* THE FILES CHOSEN FOR THIS CONVERSATION, kept beside it as its draft is (sec 2290). */
 QStringList fzn_conversation_view::staged() { return m_staged.value(open_who()); }
 
-/* WHAT WAS CHOSEN HERE BEFORE THE WINDOW WAS CLOSED, sec 2320, asked for once: false while whose
- * conversation this is, or what was kept, is not known. One that is there no more -- a picture
- * pasted or changed goes with the view that made it -- is said, and not in the row. */
-bool fzn_conversation_view::read_staged()
+/* THIS WINDOW'S LIST AND THE NODE'S MADE ONE, sec 2320: read each time, as another window of this
+ * user may have sent a file since or staged one more. What this one added is added and what it took
+ * out is taken out; what the node had and has no more, another window sent or took out. False
+ * where the node is silent, which is tried again on a clock: a list not emptied after a send would
+ * offer the file again. A node that refuses keeps none, and the files are here alone.
+ *
+ * WHAT ANOTHER WINDOW MADE -- a picture pasted or changed, a host's copy -- goes with that window,
+ * and stays in the list, not shown here, while it lives. */
+bool fzn_conversation_view::sync_staged(const QByteArray &who, bool saying)
 {
-	const QByteArray who = open_who(), key = typing_key();
-	QStringList kept, here;
+	const QByteArray key = QByteArray::fromHex(who.startsWith('@') ? who.mid(1) : who);
+	const bool open = who == open_who();
+	QVector<fzn_staged_file> held, out;
+	QStringList has, kept, now;
 
-	if (m_contact.isEmpty() || key.size() != 32)
+	if (key.size() != 32)
 		return false;
-	if (m_staged_read.contains(key))
-		return true;
-	if (!fzn_staged_read(&m_rpc->c, key, &kept))
+	if (!fzn_staged_read(&m_rpc->c, key, &held)) {
+		m_staged_unkept.insert(who);
+		m_staged_again->start();
 		return false;
-	m_staged_read.insert(key);
-	for (const QString &path : std::as_const(kept))
-		if (fzn_picked_readable(path))
-			here << path;
+	}
+	const QStringList base = m_staged_base.value(who);
+	/* AND THOSE CHOSEN while there was only the name. */
+	const QStringList here = m_staged.value(who) + (open ? m_staged.take(m_contact.toUtf8()) : QStringList());
+	for (const fzn_staged_file &f : std::as_const(held)) {
+		if (!f.by.isEmpty() && f.by != m_staged_hold->name() && fzn_staged_hold::held(f.by)) {
+			out << f;
+			continue;
+		}
+		has << f.path;
+		if (base.contains(f.path) && !here.contains(f.path))
+			continue; /* taken out here, or sent */
+		if (here.contains(f.path) || fzn_picked_readable(f.path))
+			kept << f.path;
+		else if (open && saying)
+			m_staged_gone << fzn_attachment_name_shown(qtkit_picked_name(f.path));
 		else
-			m_staged_gone << fzn_attachment_name_shown(qtkit_picked_name(path));
-	/* CHOSEN WHILE THE NODE DID NOT ANSWER, for the key or while there was only the name. */
-	for (const QString &path : m_staged.value(who) + m_staged.take(m_contact.toUtf8()))
-		if (!here.contains(path))
-			here << path;
-	if (!here.isEmpty())
-		m_staged.insert(who, here);
-	if (here != kept)
-		(void)fzn_staged_write(&m_rpc->c, key, here);
+			out << f; /* said as its conversation is opened */
+	}
+	/* IN THE ORDER THEY ARE HERE where nothing else changed them: one edited keeps its place. */
+	if (has != base)
+		now = kept;
+	for (const QString &path : here)
+		if (!now.contains(path) && (has == base || !base.contains(path)))
+			now << path;
+	if (now.isEmpty())
+		m_staged.remove(who);
+	else
+		m_staged.insert(who, now);
+	for (const QString &path : std::as_const(now))
+		out << fzn_staged_file{ path, m_kept.contains(path) || m_lent.contains(path) ? m_staged_hold->name() : QString() };
+	m_staged_base.insert(who, has);
+	m_staged_unkept.remove(who);
+	if (out == held)
+		return true;
+	const int rc = fzn_staged_write(&m_rpc->c, key, out);
+	if (rc == FZN_RPC_ERR_SEND_FAILED || rc == FZN_RPC_ERR_TIMEOUT) {
+		m_staged_unkept.insert(who);
+		m_staged_again->start();
+		return false;
+	}
+	if (rc == FZN_RPC_OK)
+		m_staged_base.insert(who, now);
 	return true;
+}
+
+/* WHAT THE NODE HAS NOT HAD, given to it; silent still, and the rest wait for the clock. */
+void fzn_conversation_view::sync_unkept()
+{
+	const QSet<QByteArray> those = m_staged_unkept;
+
+	for (const QByteArray &who : those)
+		if (!sync_staged(who))
+			return;
 }
 
 void fzn_conversation_view::say_staged_gone()
@@ -3351,25 +3419,13 @@ void fzn_conversation_view::say_staged_gone()
 	m_staged_gone.clear();
 }
 
-/* KEPT AS THEY ARE NOW: where the node says nothing they are here while the view is. */
-void fzn_conversation_view::keep_staged(const QByteArray &who)
-{
-	const QByteArray key = QByteArray::fromHex(who.startsWith('@') ? who.mid(1) : who);
-
-	/* NOT OVER WHAT THE NODE DID NOT SAY: asked for now, which writes what it finds and these. */
-	if (!m_staged_read.contains(key) && who == open_who())
-		(void)read_staged();
-	else if (m_staged_read.contains(key))
-		(void)fzn_staged_write(&m_rpc->c, key, m_staged.value(who));
-}
-
 void fzn_conversation_view::set_staged(const QByteArray &who, const QStringList &paths)
 {
 	if (paths.isEmpty())
 		m_staged.remove(who);
 	else
 		m_staged.insert(who, paths);
-	keep_staged(who);
+	(void)sync_staged(who);
 }
 
 QString fzn_conversation_view::staged_said() const { return m_staged_bar->said(); }
@@ -3389,6 +3445,8 @@ void fzn_conversation_view::show_staged()
  * may be open by the time a dialog or a camera is done. */
 bool fzn_conversation_view::stage_for(const QByteArray &who, const QString &named, const QStringList &paths)
 {
+	/* FIRST WHAT ANOTHER WINDOW DID: one sent there and chosen again here goes again. */
+	(void)sync_staged(who, true);
 	QStringList now = m_staged.value(who);
 
 	for (const QString &p : paths)
@@ -3470,8 +3528,10 @@ void fzn_conversation_view::unstage()
 	/* WHAT THIS VIEW MADE, a picture pasted, goes with it. */
 	const QStringList were = staged();
 	set_staged(open_who(), QStringList());
-	for (const QString &p : were)
+	for (const QString &p : were) {
+		m_tries.remove(qMakePair(m_contact, p));
 		let_go(p);
+	}
 	show_staged();
 	m_text->setFocus(Qt::OtherFocusReason); /* keyboard-not: put away, not to type */
 }
@@ -3485,9 +3545,10 @@ bool fzn_conversation_view::unstage(const QString &path)
 	if (m_editing == path && m_picture_edit->opened())
 		close_picture_edit();
 	set_staged(open_who(), now);
+	m_tries.remove(qMakePair(m_contact, path));
 	let_go(path);
 	show_staged();
-	if (now.isEmpty())
+	if (staged().isEmpty())
 		m_text->setFocus(Qt::OtherFocusReason); /* keyboard-not: put away, not to type */
 	return true;
 }
@@ -3562,6 +3623,28 @@ bool fzn_conversation_view::send_staged()
 	const QString to = m_contact;
 	QByteArray words;
 
+	/* SENT FROM ANOTHER WINDOW MEANWHILE, or taken out there: not a second time, and what is left
+	 * is looked at before it goes. What was added there is not seen here yet, and waits. */
+	if (typing_key().size() == 32) {
+		if (!sync_staged(open_who())) {
+			m_notice->say(failed_words(m_rpc));
+			return false;
+		}
+		const QStringList left = staged();
+		QStringList went;
+		for (const QString &f : files)
+			if (!left.contains(f))
+				went << fzn_attachment_name_shown(qtkit_picked_name(f));
+		if (!went.isEmpty()) {
+			show_staged();
+			m_notice->say(went.size() == 1
+			                      ? tr("%1 was sent or taken out in another window. Nothing was sent now.").arg(went[0])
+			                      : tr("%n file(s) were sent or taken out in another window: %1. Nothing was sent now.", nullptr,
+			                           (int)went.size())
+			                                .arg(QLocale().createSeparatedList(went)));
+			return false;
+		}
+	}
 	if (!words_for_file(&words))
 		return false;
 	/* A DAMAGED PICTURE SAID WHILE THE WORDS ARE STILL IN THE BOX: an offer passed by took
@@ -3579,7 +3662,10 @@ bool fzn_conversation_view::send_staged()
 		                });
 		return false;
 	}
-	set_staged(open_who(), QStringList());
+	QStringList rest = staged();
+	for (const QString &f : files)
+		rest.removeAll(f);
+	set_staged(open_who(), rest);
 	show_staged();
 	mean(to, typing_key(), files);
 	if (!words.isEmpty())
@@ -6186,6 +6272,7 @@ void fzn_conversation_view::mean(const QString &conversation, const QByteArray &
 
 	for (const QString &p : paths) {
 		m_meant.insert(p, qMakePair(conversation, key));
+		m_tries.insert(qMakePair(conversation, p));
 		m_due.insert(p, later ? m_later_at++ : 0);
 		/* CHOSEN ANEW, without the words of a time before that it did not go. */
 		m_captions.remove(caption_place(conversation, p));
@@ -6612,19 +6699,39 @@ QString fzn_conversation_view::keep_file(const QString &name)
 	return path;
 }
 
+/* WHETHER ANOTHER CONVERSATION HAS IT STILL: staged, to be sent or offered again there, or what
+ * a picture changed was made of. */
+bool fzn_conversation_view::still_wanted(const QString &path) const
+{
+	for (const QStringList &paths : m_staged)
+		if (paths.contains(path))
+			return true;
+	for (const QPair<QString, QString> &t : m_tries)
+		if (t.second == path)
+			return true;
+	for (const changed_picture &c : m_changed)
+		if (c.from == path)
+			return true;
+	return false;
+}
+
 /* ONE THIS VIEW MADE, sent or let go: its directory removed. Any other path,
  * the person's own file, is left where it is. */
 void fzn_conversation_view::let_go(const QString &path)
 {
+	if (still_wanted(path))
+		return;
 	/* AND THE ONE IT WAS MADE OF, sec 2302, where this view had made that too. */
 	const changed_picture was = m_changed.take(path);
 
-	if (!was.from.isEmpty())
+	const bool from_too = !was.from.isEmpty() && !still_wanted(was.from);
+
+	if (from_too)
 		delete m_kept.take(was.from);
 	delete m_kept.take(path);
 	/* A HOST'S COPY, sec 2320, the host's to remove. */
 	for (const QString &lent : { path, was.from })
-		if (const auto over = m_lent.take(lent); over)
+		if (const auto over = lent == path || from_too ? m_lent.take(lent) : nullptr; over)
 			over(lent);
 }
 
@@ -6640,6 +6747,7 @@ void fzn_conversation_view::sent_one(const QString &conversation, const QString 
 	batch = batch && m_batch.total > 1;
 
 	if (why.isEmpty()) {
+		m_tries.remove(qMakePair(conversation, from));
 		let_go(from);
 		m_meant.remove(from);
 		m_due.remove(from);
@@ -6704,9 +6812,11 @@ void fzn_conversation_view::offer_again(const QString &conversation, const QStri
 		        else
 			        (void)begin_files(conversation, there);
 	        },
-	        made.isEmpty() ? QString() : tr("Let it go"), [this, made]() {
-		        for (const QString &p : made)
+	        made.isEmpty() ? QString() : tr("Let it go"), [this, conversation, made]() {
+		        for (const QString &p : made) {
+			        m_tries.remove(qMakePair(conversation, p));
 			        let_go(p);
+		        }
 		        m_notice->say_briefly(tr("Let go; nothing more will be sent."));
 	        });
 }

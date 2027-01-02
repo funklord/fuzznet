@@ -5413,15 +5413,87 @@ int main(int argc, char **argv)
 			fzn_conversation_view f(node, nullptr);
 			draft_silent = 1;
 			(void)f.open("bob");
+			/* THE READS alone unanswered: what is written would be taken. */
+			draft_silent = 0;
+			draft_silent_gets = 2;
 			/* ONE CHOSEN MEANWHILE is here, and goes beside what was kept once that is said. */
 			const QString reef = QFileInfo(beach).dir().filePath("reef.png");
 			CHECK(QFile::copy(beach, reef) && f.staged().isEmpty() && f.stage_files({ reef }) && f.staged() == QStringList({ reef }),
 			      "fixture: silent");
-			draft_silent = 0;
+			CHECK(!draft_silent_gets, "fixture: and asked of both times");
 			CHECK(f.stage_files({ beach }) && f.staged() == QStringList({ plan, reef, beach }) && files_of("bob").contains("summer.txt") && files_of("bob").contains("beach.png"),
 			      "files kept were written over by one chosen before the node answered");
 			sent_names.clear();
 			CHECK(f.send() && pictures_until([&]() { return sent_names.count(' ') >= 3 && !f.working(); }) && files_of("bob").isEmpty(), "files sent are still kept to be sent");
+		}
+		/* TWO WINDOWS: what one sends the other does not, and neither loses what the other has. */
+		{
+			fzn_conversation_view a(node, nullptr), b(node, nullptr);
+			QImage img(40, 30, QImage::Format_RGB32);
+			QMimeData pasted;
+
+			img.fill(Qt::darkGreen);
+			pasted.setImageData(img);
+			CHECK(a.open("bob") && a.stage_files({ plan }) && b.open("bob") && b.staged() == QStringList({ plan }), "fixture: one file in two windows");
+			sent_names.clear();
+			CHECK(a.send() && pictures_until([&]() { return !a.working(); }) && sent_names.count("summer.txt") == 1, "fixture: sent from the first");
+			b.set_text("and this");
+			last_add[0] = '\0';
+			CHECK(!b.send() && b.staged().isEmpty() && b.staged_said().isEmpty() && b.text() == "and this" && sent_names.count("summer.txt") == 1 && !last_add[0]
+			              && b.status() == "the plan for the whole of next summer.txt was sent or taken out in another window. Nothing was sent now.",
+			      "a file sent from one window was sent again from another");
+			b.set_text("");
+			CHECK(a.stage_files({ plan }) && b.stage_files({ beach }) && b.staged() == QStringList({ plan, beach }) && a.staged() == QStringList({ plan })
+			              && files_of("bob").contains("summer.txt") && files_of("bob").contains("beach.png"),
+			      "one window's file took the other's out of what is kept");
+			/* WHAT IS SEEN GOES, and what came since stays. */
+			sent_names.clear();
+			CHECK(a.send() && a.staged() == QStringList({ beach }) && pictures_until([&]() { return !a.working(); }) && sent_names.count("summer.txt") == 1
+			              && !files_of("bob").contains("summer.txt"),
+			      "a file another window chose went unseen, or is lost");
+			CHECK(b.stage_files({ plan }) && b.staged() == QStringList({ beach, plan }), "a file sent from another window cannot be chosen again");
+			CHECK(a.refresh() && a.staged() == QStringList({ beach, plan }) && a.unstage(plan) && b.refresh() && b.staged() == QStringList({ beach }),
+			      "a file another window let go of stands in the row still");
+			b.unstage();
+			CHECK(files_of("bob").isEmpty(), "what one window removed is kept");
+			/* A PICTURE PASTED is its window's while that lives. */
+			CHECK(a.open("dan") && a.offer_dropped(&pasted) && a.staged().size() == 1 && b.open("dan") && b.staged().isEmpty() && b.status().isEmpty(),
+			      "a picture pasted in one window is offered in another");
+			CHECK(b.stage_files({ plan }) && files_of("dan").contains("picture-") && a.refresh() && a.staged().size() == 2, "or was taken out by it");
+			a.unstage();
+			CHECK(b.refresh() && b.staged().isEmpty() && files_of("dan").isEmpty(), "what was removed in one window is in the other");
+			b.set_text("");
+		}
+		/* A LIST NOT EMPTIED after a send is emptied later, and nothing goes twice. */
+		for (const bool closed : { false, true }) {
+			{
+				fzn_conversation_view f(node, nullptr);
+				QTimer *const again = f.findChild<QTimer *>("staged_again");
+
+				CHECK(again && f.open("bob") && f.stage_files({ plan }), "fixture: one file");
+				draft_silent_sets = 1;
+				sent_names.clear();
+				CHECK(f.send() && pictures_until([&]() { return !f.working(); }) && sent_names.count("summer.txt") == 1 && files_of("bob").contains("summer.txt")
+				              && f.staged().isEmpty() && again->isActive(),
+				      "fixture: sent, and the list not emptied");
+				draft_silent_sets = 0;
+				if (!closed) {
+					again->start(1);
+					CHECK(pictures_until([&]() { return files_of("bob").isEmpty(); }), "a list not emptied is not tried again");
+				}
+			}
+			fzn_conversation_view f(node, nullptr);
+			CHECK(f.open("bob") && f.staged().isEmpty(), "a file sent is offered again after the window was closed");
+		}
+		/* ONE COPY SHARED INTO TWO CONVERSATIONS is given back after the second. */
+		{
+			fzn_conversation_view f(node, nullptr);
+			over.clear();
+			CHECK(f.share_in("bob", { beach }, QString(), drop) && f.share_in("dan", { beach }, QString(), drop), "fixture: one copy in two");
+			CHECK(f.send() && pictures_until([&]() { return !f.working(); }) && over.isEmpty() && QFile::exists(beach), "a copy was given back while another conversation has it");
+			CHECK(f.open("bob") && f.staged() == QStringList({ beach }) && f.send() && pictures_until([&]() { return !f.working(); })
+			              && over == QStringList({ "beach.png" }) && !QFile::exists(beach),
+			      "a copy shared into two was not sent to both, or not given back once");
 		}
 		sends_to_look_at = 0;
 		people.clear();

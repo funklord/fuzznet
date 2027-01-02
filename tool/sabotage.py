@@ -41067,7 +41067,7 @@ SABOTAGES = [
 	(
 		"picture-edit-pasted-left",
 		"gui/conversation_view.cpp",
-		"\tif (!was.from.isEmpty())\n\t\tdelete m_kept.take(was.from);\n",
+		"\tif (from_too)\n\t\tdelete m_kept.take(was.from);\n",
 		"",
 		"the picture pasted stays on the disk, uncut, after what was made of it was sent; conversation_view_test -- sec 2302",
 	),
@@ -41088,8 +41088,8 @@ SABOTAGES = [
 	(
 		"shared-in-copy-left",
 		"gui/conversation_view.cpp",
-		"\t\tif (const auto over = m_lent.take(lent); over)\n",
-		"\t\tif (const auto over = m_lent.value(QString()); over)\n",
+		"lent == path || from_too ? m_lent.take(lent) : nullptr; over)",
+		"m_lent.value(QString()); over)",
 		"the copy a phone made for a share stays on the disk after it was sent or taken out; conversation_view_test -- sec 2320",
 	),
 	(
@@ -41158,8 +41158,8 @@ SABOTAGES = [
 	(
 		"staged-kept-not",
 		"gui/staged_kept.h",
-		"\treturn fzn_rpc_draft_set(c, place.constData(), (size_t)place.size(), text.constData(), (size_t)text.size()) == FZN_RPC_OK;\n",
-		"\treturn true;\n",
+		"\treturn fzn_rpc_draft_set(c, place.constData(), (size_t)place.size(), text.constData(), (size_t)text.size());\n",
+		"\treturn FZN_RPC_OK;\n",
 		"files ready to go are gone with the window, and nobody told; conversation_view_test -- sec 2320",
 	),
 	(
@@ -41172,8 +41172,8 @@ SABOTAGES = [
 	(
 		"staged-kept-written-over",
 		"gui/conversation_view.cpp",
-		"\tif (!fzn_staged_read(&m_rpc->c, key, &kept))\n\t\treturn false;\n",
-		"\t(void)fzn_staged_read(&m_rpc->c, key, &kept);\n",
+		"\tif (!fzn_staged_read(&m_rpc->c, key, &held)) {\n",
+		"\tif (!fzn_staged_read(&m_rpc->c, key, &held) && 0) {\n",
 		"files kept are written over where the node did not say them; conversation_view_test -- sec 2320",
 	),
 	(
@@ -41182,6 +41182,83 @@ SABOTAGES = [
 		"\t\t\tif (!drafts.contains(it.key()))\n",
 		"\t\t\tif (0)\n",
 		"the list of conversations does not say where a file waits to be sent; conversations_view_test -- sec 2320",
+	),
+	(
+		"staged-two-sent-twice",
+		"gui/conversation_view.cpp",
+		"\t\tif (!went.isEmpty()) {\n\t\t\tshow_staged();\n",
+		"\t\tif (0) {\n\t\t\tshow_staged();\n",
+		"a file sent from one window is sent again from another; conversation_view_test -- sec 2320",
+	),
+	(
+		"staged-two-sent-comes-back",
+		"gui/conversation_view.cpp",
+		"(has == base || !base.contains(path)))\n\t\t\tnow << path;",
+		"1)\n\t\t\tnow << path;",
+		"a file another window sent is put back in the list by this one; conversation_view_test -- sec 2320",
+	),
+	(
+		"staged-two-one-lost",
+		"gui/conversation_view.cpp",
+		"\tif (has != base)\n\t\tnow = kept;\n",
+		"",
+		"a file another window chose is taken out of what is kept by one chosen here; conversation_view_test -- sec 2320",
+	),
+	(
+		"staged-two-unseen-goes",
+		"gui/conversation_view.cpp",
+		"\tQStringList rest = staged();\n\tfor (const QString &f : files)\n\t\trest.removeAll(f);\n",
+		"\tQStringList rest;\n",
+		"a file another window chose is lost when this one sends its own; conversation_view_test -- sec 2320",
+	),
+	(
+		"staged-two-row-stands",
+		"gui/conversation_view.cpp",
+		"\tif (r && !staged().isEmpty() && !m_picture_edit->opened()) {\n",
+		"\tif (0) {\n",
+		"a file sent from another window stands in the row until something is pressed; conversation_view_test -- sec 2320",
+	),
+	(
+		"staged-two-pasted-offered",
+		"gui/conversation_view.cpp",
+		"f.by != m_staged_hold->name() && fzn_staged_hold::held(f.by)",
+		"0",
+		"a picture pasted in one window is offered in another, and gone with the first; conversation_view_test -- sec 2320",
+	),
+	(
+		"staged-two-chosen-again",
+		"gui/conversation_view.cpp",
+		"\t(void)sync_staged(who, true);\n\tQStringList now = m_staged.value(who);\n",
+		"\tQStringList now = m_staged.value(who);\n",
+		"a file sent from another window cannot be chosen again here; conversation_view_test -- sec 2320",
+	),
+	(
+		"staged-sent-list-not-tried",
+		"gui/conversation_view.cpp",
+		"\tif (rc == FZN_RPC_ERR_SEND_FAILED || rc == FZN_RPC_ERR_TIMEOUT) {\n\t\tm_staged_unkept.insert(who);\n",
+		"\tif (0) {\n\t\tm_staged_unkept.insert(who);\n",
+		"a file whose list was not emptied after it was sent is offered again; conversation_view_test -- sec 2320",
+	),
+	(
+		"staged-sent-list-by-the-clock",
+		"gui/conversation_view.cpp",
+		"\tconnect(m_staged_again, &QTimer::timeout, [this]() {\n\t\tsync_unkept();\n",
+		"\tconnect(m_staged_again, &QTimer::timeout, [this]() {\n",
+		"a list the node did not take is not tried again on the clock; conversation_view_test -- sec 2320",
+	),
+	(
+		"staged-sent-list-by-the-window",
+		"gui/conversation_view.cpp",
+		"\tif (!m_drafts->holding())\n\t\tsync_unkept();\n",
+		"",
+		"a window closed on a list not emptied leaves a sent file to be sent again; conversation_view_test -- sec 2320",
+	),
+	(
+		"shared-in-copy-of-two",
+		"gui/conversation_view.cpp",
+		"\tif (still_wanted(path))\n\t\treturn;\n",
+		"",
+		"a copy shared into two conversations is given back after the first, and taken from the second; conversation_view_test -- sec 2320",
 	),
 	(
 		"share-several-twice",
@@ -48383,8 +48460,8 @@ SABOTAGES = [
 	(
 		'conversation-failed-send-let-go',
 		'gui/conversation_view.cpp',
-		'\tif (why.isEmpty()) {\n\t\tlet_go(from);\n',
-		'\tlet_go(from);\n\tif (why.isEmpty()) {\n',
+		'\tif (why.isEmpty()) {\n\t\tm_tries.remove(qMakePair(conversation, from));\n\t\tlet_go(from);\n',
+		'\tm_tries.remove(qMakePair(conversation, from));\n\tlet_go(from);\n\tif (why.isEmpty()) {\n',
 		'a voice message or a pasted picture not sent is deleted, with nothing to send again; conversation_view_test -- sec 2036',
 	),
 	(
