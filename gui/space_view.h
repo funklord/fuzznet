@@ -96,6 +96,7 @@ class fzn_space_view : public QWidget {
 		m_said = fzn_plain_label(this);
 		m_said->setWordWrap(true);
 		m_list = new QListWidget(this);
+		m_list->setAccessibleName(tr("What takes space on this device"));
 		m_list->setWordWrap(true);
 		m_list->setResizeMode(QListView::Adjust);
 		m_list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
