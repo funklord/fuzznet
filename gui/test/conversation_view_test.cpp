@@ -5025,6 +5025,43 @@ int main(int argc, char **argv)
 			              && pictures_until([&f]() { return sent_names.count(' ') == 2 && !f.working(); })
 			              && f.status() == "Sent all 2 files.",
 			      "several all sent were not said as all sent");
+			/* ONE OF THEM DAMAGED, sec 2420: passed by, told of once the others have gone, and sent
+			 * where the person says so -- those after it waited for that word, and never went. */
+			{
+				const QString cut = dir.filePath("cut.jpg");
+				QImage noise(200, 200, QImage::Format_RGB32);
+				QBuffer whole;
+
+				for (int y = 0; y < noise.height(); y++)
+					for (int x = 0; x < noise.width(); x++)
+						noise.setPixel(x, y, (uint)(x * 7919 + y * 104729));
+				(void)whole.open(QIODevice::WriteOnly);
+				CHECK(noise.save(&whole, "JPG"), "fixture: a picture to cut");
+				QFile half(cut);
+				(void)(half.open(QIODevice::WriteOnly) && half.write(whole.data().left(whole.data().size() / 2)) > 0);
+				half.close();
+				sent_names.clear();
+				CHECK(f.send_files_to("bob", { dir.filePath("one.txt"), cut, dir.filePath("two.txt") })
+				              && pictures_until([&f]() { return sent_names.count(' ') == 2 && !f.working(); })
+				              && sent_names == "one.txt two.txt "
+				              && f.status() == "2 of 3 sent; cut.jpg could not be sent: it is damaged, part of the picture is missing."
+				              && f.offered() == "Send anyway",
+				      qPrintable("the files after a damaged picture were not sent: " + sent_names + "; " + f.status()));
+				sent_names.clear();
+				CHECK(f.take_offer() && pictures_until([&f]() { return !sent_names.isEmpty() && !f.working(); }) && sent_names == "cut.jpg ",
+				      "a damaged picture of several, the person having said to send it, was not sent");
+				sent_names.clear();
+				CHECK(!f.send_file(cut) && sent_names.isEmpty() && f.offered() == "Send it anyway",
+				      "a damaged picture told of among several went later without a word");
+				/* AND TWO THAT WAIT for a file being sent: the first's refusal is not said over by the second. */
+				QStringList snaps = { cut, dir.filePath("two.txt") };
+				f.on_take_photo([&snaps](std::function<void(const QString &)> taken) { taken(snaps.takeFirst()); });
+				sent_names.clear();
+				CHECK(f.send_file(dir.filePath("one.txt")) && f.take_photo() && f.take_photo() && f.waiting().size() == 2
+				              && pictures_until([&f]() { return sent_names.count(' ') == 2 && !f.working() && f.waiting().isEmpty(); })
+				              && f.status() == "1 of 2 sent; cut.jpg could not be sent: it is damaged, part of the picture is missing.",
+				      qPrintable("a picture that waited and did not go was said over by the next: " + f.status()));
+			}
 		}
 		CHECK(!f.offer_dropped(&words) && !f.offer_dropped(&page), "words, or a table copied with its picture, were taken for a file");
 		sent_names.clear();

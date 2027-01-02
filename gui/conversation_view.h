@@ -738,6 +738,7 @@ private:
 	pictures *m_pictures = nullptr;
 	QWidget *m_large_box = nullptr;
 	QString m_damaged_sent; /* a damaged picture the person said to send */
+	QSet<QString> m_damaged_told; /* those of several told to be, which go if sent again */
 	QPushButton *m_large = nullptr, *m_large_save = nullptr, *m_large_back = nullptr;
 	class QLabel *m_large_name = nullptr;
 	QSize large_room() const;

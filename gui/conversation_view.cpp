@@ -6466,6 +6466,7 @@ void fzn_conversation_view::mean(const QString &conversation, const QByteArray &
 		m_meant.insert(p, qMakePair(conversation, key));
 		m_tries.insert(qMakePair(conversation, p));
 		m_due.insert(p, later ? m_later_at++ : 0);
+		m_damaged_told.remove(p);
 		/* CHOSEN ANEW, without the words of a time before that it did not go. */
 		m_captions.remove(caption_place(conversation, p));
 	}
@@ -6509,16 +6510,18 @@ bool fzn_conversation_view::send_one_file(const QString &conversation, const QSt
 	 * was sent, drawn smaller over its grey, and nobody knew why it was half
 	 * a picture. Sent all the same where the person says so, and the files
 	 * after it then. */
-	if (from != m_damaged_sent && fzn_picture_file_damaged(from)) {
-		const QStringList after = m_to_send;
-		m_to_send.clear();
+	if (from != m_damaged_sent && !m_damaged_told.remove(from) && fzn_picture_file_damaged(from)) {
+		/* ONE OF SEVERAL IS PASSED BY, sec 2420, and asked of with what came of them all: those
+		 * after it waited for the person's word, and a line closed on it let go of them unsaid. */
+		if (m_from_batch && m_batch.total > 1) {
+			m_damaged_told.insert(from);
+			sent_one(conversation, from, qtkit_picked_name(from), tr("it is damaged, part of the picture is missing"), QString(), true);
+			return true;
+		}
 		m_notice->offer(tr("%1 is damaged: part of the picture is missing.").arg(fzn_own_way(qtkit_picked_name(from))),
-		                tr("Send it anyway"), [this, conversation, from, after]() {
+		                tr("Send it anyway"), [this, conversation, from]() {
 			                m_damaged_sent = from;
-			                m_to_send = after;
-			                m_to_send.prepend(from);
-			                m_to_send_to = conversation;
-			                send_next_file();
+			                (void)send_one_file(conversation, from);
 		                });
 		return false;
 	}
@@ -6864,13 +6867,10 @@ void fzn_conversation_view::send_next_file()
 	m_from_batch = true;
 	const bool begun = send_one_file(m_to_send_to, m_to_send.takeFirst());
 	m_from_batch = false;
-	/* REFUSED BEFORE IT BEGAN: the rest not sent, and the batch over --
-	 * unless a damaged picture is held for the person's word, after which
-	 * the rest go on in the same count. */
+	/* REFUSED BEFORE IT BEGAN: the rest not sent, and the batch over. */
 	if (!begun) {
 		m_to_send.clear();
-		if (!m_notice->offering())
-			m_batch = sending_batch();
+		m_batch = sending_batch();
 	}
 	else if (!m_to_send.isEmpty())
 		send_next_file();
@@ -6996,8 +6996,12 @@ void fzn_conversation_view::offer_again(const QString &conversation, const QStri
 		m_notice->say(text);
 		return;
 	}
+	/* DAMAGED, and never begun: told of now, so that it goes at the person's word. */
+	bool damaged = true;
+	for (const QString &p : std::as_const(there))
+		damaged = damaged && m_damaged_told.contains(p);
 	m_notice->offer(
-	        text, tr("Send again"),
+	        text, damaged ? tr("Send anyway") : tr("Send again"),
 	        [this, conversation, there]() {
 		        if (there.size() == 1)
 			        (void)send_one_file(conversation, there.first());
@@ -7543,7 +7547,20 @@ void fzn_conversation_view::send_waiting()
 	const QPair<QString, QString> next = m_waiting.takeFirst();
 	if (m_waiting_told)
 		m_waiting_told();
-	(void)send_one_file(next.first, next.second);
+	/* SEVERAL THAT WAIT for one conversation are counted as files chosen together are, sec 2420:
+	 * what came of one was said over by the next, and one not sent was in no list. */
+	if (!m_batch.total) {
+		int together = 1;
+
+		while (together <= m_waiting.size() && m_waiting[together - 1].first == next.first)
+			together++;
+		if (together > 1)
+			m_batch.total = together;
+	}
+	m_from_batch = m_batch.total > 1;
+	if (!send_one_file(next.first, next.second) && m_from_batch)
+		m_batch = sending_batch();
+	m_from_batch = false;
 	send_waiting();
 }
 

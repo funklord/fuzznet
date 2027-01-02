@@ -6779,7 +6779,7 @@ SABOTAGES = [
 	(
 		"picture-damaged-sent-unsaid",
 		"gui/conversation_view.cpp",
-		"\tif (from != m_damaged_sent && fzn_picture_file_damaged(from)) {\n",
+		"\tif (from != m_damaged_sent && !m_damaged_told.remove(from) && fzn_picture_file_damaged(from)) {\n",
 		"\tif (0) {\n",
 		"a damaged picture goes without a word to its sender -- sec 1999",
 	),
@@ -38711,6 +38711,20 @@ SABOTAGES = [
 		"\t\tm_told = true;\n\t\tm_word = word;\n",
 		"\t\tm_told = true;\n\t\tm_word = word;\n\t\tm_says = says_t();\n",
 		"a phone's word is told once and never again; work_view_test -- sec 2400",
+	),
+	(
+		'damaged-of-several-stops-the-rest',
+		'gui/conversation_view.cpp',
+		'\t\tif (m_from_batch && m_batch.total > 1) {',
+		'\t\tif (0) {',
+		'one damaged picture of several, and those after it are not sent; conversation_view_test -- sec 2420',
+	),
+	(
+		'waiting-files-said-one-by-one',
+		'gui/conversation_view.cpp',
+		'\t\tif (together > 1)\n\t\t\tm_batch.total = together;',
+		'\t\t;',
+		'of two files that waited, the one not sent is said over by the next; conversation_view_test -- sec 2420',
 	),
 	(
 		"asker-cookie-not-sent",
