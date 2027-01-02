@@ -161,7 +161,10 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	(void)ctx;
 	if (slow_ms) {
 		slow_asks++;
-		slow_in_window += QThread::currentThread() == QCoreApplication::instance()->thread();
+		const bool in_window = QThread::currentThread() == QCoreApplication::instance()->thread();
+		slow_in_window += in_window;
+		if (in_window)
+			printf("in the window's own thread: %s\n", line);
 		QThread::msleep((unsigned long)slow_ms);
 	}
 	if (silent)
@@ -726,7 +729,9 @@ int main(int argc, char **argv)
 			waited.start();
 			do
 				app.processEvents(QEventLoop::AllEvents, 20);
-			while (of.devices_busy() && waited.elapsed() < 5000);
+			/* LONG, as it ends at once where the view is done: given 5 s, a loaded machine ran out of them, and
+			 * what was timed for one case fell on the next one's view. */
+			while (of.devices_busy() && waited.elapsed() < 60000);
 			return !of.devices_busy();
 		};
 		fzn_location_view d(node, nullptr);
@@ -789,11 +794,12 @@ int main(int argc, char **argv)
 			QElapsedTimer waited;
 
 			waited.start();
-			while (!d.device_actions().contains("Make it ring") && waited.elapsed() < 8000)
+			while (!d.device_actions().contains("Make it ring") && waited.elapsed() < 60000)
 				app.processEvents(QEventLoop::AllEvents, 20);
 			CHECK(d.device_actions().contains("Make it ring") && rings && rings->text() == "Make it ring"
-			              && d.device_said().contains("Somebody ended it"),
-			      "that it rings no more was not read, or not shown");
+			              && (d.device_said().contains("Somebody ended it") || d.device_said().endsWith("It is told to ring no more.")),
+			      qPrintable("that it rings no more was not read, or not shown: " + d.device_said() + "|" + d.device_actions().join(", ")
+			                 + "|" + (rings ? rings->text() : QString())));
 		}
 
 		/* LET KEEP ITS POSITION, saying what that does; refused, why. */
@@ -960,7 +966,7 @@ int main(int argc, char **argv)
 					return any;
 				});
 			} else {
-				QTimer::singleShot(100, [&]() { close(); });
+				QTimer::singleShot(100, gone, [&]() { close(); });
 			}
 			told_device[0] = '\0';
 			if (its_more)

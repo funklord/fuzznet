@@ -129,7 +129,10 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	(void)ctx;
 	if (slow_ms) {
 		slow_asks++;
-		slow_in_window += QThread::currentThread() == QCoreApplication::instance()->thread();
+		const bool in_window = QThread::currentThread() == QCoreApplication::instance()->thread();
+		slow_in_window += in_window;
+		if (in_window)
+			printf("in the window's own thread: %s\n", line);
 		QThread::msleep((unsigned long)slow_ms);
 	}
 	if (silent)
