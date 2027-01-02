@@ -116088,9 +116088,10 @@ two reports, both on the scripts it passed over:
 - **A host that leaves** kept three tables at its end: let go, which changes nothing, so that the next report is a fault.
 
 - **`livecheck-san` runs them all now**, from the recipes as `livecheck-all` does, `LIVE_JOBS` at a time; fourteen took 50 minutes.
-  Only a report fails it: a sanitized daemon is slower and larger and does not run under faketime, so 27 of them ended
-  early, each named with why.
-- **Reports are read from the daemons' standard error**, copied by a wrapper that outlives a signal to them both and is waited for. The runtimes' `log_path` held a report's last line alone:
+  Only a report fails it: a sanitized daemon is slower and larger, so of 239 scripts about thirty end early, each named with
+  why. Those that fake the clock ended at once, as the sanitizer's library was not the first loaded: it is told not to ask.
+- **Reports are read from the daemons' standard error**, copied by a wrapper that outlives a signal to them both and is waited
+  for. The runtimes' `log_path` held a report's last line alone:
   that is what made this one look like a fault of the sanitizer's.
 
 **Tests:** `live_named` d, in a build with faults, where the room is filled before the answer; `test_live_all`. Sabotage:
@@ -116224,6 +116225,8 @@ seal, so the other end opens it as true.
 **`make livecheck-damage` runs every live script that way** over sanitized daemons, `LIVE_DAMAGE` per cent (3), as `livecheck-san`
 does (sec 2317): most scripts end early, and only a report fails. The scripts bring the states, and no list of messages is kept.
 It fails too where nothing was damaged. `LIVE_ONLY="NAME NAME"` runs those alone, for a higher percentage.
+
+**The first run of all**, at 4 per cent, 7845 messages damaged: one report, sec 2324's, and no fault in reading what was damaged.
 
 *Left:* what is signed is refused by its signature, so a liar who signs its lies is not this one's. A
 call's sound and pictures go by their own seal and are not damaged. Nothing asks whether a host is right again after: a script that

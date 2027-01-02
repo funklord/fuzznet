@@ -12,10 +12,10 @@ ALL OF THEM, as `make livecheck-all` has them from the recipes. Until sec 2317
 this had a list of its own, 31 of 237, and an answer printed past its end
 went unseen for twenty days, its script not being one of them.
 
-ONLY A REPORT FAILS. A sanitized daemon is several times slower, takes ten
-times the memory and will not run under faketime, so some scripts end before
-what they hold; each is named, with why, and what it did not reach is not
-claimed. A script that passed beside a report fails all the same.
+ONLY A REPORT FAILS. A sanitized daemon is several times slower and takes ten
+times the memory, so some scripts end before what they hold; each is named,
+with why, and what it did not reach is not claimed. Under faketime it runs
+with the sanitizer's own order of libraries not asked about. A script that passed beside a report fails all the same.
 
 REPORTS ARE READ FROM STANDARD ERROR: each daemon is started by a few lines
 of shell that copy it to a file. The runtimes' own `log_path` held the last
@@ -146,7 +146,7 @@ def main(argv):
 		waiting = [row for row in waiting if row[2] in only]
 	total, short, lock = len(waiting), [], threading.Lock()
 	with tempfile.TemporaryDirectory(prefix="fzn-san.") as logs:
-		env = dict(os.environ, FZN_SAN_LOGS=logs, FZN_FAULT_DAMAGE=damage, ASAN_OPTIONS="detect_leaks=1", UBSAN_OPTIONS="print_stacktrace=1")
+		env = dict(os.environ, FZN_SAN_LOGS=logs, FZN_FAULT_DAMAGE=damage, ASAN_OPTIONS="detect_leaks=1:verify_asan_link_order=0", UBSAN_OPTIONS="print_stacktrace=1")
 		if not reports_seen(os.path.abspath(wrapped + "/san_control"), logs, env):
 			return 1
 		print("livecheck: %d live scripts over sanitized programs, %d at a time" % (total, jobs), flush=True)
