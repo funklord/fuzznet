@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Every live script over sanitized programs: `make livecheck-san`, secs 889 and 2317.
 
-    python3 tool/live_sanitized.py BUILD_DIR [JOBS]
+    python3 tool/live_sanitized.py BUILD_DIR [JOBS [DAMAGE]]
 
 `make sancheck` runs the suite under ASan and UBSan and no live script, so
 what only a running node reaches was not reached: fuzzypickles found a read
@@ -22,6 +22,13 @@ of shell that copy it to a file. The runtimes' own `log_path` held the last
 line of a report and no more, gcc's two libraries each having its own idea
 of it. That covers leaks: SIGTERM stops a serving daemon cleanly (sec 897),
 so LeakSanitizer runs at its exit; one a script KILLs says nothing of them.
+
+DAMAGE, `make livecheck-damage`, sec 2323: each daemon is one with faults and
+damages that many per cent of what it seals to its peers, asked and answered,
+as a host would that is trusted and lies. Most scripts then end early; what is
+asked is that no host does anything worse for it.
+
+LIVE_ONLY in the environment names scripts, apart by spaces: those alone.
 
 BOUNDED: each command is its recipe's `timeout`, and no more than JOBS run.
 
@@ -81,6 +88,16 @@ def reports(logs):
 	return found
 
 
+def damaged(logs):
+	"""How many messages the daemons said they damaged: at least that, each hundredth being said."""
+	total = 0
+	for path in glob.glob(os.path.join(logs, "*")):
+		with open(path, errors="replace") as f:
+			said = re.findall(r"^fault: damaged (\d+) message", f.read(), re.M)
+		total += int(said[-1]) if said else 0
+	return total
+
+
 def reports_seen(wrapped, logs, env):
 	"""Whether a fault of each kind made on purpose is seen by what reads a
 	daemon's, sec 2128: a run that could see none would pass."""
@@ -102,17 +119,18 @@ def wrap(at, program):
 
 
 def main(argv):
-	if len(argv) not in (2, 3) or argv[1][:1] == "/" or (len(argv) == 3 and not argv[2].isdigit()):
-		print("usage: live_sanitized.py BUILD_DIR [JOBS], BUILD_DIR relative and sanitized", file=sys.stderr)
+	if len(argv) not in (2, 3, 4) or argv[1][:1] == "/" or not all(a.isdigit() for a in argv[2:]):
+		print("usage: live_sanitized.py BUILD_DIR [JOBS [DAMAGE]], BUILD_DIR relative and sanitized", file=sys.stderr)
 		return 2
 	build = argv[1]
-	jobs = max(1, int(argv[2])) if len(argv) == 3 else max(1, min(4, (os.cpu_count() or 1) // 6))
+	damage = argv[3] if len(argv) == 4 else "0"
+	jobs = max(1, int(argv[2])) if len(argv) > 2 else max(1, min(4, (os.cpu_count() or 1) // 6))
 	wrapped = build + "/live-wrapped"
 	if os.path.isdir(wrapped):
 		shutil.rmtree(wrapped)
 	os.makedirs(wrapped + "/faults")
 	for name in PROGRAMS:
-		program = os.path.abspath(os.path.join(build, name))
+		program = os.path.abspath(os.path.join(build, PROGRAMS[1] if damage != "0" else name))
 		if not os.access(program, os.X_OK):
 			print("live_sanitized: no program at %s" % program, file=sys.stderr)
 			return 2
@@ -123,9 +141,12 @@ def main(argv):
 		if os.path.exists(os.path.join(build, name)):
 			os.symlink(os.path.abspath(os.path.join(build, name)), os.path.join(wrapped, name))
 	waiting = live_all.commands(os.environ.get("MAKE", "make"), wrapped)
+	only = os.environ.get("LIVE_ONLY", "").split()
+	if only:
+		waiting = [row for row in waiting if row[2] in only]
 	total, short, lock = len(waiting), [], threading.Lock()
 	with tempfile.TemporaryDirectory(prefix="fzn-san.") as logs:
-		env = dict(os.environ, FZN_SAN_LOGS=logs, ASAN_OPTIONS="detect_leaks=1", UBSAN_OPTIONS="print_stacktrace=1")
+		env = dict(os.environ, FZN_SAN_LOGS=logs, FZN_FAULT_DAMAGE=damage, ASAN_OPTIONS="detect_leaks=1", UBSAN_OPTIONS="print_stacktrace=1")
 		if not reports_seen(os.path.abspath(wrapped + "/san_control"), logs, env):
 			return 1
 		print("livecheck: %d live scripts over sanitized programs, %d at a time" % (total, jobs), flush=True)
@@ -151,14 +172,20 @@ def main(argv):
 		for t in threads:
 			t.join()
 		found = reports(logs)
+		harmed = damaged(logs)
 	shutil.rmtree(wrapped)
 	for name, why in short:
 		print("livecheck: %s ended early: %s" % (name, why))
 	for name, said in found[:12]:
 		print("livecheck: --- %s\n%s" % (name, said[:3000]))
-	if not total or len(short) == total:
+	if not total or (len(short) == total and damage == "0"):
 		print("livecheck: FAILED -- no script ran to its end")
 		return 1
+	if damage != "0":
+		print("livecheck: %d messages or more were damaged" % harmed)
+		if not harmed:
+			print("livecheck: FAILED -- no host damaged anything, so nothing was asked")
+			return 1
 	if found:
 		print("livecheck: FAILED -- %d report(s): %s" % (len(found), ", ".join(sorted({n.split(".")[0] for n, _ in found}))))
 		return 1

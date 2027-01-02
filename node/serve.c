@@ -20,6 +20,7 @@
 #include "local.h"
 #include "sessions.h"
 #include "types.h"
+#include "../fault/fault.h"
 #include "../local/socket.h"
 #include "../net/udp.h"
 #include "../wire/bytes.h"
@@ -264,6 +265,7 @@ static void send_reply(fzn_node_state_t *state, const fzn_node_peer_t *peer,
 
 	if (reply_len == 0u || !state->rng)
 		return;
+	FZN_FAULT_DAMAGE(reply, reply_len);
 	/* IN THE SESSION IT CAME IN, where it fits; in pieces otherwise, as a
 	 * session frame is one unit and a peer holding a session still opens full
 	 * frames. */
@@ -683,6 +685,7 @@ int fzn_node_serve_say_ways(fzn_node_state_t *state, const uint8_t sender[FZN_PU
 	 * none, and refused by a host as expired. */
 	if (state && state->replay && state->replay->max_ahead < ahead)
 		ahead = state->replay->max_ahead;
+	FZN_FAULT_DAMAGE(payload, len);
 	if (!state || !state->aead || !(s = fzn_node_sessions_of(state->sessions, sender))
 	    || !s->from_len
 	    || fzn_session_frame_seal(&s->end, 0u, (uint32_t)(now + ahead), payload, len, frame,

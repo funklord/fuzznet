@@ -5,6 +5,7 @@
 #include "ages.h"
 #include "caller.h"
 #include "types.h"
+#include "../fault/fault.h"
 
 #include "../wire/cmd.h"
 #include "../wire/generated/want.h"
@@ -293,6 +294,7 @@ static fzn_caller_err_t send_sealed(fzn_caller_t *caller, const uint8_t *payload
 		return FZN_CALLER_ERR_MALFORMED;
 	if (!payload && payload_len)
 		return FZN_CALLER_ERR_MALFORMED;
+	FZN_FAULT_DAMAGE(payload, payload_len);
 	/* THE WRAP, sec 465: what goes is what it writes, when it writes
 	 * anything. One buffer for the process, a caller being used from one
 	 * thread. Not round a want (sec 1214), whose command must show. */
@@ -763,6 +765,7 @@ static fzn_caller_err_t seal_one(fzn_caller_t *caller, const uint8_t *payload,
 	if (!caller || !caller->hash || !caller->aead || !caller->rng || !msg || !out || !out_len
 	    || (!payload && payload_len))
 		return FZN_CALLER_ERR_MALFORMED;
+	FZN_FAULT_DAMAGE(payload, payload_len);
 	/* THE WRAP, as `fzn_caller_send` puts it round, sec 465. */
 	if (caller->wrap && payload_len) {
 		static uint8_t wrapped[1u << 17];

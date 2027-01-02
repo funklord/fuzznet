@@ -2751,7 +2751,7 @@ DEPS = $(OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(GUI_OBJS:.o=.d) $(GUI_TOBJ:.o=.d) $(QT
        $(PNG_OBJS:.o=.d) $(JPEG_OBJS:.o=.d) $(BUILD_DIR)/qr/test/decode_test.d \
        $(BUILD_DIR)/gui/test/screenshot.d $(QTTY_VIEW_OBJS:.o=.d)
 
-.PHONY: scale scale-gate herecheck cites model reasm-agree sticker-convert embedded livecheck-embedded livecheck-san livecheck-all livecheck-mixed check runtests all test fuzz guided guided-one installcheck coverage sancheck arrangements schema qtty qrcheck livecheck livecheck-repeat livecheck-hull catalog-root-check fuzznetd-faults livecheck-faults lean livecheck-lean livecheck-versions livecheck-upgrade livecheck-out-upgrade livecheck-fzp style codegencheck ctcheck analyze sabotage reach hooks clean install install-programs
+.PHONY: scale scale-gate herecheck cites model reasm-agree sticker-convert embedded livecheck-embedded livecheck-san livecheck-damage livecheck-all livecheck-mixed check runtests all test fuzz guided guided-one installcheck coverage sancheck arrangements schema qtty qrcheck livecheck livecheck-repeat livecheck-hull catalog-root-check fuzznetd-faults livecheck-faults lean livecheck-lean livecheck-versions livecheck-upgrade livecheck-out-upgrade livecheck-fzp style codegencheck ctcheck analyze sabotage reach hooks clean install install-programs
 
 # The default build does NOT build tests -- build-and-commit.md, and the
 # discipline it buys is paid for by the dependency rules above being right.
@@ -8923,6 +8923,13 @@ livecheck-san:
 	@case "$(BUILD_DIR)" in /*) echo "BUILD_DIR must be relative; refusing"; exit 1 ;; esac
 	@$(MAKE) --no-print-directory SANITIZE=1 BUILD_DIR=$(BUILD_DIR)-san live-needs fuzznetd-faults $(BUILD_DIR)-san/tool/san_control
 	@MAKE="$(MAKE_UNMARKED)" timeout 21000 python3 tool/live_sanitized.py $(BUILD_DIR)-san $(LIVE_JOBS)
+
+# AND WITH EACH HOST DAMAGING what it says to the others, sec 2323, LIVE_DAMAGE
+# per cent of it: what a trusted peer may send is read by the whole of a host here.
+LIVE_DAMAGE ?= 3
+livecheck-damage:
+	@$(MAKE) --no-print-directory SANITIZE=1 BUILD_DIR=$(BUILD_DIR)-san live-needs fuzznetd-faults $(BUILD_DIR)-san/tool/san_control
+	@MAKE="$(MAKE_UNMARKED)" timeout 21000 python3 tool/live_sanitized.py $(BUILD_DIR)-san $(or $(LIVE_JOBS),4) $(LIVE_DAMAGE)
 
 # A SUB-MAKE MAKE DOES NOT MARK RECURSIVE. sec 525. Make runs a recipe line
 # naming $(MAKE) even under `make -n`, and the sub-make inherits the -n --

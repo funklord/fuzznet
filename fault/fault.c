@@ -15,7 +15,7 @@
 static struct {
 	int read;
 	uint64_t state;
-	unsigned loss, dup, reorder;
+	unsigned loss, dup, reorder, damage;
 	char crash[64];
 	unsigned long crash_at, reached;
 	int budgeted;
@@ -47,6 +47,7 @@ static void read_once(void)
 	f.loss = percent("FZN_FAULT_LOSS");
 	f.dup = percent("FZN_FAULT_DUP");
 	f.reorder = percent("FZN_FAULT_REORDER");
+	f.damage = percent("FZN_FAULT_DAMAGE");
 	v = getenv("FZN_FAULT_CRASH");
 	if (v && *v) {
 		const char *colon = strchr(v, ':');
@@ -134,6 +135,65 @@ int fzn_fault_ram(void)
 {
 	read_once();
 	return !f.no_ram;
+}
+
+static size_t below(size_t n)
+{
+	(void)roll();
+	return n ? (size_t)((f.state >> 16) % n) : 0u;
+}
+
+/* ONE OF THEM, where a message is likely to be read by it: in its first bytes, or its last,
+ * or anywhere, a third each. */
+static size_t somewhere(size_t n)
+{
+	const size_t which = below(3u), near = n < 48u ? n : 48u;
+
+	return which == 0u ? below(near) : which == 1u ? n - 1u - below(near) : below(n);
+}
+
+const uint8_t *fzn_fault_damage(const uint8_t *p, size_t *n)
+{
+	static const uint8_t TELLING[] = { 0x00u, 0x01u, 0x7fu, 0x80u, 0xffu, 0xfeu, ' ', '\n' };
+	static uint8_t out[1u << 18];
+	static unsigned long times;
+	size_t len = n ? *n : 0u, times_over, i;
+
+	read_once();
+	if (!f.damage || !p || !len || len + 64u > sizeof(out) || roll() >= f.damage)
+		return p;
+	memmove(out, p, len);
+	for (times_over = 1u + below(3u); times_over; times_over--) {
+		const size_t at = somewhere(len);
+		const size_t wide = (size_t)1u << below(4u);
+
+		switch (below(6u)) {
+		case 0: /* a bit */
+			out[at] ^= (uint8_t)(1u << below(8u));
+			break;
+		case 1: /* a count or a length at the end of what it can hold */
+			memset(out + at, TELLING[below(sizeof(TELLING))], wide < len - at ? wide : len - at);
+			break;
+		case 2: /* cut short */
+			len = at ? at : 1u;
+			break;
+		case 3: /* longer than it says */
+			for (i = 0; i < 1u + below(64u) && len < sizeof(out) - 1u; i++)
+				out[len++] = (uint8_t)below(256u);
+			break;
+		case 4: /* a part of it over another */
+			i = below(len);
+			memmove(out + at, out + i, wide * 4u < len - (at > i ? at : i) ? wide * 4u : len - (at > i ? at : i));
+			break;
+		default: /* one number a little off */
+			out[at] = (uint8_t)(out[at] + (below(2u) ? 1u : 255u));
+			break;
+		}
+	}
+	if (times++ % 100u == 0u)
+		(void)fprintf(stderr, "fault: damaged %lu message(s) before they were sealed\n", times);
+	*n = len;
+	return out;
 }
 
 /* THE REFUSAL POINTS NAMED NOW: the file's text, read again when its

@@ -34,6 +34,10 @@
  *                             PATH is read again whenever it changes, so a
  *                             test turns a refusal on, sees its alarm, and
  *                             turns it off to see the alarm cleared
+ *   FZN_FAULT_DAMAGE=P        damage P per cent of what is sealed to a peer,
+ *                             asked or answered, before it is sealed: a host
+ *                             that is trusted and lies (sec 2323). Said as
+ *                             `fault: damaged`, the first and each hundredth
  *   FZN_FAULT_NO_RAM=1        the store's delta and the journal's held
  *                             rows get no memory (sec 917): a full disk
  *                             then refuses a write, as it did before them
@@ -49,6 +53,7 @@
 #define FZN_FAULT_H
 
 #include <stddef.h>
+#include <stdint.h>
 
 typedef enum fzn_fault_datagram {
 	FZN_FAULT_SEND = 0, /* send it as usual */
@@ -77,6 +82,10 @@ int fzn_fault_ram(void);
  * there is to fail. Said once a name, the first time it refuses. */
 int fzn_fault_refuse(const char *name);
 
+/* WHAT TO SEAL in place of `n` bytes at `p`: those, or a damaged copy of them,
+ * good until the next call, its length in `*n`. */
+const uint8_t *fzn_fault_damage(const uint8_t *p, size_t *n);
+
 /* THE KNOB `name`: FZN_TUNE_<name> when it is set to 1 to `max`, else
  * `def`. Said once on stderr when it is set. */
 unsigned long fzn_fault_tune(const char *name, unsigned long def, unsigned long max);
@@ -90,6 +99,7 @@ unsigned long long fzn_fault_slept_ms(void);
 #define FZN_FAULT_POINT(name) fzn_fault_point(name)
 #define FZN_FAULT_WRITE(n) fzn_fault_write(n)
 #define FZN_FAULT_RAM() fzn_fault_ram()
+#define FZN_FAULT_DAMAGE(p, n) ((p) = fzn_fault_damage(p, &(n)))
 #define FZN_FAULT_REFUSE(name) fzn_fault_refuse(name)
 #define FZN_TUNE(name, def, max) fzn_fault_tune(name, def, max)
 #define FZN_FAULT_SLEPT_MS() fzn_fault_slept_ms()
@@ -100,6 +110,7 @@ unsigned long long fzn_fault_slept_ms(void);
 #define FZN_FAULT_POINT(name) ((void)0)
 #define FZN_FAULT_WRITE(n) 1
 #define FZN_FAULT_RAM() 1
+#define FZN_FAULT_DAMAGE(p, n) ((void)0)
 #define FZN_FAULT_REFUSE(name) 0
 #define FZN_TUNE(name, def, max) (def)
 #define FZN_FAULT_SLEPT_MS() 0u

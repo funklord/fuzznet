@@ -116208,6 +116208,27 @@ before passes over them. Put on the `ring` line they would be read as the end of
 
 **Tests:** `live_quiet` i. Sabotage: `call-watch-not-hushed`, `call-watch-hushed-for-good`.
 
+## 2323. What a trusted host sends, damaged, and read by the whole of another, 2027-01-02 {#damaged-on-purpose}
+
+Status:  settled 2027-01-02
+Decides: damaged-on-purpose
+
+**Each reader of outside bytes is fuzzed alone** (sec 817 and others), and a stranger's bytes end at the seal. A host that is let in and
+lies -- a stolen device, a contact's that was broken into -- is past the seal, and what it says goes through the daemon's own
+handlers, which no fuzzer calls and whose state only a running estate makes.
+
+**A build with faults damages P per cent of what it seals** to a peer, asked or answered (`FZN_FAULT_DAMAGE`): a bit, a count at
+the end of what it can hold, a cut, more than it says, a part of it over another, up to three of them. It is done before the
+seal, so the other end opens it as true.
+
+**`make livecheck-damage` runs every live script that way** over sanitized daemons, `LIVE_DAMAGE` per cent (3), as `livecheck-san`
+does (sec 2317): most scripts end early, and only a report fails. The scripts bring the states, and no list of messages is kept.
+It fails too where nothing was damaged. `LIVE_ONLY="NAME NAME"` runs those alone, for a higher percentage.
+
+*Left:* what is signed is refused by its signature, so a liar who signs its lies is not this one's. A
+call's sound and pictures go by their own seal and are not damaged. Nothing asks whether a host is right again after: a script that
+ends early says that it is not in its time, and not why.
+
 ## 2324. A table that grew was looked for where it had been, 2027-01-02 {#grown-table-followed}
 
 Status:  settled 2027-01-02
