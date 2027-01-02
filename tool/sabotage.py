@@ -26446,8 +26446,8 @@ SABOTAGES = [
 	(
 		"messages-month-sums-built-on-upgrade",
 		'messages/messages.c',
-		'\t\t\t    || (!entry_repeats(m, contact, i, &e) && !month_total_add(m, e.epoch, e.size)))',
-		'\t\t\t    || (!entry_repeats(m, contact, i, &e) && 0))',
+		'!entry_repeats(m, contact, i, &e) && !month_total_add(m, e.epoch, e.size) : row_failed)',
+		'0 : row_failed)',
 		"a store from before the sums never weighs a limit over every contact -- sec 793",
 	),
 	(
@@ -26799,15 +26799,15 @@ SABOTAGES = [
 	(
 		"messages-a-cleared-index-takes-its-marks",
 		"messages/messages.c",
-		"\n\t\t    || (!e.let_go && !line_unmark(m, contact, e.direction, e.id)))",
-		")",
+		'\t\tif (!e.let_go && !line_unmark(m, contact, e.direction, e.id))\n',
+		'\t\tif (0)\n',
 		"a rebuilt index finds every line marked and lists none -- sec 575",
 	),
 	(
 		"messages-upgrade-marks-old-lines",
 		"messages/messages.c",
-		"if (!index_entry(m, contact, i, &e) || !line_mark(m, contact, e.direction, e.id, e.device, e.seq))",
-		"if (!index_entry(m, contact, i, &e))",
+		'!line_mark(m, contact, e.direction, e.id, e.device, e.seq) : row_failed)',
+		'0 : row_failed)',
 		"a line indexed before marks lists twice when another device's copy arrives late -- sec 575",
 	),
 	(
@@ -39488,6 +39488,20 @@ SABOTAGES = [
 		'\tout->more |= out->count < n;\n',
 		'',
 		'a list of those in charge cut at the thirteenth is shown as all of them; rpc_test -- sec 2440',
+	),
+	(
+		'trim-ends-at-a-damaged-row',
+		'messages/messages.c',
+		'\t\t\tif (row_failed)\n\t\t\t\treturn FZN_MESSAGES_ERR_BACKEND;\n\t\t\ttally->passed++;\n',
+		'\t\t\treturn FZN_MESSAGES_ERR_BACKEND;\n\t\t\ttally->passed++;\n',
+		"one damaged row of the messages' index ends the trim of every conversation -- sec 2440",
+	),
+	(
+		'key-opens-up-to-a-damaged-row',
+		'messages/messages.c',
+		'\t\tif (!index_entry(m, contact, i - 1u, &e)) {\n\t\t\tif (row_failed)\n\t\t\t\treturn 0;\n\t\t\tcontinue;\n\t\t}\n\t\tif (e.epoch != epoch ||',
+		'\t\tif (!index_entry(m, contact, i - 1u, &e))\n\t\t\treturn 0;\n\t\tif (e.epoch != epoch ||',
+		'the key that comes leaves the lines past a damaged row sealed -- sec 2440',
 	),
 	(
 		"asker-cookie-not-sent",

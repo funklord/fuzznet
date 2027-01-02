@@ -944,6 +944,7 @@ fzn_messages_err_t fzn_messages_forget_epoch(const fzn_messages_t *m,
 typedef struct fzn_messages_trim_tally {
 	size_t conversations; /* conversations a month went from */
 	size_t months;        /* months trimmed, all conversations together */
+	size_t passed;        /* entries whose rows are damaged, passed by (sec 2440) */
 } fzn_messages_trim_tally_t;
 
 /*

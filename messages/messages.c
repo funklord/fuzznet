@@ -1390,6 +1390,7 @@ static struct {
 	size_t len;
 	uint8_t bytes[CHUNK_BYTES];
 } chunk_held;
+static int row_failed;
 
 /* ADD `contact` to the conversations held: once, when its index gains its
  * first line. */
@@ -1420,11 +1421,14 @@ static int conversation_at(const fzn_messages_t *m, uint64_t i, uint8_t contact[
 	uint8_t row[FZN_PUBKEY_LEN], chunk[CONVERSATIONS_CHUNK * FZN_PUBKEY_LEN];
 	size_t k = (size_t)(i % CONVERSATIONS_CHUNK), len = 0;
 
+	row_failed = 0;
 	if (!index_row(m, "convchnk", NOBODY, (uint32_t)(i / CONVERSATIONS_CHUNK), row)
 	    || !m->store->load(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, chunk, sizeof(chunk),
 	                       &len)
-	    || (k + 1u) * FZN_PUBKEY_LEN > len)
+	    || (k + 1u) * FZN_PUBKEY_LEN > len) {
+		row_failed = len == FZN_PERSIST_LOAD_FAILED;
 		return 0;
+	}
 	memcpy(contact, chunk + k * FZN_PUBKEY_LEN, FZN_PUBKEY_LEN);
 	return 1;
 }
@@ -2209,8 +2213,11 @@ static int ahead_step(const fzn_messages_t *m, size_t lines, uint64_t *left)
 	}
 	n_conv = load_number(m, "convs", NOBODY);
 	for (; where.conv < n_conv; where.conv++, where.at = 0u) {
-		if (!conversation_at(m, where.conv, contact))
-			return 0;
+		if (!conversation_at(m, where.conv, contact)) {
+			if (row_failed)
+				return 0;
+			continue;
+		}
 		for (; where.at < count_of(m, contact); where.at++) {
 			if (!lines--) {
 				*left = 1u;
@@ -2313,8 +2320,13 @@ static int open_waiting(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKE
 	if (epoch == FZN_MESSAGE_SLIP_EPOCH)
 		return slip_open_waiting(m, contact, device, sealed);
 	for (i = count_of(m, contact); i > 0u; i--) {
-		if (!index_entry(m, contact, i - 1u, &e))
-			return 0;
+		/* A ROW DAMAGED is passed by, sec 2440: the lines past it open with the
+		 * key that came, and were left sealed for good. */
+		if (!index_entry(m, contact, i - 1u, &e)) {
+			if (row_failed)
+				return 0;
+			continue;
+		}
 		if (e.epoch != epoch || memcmp(e.device, device, FZN_PUBKEY_LEN) != 0
 		    || !stored_load(m, e.device, e.seq, buf, &s) || s.opened || s.held == 0u)
 			continue;
@@ -2379,8 +2391,11 @@ static int let_go(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN]
 	uint64_t i;
 
 	for (i = count_of(m, contact); i > 0u; i--) {
-		if (!index_entry(m, contact, i - 1u, &e))
-			return 0;
+		if (!index_entry(m, contact, i - 1u, &e)) {
+			if (row_failed)
+				return 0;
+			continue;
+		}
 		if (e.epoch != epoch)
 			continue;
 		/* A HEAD LOST TO A CUT between the removal below and its save, sec
@@ -2740,8 +2755,11 @@ static fzn_messages_err_t mend_unsent_edits(const fzn_messages_t *m)
 		return FZN_MESSAGES_OK;
 	n_conv = load_number(m, "convs", NOBODY);
 	for (c = 0; c < n_conv; c++) {
-		if (!conversation_at(m, c, contact))
-			return FZN_MESSAGES_ERR_BACKEND;
+		if (!conversation_at(m, c, contact)) {
+			if (row_failed)
+				return FZN_MESSAGES_ERR_BACKEND;
+			continue;
+		}
 		for (i = count_of(m, contact); i > 0u; i--) {
 			if (!index_entry(m, contact, i - 1u, &e) || e.size != FZN_MESSAGE_UNSEND_LEN
 			    || !stored_load(m, e.device, e.seq, buf, &s) || !s.opened
@@ -3185,7 +3203,9 @@ static int keep_line(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_L
 	                          last->text_len + (last->parts == 2u ? FZN_MESSAGE_PART_MAX : 0u));
 }
 
-/* Entry `i` of `contact`'s index. */
+/* Entry `i` of `contact`'s index. WHERE IT DOES NOT COME, `row_failed` says whether the store
+ * could not be read just now, sec 2440: else its row is damaged, and will be the next time,
+ * so a walk over many lines passes it by where it used to end there, for ever. */
 static int index_entry(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint64_t i,
                        entry_t *e)
 {
@@ -3197,17 +3217,23 @@ static int index_entry(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY
 		uint8_t row[FZN_PUBKEY_LEN];
 
 		chunk_held.valid = 0;
+		chunk_held.len = 0;
+		row_failed = 0;
 		if (!index_row(m, "chunk", contact, c, row)
 		    || !m->store->load(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, chunk_held.bytes,
-		                       sizeof(chunk_held.bytes), &chunk_held.len))
+		                       sizeof(chunk_held.bytes), &chunk_held.len)) {
+			row_failed = chunk_held.len == FZN_PERSIST_LOAD_FAILED;
 			return 0;
+		}
 		chunk_held.store = m->store;
 		memcpy(chunk_held.contact, contact, FZN_PUBKEY_LEN);
 		chunk_held.chunk = c;
 		chunk_held.valid = 1;
 	}
-	if ((k + 1u) * ENTRY_LEN > chunk_held.len)
+	if ((k + 1u) * ENTRY_LEN > chunk_held.len) {
+		row_failed = 0;
 		return 0;
+	}
 	memcpy(e->device, chunk_held.bytes + k * ENTRY_LEN, FZN_PUBKEY_LEN);
 	e->seq = fzn_get_be64(chunk_held.bytes + k * ENTRY_LEN + ENTRY_SEQ);
 	e->direction = chunk_held.bytes[k * ENTRY_LEN + ENTRY_DIRECTION] & (uint8_t)~ENTRY_LET_GO;
@@ -3231,8 +3257,12 @@ static int index_clear(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY
 		entry_t e;
 
 		/* ONE LET GO STAYS SAID SO: the act that says it may be in no journal. */
-		if (!index_entry(m, contact, i, &e)
-		    || (!e.let_go && !line_unmark(m, contact, e.direction, e.id)))
+		if (!index_entry(m, contact, i, &e)) {
+			if (row_failed)
+				return 0;
+			continue;
+		}
+		if (!e.let_go && !line_unmark(m, contact, e.direction, e.id))
 			return 0;
 	}
 	chunk_held.valid = 0;
@@ -5314,8 +5344,12 @@ fzn_messages_err_t fzn_messages_owed(const fzn_messages_t *m, const uint8_t cont
 		}
 		for (; i < end && i < n; i++) {
 			if (!index_entry(m, contact, i, &e)) {
-				ok = 0;
-				break;
+				if (row_failed) {
+					ok = 0;
+					break;
+				}
+				clean = 0;
+				continue;
 			}
 			/* TOLD FROM THE INDEX where it can be, the state read for the rest. */
 			if (e.direction != owed_direction(what) || (what == FZN_MESSAGES_OWED_FILED && memcmp(e.device, m->issuer, FZN_PUBKEY_LEN) != 0)
@@ -5360,8 +5394,11 @@ static int owed_build(const fzn_messages_t *m)
 	entry_t e;
 
 	for (c = 0; c < n; c++) {
-		if (!conversation_at(m, c, contact))
-			return 0;
+		if (!conversation_at(m, c, contact)) {
+			if (row_failed)
+				return 0;
+			continue;
+		}
 		for (i = 0; i < count_of(m, contact); i++)
 			if (index_entry(m, contact, i, &e) && e.direction == FZN_MESSAGE_OUT
 			    && !owed_none(fzn_messages_state(m, contact, e.direction, e.id))
@@ -5796,13 +5833,16 @@ static fzn_messages_err_t mark_lines(const fzn_messages_t *m)
 		return FZN_MESSAGES_OK;
 	n_conv = load_number(m, "convs", NOBODY);
 	for (c = 0; c < n_conv; c++) {
-		if (!conversation_at(m, c, contact))
-			return FZN_MESSAGES_ERR_BACKEND;
+		if (!conversation_at(m, c, contact)) {
+			if (row_failed)
+				return FZN_MESSAGES_ERR_BACKEND;
+			continue;
+		}
 		n = count_of(m, contact);
 		for (i = 0; i < n; i++) {
 			entry_t e;
 
-			if (!index_entry(m, contact, i, &e) || !line_mark(m, contact, e.direction, e.id, e.device, e.seq))
+			if (index_entry(m, contact, i, &e) ? !line_mark(m, contact, e.direction, e.id, e.device, e.seq) : row_failed)
 				return FZN_MESSAGES_ERR_BACKEND;
 		}
 	}
@@ -5823,14 +5863,17 @@ static fzn_messages_err_t sum_months(const fzn_messages_t *m)
 		return FZN_MESSAGES_ERR_BACKEND;
 	n_conv = load_number(m, "convs", NOBODY);
 	for (c = 0; c < n_conv; c++) {
-		if (!conversation_at(m, c, contact))
-			return FZN_MESSAGES_ERR_BACKEND;
+		if (!conversation_at(m, c, contact)) {
+			if (row_failed)
+				return FZN_MESSAGES_ERR_BACKEND;
+			continue;
+		}
 		n = count_of(m, contact);
 		for (i = 0; i < n; i++) {
 			entry_t e;
 
-			if (!index_entry(m, contact, i, &e)
-			    || (!entry_repeats(m, contact, i, &e) && !month_total_add(m, e.epoch, e.size)))
+			if (index_entry(m, contact, i, &e)
+			            ? !entry_repeats(m, contact, i, &e) && !month_total_add(m, e.epoch, e.size) : row_failed)
 				return FZN_MESSAGES_ERR_BACKEND;
 		}
 	}
@@ -5866,8 +5909,12 @@ static fzn_messages_err_t owed_look(const fzn_messages_t *m, uint64_t *left)
 		return save_number(m, "passv", NOBODY, 1u) ? FZN_MESSAGES_OK : FZN_MESSAGES_ERR_BACKEND;
 	}
 	*left = 1u;
-	if (!conversation_at(m, where.conv, contact))
-		return FZN_MESSAGES_ERR_BACKEND;
+	if (!conversation_at(m, where.conv, contact)) {
+		if (row_failed)
+			return FZN_MESSAGES_ERR_BACKEND;
+		where.conv++;
+		return FZN_MESSAGES_OK;
+	}
 	err = fzn_messages_owed(m, contact, where.what, &where.at, page, FZN_MESSAGES_PAGE_MAX, &count, &more);
 	if (err != FZN_MESSAGES_OK || more)
 		return err;
@@ -5989,8 +6036,10 @@ static fzn_messages_err_t trim_one(const fzn_messages_t *m, const fzn_retain_rul
 	size_t n_months = 0, k, r;
 	uint64_t i;
 
-	if (!conversation_at(m, c, contact))
-		return FZN_MESSAGES_ERR_BACKEND;
+	if (!conversation_at(m, c, contact)) {
+		tally->passed += (size_t)!row_failed;
+		return row_failed ? FZN_MESSAGES_ERR_BACKEND : FZN_MESSAGES_OK;
+	}
 	/* WHICH RULES REACH IT, sec 793: one naming it, each or all, or a
 	 * default where none names it. */
 	for (r = 0; r < n_rules; r++) {
@@ -6008,8 +6057,14 @@ static fzn_messages_err_t trim_one(const fzn_messages_t *m, const fzn_retain_rul
 		int pruned = 0, kept = 0, shown;
 		const fzn_retain_rule_t *by = NULL;
 
-		if (!index_entry(m, contact, i - 1u, &e))
-			return FZN_MESSAGES_ERR_BACKEND;
+		/* ONE WHOSE ROW IS DAMAGED is counted as none, sec 2440: what is kept so is a line
+		 * too many, where the whole store was trimmed no more. */
+		if (!index_entry(m, contact, i - 1u, &e)) {
+			if (row_failed)
+				return FZN_MESSAGES_ERR_BACKEND;
+			tally->passed++;
+			continue;
+		}
 		shown = !entry_let_go(m, contact, &e);
 		for (r = 0; r < n_rules; r++) {
 			int within;
@@ -6096,9 +6151,14 @@ fzn_messages_err_t fzn_messages_trim(const fzn_messages_t *m, const fzn_retain_r
 	memset(&totals, 0, sizeof(totals));
 	if (needs_totals(rules, n_rules, FZN_RETAIN_MESSAGES))
 		(void)totals_load(m, &totals);
-	for (c = 0; c < n_conv && err == FZN_MESSAGES_OK; c++)
-		err = trim_one(m, rules, n_rules, &totals, c, drops, fzn_message_epoch_of(now_ms),
-		               now_ms * 1000u, counted, bytes, tally);
+	/* EACH TRIED, sec 2440, whatever came of the one before it. */
+	for (c = 0; c < n_conv; c++) {
+		const fzn_messages_err_t one = trim_one(m, rules, n_rules, &totals, c, drops, fzn_message_epoch_of(now_ms),
+		                                        now_ms * 1000u, counted, bytes, tally);
+
+		if (err == FZN_MESSAGES_OK)
+			err = one;
+	}
 	totals_free(&totals);
 	return err;
 }
@@ -6149,8 +6209,11 @@ fzn_messages_err_t fzn_messages_wanted(const fzn_messages_t *m, const fzn_retain
 	for (i = count_of(m, contact); i > 0u; i--) {
 		entry_t e;
 
-		if (!index_entry(m, contact, i - 1u, &e))
-			return FZN_MESSAGES_ERR_BACKEND;
+		if (!index_entry(m, contact, i - 1u, &e)) {
+			if (row_failed)
+				return FZN_MESSAGES_ERR_BACKEND;
+			continue;
+		}
 		if (e.epoch <= epoch)
 			continue;
 		for (r = 0; r < n_rules; r++)
@@ -6212,20 +6275,30 @@ int fzn_messages_each_line(const fzn_messages_t *m, uint64_t now_ms, fzn_retain_
 		return 0;
 	n_conv = load_number(m, "convs", NOBODY);
 	for (c = 0; c < n_conv; c++) {
-		if (!conversation_at(m, c, contact))
-			return 0;
+		if (!conversation_at(m, c, contact)) {
+			if (row_failed)
+				return 0;
+			continue;
+		}
 		/* A MONTH'S LINES TOGETHER, the newest month first: how many there are says how far
 		 * apart they are told. A line written late lies where it was written (sec 725). */
 		for (i = count_of(m, contact); i > 0u; i = from) {
 			uint32_t epoch;
 			uint64_t start, end;
 
-			if (!index_entry(m, contact, i - 1u, &e))
-				return 0;
-			epoch = e.epoch;
-			for (from = i - 1u; from > 0u; from--) {
-				if (!index_entry(m, contact, from - 1u, &e))
+			from = i - 1u;
+			if (!index_entry(m, contact, i - 1u, &e)) {
+				if (row_failed)
 					return 0;
+				continue;
+			}
+			epoch = e.epoch;
+			for (; from > 0u; from--) {
+				if (!index_entry(m, contact, from - 1u, &e)) {
+					if (row_failed)
+						return 0;
+					break;
+				}
 				if (e.epoch != epoch)
 					break;
 			}
@@ -9605,7 +9678,7 @@ int fzn_messages_line_now(const fzn_messages_t *m, const uint8_t contact[FZN_PUB
 	until = placed(&s) + FZN_MESSAGE_EDIT_WINDOW_MS;
 	for (i = place + 1u, n = count_of(m, contact); i < n; i++) {
 		if (!index_entry(m, contact, i, &e))
-			break;
+			continue;
 		if (e.direction != direction || e.size < FOLDED_MIN || !stored_load(m, e.device, e.seq, buf, &s))
 			continue;
 		if (placed(&s) > until)
@@ -9642,9 +9715,7 @@ int fzn_messages_edit_newer(const fzn_messages_t *m, const uint8_t contact[FZN_P
 	if (!ready(m) || !contact || !own || !also || !direction_ok(direction))
 		return 0;
 	for (i = count_of(m, contact); i-- > 0;) {
-		if (!index_entry(m, contact, i, &e))
-			return 0;
-		if (!stored_load(m, e.device, e.seq, buf, &s))
+		if (!index_entry(m, contact, i, &e) || !stored_load(m, e.device, e.seq, buf, &s))
 			continue;
 		if (placed(&s) <= at_ms)
 			return 0;

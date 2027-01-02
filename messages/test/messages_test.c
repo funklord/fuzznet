@@ -2371,6 +2371,56 @@ static void test_the_rule_that_holds_a_month(void)
 	      "no keep reaching it, the keep policy was not named");
 }
 
+static size_t each_held;
+
+static int count_each(void *ctx, const uint8_t subject[FZN_PUBKEY_LEN], const uint8_t *name, size_t name_len, uint64_t at_us,
+                      uint64_t size)
+{
+	(void)ctx, (void)subject, (void)name, (void)name_len, (void)at_us, (void)size;
+	each_held++;
+	return 1;
+}
+
+/* A DAMAGED ROW OF THE INDEX, sec 2440: cut short, as a disk leaves one, its last line is
+ * passed by and the others are trimmed, told and looked through as ever -- in the same
+ * conversation and in those after it. */
+static void test_a_damaged_row_ends_no_walk(void)
+{
+	static fzn_message_t owed[4];
+	fzn_retain_rule_t r = rule_of("prune messages age 60d");
+	row_t *cut = NULL;
+	uint64_t at = 0;
+	size_t i, n = 0;
+	int further = 0, wanted = 0;
+
+	setup();
+	CHECK(write_in(&A, 678u, X, 1u, "july") && write_in(&A, 679u, X, 2u, "august") && write_in(&A, 680u, X, 3u, "september")
+	              && write_in(&A, 681u, X, 4u, "october") && write_in(&A, 678u, Y, 5u, "y in july"),
+	      "fixture: x's lines from July to October, and one of y's in July");
+	/* THE LONGEST ROW that begins with the device that wrote: x's entries. */
+	for (i = 0; i < ROWS; i++)
+		if (A.store.rows[i].used && A.store.rows[i].slot == FZN_PERSIST_MESSAGE_INDEX
+		    && memcmp(A.store.rows[i].bytes, A.pub, FZN_PUBKEY_LEN) == 0 && (!cut || A.store.rows[i].len > cut->len))
+			cut = &A.store.rows[i];
+	CHECK(cut != NULL, "fixture: the index's row");
+	if (!cut)
+		return;
+	cut->len--;
+	/* READ FROM THE STORE, and not as it was last held. */
+	CHECK(readable(&A, Y, 5u) == 1, "fixture: another conversation read since");
+	each_held = 0;
+	CHECK(fzn_messages_each_line(&A.m, OCTOBER_2026, count_each, NULL) && each_held == 4u,
+	      "a damaged row ends the telling of what is held");
+	CHECK(fzn_messages_owed(&A.m, X, FZN_MESSAGES_OWED_SEND, &at, owed, 4u, &n, &further) == FZN_MESSAGES_OK && n == 3u,
+	      "a damaged row ends the looking for what is still to be sent");
+	CHECK(fzn_messages_wanted(&A.m, &r, 1u, OCTOBER_2026, X, 677u, &wanted) == FZN_MESSAGES_OK,
+	      "a damaged row has no month of its conversation asked for");
+	CHECK(trim(&A, &r, 1u) && trimmed.months == 2u && trimmed.conversations == 2u && trimmed.passed == 1u,
+	      "one damaged row ends the trim, of its conversation and of the others");
+	CHECK(readable(&A, X, 1u) == 0 && readable(&A, X, 2u) == 1 && readable(&A, Y, 5u) == 0,
+	      "what a rule lets go of is here still, beside a damaged row");
+}
+
 static void test_trimming_by_age(void)
 {
 	fzn_retain_rule_t r;
@@ -2945,6 +2995,26 @@ static void test_a_line_waits_for_its_key(void)
 	journal_cut();
 	CHECK(list(&A, X, 0u, 5u) && is_line(0, 3u, FZN_MESSAGE_IN, "from b"),
 	      "and with every key and every record gone it still reads");
+}
+
+/* BESIDE A DAMAGED ROW, sec 2440: the key that comes opens the lines whose
+ * entries read, where the newest's being cut short left them all sealed. */
+static void test_a_key_opens_past_a_damaged_row(void)
+{
+	size_t i;
+
+	setup();
+	CHECK(write_line(&A, Y, FZN_MESSAGE_OUT, 9u, "elsewhere") && write_line(&B, X, FZN_MESSAGE_IN, 3u, "from b")
+	              && write_line(&B, X, FZN_MESSAGE_IN, 4u, "and again"),
+	      "fixture: two lines of B's, and one in another conversation");
+	sync_a();
+	for (i = 0; i < ROWS; i++)
+		if (A.store.rows[i].used && A.store.rows[i].slot == FZN_PERSIST_MESSAGE_INDEX
+		    && memcmp(A.store.rows[i].bytes, B.pub, FZN_PUBKEY_LEN) == 0 && A.store.rows[i].len % 2u == 0u)
+			A.store.rows[i].len--;
+	CHECK(readable(&A, Y, 9u) == 1, "fixture: another conversation read since");
+	keys_b_to_a();
+	CHECK(rows_hold(&A, "from b"), "a damaged row kept the lines past it sealed when their key came");
 }
 
 static void test_an_older_store_is_rebuilt_once(void)
@@ -7293,6 +7363,7 @@ int main(void)
 	test_the_same_line_far_apart();
 	test_lines_from_before_marks();
 	test_trimming_by_age();
+	test_a_damaged_row_ends_no_walk();
 	test_a_trim_told_what_it_let_go();
 	test_the_rule_that_holds_a_month();
 	test_every_line_told();
@@ -7305,6 +7376,7 @@ int main(void)
 	test_a_row_must_be_its_own_line();
 	test_a_late_copy_is_listed_once();
 	test_a_line_waits_for_its_key();
+	test_a_key_opens_past_a_damaged_row();
 	test_trimming_by_count_with_a_keep();
 	test_trimming_by_size();
 	test_each_all_and_a_default();

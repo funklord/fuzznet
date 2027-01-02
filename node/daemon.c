@@ -13770,6 +13770,16 @@ static int letgo_lost(void *ctx, const uint8_t device[FZN_PUBKEY_LEN])
 	return lost_here(device);
 }
 
+/* ROWS PASSED BY FOR BEING DAMAGED, sec 2440: said when there are more than were
+ * said, and not at every pass. */
+static void rows_passed_said(const char *area, const char *what, size_t n, size_t *said)
+{
+	if (n > *said)
+		say(FZN_ENTRY_WARNING, area, "%zu %s cannot be read and are passed by: what they name is neither trimmed nor "
+		    "asked for", n, what);
+	*said = n;
+}
+
 /* A LINE STAMPED FAR AHEAD OF WHEN IT WAS FILED, sec 2221: said once an hour a conversation, as
  * whoever's clock is wrong writes many. */
 static void line_ahead(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction, uint64_t ahead_ms)
@@ -13802,6 +13812,7 @@ static void line_ahead(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t
 
 static void messages_trim(uint64_t now)
 {
+	static size_t passed;
 	static fzn_retain_rule_t rules[FZN_RETAIN_RULES_MAX];
 	static uint64_t next_trim;
 	fzn_messages_trim_tally_t tally;
@@ -13830,6 +13841,7 @@ static void messages_trim(uint64_t now)
 	err = FZN_FAULT_REFUSE("messages.trim") ? FZN_MESSAGES_ERR_BACKEND
 	      : n ? fzn_messages_trim(&node_messages.m, rules, n, wall_ms(), &tally) : FZN_MESSAGES_OK;
 	messages_trim_unfinished = err != FZN_MESSAGES_OK;
+	rows_passed_said("messages", "row(s) of the conversations' index", tally.passed, &passed);
 	if (err != FZN_MESSAGES_OK) {
 		say(FZN_ENTRY_WARNING, "messages", "trimming by the rules: %s",
 		    fzn_messages_err_str(err));
