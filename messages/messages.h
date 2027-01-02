@@ -501,6 +501,14 @@ int fzn_messages_fades(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY
 int fzn_messages_line_stime(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
                             uint8_t direction, const uint8_t id[FZN_MESSAGE_ID_LEN], uint64_t *stime);
 
+/* THE TAKING BACK THE INCOMING LINE `id` IS HALF OF, sec 2340: where it is an unsend whose line is
+ * held here, or a line an unsend held names, sent within FZN_MESSAGE_UNSEND_WINDOW_MS of it: 1,
+ * with the unsend in `by` and the line in `line`. 0 for neither. Whichever of the two came
+ * first; whether they are one writer's is the caller's to say. */
+int fzn_messages_unsend_of(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
+                           const uint8_t id[FZN_MESSAGE_ID_LEN], uint8_t by[FZN_MESSAGE_ID_LEN],
+                           uint8_t line[FZN_MESSAGE_ID_LEN]);
+
 /* Whether `contact`'s conversation holds (`direction`, `id`), as absorbed. */
 int fzn_messages_held(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
                       uint8_t direction, const uint8_t id[FZN_MESSAGE_ID_LEN]);

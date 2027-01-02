@@ -3472,6 +3472,49 @@ static void test_a_line_taken_back_before_it_was_marked(void)
  * nothing back; carried to the user's other device, which lets its own
  * copy go; kept a shell on a device whose mark came before the line; and
  * rebuilt so by a reindex. */
+/* A LINE AND THE UNSEND THAT NAMES IT, sec 2340, found from either, whichever came first. */
+static void test_the_unsend_of_a_line(void)
+{
+	char text[FZN_MESSAGE_TEXT_MAX + 1u];
+	uint8_t id[FZN_MESSAGE_ID_LEN], unsend[FZN_MESSAGE_ID_LEN], by[FZN_MESSAGE_ID_LEN], line[FZN_MESSAGE_ID_LEN];
+	size_t n, i;
+	uint64_t at;
+
+	setup();
+	/* ONE TIME, as the clock goes on by itself. */
+	at = clock_ms;
+	id_of(id, 3u);
+	n = fzn_message_unsend_write(id, text, sizeof(text));
+	id_of(unsend, 9u);
+	CHECK(n && fzn_messages_write(&A.m, X, FZN_MESSAGE_IN, unsend, at + 1000u, text, n) == FZN_MESSAGES_OK
+	              && !fzn_messages_unsend_of(&A.m, X, unsend, by, line),
+	      "an unsend was said to take back a line that is not here");
+	/* MORE THAN A CHUNK of others between the two. */
+	for (i = 0; i < FZN_MESSAGES_INDEX_CHUNK + 4u; i++) {
+		uint8_t other[FZN_MESSAGE_ID_LEN] = { 0xee, (uint8_t)i, (uint8_t)(i >> 8) };
+
+		CHECK(fzn_messages_write(&A.m, X, FZN_MESSAGE_IN, other, at + 1u + i % 900u, "x", 1u) == FZN_MESSAGES_OK,
+		      "fixture: lines between");
+	}
+	CHECK(fzn_messages_write(&A.m, X, FZN_MESSAGE_IN, id, at, "oops", 4u) == FZN_MESSAGES_OK, "fixture: the line, late");
+	CHECK(fzn_messages_unsend_of(&A.m, X, id, by, line) && !memcmp(by, unsend, sizeof(by)) && !memcmp(line, id, sizeof(line)),
+	      "a line that came after its unsend does not find it");
+	CHECK(fzn_messages_unsend_of(&A.m, X, unsend, by, line) && !memcmp(by, unsend, sizeof(by)) && !memcmp(line, id, sizeof(line)),
+	      "an unsend does not find its line");
+	/* NOT ONE SENT MORE THAN AN HOUR BEFORE, nor one nothing names. */
+	id_of(id, 4u);
+	n = fzn_message_unsend_write(id, text, sizeof(text));
+	id_of(unsend, 10u);
+	CHECK(n && fzn_messages_write(&A.m, X, FZN_MESSAGE_IN, unsend, at + FZN_MESSAGE_UNSEND_WINDOW_MS + 1u, text, n) == FZN_MESSAGES_OK
+	              && fzn_messages_write(&A.m, X, FZN_MESSAGE_IN, id, at, "old", 3u) == FZN_MESSAGES_OK
+	              && !fzn_messages_unsend_of(&A.m, X, id, by, line) && !fzn_messages_unsend_of(&A.m, X, unsend, by, line),
+	      "a line was taken back later than the hour");
+	id_of(id, 5u);
+	CHECK(fzn_messages_write(&A.m, X, FZN_MESSAGE_IN, id, at, "stays", 5u) == FZN_MESSAGES_OK
+	              && !fzn_messages_unsend_of(&A.m, X, id, by, line),
+	      "a line nothing names was said to be taken back");
+}
+
 static void test_a_line_taken_back(void)
 {
 	uint8_t id[FZN_MESSAGE_ID_LEN];
@@ -7153,6 +7196,7 @@ int main(void)
 	test_lines_an_older_program_wrote();
 	test_reindex_rebuilds_from_nothing();
 	test_a_month_forgotten_leaves_shells();
+	test_the_unsend_of_a_line();
 	test_a_line_taken_back();
 	test_a_line_taken_back_before_it_was_marked();
 	test_edits_go_with_their_line();

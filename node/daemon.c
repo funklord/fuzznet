@@ -28331,6 +28331,98 @@ static void attachment_seen(const uint8_t *contact, uint8_t direction, const uin
 	    contact[3]);
 }
 
+/* WHAT CAME IN AND MAY BE HALF OF A TAKING BACK, sec 2340. A member's or a contact's unsend let its
+ * line go as it was delivered, where the line was held; one that came first, or whose line another
+ * of this user's devices had, did nothing for good on any of them. So each line that comes in,
+ * from anywhere, is looked at once it is kept, for the other half. */
+static struct unsend_look {
+	uint8_t conversation[FZN_PUBKEY_LEN];
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+} *unsend_looks;
+static size_t n_unsend_looks, unsend_looks_cap;
+
+static void unsend_look(const uint8_t *conversation, const uint8_t *id)
+{
+	static uint64_t asked_ms;
+	static int on;
+
+	/* THE SETTING ONCE A SECOND, as a store read whole says every line it has. */
+	if (!asked_ms || mono_ms() - asked_ms >= 1000u) {
+		on = unsends_here(NULL);
+		asked_ms = mono_ms();
+	}
+	if (!on)
+		return;
+	if (!heap_room((void **)&unsend_looks, &unsend_looks_cap, n_unsend_looks + 1u, sizeof(*unsend_looks))) {
+		say(FZN_ENTRY_WARNING, "messages", "no memory to look whether a line that came was taken back: it stays as it is");
+		return;
+	}
+	memcpy(unsend_looks[n_unsend_looks].conversation, conversation, FZN_PUBKEY_LEN);
+	memcpy(unsend_looks[n_unsend_looks++].id, id, FZN_MESSAGE_ID_LEN);
+}
+
+/* WHETHER BOTH ARE ONE WRITER'S: 1, 0, or -1 while this host cannot say -- a group's line whose
+ * sender a sibling did not tell, a contact it has not named yet. */
+static int unsend_one_writer(const uint8_t conversation[FZN_PUBKEY_LEN], const uint8_t by[FZN_MESSAGE_ID_LEN],
+                             const uint8_t line[FZN_MESSAGE_ID_LEN])
+{
+	uint8_t one[FZN_GROUP_LINE_ID_LEN], other[FZN_GROUP_LINE_ID_LEN], who[FZN_PUBKEY_LEN], whose[FZN_PUBKEY_LEN];
+	fzn_contact_t contact;
+
+	if (fzn_contact_get(node_apply.store, conversation, &contact) == FZN_CONTACT_OK)
+		return 1;
+	memcpy(one, by, sizeof(one));
+	memcpy(other, line, sizeof(other));
+	if (fzn_group_lines_sender(&group_lines, conversation, one, who) == FZN_GROUP_LINES_OK
+	    && fzn_group_lines_sender(&group_lines, conversation, other, whose) == FZN_GROUP_LINES_OK)
+		return memcmp(who, whose, FZN_PUBKEY_LEN) == 0;
+	return -1;
+}
+
+#define UNSEND_LOOK_MS 20u
+static void unsend_tick(void)
+{
+	static uint64_t next_ms;
+	static size_t at, waiting, stood;
+	const uint64_t from = mono_ms();
+
+	if (!n_unsend_looks || !messages_on || node_journal.catching_up || (!at && stood == n_unsend_looks && from < next_ms))
+		return;
+	if (!at)
+		waiting = 0;
+	for (; at < n_unsend_looks && mono_ms() - from < UNSEND_LOOK_MS; at++) {
+		const struct unsend_look l = unsend_looks[at];
+		uint8_t by[FZN_MESSAGE_ID_LEN], line[FZN_MESSAGE_ID_LEN];
+		char hex[2u * FZN_PUBKEY_LEN + 1u];
+		int same;
+
+		if (!fzn_messages_unsend_of(&node_messages.m, l.conversation, l.id, by, line)
+		    || fzn_messages_state(&node_messages.m, l.conversation, FZN_MESSAGE_IN, line) == FZN_MESSAGE_UNSENT
+		    || !(same = unsend_one_writer(l.conversation, by, line)))
+			continue;
+		if (same < 0 || fzn_messages_unsend(&node_messages.m, l.conversation, FZN_MESSAGE_IN, line) != FZN_MESSAGES_OK) {
+			/* KEPT, and looked at again in a few seconds. */
+			unsend_looks[waiting++] = l;
+			continue;
+		}
+		node_messages.fresh = 1;
+		hex_of(l.conversation, FZN_PUBKEY_LEN, hex);
+		say(FZN_ENTRY_INFO, "messages", "a line of %.16s was taken back by its writer, whose word of it was not with it: let go here too", hex);
+		publish("message", hex);
+	}
+	if (at < n_unsend_looks)
+		return;
+	/* THOSE WAITING STAND FIRST: each was moved down over ones already looked at. */
+	n_unsend_looks = stood = waiting;
+	at = 0;
+	next_ms = from + 5000u;
+	if (!waiting) {
+		free(unsend_looks);
+		unsend_looks = NULL;
+		unsend_looks_cap = 0;
+	}
+}
+
 /* EVERY LINE'S TEXT, as the store keeps it: a sticker's reference or a
  * file's, a reply's own text read as the line's. */
 static void text_seen(void *ctx, const uint8_t *contact, uint8_t direction, const uint8_t *id,
@@ -28341,6 +28433,8 @@ static void text_seen(void *ctx, const uint8_t *contact, uint8_t direction, cons
 	 * granted and fetched as the plain line is (fuzzypickles' finding). */
 	const uint8_t *own = (const uint8_t *)fzn_message_own_text((const char *)text, len, &own_len);
 
+	if (direction == FZN_MESSAGE_IN)
+		unsend_look(contact, id);
 	sticker_seen(ctx, contact, direction, own, own_len);
 	attachment_seen(contact, direction, id, epoch, own, own_len);
 	/* AND WHAT THIS USER KEPT OF A LINE IT CHANGES, sec 2185. */
@@ -86071,6 +86165,8 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 			/* A COPY KEPT WHERE library/keep SAYS, sec 1473. */
 			LOOP_TIMED("keep_tick", keep_tick());
 			LOOP_TIMED("claims_tick", claims_tick());
+			/* A LINE AND THE WORD THAT TAKES IT BACK, whichever came first, sec 2340. */
+			LOOP_TIMED("unsend_tick", unsend_tick());
 			/* A FILE TAKEN IN A STEP AT A TIME, sec 1707. */
 			LOOP_TIMED("put_tick", put_tick());
 			LOOP_TIMED("export_tick", export_tick());

@@ -116426,3 +116426,23 @@ members got nothing (sec 1885 promises it of every device). **Whoever a share na
 about each second**, two rows of the store each; once one is known the shares are gone through again.
 
 **Tests:** `live_before_known` a. Sabotage: `shares-with-the-unknown-forgotten`.
+
+### A line taken back to the device that did not have it {#unsend-apart-from-its-line}
+
+A contact's unsend (sec 1284) let its line go as it was delivered, where that line was held, and is filed and never listed
+otherwise. But a contact's lines go to whichever of a person's devices answers: the phone had the line and slept, the desktop
+was told that it was taken back. Later the desktop had the line from the phone, and the phone the unsend from the desktop, each
+as a sibling's record, and neither did anything with the two: what its writer had taken back stood on both for good, where this
+person has `message/unsend` on. **Each line that comes in, from anywhere, is now looked at once it is kept, for the other half**
+(`unsend_tick`, `fzn_messages_unsend_of`): an unsend for its line, a line for an unsend after it within the hour. Both must be one
+writer's: a contact's conversation has one, and a group's lines are compared by who is known to have sent each. Where that is
+not known yet the pair waits and is asked about every five seconds.
+
+Derived from the lines themselves rather than kept in a row of their own: the two are always both here when it matters, and the
+usual line is the newest, with nothing after it to read.
+
+*Left:* a pair that both came before this, or whose look was pending as the host was stopped, stays. A line stamped more than a
+day ahead stands where it was filed (sec 2221), and may stand after what takes it back.
+
+**Tests:** `live_unsend_apart`, both ways round; `messages_test`. That a group's pair of two writers is left is by reading
+alone. Sabotage: `unsend-before-its-line`, `unsend-after-the-hour-honoured`, `unsend-apart-never-looked-at`.

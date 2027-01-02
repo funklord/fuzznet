@@ -53135,6 +53135,27 @@ SABOTAGES = [
 		"n_files == seen_files && !tell && !(shares_known_now() && 0))",
 		"what is shared with a group as it is made is served by one device alone, the other having gathered the shares before it knew the group; live_before_known a -- sec 2340",
 	),
+	(
+		"unsend-before-its-line",
+		"messages/messages.c",
+		"\t\t    && !memcmp(line, id, FZN_MESSAGE_ID_LEN) && in_window(stime, s.stime)) {\n",
+		"\t\t    && 0) {\n",
+		"a line that comes after the unsend naming it is not found by it; messages_test -- sec 2340",
+	),
+	(
+		"unsend-after-the-hour-honoured",
+		"messages/messages.c",
+		"\treturn unsend >= line && unsend - line <= FZN_MESSAGE_UNSEND_WINDOW_MS;\n",
+		"\treturn unsend >= line;\n",
+		"a line found after its unsend is taken back however much later than the hour that was sent; messages_test -- sec 2340",
+	),
+	(
+		"unsend-apart-never-looked-at",
+		"node/daemon.c",
+		"\tif (direction == FZN_MESSAGE_IN)\n\t\tunsend_look(contact, id);\n",
+		"\tif (0)\n\t\tunsend_look(contact, id);\n",
+		"a line one device has, taken back to another, stands on both for good; live_unsend_apart -- sec 2340",
+	),
 ]
 
 

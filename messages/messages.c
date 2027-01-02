@@ -2512,6 +2512,48 @@ static int hidden(const fzn_messages_t *m, const entry_t *e)
 	       && fzn_message_unsend_parse((const char *)s.text, s.text_len, id);
 }
 
+static int in_window(uint64_t line, uint64_t unsend)
+{
+	return unsend >= line && unsend - line <= FZN_MESSAGE_UNSEND_WINDOW_MS;
+}
+
+int fzn_messages_unsend_of(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
+                           const uint8_t id[FZN_MESSAGE_ID_LEN], uint8_t by[FZN_MESSAGE_ID_LEN],
+                           uint8_t line[FZN_MESSAGE_ID_LEN])
+{
+	static uint8_t buf[STORED_MAX];
+	uint64_t place, n, stime, other = 0;
+	stored_t s;
+	entry_t e;
+
+	if (!ready(m) || !contact || !id || !by || !line || !entry_find(m, contact, FZN_MESSAGE_IN, id, &place, &e)
+	    || !stored_load(m, e.device, e.seq, buf, &s))
+		return 0;
+	stime = s.stime;
+	if (s.opened && fzn_message_unsend_parse((const char *)s.text, s.text_len, line)) {
+		memcpy(by, id, FZN_MESSAGE_ID_LEN);
+		return fzn_messages_line_stime(m, contact, FZN_MESSAGE_IN, line, &other) && in_window(other, stime);
+	}
+	/* A LINE: what names it stands after it, as both are placed by their writer's time. The
+	 * usual one is the newest, with nothing after it. */
+	n = count_of(m, contact);
+	for (place++; place < n; place++) {
+		const int may = index_entry(m, contact, place, &e) && e.size == FZN_MESSAGE_UNSEND_LEN && e.direction == FZN_MESSAGE_IN;
+
+		/* A ROW READ where it may be one, and each so often to see that the hour is over. */
+		if ((!may && place % FZN_MESSAGES_INDEX_CHUNK) || !stored_load(m, e.device, e.seq, buf, &s))
+			continue;
+		if (may && s.opened && fzn_message_unsend_parse((const char *)s.text, s.text_len, line)
+		    && !memcmp(line, id, FZN_MESSAGE_ID_LEN) && in_window(stime, s.stime)) {
+			memcpy(by, s.id, FZN_MESSAGE_ID_LEN);
+			return 1;
+		}
+		if (placed(&s) > stime && !in_window(stime, placed(&s)))
+			break;
+	}
+	return 0;
+}
+
 /* ONE LINE'S TEXT LET GO, sec 1284, as a trimmed month's is: its row a head
  * alone, listed as a shell. A line not kept here is nothing to let go. */
 static int let_go_one(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
