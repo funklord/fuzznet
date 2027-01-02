@@ -1752,6 +1752,44 @@ static void test_marks_are_absorbed(void)
  * longer standing; A's line to Y, handed over, Y standing; and A's line to
  * X already delivered. Only the first is marked not delivered, once, and
  * the mark is B's state too once carried. */
+/* ONE RECORD OF ONE DEVICE'S THAT WILL NOT READ, sec 2440: no line of any device was listed from
+ * then on. The others' are, and its stream goes back to before it, to be had again. */
+static void test_a_record_that_will_not_read(void)
+{
+	static struct rec good;
+	static fzn_message_t page[8];
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+	size_t i, n = 0;
+	int more = 0, ok = 1;
+
+	setup();
+	for (i = 1; i <= 3u; i++) {
+		memset(id, (int)(0x60u + i), sizeof(id));
+		ok = ok && fzn_messages_write(&B.nm.m, X, FZN_MESSAGE_IN, id, 5u, "from b", 6u) == FZN_MESSAGES_OK;
+	}
+	memset(id, 0x71, sizeof(id));
+	ok = ok && fzn_messages_write(&H.nm.m, X, FZN_MESSAGE_IN, id, 5u, "from h", 6u) == FZN_MESSAGES_OK;
+	synced(&A);
+	for (i = 0; i < shared.n && !(shared.r[i].seq == 2u && !memcmp(shared.r[i].issuer, B.pub, FZN_PUBKEY_LEN)); i++)
+		;
+	CHECK(ok && i < shared.n && fzn_node_journal_received(&A.journal, B.pub, FZN_MESSAGE_STREAM) == 3u,
+	      "fixture: three lines of B's and one of H's");
+	good = shared.r[i];
+	memset(shared.r[i].bytes, 0, sizeof(shared.r[i].bytes));
+	CHECK(fzn_node_messages_absorb(&A.nm, &t) == FZN_MESSAGES_OK
+	              && fzn_messages_page(&A.nm.m, X, 0u, page, 8u, &n, &more) == FZN_MESSAGES_OK && n == 2u,
+	      "one record that will not read kept every device's lines from being listed");
+	CHECK(t.broken == 1u && t.broke.seq == 2u && !memcmp(t.broke.key, B.pub, FZN_PUBKEY_LEN)
+	              && fzn_node_journal_received(&A.journal, B.pub, FZN_MESSAGE_STREAM) == 1u,
+	      "its stream was not set back to before it, to be asked for again");
+	CHECK(fzn_node_messages_absorb(&A.nm, &t) == FZN_MESSAGES_OK && !t.broken, "and it was set back twice");
+	shared.r[i] = good;
+	synced(&A);
+	CHECK(fzn_node_messages_absorb(&A.nm, &t) == FZN_MESSAGES_OK && !t.broken
+	              && fzn_messages_page(&A.nm.m, X, 0u, page, 8u, &n, &more) == FZN_MESSAGES_OK && n == 4u,
+	      "had again, the lines from it on were not listed");
+}
+
 static uint8_t Y[FZN_PUBKEY_LEN];
 
 static int y_stands(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN])
@@ -5343,6 +5381,7 @@ int main(void)
 	test_keys_cannot_be_planted();
 	test_two_keys_of_a_month();
 	test_marks_are_absorbed();
+	test_a_record_that_will_not_read();
 	test_a_hand_off_to_a_removed_contact_is_given_up();
 	test_two_hosts_over_the_exchange();
 	test_a_key_given_first_opens_its_line_on_arrival();

@@ -39574,6 +39574,20 @@ SABOTAGES = [
 		'askings are gone through once and never again -- sec 2440',
 	),
 	(
+		'absorb-ends-at-one-unread',
+		'messages/messages.c',
+		'\t\t\t\t\tw[d].to = at[d];\n\t\t\t\t\tcontinue;',
+		'\t\t\t\t\treturn FZN_MESSAGES_ERR_JOURNAL;',
+		"one record of one device's that will not read keeps every device's lines from being listed -- sec 2440",
+	),
+	(
+		'absorb-unread-not-had-again',
+		'node/messages.c',
+		'\t\tif (nm->at[d] < fzn_node_journal_received(nm->m.journal, nm->devices[d], FZN_MESSAGE_STREAM))\n\t\t\ttally',
+		'\t\tif (0)\n\t\t\ttally',
+		"a device's lines stop at a record that will not read until its stream's weekly reading -- sec 2440",
+	),
+	(
 		"asker-cookie-not-sent",
 		"node/daemon.c",
 		"\t\tf->cookie = shown;\n",

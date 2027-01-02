@@ -168,6 +168,13 @@ typedef struct fzn_node_journal_broken {
 size_t fzn_node_journal_again_step(fzn_node_journal_t *nj, size_t most, fzn_node_journal_broken_t *what,
                                    int *broke);
 
+/* RECORD `seq` WOULD NOT READ for whoever reads the stream, sec 2440: read again at once, as
+ * above, and not when its stream's week comes. 1 where that set the stream back to before it, so
+ * that it is asked for; 0 where it reads, is this host's own (said lost in its slot) or another
+ * before it is broken too. */
+int fzn_node_journal_doubt(fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN], uint32_t stream, uint64_t seq,
+                           fzn_node_journal_broken_t *what);
+
 /* EVERY STREAM ONCE IN A WHILE, `most` records at a time: one not read from its base for
  * FZN_NODE_JOURNAL_WHOLE_S goes to be read, as a medium that lost a byte moved no time of
  * the file. Broken as above. 1 while there is one to read, 0 for none due. `*read` (may be

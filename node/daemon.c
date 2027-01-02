@@ -12955,6 +12955,8 @@ static void line_opened(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN])
 	publish("message", hex);
 }
 
+static void journal_broke(const fzn_node_journal_broken_t *b);
+
 static int messages_absorb(void)
 {
 	fzn_node_messages_tally_t t;
@@ -12971,6 +12973,9 @@ static int messages_absorb(void)
 	}
 	if (t.marks)
 		say(FZN_ENTRY_INFO, "messages", "%zu mark(s) absorbed", t.marks);
+	/* ONE DEVICE'S LINES STOP THERE, sec 2440, until it comes again; the others' are in. */
+	if (t.broken)
+		journal_broke(&t.broke);
 	/* A SUBSCRIBER TOLD CONVERSATIONS CHANGED, sec 609. */
 	if (t.read || t.marks)
 		publish("message", NULL);

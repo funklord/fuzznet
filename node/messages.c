@@ -842,6 +842,11 @@ fzn_messages_err_t fzn_node_messages_absorb(fzn_node_messages_t *nm,
 			tally->read += *was != nm->at[d] && !same_key(nm->devices[d], nm->m.issuer);
 			*was = nm->at[d];
 		}
+		/* STOPPED BELOW ITS END: at a record that will not read, sec 2440,
+		 * which is looked at now and asked for again. */
+		if (nm->at[d] < fzn_node_journal_received(nm->m.journal, nm->devices[d], FZN_MESSAGE_STREAM))
+			tally->broken += (size_t)fzn_node_journal_doubt(nm->m.journal, nm->devices[d], FZN_MESSAGE_STREAM, nm->at[d] + 1u,
+			                                                &tally->broke);
 	}
 	(void)fzn_node_messages_keys_step(nm);
 	tally->marks = marks;

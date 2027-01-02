@@ -1007,6 +1007,34 @@ int fzn_node_journal_slow_step(fzn_node_journal_t *nj, size_t most, fzn_node_jou
 	return 1;
 }
 
+int fzn_node_journal_doubt(fzn_node_journal_t *nj, const uint8_t key[FZN_PUBKEY_LEN], uint32_t stream, uint64_t seq,
+                           fzn_node_journal_broken_t *what)
+{
+	uint8_t buf[FZN_RECORD_MAX_LEN];
+	fzn_journal_entry_t *e;
+	fzn_journal_place_t p;
+	fzn_record_t rec;
+	size_t one = 1u;
+	int broke = 0;
+
+	if (!nj || !key || !what || !(e = entry_of(nj, key, stream)) || !e->has_head || seq > e->received)
+		return 0;
+	memset(&p, 0, sizeof(p));
+	memcpy(p.key, key, sizeof(p.key));
+	p.stream = stream;
+	p.seq = e->received;
+	memcpy(p.id, e->head, sizeof(p.id));
+	p.at = base_get(nj, key, stream, p.before);
+	if (seq < p.at)
+		return 0;
+	/* THE ID OF THE ONE BEFORE IT, which is where the stream goes back to. */
+	if (seq > p.at && !proved(nj, key, stream, seq - 1u, buf, &rec, p.before))
+		return 0;
+	p.at = seq;
+	(void)read_on(nj, &p, &one, what, &broke);
+	return broke;
+}
+
 int fzn_node_journal_lost_next(const fzn_node_journal_t *nj, fzn_journal_lost_t *run, uint64_t *n)
 {
 	size_t i;

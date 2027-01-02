@@ -876,7 +876,8 @@ int fzn_messages_has(const fzn_messages_t *m, const uint8_t device[FZN_PUBKEY_LE
  * already taken each stream in, a line joins its conversation's index, a
  * mark becomes its line's state when it is the newest, and a read position
  * becomes the conversation's when it is. `at` moves past every record
- * read; `*marks` (may be NULL) counts the marks taken in.
+ * read, and stays below one that will not read (sec 2440), the other devices'
+ * taken in all the same; `*marks` (may be NULL) counts the marks taken in.
  */
 fzn_messages_err_t fzn_messages_absorb(const fzn_messages_t *m, uint64_t *at,
                                        fzn_messages_seen_fn seen, void *ctx, size_t *marks);

@@ -3962,8 +3962,12 @@ fzn_messages_err_t fzn_messages_absorb(const fzn_messages_t *m, uint64_t *at,
 			if (at[d] >= w[d].to)
 				continue;
 			if (!w[d].loaded) {
-				if (!record_at(m, m->devices[d], at[d] + 1u, buf, sizeof(buf), &head))
-					return FZN_MESSAGES_ERR_JOURNAL;
+				/* ONE THAT WILL NOT READ ends its own device's, sec 2440, and not
+				 * the lines of all the others: `at` stays below it. */
+				if (!record_at(m, m->devices[d], at[d] + 1u, buf, sizeof(buf), &head)) {
+					w[d].to = at[d];
+					continue;
+				}
 				w[d].issued = fzn_record_issued_at(head);
 				w[d].loaded = 1;
 			}
@@ -3979,8 +3983,10 @@ fzn_messages_err_t fzn_messages_absorb(const fzn_messages_t *m, uint64_t *at,
 			break;
 		seq = ++at[best];
 		w[best].loaded = 0;
-		if (!record_at(m, m->devices[best], seq, buf, sizeof(buf), &head))
-			return FZN_MESSAGES_ERR_JOURNAL;
+		if (!record_at(m, m->devices[best], seq, buf, sizeof(buf), &head)) {
+			w[best].to = --at[best];
+			continue;
+		}
 		err = take_in(m, m->devices[best], seq, head, &w[best].done, seen, ctx, &read);
 		if (err != FZN_MESSAGES_OK)
 			return err;
