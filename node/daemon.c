@@ -6972,37 +6972,53 @@ static void index_notes(void)
  * its record afresh at every load (`node/identity.c`), dated then, so the
  * bytes differ at each start while the key does not. The record is public
  * by design; what makes a sibling keep it is that this host carried it
- * about itself. */
+ * about itself.
+ *
+ * AND AGAIN WHEN HALF THE JOURNAL'S WINDOW OLD, sec 2340, asked at each cut too: the cut lets go
+ * of the one carried, no reconciliation has it, and a device joining after that never learned it --
+ * it paired with no host that had been of the estate for longer than the window, and took itself
+ * for the only one. Issued anew and not the record of this start, which a host long up would
+ * carry unchanged, for a receiver to take as the one it has. */
 static void carry_prekey(const fzn_node_identity_t *id)
 {
-	uint8_t kept[FZN_PREKEY_LEN_TOTAL];
+	const uint64_t now = wall_clock(), span = (uint64_t)fzn_node_settings_window_days(&node_settings) * 86400u;
+	uint8_t kept[FZN_PREKEY_LEN_TOTAL], fresh[FZN_PREKEY_LEN_TOTAL];
 	fzn_prekey_record_t held, own;
 	fzn_node_siblings_err_t err;
+	uint64_t age = 0;
 
 	if (fzn_node_siblings_prekey(node_apply.store, id->pubkey, kept) == FZN_NODE_SIBLINGS_OK
 	    && fzn_prekey_open(kept, sizeof(kept), &held) == FZN_PREKEY_OK
 	    && fzn_prekey_open(id->prekey_record, FZN_PREKEY_LEN_TOTAL, &own) == FZN_PREKEY_OK
 	    && memcmp(held.prekey, own.prekey, FZN_PREKEY_LEN) == 0) {
-		prekey_uncarried = 0;
-		return;
+		age = now > held.created_at ? now - held.created_at : 0u;
+		prekey_uncarried = age >= span;
+		if (age < span / 2u)
+			return;
+	} else {
+		prekey_uncarried = 1;
 	}
-	prekey_uncarried = 1;
-	if (FZN_FAULT_REFUSE("prekey.carry")
-	    || fzn_node_journal_append_object(&node_journal, id->pubkey, id->sign, id->prekey_record,
-	                                   FZN_PREKEY_LEN_TOTAL, wall_clock() * 1000u, NULL)
+	if (FZN_FAULT_REFUSE("prekey.carry") || fzn_prekey_open(id->prekey_record, FZN_PREKEY_LEN_TOTAL, &own) != FZN_PREKEY_OK
+	    || fzn_prekey_issue(id->pubkey, own.prekey, now, id->sign, fresh) != FZN_PREKEY_OK
+	    || fzn_node_journal_append_object(&node_journal, id->pubkey, id->sign, fresh,
+	                                   FZN_PREKEY_LEN_TOTAL, now * 1000u, NULL)
 	    != FZN_NODE_JOURNAL_OK) {
 		say(FZN_ENTRY_WARNING, "node/siblings",
-		    "this host's prekey is not in its estate stream: no sibling can pair it");
+		    prekey_uncarried ? "this host's prekey is not in its estate stream: no sibling can pair it"
+		                     : "this host's prekey was not carried again, and stays in its estate stream for now");
 		return;
 	}
-	err = fzn_node_siblings_learn(node_apply.store, id->sign, id->prekey_record,
-	                              FZN_PREKEY_LEN_TOTAL, id->pubkey);
+	err = fzn_node_siblings_learn(node_apply.store, id->sign, fresh, FZN_PREKEY_LEN_TOTAL, id->pubkey);
 	if (err != FZN_NODE_SIBLINGS_OK)
 		say(FZN_ENTRY_WARNING, "node/siblings", "this host's prekey was carried and not kept: %s",
 		    fzn_node_siblings_err_str(err));
 	else {
 		prekey_uncarried = 0;
-		say(FZN_ENTRY_INFO, "node/siblings", "this host's prekey carried in its estate stream");
+		if (age)
+			say(FZN_ENTRY_INFO, "node/siblings", "this host's prekey carried again in its estate stream, %llu day(s) "
+			    "after the last: one that joins later finds it there", (unsigned long long)(age / 86400u));
+		else
+			say(FZN_ENTRY_INFO, "node/siblings", "this host's prekey carried in its estate stream");
 	}
 }
 
@@ -13364,6 +13380,9 @@ static void journal_cut(uint64_t now)
 	if (now < next_cut && next_cut <= now + FZND_TRIM_EVERY)
 		return;
 	next_cut = now + FZND_TRIM_EVERY;
+	/* BEFORE THE CUT takes the one there is. */
+	if (contact_id)
+		carry_prekey(contact_id);
 	span = (uint64_t)fzn_node_settings_window_days(&node_settings) * 86400u;
 	if (now <= span)
 		return;

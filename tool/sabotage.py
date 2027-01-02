@@ -33695,8 +33695,8 @@ SABOTAGES = [
 	(
 		"alarm-prekey-unsaid",
 		"node/daemon.c",
-		"\tprekey_uncarried = 1;\n\tif (FZN_FAULT_REFUSE(\"prekey.carry\")\n",
-		"\tif (FZN_FAULT_REFUSE(\"prekey.carry\")\n",
+		"\t} else {\n\t\tprekey_uncarried = 1;\n\t}\n\tif (FZN_FAULT_REFUSE(\"prekey.carry\")",
+		"\t}\n\tif (FZN_FAULT_REFUSE(\"prekey.carry\")",
 		"a machine no sibling can pair with says so to nobody; live_alarm_faults only -- sec 1823",
 	),
 	(
@@ -53155,6 +53155,13 @@ SABOTAGES = [
 		"\tif (direction == FZN_MESSAGE_IN)\n\t\tunsend_look(contact, id);\n",
 		"\tif (0)\n\t\tunsend_look(contact, id);\n",
 		"a line one device has, taken back to another, stands on both for good; live_unsend_apart -- sec 2340",
+	),
+	(
+		"prekey-carried-once",
+		"node/daemon.c",
+		"\t\tif (age < span / 2u)\n\t\t\treturn;",
+		"\t\tif (age < span / 2u || span)\n\t\t\treturn;",
+		"A device that joins an estate older than the journal's window learns no other device's key: it pairs with none of them (live_join_late a).",
 	),
 ]
 

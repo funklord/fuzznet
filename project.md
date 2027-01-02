@@ -42113,7 +42113,8 @@ neither, holding none of it.
   kept for it is this identity's. Not the whole record: the identity
   signs its record afresh at every load (`node/identity.c`), dated then,
   and comparing bytes carried a new one at every start -- the first live
-  run showed it.
+  run showed it. Carried again since sec 2340 once the last is half the
+  journal's window old, which would otherwise cut the only one.
 - **A member follows every member the grants name.** The journal followed
   this node, its root, its peers and the members a notes pull proved, so
   a member that writes no notes was never followed by its siblings, and
@@ -116446,3 +116447,22 @@ day ahead stands where it was filed (sec 2221), and may stand after what takes i
 
 **Tests:** `live_unsend_apart`, both ways round; `messages_test`. That a group's pair of two writers is left is by reading
 alone. Sabotage: `unsend-before-its-line`, `unsend-after-the-hour-honoured`, `unsend-apart-never-looked-at`.
+
+### A device that joined after two months never met the others {#joined-after-the-window}
+
+Devices of one person pair with each other by a key each of them puts in its journal once, at its first start (sec 580). The
+journal keeps sixty days. So a phone that joined a household older than that read the others' journals from where they now begin,
+and the keys were not in them: it listed no other device, paired with none, and lived by the one it had joined through. That one
+off, a laptop and the phone side by side told each other nothing. Alone in its own eyes, it also waited for nobody where a
+device just back hears the others first (sec 2214). **Each host now puts its key in again when the last is half the window old**,
+asked at a start and with each cut.
+
+That is one small record a month from each device. Nothing is new to the receiver, so a phone of before this learns the keys too,
+once the older devices have this. Not taken: the cut sparing the record, which would keep all that came after it as well; and
+keys among what devices compare when they meet, which each of them would have to learn.
+
+*Left:* a device that is off when another joins, and has been for two months, is met once it is on again. One whose clock stood
+years ahead as it put its key in puts in no other until then.
+
+**Tests:** `live_join_late` a and b. That a host which is never started again does it at a cut is by reading alone. Sabotage:
+`prekey-carried-once`.
