@@ -38272,6 +38272,27 @@ SABOTAGES = [
 		"nobody but who rang a call is offered to ring somebody into it again; rpc_test -- sec 2390",
 	),
 	(
+		"call-bar-moved-unsaid",
+		"gui/call_bar.cpp",
+		"\tif (!m_moved.isEmpty() && id == m_up_id && now() - m_moved_at < FZN_CALL_BAR_MOVED_S)\n",
+		"\tif (0)\n",
+		"five seconds of silence in a call, and nothing says why; call_bar_test -- sec 2390",
+	),
+	(
+		"call-bar-ends-anothers",
+		"gui/call_bar.cpp",
+		"\tm_going_mine = chosen->here\n",
+		"\tm_going_mine = true || chosen->here\n",
+		"somebody else's call, which this device carries on, is offered to be ended for everybody; call_bar_test -- sec 2390",
+	),
+	(
+		"call-bar-contact-offered",
+		"gui/call_bar.cpp",
+		"\tif ((!m_carrier.known || m_carrier.rings > 1) && fzn_rpc_peer_list",
+		"\tif (fzn_rpc_peer_list",
+		"one in another's call is offered to bring in contacts the device that carries it will not ring; call_bar_test -- sec 2390",
+	),
+	(
 		"carry-blocked-counted",
 		"node/live.c",
 		"\tif (!known && !without)\n",

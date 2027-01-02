@@ -62,6 +62,8 @@ struct fzn_gui_rpc;
 
 /* How long a call's ending stays said before the bar goes. */
 #define FZN_CALL_BAR_ENDED_S 5u
+/* AND FOR HOW LONG that a call goes on through another device. */
+#define FZN_CALL_BAR_MOVED_S 8u
 /* A PICTURE THAT STOPPED is blanked after this long without another, not
  * left standing as though live (fuzzypickles, seen on two emulators). */
 #define FZN_CALL_BAR_STILL_MS 1500
@@ -231,6 +233,17 @@ private:
 	QString name_of(const QByteArray &user);
 	bool of_several() const;
 	bool rang_it() const;
+	/* WHOSE DEVICE CARRIES IT, fuzznet sec 2390, where the node says; and that another's took it
+	 * over, said for a few seconds. */
+	struct carried_by {
+		bool known = false, mine = false;
+		int rings = 0;
+		uint32_t turn = 0;
+	} m_carrier;
+	QString m_moved;
+	uint32_t m_moved_at = 0;
+	void ask_carrier();
+	bool may_bring() const;
 	bool goes_on() const;
 	bool let_go(const QString &id);
 	void say_people_buttons();
@@ -239,7 +252,7 @@ private:
 	 * or left here; and those left here, whose ending says so. */
 	void look_going();
 	QString m_going_id, m_going_words;
-	bool m_going_here = false;
+	bool m_going_here = false, m_going_mine = false;
 	QHash<QString, bool> m_not_now, m_left;
 	QPushButton *m_bring, *m_end, *m_join, *m_later;
 	class QBoxLayout *m_more;

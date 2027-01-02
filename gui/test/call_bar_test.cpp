@@ -150,6 +150,7 @@ struct several {
 	int names = 0; /* how often the contacts were asked for */
 	int muted = -1;  /* who says they are muted */
 	QString ended = QStringLiteral("left");
+	QString carrier; /* who carries it, as listed; a node from before refuses */
 };
 
 static QString several_key(int i) { return QStringLiteral("%1").arg(i + 1, 2, 10, QLatin1Char('0')).repeated(32); }
@@ -172,8 +173,13 @@ static size_t several_node(void *ctx, const char *line, char *reply, size_t cap)
 		out = QStringLiteral("ok %1 %2").arg(s->going.isEmpty() ? 0 : 1).arg(s->going);
 	} else if (l == "get call " IN " people") {
 		out = QStringLiteral("ok %1 %2").arg(s->people.size()).arg(s->people.join(QLatin1Char(' ')));
+	} else if (l == "get call " IN " carrier") {
+		if (!s->carrier.isEmpty())
+			out = QStringLiteral("ok %1").arg(s->carrier);
 	} else if (l.startsWith("get call ")) {
 		out = QStringLiteral("ok ended %1").arg(s->ended);
+	} else if (l == "get identity") {
+		out = QStringLiteral("ok %1 %2").arg(several_key(9), several_key(9));
 	} else if (l == "list contact 0") {
 		out = QStringLiteral("ok 10 0");
 		for (int i = 0; i < 10; i++)
@@ -976,6 +982,43 @@ int main(int argc, char **argv)
 			several_shot(&page, 640, 360, "group_member_finger");
 			CHECK(w.minimumSizeHint().width() <= 320, "a call of several asks more width than a cover screen has");
 		}
+		/* ANOTHER'S DEVICE CARRIES IT ON, sec 2390: said once, for a few seconds; who is out of it can
+		 * be rung again by anybody in it, and a contact who was not rung cannot. */
+		log.clear();
+		s.carrier = QStringLiteral("0,1,1,1,2,%1,1").arg(several_key(0));
+		w.tick();
+		w.tick();
+		CHECK(w.said().endsWith(" ada's device went off: the call goes on.") && log.filter("went off").size() == 1,
+		      qPrintable("that a call goes on through another device was not said once: " + w.said() + " | " + log.join(" | ")));
+		several_shot(&page, 900, 680, "group_moved");
+		several_shot(&page, 320, 640, "group_moved");
+		CHECK(w.buttons().contains("Bring in...") && !w.buttons().contains("End for everyone"),
+		      "a member was not offered to ring somebody again, or was offered to end the call for all");
+		{
+			QStringList again;
+
+			fzn_menu_set_exec([&again](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
+				for (QAction *a : menu->actions())
+					again << a->text();
+				return nullptr;
+			});
+			w.findChild<QPushButton *>("call_bar_bring")->click();
+			fzn_menu_set_exec({});
+			CHECK(again == QStringList({ "Ring again:", "ida" }), qPrintable("a member was offered whom they cannot ring: " + again.join(", ")));
+		}
+		w.set_now(NOW + 7u);
+		s.carrier = QStringLiteral("0,1,1,1,9,%1,1").arg(several_key(0));
+		w.tick();
+		CHECK(!w.said().contains("went off"), "that the call went on elsewhere stood on");
+		/* HANDED OVER by who left, or taken from this very device: nothing is said. */
+		s.carrier = QStringLiteral("0,1,2,2,0,%1,1").arg(several_key(0));
+		w.tick();
+		s.carrier = QStringLiteral("0,1,3,1,0,%1,0").arg(several_key(3));
+		w.tick();
+		CHECK(!w.said().contains("went off") && !w.buttons().contains("Bring in..."),
+		      qPrintable("a call handed over was said as a device gone off, or bringing in offered where it cannot be: " + w.said()));
+		s.carrier.clear();
+		w.set_now(NOW);
 		/* A MEMBER LEAVES by hanging up as ever, and is not offered it again in the bar: they know of it. */
 		s.told.clear();
 		s.going = QStringLiteral(IN ",3,%1," CABIN ",240,6,0").arg(several_key(0));
@@ -1044,6 +1087,25 @@ int main(int argc, char **argv)
 		fzn_menu_set_exec({});
 		w.set_now(NOW + 70u);
 
+		/* BACK IN THEIR OWN CALL, which another carries now: not theirs to end for all. */
+		s.carrier = QStringLiteral("0,1,1,1,30,%1,1").arg(several_key(0));
+		CHECK(w.refresh() && !w.buttons().contains("End for everyone") && w.buttons().contains("Leave"),
+		      "a call another carries was offered to be ended for all");
+		{
+			QStringList again;
+
+			fzn_menu_set_exec([&again](QMenu *menu, QWidget *, const QPoint &) -> QAction * {
+				for (QAction *a : menu->actions())
+					again << a->text();
+				return nullptr;
+			});
+			w.findChild<QPushButton *>("call_bar_bring")->click();
+			fzn_menu_set_exec({});
+			CHECK(again == QStringList({ "Ring again:", "cy", "dan" }),
+			      qPrintable("contacts were offered whom the device that carries the call does not ring: " + again.join(", ")));
+		}
+		s.carrier.clear();
+
 		/* ANOTHER RINGS: Answer leaves the one of several, and ends nobody's call. */
 		s.others = QStringLiteral(SECOND ",ringing-in,1,%1").arg(several_key(5));
 		s.told.clear();
@@ -1075,6 +1137,16 @@ int main(int argc, char **argv)
 		several_shot(&page, 320, 640, "group_goes_on");
 		s.told.clear();
 		CHECK(w.join() && s.told == QStringList({ IN " answer" }) && w.up_id() == IN && who->said().contains("bo"), "the call that goes on was not joined again");
+		/* THE CALL OF ANOTHER, which this device carries on: to come back to, and not to end. */
+		s.up = false;
+		s.going = QStringLiteral(IN ",3,%1," CABIN ",300,2,1").arg(several_key(0));
+		w.set_now(NOW + 100u);
+		CHECK(w.refresh() && w.buttons() == QStringList({ "Join" }), qPrintable("another's call was offered to be ended: " + w.buttons().join(", ")));
+		s.going = QStringLiteral(IN ",3,%1," CABIN ",300,2,1").arg(several_key(9));
+		CHECK(w.refresh() && w.buttons().contains("End for everyone"), "this user's own call, named, was not theirs to end");
+		s.up = true;
+		s.going.clear();
+		CHECK(w.refresh(), "fixture: in the call again, and carrying it");
 		/* ENDED FOR ALL by two presses, not one. */
 		s.told.clear();
 		w.findChild<QPushButton *>("call_bar_end")->click();

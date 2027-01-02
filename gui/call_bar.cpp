@@ -707,6 +707,8 @@ QString fzn_call_bar::up_words(const QString &id) const
 		                                  "rule: they hear nothing, and say nothing."));
 	if (!trouble.isEmpty())
 		line += QLatin1Char(' ') + trouble;
+	if (!m_moved.isEmpty() && id == m_up_id && now() - m_moved_at < FZN_CALL_BAR_MOVED_S)
+		line += QLatin1Char(' ') + m_moved;
 	/* WHY THIS SCREEN IS SHOWN NO MORE, or was not (sec 2182). */
 	if (!m_unshown.isEmpty() && now() - m_unshown_at < FZN_CALL_BAR_UNSHOWN_S)
 		line += QLatin1Char(' ') + m_unshown;
@@ -795,18 +797,62 @@ void fzn_call_bar::ask_people()
 	if (m_people_of != m_up_id)
 		m_people.clear();
 	m_people_of = m_up_id;
-	if (m_up_id.isEmpty())
+	if (m_up_id.isEmpty()) {
+		m_carrier = carried_by();
+		m_moved.clear();
 		return;
+	}
 	std::vector<fzn_rpc_call_person_t> got(FZN_CALL_PEOPLE_MAX);
 	if (fzn_rpc_call_people(&m_rpc->c, m_up_id.toLatin1().constData(), got.data(), got.size(), &n) != FZN_RPC_OK)
 		return;
 	got.resize(n);
 	m_people = std::move(got);
+	ask_carrier();
 	/* WHAT EVERYBODY HEARS OF THIS END goes through one path each, known here alone. */
-	if (rang_it())
+	if (m_carrier.known ? m_carrier.mine : rang_it())
 		for (const fzn_rpc_call_person_t &p : m_people)
 			if (!p.mine && p.how == FZN_RPC_HOW_IN && p.lost != FZN_RPC_LOST_UNKNOWN && p.lost >= FZN_CALL_PEOPLE_BAD_PCT / 2)
 				m_audio->set_lossy();
+}
+
+/* THROUGH WHOSE DEVICE IT GOES, sec 2390. Where the one it went through went off and another's took it
+ * over, everybody heard nothing for some seconds: said once why, and that it is over. */
+void fzn_call_bar::ask_carrier()
+{
+	fzn_rpc_call_carrier_t c;
+	const uint32_t was = m_carrier.turn;
+
+	m_carrier = carried_by();
+	if (!of_several() || fzn_rpc_call_carrier(&m_rpc->c, m_up_id.toLatin1().constData(), &c) != FZN_RPC_OK)
+		return;
+	m_carrier.known = true;
+	m_carrier.mine = c.mine;
+	m_carrier.rings = c.rings;
+	m_carrier.turn = c.turn;
+	if (c.turn == was || c.moved != 1 || !c.has_before || c.seconds >= FZN_CALL_BAR_MOVED_S)
+		return;
+	const QByteArray before((const char *)c.before, 32);
+
+	for (const fzn_rpc_call_person_t &p : m_people)
+		if (p.mine && memcmp(p.user, c.before, 32) == 0)
+			return;
+	m_moved = tr("%1's device went off: the call goes on.").arg(name_of(before));
+	m_moved_at = now() - c.seconds;
+	log(m_moved);
+}
+
+/* WHETHER SOMEBODY CAN BE BROUGHT IN from here: any contact by the device that carries the call, by
+ * another those it rang before. A node that does not say who carries it: whoever rang it. */
+bool fzn_call_bar::may_bring() const
+{
+	if (!m_carrier.known)
+		return rang_it();
+	if (m_carrier.rings != 1)
+		return m_carrier.rings > 1;
+	for (const fzn_rpc_call_person_t &p : m_people)
+		if (!p.mine && p.how != FZN_RPC_HOW_IN && p.how != FZN_RPC_HOW_RINGING)
+			return true;
+	return false;
 }
 
 bool fzn_call_bar::of_several() const
@@ -921,11 +967,11 @@ void fzn_call_bar::show_people()
 void fzn_call_bar::say_people_buttons()
 {
 	const bool up = !m_up_id.isEmpty() && !m_hung.contains(m_up_id);
-	const bool rang = up && rang_it(), offered = m_id.isEmpty() && !m_going_id.isEmpty();
+	const bool rang = up && rang_it() && (!m_carrier.known || m_carrier.mine), offered = m_id.isEmpty() && !m_going_id.isEmpty();
 
 	m_hang_up->setText(up && goes_on() ? tr("Leave") : tr("Hang up"));
-	m_bring->setVisible(rang);
-	m_end->setVisible((rang && goes_on()) || (offered && m_going_here));
+	m_bring->setVisible(up && may_bring());
+	m_end->setVisible((rang && goes_on()) || (offered && m_going_mine));
 	m_join->setVisible(offered);
 	m_later->setVisible(offered && !m_going_here);
 	if (m_end->isHidden()) {
@@ -945,7 +991,7 @@ void fzn_call_bar::look_going()
 
 	m_going_id.clear();
 	m_going_words.clear();
-	m_going_here = false;
+	m_going_here = m_going_mine = false;
 	if (!m_id.isEmpty() || fzn_rpc_call_standing(&m_rpc->c, on, FZN_RPC_CALLS_MAX, &n) != FZN_RPC_OK)
 		return;
 	for (size_t i = 0; i < n; i++)
@@ -959,6 +1005,12 @@ void fzn_call_bar::look_going()
 
 	m_going_id = QString::fromLatin1(chosen->id);
 	m_going_here = chosen->here;
+	/* ANOTHER'S CALL, carried on by this device, is not this user's to end. */
+	uint8_t host[32], user[32];
+
+	m_going_mine = chosen->here
+	               && (!chosen->has_user
+	                   || (fzn_rpc_identity(&m_rpc->c, host, user) == FZN_RPC_OK && memcmp(user, chosen->user, 32) == 0));
 	if (chosen->has_group && fzn_rpc_group_name_of(&m_rpc->c, chosen->group, name, sizeof name))
 		where = QString::fromUtf8(name);
 	if (!where.isEmpty())
@@ -1071,7 +1123,8 @@ void fzn_call_bar::ask_bring_in()
 	std::vector<std::pair<QString, QByteArray>> others;
 
 	memset(&peers, 0, sizeof peers);
-	if (fzn_rpc_peer_list(&m_rpc->c, &peers) == FZN_RPC_OK)
+	/* A CONTACT NOT RUNG INTO IT YET is rung by the device that carries the call alone. */
+	if ((!m_carrier.known || m_carrier.rings > 1) && fzn_rpc_peer_list(&m_rpc->c, &peers) == FZN_RPC_OK)
 		for (size_t i = 0; i < peers.count; i++) {
 			const QByteArray key((const char *)peers.entries[i].root_pubkey, 32);
 
