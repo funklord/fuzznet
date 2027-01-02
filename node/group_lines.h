@@ -99,6 +99,12 @@ fzn_group_lines_err_t fzn_group_lines_trim(const fzn_group_lines_t *l,
                                            const uint8_t host[FZN_PUBKEY_LEN], uint32_t upto,
                                            size_t *removed);
 
+/* HOW FAR A TRIM MAY GO in `head`'s lines, sec 2420: to the last line from the base on that
+ * `gone` says may go by when it was written, 1, with none kept, 0, before it. ONE STAMPED AHEAD,
+ * -1, by a clock that was wrong, keeps none of those after it: it goes with them. */
+uint32_t fzn_group_lines_gone_to(const fzn_group_lines_t *l, const fzn_group_line_head_t *head,
+                                 int (*gone)(void *ctx, uint64_t stime), void *ctx);
+
 /* PUT the line at `n`, taking the lines before it as trimmed at their
  * sender when it starts past this head -- for the first line of a host an
  * answer gives, which starts past what was asked only when the sender

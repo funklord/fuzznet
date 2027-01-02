@@ -382,6 +382,29 @@ static uint32_t numbered_to(const fzn_group_lines_t *l, const uint8_t *group, co
 	               : FZN_GROUP_LINES_UNSAID_MAX;
 }
 
+uint32_t fzn_group_lines_gone_to(const fzn_group_lines_t *l, const fzn_group_line_head_t *head,
+                                 int (*gone)(void *ctx, uint64_t stime), void *ctx)
+{
+	static uint8_t bytes[FZN_GROUP_LINE_MAX];
+	static fzn_group_line_t line;
+	uint32_t s, upto = head->base;
+	size_t len;
+	int is;
+
+	for (s = head->base + 1u; s <= head->have && s; s++) {
+		len = 0;
+		if (fzn_group_lines_get(l, head->group, head->host, s, bytes, sizeof(bytes), &len) != FZN_GROUP_LINES_OK
+		    || fzn_group_line_peek(bytes, len, &line) != FZN_GROUP_LINE_OK)
+			break;
+		is = gone(ctx, line.stime);
+		if (!is)
+			break;
+		if (is > 0)
+			upto = s;
+	}
+	return upto;
+}
+
 /* LINES HELD PAST WHAT THEIR HOST SAID, looked at against its word `said`. */
 static fzn_group_lines_err_t claimed_drop(const fzn_group_lines_t *l, const fzn_group_last_t *said, size_t *dropped)
 {

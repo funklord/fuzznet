@@ -38769,6 +38769,20 @@ SABOTAGES = [
 		'a line of a new member whose clock runs behind is sealed to nobody; groups_test -- sec 2420',
 	),
 	(
+		'group-trim-stops-at-a-line-ahead',
+		'node/group_lines.c',
+		'\t\tif (!is)\n\t\t\tbreak;\n',
+		'\t\tif (is <= 0)\n\t\t\tbreak;\n',
+		'one line of a clock that ran ahead keeps every later one of its host; groups_test -- sec 2420',
+	),
+	(
+		'group-trim-takes-a-line-ahead',
+		'node/group_lines.c',
+		'\t\tif (is > 0)\n\t\t\tupto = s;\n',
+		'\t\tupto = s;\n',
+		'a line stamped ahead goes with nothing after it gone; groups_test -- sec 2420',
+	),
+	(
 		"asker-cookie-not-sent",
 		"node/daemon.c",
 		"\t\tf->cookie = shown;\n",

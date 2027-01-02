@@ -1128,6 +1128,51 @@ static void test_lines_are_held_in_order(void)
 /* A TRIM, sec 664: lines up to a point gone and the base moved past them;
  * a host's first line given past its head taken from there, every later
  * one in order; a version 1 head read as base 0. */
+/* GONE BEFORE 400, and ahead from 1000 on. */
+static int old_or_ahead(void *ctx, uint64_t stime)
+{
+	(void)ctx;
+	return stime < 400u ? 1 : stime >= 1000u ? -1 : 0;
+}
+
+/* A LINE STAMPED AHEAD, sec 2420. */
+static void test_a_line_that_holds_the_rest(void)
+{
+	static const uint64_t AT[] = { 100u, 5000u, 200u, 300u, 400u, 6000u };
+	struct user *a = &users[1];
+	static fzn_group_line_t line;
+	static uint8_t sealed[6][FZN_GROUP_LINE_MAX];
+	uint8_t group[32], host[32], secret[FZN_GROUP_SECRET_LEN];
+	fzn_group_lines_t l;
+	fzn_group_line_head_t h;
+	size_t lens[6], k;
+
+	user_up(a, 0x21u);
+	l.store = &a->ops;
+	l.hash = &HASH;
+	memset(group, 0x81, sizeof(group));
+	memset(host, 0x82, sizeof(host));
+	memset(secret, 0x84, sizeof(secret));
+	memset(&line, 0, sizeof(line));
+	memcpy(line.group, group, 32u);
+	memcpy(line.host, host, 32u);
+	memcpy(line.sender, host, 32u);
+	line.epoch = 1u;
+	line.text_len = 1u;
+	for (k = 0; k < 6u; k++) {
+		line.stime = AT[k];
+		line.id[0] = (uint8_t)k;
+		(void)fzn_group_line_seal(&line, secret, &HASH, &AEAD, &RNG, sealed[k], sizeof(sealed[k]), &lens[k]);
+		CHECK(fzn_group_lines_put(&l, (uint32_t)k + 1u, sealed[k], lens[k]) == FZN_GROUP_LINES_OK, "fixture: six lines held");
+	}
+	(void)fzn_group_lines_filed(&l, group, host, 1u);
+	(void)fzn_group_lines_head(&l, group, host, &h);
+	CHECK(fzn_group_lines_gone_to(&l, &h, old_or_ahead, NULL) == 4u,
+	      "a line of a clock that ran ahead kept those after it, or one to be kept went");
+	h.have = 2u;
+	CHECK(fzn_group_lines_gone_to(&l, &h, old_or_ahead, NULL) == 1u, "a line stamped ahead went with nothing after it gone");
+}
+
 static void test_lines_trimmed_from_a_base(void)
 {
 	struct user *a = &users[1];
@@ -3813,6 +3858,7 @@ int main(void)
 	test_backfill_steps_over_an_epoch_never_keyed();
 	test_lines_sealed_under_a_lost_secret_issued_again();
 	test_lines_trimmed_from_a_base();
+	test_a_line_that_holds_the_rest();
 	test_own_lines_of_a_host_put_back();
 	test_a_place_claimed_for_another();
 	test_a_members_host_is_its_members();

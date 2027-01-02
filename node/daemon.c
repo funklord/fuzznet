@@ -12951,18 +12951,41 @@ static int group_carried_here(const uint8_t id[FZN_GROUP_ID_LEN])
 	return keeps_here(NULL, id) || host_flag("relay/enabled") == 1;
 }
 
+/* WHETHER A SEALED LINE MAY GO, for `fzn_group_lines_gone_to`. */
+struct sealed_line_asked {
+	const uint8_t *group;
+	uint32_t this_month;
+	int held; /* kept while its month stands */
+	int relays;
+};
+
+static int sealed_line_gone(void *ctx, uint64_t stime)
+{
+	const struct sealed_line_asked *of = ctx;
+	const uint32_t month = fzn_message_epoch_of(stime);
+
+	if (fzn_messages_month_gone(&node_messages.m, of->group, month))
+		return 1;
+	/* AHEAD OF NOW, sec 2420: written by a clock that was wrong, it says nothing of those after
+	 * it -- one such line kept every later one of its host's here for good. */
+	if (month > of->this_month)
+		return -1;
+	/* NOT KEPT HERE, sec 894: a conversation with no filed month has none to go, so nothing
+	 * above ever let its lines go. A relay carries the current month, and a host that is
+	 * neither carries none. */
+	return !(of->held || (of->relays && month >= of->this_month));
+}
+
 static size_t group_lines_trim_gone(void)
 {
 	static fzn_group_held_t ids_room;
 	uint8_t (*ids)[FZN_GROUP_ID_LEN] = NULL;
 	static fzn_group_line_head_t *heads; /* FZN_GROUP_HOSTS_MAX, scratch: given back idle (sec 1828) */
-	static uint8_t bytes[FZN_GROUP_LINE_MAX];
-	static fzn_group_line_t peeked;
-	size_t n = 0, i, k, nh, len, removed, total = 0;
+	size_t n = 0, i, k, nh, removed, total = 0;
 
 	if (!fzn_scratch((void **)&heads, FZN_GROUP_HOSTS_MAX * sizeof(*heads)))
 		return 0;
-	uint32_t s, upto, month, this_month = fzn_message_epoch_of(wall_ms());
+	uint32_t upto, this_month = fzn_message_epoch_of(wall_ms());
 	int kept, relays = host_flag("relay/enabled") == 1;
 
 	if (!group_lines.store || !node_messages.m.store
@@ -12978,24 +13001,10 @@ static size_t group_lines_trim_gone(void)
 			int own_host = contact_id
 			               && memcmp(heads[k].host, contact_id->pubkey, FZN_PUBKEY_LEN) == 0;
 
-			upto = heads[k].base;
-			for (s = heads[k].base + 1u; s <= heads[k].have; s++) {
-				len = 0;
-				if (fzn_group_lines_get(&group_lines, ids[i], heads[k].host, s, bytes,
-				                        sizeof(bytes), &len)
-				            != FZN_GROUP_LINES_OK
-				    || fzn_group_line_peek(bytes, len, &peeked) != FZN_GROUP_LINE_OK)
-					break;
-				month = fzn_message_epoch_of(peeked.stime);
-				/* NOT KEPT HERE, sec 894: a conversation with no filed month has
-				 * none to go, so nothing below ever let its lines go. A relay
-				 * carries the current month, and a host that is neither carries
-				 * none. This host's own are its own, others reading them here. */
-				if (!fzn_messages_month_gone(&node_messages.m, ids[i], month)
-				    && (kept || own_host || (relays && month >= this_month)))
-					break;
-				upto = s;
-			}
+			/* THIS HOST'S OWN are its own, others reading them here. */
+			struct sealed_line_asked asked = { ids[i], this_month, kept || own_host, relays };
+
+			upto = fzn_group_lines_gone_to(&group_lines, &heads[k], sealed_line_gone, &asked);
 			removed = 0;
 			if (upto > heads[k].base
 			    && fzn_group_lines_trim(&group_lines, ids[i], heads[k].host, upto, &removed)
