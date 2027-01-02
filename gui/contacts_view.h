@@ -135,6 +135,10 @@ public:
 	 * asked as though pasted; the same card seen again is passed over.
 	 * Whether one was asked. */
 	bool scan_frame(const QImage &frame);
+	/* AFTER ONE READ OFF A SCREEN, sec 2410: that it was their own, held out by them, which
+	 * marks them checked. Whether that is offered, and said. */
+	bool met_offered() const;
+	bool say_met();
 	/* A FRAME AS THE CAMERA HANDS IT: shown, so the person sees what they
 	 * aim at, then scanned. A card read stops the camera, as the page or
 	 * the card line put away does (fuzzypickles' Android walk, items 1
@@ -270,7 +274,10 @@ private:
 	std::function<void(const QString &)> m_log;
 	void say(const QString &line);
 	class fzn_check_view *m_check = nullptr;
-	QPushButton *m_check_open = nullptr;
+	QPushButton *m_check_open = nullptr, *m_met_button = nullptr;
+	QByteArray m_added, m_met; /* whose card was last asked with, and whose was read off a screen */
+	QString m_added_name, m_met_name;
+	void offer_met();
 	QLabel *m_shared;
 	QString m_shared_name;
 	QByteArray m_shared_who; /* whom it is asked of; empty for nobody */

@@ -155,6 +155,8 @@ registry node {
 		"a contact request refused, named by the first 24 bytes of who asked in hex: until T, for what of theirs runs out at T at the latest, in seconds, or until T known, for whatever says that the two are contacts already as well; what any of this user's hosts says stands on all of them, which ask no more; written by `remove request`";
 	"contact/checked/" : text [min_size = 62, max_size = 81, scope = estate, display = verb]
 		"when this user and a contact compared their number, and the number, by `set contact-check`";
+	"contact/compared/" : text [min_size = 3, max_size = 81, scope = host]
+		"the same as said on this host, which may be one that writes none of the estate's settings, or off: of this and contact/checked/ on every host of this user's the latest stands on all of them; written by `set contact-check`";
 	"metric/log/" : count [min = 10, max = 86400, unit = "seconds", scope = host]
 		"a metric family logged every so many seconds, subsystem metric/NAME; unset, not logged";
 	"net/address" : address [max_size = 253, scope = host, display = advertised]

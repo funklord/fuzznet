@@ -320,6 +320,11 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_check_open->hide();
 	m_check = new fzn_check_view(ask, ask_ctx, this);
 	m_check->hide();
+	m_check->on_block([this]() { return block_contact(); });
+	/* MET, AND THEIR OWN SCREEN READ, sec 2410: offered once their card was. */
+	m_met_button = new QPushButton(tr("They showed it to me themselves"), this);
+	m_met_button->hide();
+	connect(m_met_button, &QPushButton::clicked, [this]() { say_met(); });
 	connect(m_check_open, &QPushButton::clicked, [this](bool on) { open_check(on); });
 	col->addWidget(m_check_open, 0, Qt::AlignLeft);
 	col->addWidget(m_check);
@@ -434,6 +439,7 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	}
 	col->addWidget(m_shared);
 	col->addWidget(m_status);
+	col->addWidget(m_met_button, 0, Qt::AlignLeft);
 
 	connect(m_contacts, &QTableWidget::currentCellChanged,
 	        [this](int r, int, int, int) { select_contact(r); });
@@ -734,6 +740,38 @@ bool fzn_contacts_view::scan_frame(const QImage &frame)
 	if (!add_contact(m_card->text(), m_card_name->text()))
 		return false;
 	close_card();
+	offer_met();
+	return true;
+}
+
+/* READ OFF A SCREEN, a card is theirs only where they held it: a picture of one that was sent
+ * reads the same to the camera, so a person says which it was, and nothing is taken for granted. */
+void fzn_contacts_view::offer_met()
+{
+	if (m_added.size() != 32)
+		return;
+	m_met = m_added;
+	m_met_name = m_added_name;
+	m_met_button->show();
+	say(tr("Asked %1 to be a contact; they answer from their requests. If they are beside you and held out their own screen, say so, "
+	       "and they count as checked.").arg(m_met_name));
+}
+
+bool fzn_contacts_view::met_offered() const { return !m_met_button->isHidden(); }
+
+bool fzn_contacts_view::say_met()
+{
+	const QByteArray who = m_met.toHex();
+
+	if (!met_offered() || who.size() != 64)
+		return false;
+	if (fzn_rpc_contact_checked_set(&m_rpc->c, who.constData(), (size_t)who.size(), 1, nullptr) != FZN_RPC_OK) {
+		say(failed_words(m_rpc));
+		return false;
+	}
+	m_met_button->hide();
+	refresh();
+	say(tr("%1 is checked: their card came from their own hand. Your other devices know it too.").arg(m_met_name));
 	return true;
 }
 
@@ -954,6 +992,9 @@ bool fzn_contacts_view::add_contact(const QString &card, const QString &name)
 		return false;
 	}
 	m_address_row->hide();
+	m_met_button->hide();
+	m_added = QByteArray((const char *)out.target_host_pubkey, 32); /* the card's person, whatever its name says */
+	m_added_name = QString::fromUtf8(local);
 	m_card_name->clear(); /* the last one's; the name this user gives stays */
 	refresh();
 	say(tr("Asked %1 to be a contact; they answer from their requests.").arg(fzn_own_way(QString::fromUtf8(local))));

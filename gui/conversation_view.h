@@ -425,6 +425,9 @@ public:
 	 * the conversation -- on a phone it said the page's title again
 	 * (fuzzypickles' walk, 20261224T0251Z). Shown unless set. */
 	void set_title_shown(bool shown);
+	/* SINCE WHEN whom it is with is checked, sec 2410, for a host that shows the title itself: 0 for
+	 * not, for a group, and while none is open. */
+	quint64 checked_s() const { return m_checked_s; }
 	void message_event(const QString &name);
 	/* TYPING, sec 1785: a host subscribed to fuzznetd's events calls this on
 	 * `event typing NAME`, and the view looks at once; the watch looks too.
@@ -828,6 +831,8 @@ private:
 	bool end_poll(const QByteArray &id);
 	bool ask_poll(const QByteArray &text);
 	QString meet(const QByteArray &line, const QByteArray &who, const QString &name, const QString &self);
+	void look_checked();
+	quint64 m_checked_s = 0;
 	/* WHO WROTE A GROUP'S LINE, sec 2336, where the node does not say their key (sec 2411): found among the group's members as they are now, and else
 	 * among the contacts: by the name or the digits `writer` its listing says. */
 	struct written_by {

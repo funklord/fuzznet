@@ -114,6 +114,7 @@ static const char *alice_until = "4102444800";
 static int bob_gone;
 static char address_set[160];
 static int checks_old;
+static int check_refused;
 static char last[160];
 /* The name given of this user with the last card asked by. */
 static char asked_as[64];
@@ -155,6 +156,12 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strcmp(line, "list contact-check 0"))
 		return checks_old ? (size_t)snprintf(reply, cap, "unsupported\n")
 		                  : (size_t)snprintf(reply, cap, "ok 0 1 0 da40%060d,1797000000\n", 3);
+	/* THE ONE WHOSE SCREEN WAS READ, sec 2410. */
+	if (!strncmp(line, "set contact-check ", 18)) {
+		snprintf(last, sizeof last, "%s", line);
+		return check_refused ? (size_t)snprintf(reply, cap, "error no such contact\n")
+		                     : (size_t)snprintf(reply, cap, "ok 012345678901234567890123456789012345678901234567890123456789 1797000000\n");
+	}
 	if (!strncmp(line, "get contact-check ", 18))
 		return (size_t)snprintf(reply, cap, "ok 0123456789012345678901234567890123456789012345678901234567%s\n",
 		                        strncmp(line + 18, "da40", 4) ? "89 0" : "11 1797000000");
@@ -790,12 +797,35 @@ int main(int argc, char **argv)
 		v.select_contact(1);
 		const bool read = v.scan_frame(drawn(ADA_CARD, 3));
 		const bool again = v.scan_frame(drawn(ADA_CARD, 3));
-		if (fzn_qr_frame_reader::built())
+		if (fzn_qr_frame_reader::built()) {
 			CHECK(read && !again && contact_adds == before + 1 && !strncmp(last, "add contact ada ", 16),
 			      "a card scanned was not asked once");
-		else
+			/* FROM THEIR OWN HAND, sec 2410, a person says, and it is not taken for granted. */
+			CHECK(v.met_offered() && v.status().contains("held out their own screen"), qPrintable("a card read says " + v.status()));
+			fzn_test_shot(&v, "contacts_view_met");
+			if (const char *dir = getenv("FZN_SHOT_DIR"); dir && *dir) {
+				const QSize was = v.size();
+				for (const QSize &size : { QSize(320, 560), QSize(640, 360), QSize(900, 700) }) {
+					v.resize(size);
+					QApplication::processEvents();
+					(void)v.grab().save(QString("%1/met_exact_%2.png").arg(dir).arg(size.width()));
+				}
+				v.resize(was);
+			}
+			check_refused = 1;
+			CHECK(!v.say_met() && v.met_offered() && v.status().contains("no such contact"), qPrintable("a refusal was said as " + v.status()));
+			check_refused = 0;
+			CHECK(v.say_met() && !v.met_offered() && !strncmp(last, "set contact-check ", 18) && strlen(last) == 18 + 64 + 4
+			              && !strcmp(last + 18 + 64, " yes") && v.status().startsWith("ada is checked: "),
+			      qPrintable(QString("they were marked with ") + last + "|" + v.status()));
+			CHECK(!v.say_met(), "one is said to be met twice");
+			/* NOR OF ONE WHOSE CARD WAS PASTED, just after one was read off a screen. */
+			CHECK(!v.scan_frame(drawn("HELLO", 3)) && v.scan_frame(drawn(ADA_CARD, 3)) && v.met_offered(), "fixture: she is scanned once more");
+			CHECK(v.add_contact(QString::fromLatin1(ADA_CARD), QString()) && !v.met_offered(), "a card that was pasted offers it");
+		} else {
 			CHECK(!read && !again && contact_adds == before && v.status().contains("cannot read a code"),
 			      "a build that cannot scan did not say so");
+		}
 		CHECK(!v.scan_frame(drawn("HELLO", 3))
 		              && v.status().contains(fzn_qr_frame_reader::built() ? "not a card" : "cannot read a code"),
 		      "a code that is not a card was not refused, said");

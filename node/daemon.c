@@ -42111,20 +42111,153 @@ static void contact_checked_key(const uint8_t *who, uint8_t key[CONTACT_CHECKED_
 	memcpy(key + sizeof(FZN_CONTACT_CHECKED_KEY_PREFIX) - 1u, hex, 32u);
 }
 
+/* AND WHAT EACH HOST SAID OF IT in a setting of its own, sec 2410: a phone that is no admin
+ * writes none of the estate's, and is what two people who meet hold side by side. The latest
+ * of them all stands. The estate's is written besides, where this host may, for those of
+ * before that read it alone. */
+#define COMPARED_KEY_LEN (sizeof(FZN_CONTACT_COMPARED_KEY_PREFIX) - 1u + 32u)
+#define COMPARED_READ_MS 1000u
+struct compared_one {
+	char name[32];
+	uint8_t host[FZN_PUBKEY_LEN], value[FZN_CONTACT_CHECKED_VALUE_MAX];
+	size_t len;
+	uint64_t at;
+	int far; /* said at a time to come */
+};
+static struct {
+	struct compared_one *rows;
+	size_t n, cap;
+	uint64_t read_ms;
+	int ok;
+} compared;
+
+static int compared_order(const void *a, const void *b)
+{
+	const struct compared_one *x = a, *y = b;
+	const int k = memcmp(x->name, y->name, sizeof(x->name));
+
+	return k ? k : x->far != y->far ? x->far - y->far : x->at != y->at ? (x->at > y->at ? -1 : 1) : memcmp(y->host, x->host, FZN_PUBKEY_LEN);
+}
+
+static void compared_walked(void *ctx, const fzn_setting_t *s, fzn_setting_rank_t rank)
+{
+	struct compared_one *r;
+	size_t prefix;
+
+	(void)rank;
+	if (s->scope == FZN_SCOPE_HOST && s->key_len == COMPARED_KEY_LEN
+	    && memcmp(s->key, FZN_CONTACT_COMPARED_KEY_PREFIX, sizeof(FZN_CONTACT_COMPARED_KEY_PREFIX) - 1u) == 0)
+		prefix = sizeof(FZN_CONTACT_COMPARED_KEY_PREFIX) - 1u;
+	else if (s->scope == FZN_SCOPE_ESTATE && s->key_len == CONTACT_CHECKED_KEY_LEN && memcmp(s->about, node_settings.estate, FZN_PUBKEY_LEN) == 0
+	         && memcmp(s->key, FZN_CONTACT_CHECKED_KEY_PREFIX, sizeof(FZN_CONTACT_CHECKED_KEY_PREFIX) - 1u) == 0)
+		prefix = sizeof(FZN_CONTACT_CHECKED_KEY_PREFIX) - 1u;
+	else
+		return;
+	if (s->value_len > sizeof(r->value))
+		return;
+	if (!heap_room((void **)&compared.rows, &compared.cap, compared.n + 1u, sizeof(*compared.rows))) {
+		compared.ok = 0;
+		return;
+	}
+	r = &compared.rows[compared.n++];
+	memset(r, 0, sizeof(*r));
+	memcpy(r->name, s->key + prefix, sizeof(r->name));
+	memcpy(r->host, s->about, FZN_PUBKEY_LEN);
+	memcpy(r->value, s->value, s->value_len);
+	r->len = s->value_len;
+	r->at = s->version;
+	r->far = said_far(s->version, *(const uint64_t *)ctx);
+}
+
+/* READ ANEW, `now` whatever was read within the second, else no oftener. */
+static void compared_read(int now)
+{
+	uint64_t at = estate_clock();
+	size_t i, kept = 0;
+
+	if (!now && compared.read_ms && mono_ms() - compared.read_ms < COMPARED_READ_MS)
+		return;
+	compared.n = 0;
+	compared.ok = 1;
+	compared.read_ms = mono_ms();
+	if (!node_settings.store || !node_settings.estate)
+		return;
+	if (fzn_node_settings_each(&node_settings, compared_walked, &at) != FZN_NODE_SETTINGS_OK || !compared.ok)
+		say(FZN_ENTRY_WARNING, "contact", "not all of whom this user compared numbers with could be read: somebody checked may be shown as not");
+	if (compared.n)
+		qsort(compared.rows, compared.n, sizeof(*compared.rows), compared_order);
+	for (i = 0; i < compared.n; i++)
+		if (!kept || memcmp(compared.rows[kept - 1u].name, compared.rows[i].name, sizeof(compared.rows[i].name)) != 0)
+			compared.rows[kept++] = compared.rows[i];
+	compared.n = kept;
+}
+
+/* WHAT WAS LAST SAID of `who`, the same or no more; NULL for nothing. */
+static const struct compared_one *compared_of(const uint8_t who[FZN_PUBKEY_LEN])
+{
+	char hex[33];
+	size_t low = 0, high;
+
+	compared_read(0);
+	hex_of(who, 16u, hex);
+	for (high = compared.n; low < high;) {
+		const size_t mid = low + (high - low) / 2u;
+		const int k = memcmp(compared.rows[mid].name, hex, 32u);
+
+		if (k == 0)
+			return &compared.rows[mid];
+		if (k < 0)
+			low = mid + 1u;
+		else
+			high = mid;
+	}
+	return NULL;
+}
+
+/* THIS HOST'S WORD on `who`, later than every one held: `value` theirs, or no longer said for
+ * NULL. In the estate's setting as well where this host may write it. */
+static fzn_node_settings_err_t compared_write(const uint8_t who[FZN_PUBKEY_LEN], const char *value, size_t len)
+{
+	uint8_t cell[CONTACT_CHECKED_KEY_LEN], own[COMPARED_KEY_LEN], setter[FZN_PUBKEY_LEN];
+	const struct compared_one *last;
+	fzn_node_settings_err_t err, estate;
+	uint64_t after, version = 0;
+
+	if (!contact_id || !node_settings.store || !node_settings.estate)
+		return FZN_NODE_SETTINGS_MALFORMED;
+	compared_read(1);
+	last = compared_of(who);
+	after = last && !last->far ? last->at : 0u;
+	contact_checked_key(who, cell);
+	memcpy(own, FZN_CONTACT_COMPARED_KEY_PREFIX, sizeof(FZN_CONTACT_COMPARED_KEY_PREFIX) - 1u);
+	memcpy(own + sizeof(FZN_CONTACT_COMPARED_KEY_PREFIX) - 1u, cell + sizeof(FZN_CONTACT_CHECKED_KEY_PREFIX) - 1u, 32u);
+	estate = fzn_node_settings_write_now(&node_settings, FZN_SCOPE_ESTATE, node_settings.estate, cell, sizeof(cell), value != NULL,
+	                                     (const uint8_t *)value, value ? len : 0u);
+	if (fzn_node_settings_standing_of(&node_settings, FZN_SCOPE_ESTATE, node_settings.estate, cell, sizeof(cell), &version, setter)
+	    && version > after && !said_far(version, estate_clock()))
+		after = version;
+	err = fzn_node_settings_write_after(&node_settings, FZN_SCOPE_HOST, contact_id->pubkey, own, sizeof(own), 1,
+	                                    value ? (const uint8_t *)value : (const uint8_t *)"off", value ? len : 3u, after);
+	say(err == FZN_NODE_SETTINGS_OK ? FZN_ENTRY_DEBUG : FZN_ENTRY_WARNING, "contact",
+	    "whether %02x%02x%02x%02x is who they say was written as this host's word: %s; and as the estate's: %s", who[0], who[1], who[2], who[3],
+	    fzn_node_settings_err_str(err), fzn_node_settings_err_str(estate));
+	compared_read(1);
+	journal_pushed = 1;
+	news_round_due = 1;
+	return err;
+}
+
 /* Its number into `digits`, and since when it is checked, 0 for not: 1, or 0 for no number. */
 static int contact_checked(const uint8_t who[FZN_PUBKEY_LEN], char digits[FZN_CONTACT_CHECK_DIGITS + 1u], uint64_t *since)
 {
-	uint8_t cell[CONTACT_CHECKED_KEY_LEN], value[FZN_SETTING_VALUE_MAX];
-	fzn_setting_rank_t rank;
-	size_t len = 0;
+	const struct compared_one *said;
 
 	*since = 0;
 	if (!node_settings.estate || !fzn_contact_check_digits(node_settings.estate, who, contact_hash_ops, digits))
 		return 0;
-	contact_checked_key(who, cell);
-	if (node_settings.store
-	    && fzn_node_settings_get(&node_settings, FZN_SCOPE_ESTATE, node_settings.estate, cell, sizeof(cell), value, &len, &rank))
-		*since = fzn_contact_checked_read(value, len, digits);
+	said = compared_of(who);
+	if (said)
+		*since = fzn_contact_checked_read(said->value, said->len, digits);
 	return 1;
 }
 
@@ -42175,8 +42308,15 @@ static void contact_let_go(const uint8_t key[FZN_PUBKEY_LEN])
  * hears of the removal could take what was said since they were added back. */
 static void contact_gone(void *ctx, const uint8_t key[FZN_PUBKEY_LEN])
 {
+	char digits[FZN_CONTACT_CHECK_DIGITS + 1u];
+	uint64_t since = 0;
+
 	(void)ctx;
 	stream_names_read();
+	/* ADDED ANEW, they are to be checked anew, sec 2410: said by this host alone, as the latest. */
+	compared_read(1);
+	if (contact_checked(key, digits, &since) && since)
+		(void)compared_write(key, NULL, 0);
 	contact_let_go(key);
 	conversation_said_gone(key);
 }
@@ -42496,9 +42636,9 @@ static size_t contact_check_local(fzn_origin_t origin, const fzn_request_t *requ
 	const uint8_t *at = request ? request->arg : NULL, *w;
 	size_t left = request ? request->arg_len : 0u, n, v;
 	char digits[FZN_CONTACT_CHECK_DIGITS + 1u], value[FZN_CONTACT_CHECKED_VALUE_MAX + 1u];
-	uint8_t cell[CONTACT_CHECKED_KEY_LEN];
 	fzn_node_settings_err_t serr;
 	fzn_contact_err_t cerr;
+	char hex[2u * FZN_PUBKEY_LEN + 1u];
 	uint64_t since;
 	fzn_contact_t c;
 	int on = 0;
@@ -42514,7 +42654,6 @@ static size_t contact_check_local(fzn_origin_t origin, const fzn_request_t *requ
 		static struct contacts_room room;
 		static char rows[CONTACT_CHECKS_LISTED * 86u];
 		size_t from = 0, met = 0, shown = 0, all = 0, i, r = 0;
-		char hex[65];
 
 		if (fzn_next_word(&at, &left, &w, &n))
 			for (i = 0; i < n; i++) {
@@ -42556,13 +42695,11 @@ static size_t contact_check_local(fzn_origin_t origin, const fzn_request_t *requ
 	v = on ? fzn_contact_checked_write(since, digits, value, sizeof(value)) : 0u;
 	if (on && !v)
 		return (size_t)snprintf(reply, cap, "error this node does not know what time it is\n");
-	contact_checked_key(c.key, cell);
-	serr = fzn_node_settings_write_now(&node_settings, FZN_SCOPE_ESTATE, node_settings.estate, cell, sizeof(cell), on,
-	                                   on ? (const uint8_t *)value : NULL, v);
+	serr = compared_write(c.key, on ? value : NULL, v);
 	if (serr != FZN_NODE_SETTINGS_OK)
 		return (size_t)snprintf(reply, cap, "error %s\n", fzn_node_settings_err_str(serr));
-	journal_pushed = 1;
-	news_round_due = 1;
+	hex_of(c.key, FZN_PUBKEY_LEN, hex);
+	publish("contact", hex);
 	say(FZN_ENTRY_NOTE, "contact", on ? "%s: their number was compared, and is the same" : "%s: no longer said to be checked", c.name);
 	return (size_t)snprintf(reply, cap, "ok %s %llu\n", digits, (unsigned long long)since);
 }

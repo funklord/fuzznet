@@ -12,6 +12,7 @@
 #include "allow_way.h"
 #include "compact.h"
 #include "call_going.h"
+#include "check_view.h"
 #include "count_words.h"
 #include "day_words.h"
 #include "found_words.h"
@@ -1823,8 +1824,7 @@ bool fzn_conversation_view::open(const QString &contact)
 	show_staged();
 	/* A GROUP BY ITS NAME, as the list of conversations says it, not by
 	 * its `@` address (fuzzypickles' Android walk, item 11). */
-	m_title->setText(contact.isEmpty() ? tr("No conversation is open.")
-	                                   : tr("With %1").arg(fzn_conversation_name(contact)));
+	look_checked();
 	/* WHETHER THEY ARE TYPING, said as the conversation opens rather than at
 	 * the watch's next look (sec 1785). */
 	(void)look_typing();
@@ -2847,7 +2847,7 @@ bool fzn_conversation_view::follow_name()
 		m_held->of = now;
 	if (m_place_for == was)
 		m_place_for = now;
-	m_title->setText(tr("With %1").arg(fzn_conversation_name(now)));
+	look_checked();
 	if (m_renamed)
 		m_renamed(was, now);
 	return true;
@@ -3205,6 +3205,24 @@ void fzn_conversation_view::back_at_end()
 	});
 }
 
+/* WHETHER THEY ARE WHO THEY SAY, sec 2410, beside whose conversation it is, where this user
+ * compared numbers with them: a word as quiet as a line's own, and none where they did not, as
+ * most never do. */
+void fzn_conversation_view::look_checked()
+{
+	const QByteArray key = m_contact.isEmpty() || m_contact.startsWith(QLatin1Char('@')) ? QByteArray() : typing_key().toHex();
+	fzn_rpc_contact_check_t k;
+
+	m_checked_s = key.size() == 64 && fzn_rpc_contact_check(&m_rpc->c, key.constData(), (size_t)key.size(), &k) == FZN_RPC_OK
+	                      ? k.checked_s
+	                      : 0;
+	const QString who = fzn_conversation_name(m_contact);
+	m_title->setText(m_contact.isEmpty() ? tr("No conversation is open.")
+	                 : m_checked_s       ? tr("With %1 (checked)").arg(who)
+	                                     : tr("With %1").arg(who));
+	m_title->setToolTip(m_checked_s ? fzn_plain_tip(fzn_checked_words(who, m_checked_s)) : QString());
+}
+
 QString fzn_conversation_view::below() const { return m_below->isHidden() ? QString() : m_below->text(); }
 
 bool fzn_conversation_view::fill_lines()
@@ -3223,6 +3241,8 @@ bool fzn_conversation_view::fill_lines()
 	/* WHOM THIS USER BLOCKED, whose lines in a group are not shown (sec 2293). */
 	if (m_contact.startsWith(QLatin1Char('@')))
 		m_can_block = m_blocked->read(m_rpc);
+	else
+		look_checked();
 	const uint32_t now = m_now ? m_now : (uint32_t)time(NULL);
 	fzn_rpc_lines_place_t place;
 	QVector<fzn_rpc_group_line_t> page;

@@ -26,6 +26,8 @@
 #define FZN_CONTACT_CHECK_DIGITS 60u
 /* The estate's setting: `contact/checked/` and the first 32 hex of the contact's key. */
 #define FZN_CONTACT_CHECKED_KEY_PREFIX "contact/checked/"
+/* A host's own word on it, sec 2410, or `off`: of these and the estate's the latest stands. */
+#define FZN_CONTACT_COMPARED_KEY_PREFIX "contact/compared/"
 #define FZN_CONTACT_CHECKED_VALUE_MAX (20u + 1u + FZN_CONTACT_CHECK_DIGITS)
 
 /* THE NUMBER of `mine` and `theirs`, in either order, into `digits` with a NUL: 1, or 0 for

@@ -4,7 +4,8 @@ somebody put their own card in place of each.
 
     python3 tool/live_contact_check.py FUZZNETD_WITH_FAULTS FUZZNET
 
-A and B are two people, A2 is A's other device, and M stands between.
+A and B are two people, A2 is A's other device, A3 a phone of A's that writes none of the
+estate's settings, and M stands between.
 
     a  M's key was given to A as bob's and to B as alice's: the numbers they read to each
        other differ, and the command that compares them says so
@@ -13,8 +14,11 @@ A and B are two people, A2 is A's other device, and M stands between.
     c  bob removed and added anew is to be checked anew, at both of A's
     d  M, added as eve by a swapped card and taken back, and B added as eve: at A2, which knew
        M as eve, eve is B (sec 1879)
+    e  A3 says that eve is checked: known at A and A2, and there again once A3 has been
+       restarted; taken back at A, at A3 too; said again at A3, and eve removed at A and
+       added anew, checked nowhere (sec 2410)
 
-Every wait ends: 400 s for the whole, less for each. Daemons are ended by the script and
+Every wait ends: 560 s for the whole, less for each. Daemons are ended by the script and
 die with it.
 """
 
@@ -30,8 +34,8 @@ from live_rejoin import command, daemon, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-live_trim.DEADLINE = time.monotonic() + 400.0
-WHO = ("a", "a2", "b", "m")
+live_trim.DEADLINE = time.monotonic() + 560.0
+WHO = ("a", "a2", "b", "m", "a3")
 
 
 def main(argv):
@@ -45,7 +49,7 @@ def main(argv):
 	run.fuzznetd = os.path.abspath(argv[1])
 	fuzznet = os.path.abspath(argv[2])
 	run.started = []
-	base = free_slot(27800, 4, 130, 4)
+	base = free_slot(27800, 5, 104, 5)
 	port = {k: str(base + i) for i, k in enumerate(WHO)}
 	with tempfile.TemporaryDirectory(prefix="fzn-live.") as scratch, \
 	     tempfile.TemporaryDirectory(prefix="fzs.", dir="/tmp") as sock_dir:
@@ -92,13 +96,19 @@ def main(argv):
 			for who in WHO:
 				os.environ["FZN_MACHINE_ID"] = "check-" + who
 				os.mkdir(dirs[who])
-				if who != "a2":
+				if who not in ("a2", "a3"):
 					command(run, ["--fuzznet-dir=" + dirs[who], "--new-root"], None)
 				started[who] = daemon(run, who, dirs[who], socks[who], extra=["--udp-port=" + port[who]])
 			does("a", "set setting host net/address 127.0.0.1 " + port["a"])
 			code = does("a", "add invite delegable").split()[1]
 			until("A2 never joined A", lambda: ask(socks["a2"], "add join " + code).startswith("ok"), 20.0)
 			until("A2 never joined A", lambda: root("a2") == root("a"))
+			# A3 BY A CARD and no admin, as one let in by `add invite here` would be one.
+			card = does("a", "add peer %s delegable" % does("a3", "get prekey").split()[1]).split()[-1]
+			with open(os.path.join(scratch, "card"), "w") as f:
+				f.write(card + "\n")
+			does("a3", "add join " + os.path.join(scratch, "card"))
+			until("A3 never joined A", lambda: root("a3") == root("a"))
 
 			does("a", "add contact bob " + root("m"))
 			does("b", "add contact alice " + root("m"))
@@ -147,6 +157,37 @@ def main(argv):
 			until("d: A2 does not know which eve is meant: %r" % ask(socks["a2"], "get contact-check eve"),
 			      lambda: ask(socks["a2"], "get contact-check eve").strip() == does("a", "get contact-check eve"), 90.0)
 			print("livecheck: d: one taken back holds no name against the one there is now")
+
+			# e: BY A DEVICE THAT IS NO ADMIN.
+			until("e: A3 never had eve", lambda: ask(socks["a3"], "get contact-check eve").split()[:2] == ["ok", number("a", "eve")[0]], 90.0)
+			does("a", "set setting estate archive/replicas 1")
+			said = ask(socks["a3"], "set setting estate archive/replicas 2").strip()
+			if said.startswith(("ok", "malformed")):
+				raise failed("e: fixture: A3 writes the estate's settings: %r" % said)
+
+			def is_checked(who):
+				return number(who, "eve")[1] != "0"
+
+			def everywhere(on, what):
+				for who in ("a", "a2", "a3"):
+					until("e: %s at %s" % (what, who), lambda: is_checked(who) == on)
+
+			rc, said = cli("a3", "--name", "eve", "--value", "yes")
+			if rc or "\nchecked " not in said:
+				raise failed("e: eve could not be said to be checked at A3: %d %r" % (rc, said))
+			everywhere(True, "checked at A3, eve is not")
+			started["a3"].stop()
+			started["a3"] = daemon(run, "a3", dirs["a3"], socks["a3"], extra=["--udp-port=" + port["a3"]])
+			until("e: A3 forgot it, restarted", lambda: is_checked("a3"), 20.0)
+			does("a", "set contact-check eve no")
+			everywhere(False, "taken back at A, eve is checked")
+			does("a3", "set contact-check eve yes")
+			everywhere(True, "checked again at A3, eve is not")
+			does("a", "remove contact eve")
+			does("a", "add contact eve " + root("b"))
+			for who in ("a", "a2", "a3"):
+				until("e: added anew, eve is checked at %s" % who, lambda: ask(socks[who], "get contact-check eve").split()[2] == "0")
+			print("livecheck: e: a phone that is no admin says so for all of them, and eve added anew is checked nowhere")
 		except (failed, TimeoutError, subprocess.TimeoutExpired) as e:
 			print("livecheck: FAILED -- %s" % e, file=sys.stderr)
 			return 1

@@ -6,6 +6,7 @@
 
 #include <QApplication>
 #include <QImage>
+#include <QLineEdit>
 #include <QPainter>
 #include <QPushButton>
 
@@ -29,6 +30,7 @@ static int checks, failures;
 
 static QByteArray last;
 static bool checked, refused;
+static int blocks;
 
 static size_t node(void *, const char *line, char *reply, size_t cap)
 {
@@ -84,6 +86,41 @@ int main(int argc, char **argv)
 	CHECK(!v.compare(OTHER) && v.status().startsWith("NOT the same") && v.status().contains("bob") && last == "set contact-check " BOB " no"
 	              && !v.checked_s(),
 	      "another number passed, or left them checked");
+
+	/* HEARD AS ANOTHER, sec 2410: what to do said, and the way to block them where there is one. */
+	CHECK(!v.block_offered(), "a way to block is offered that the host has not");
+	v.on_block([]() { return ++blocks > 0; });
+	CHECK(v.say_checked(true) && !v.block_offered(), "one who is checked is offered to block");
+	v.say_different();
+	CHECK(!v.checked_s() && last == "set contact-check " BOB " no" && v.status().startsWith("NOT the same") && v.status().contains("ring them another way")
+	              && v.block_offered(),
+	      qPrintable("a number heard as another is answered with " + v.status()));
+	for (const QSize &size : { QSize(320, 560), QSize(640, 360), QSize(900, 700) }) {
+		/* TWICE: the first is held to what the number over the code needed. */
+		for (int i = 0; i < 2; i++) {
+			v.resize(size);
+			QApplication::processEvents();
+		}
+		CHECK(v.width() == size.width(), qPrintable(QString("the page is %1 px wide on %2").arg(v.width()).arg(size.width())));
+		const QWidget *code = nullptr, *field = v.findChild<QLineEdit *>();
+		for (const QWidget *w : v.findChildren<QWidget *>())
+			if (w->accessibleName().startsWith("The number as a code"))
+				code = w;
+		CHECK(v.height() == size.height() && code && field && code->geometry().bottom() < field->geometry().top() && code->height() >= 100,
+		      qPrintable(QString("the code is covered, or the page too high, on %1: %2").arg(size.width()).arg(v.height())));
+		if (const char *dir = getenv("FZN_SHOT_DIR"); dir && *dir) {
+			(void)v.grab().save(QString("%1/check_exact_%2.png").arg(dir).arg(size.width()));
+			fzn_test_dark dark;
+			QApplication::processEvents();
+			(void)v.grab().save(QString("%1/check_exact_%2_dark.png").arg(dir).arg(size.width()));
+		}
+	}
+	fzn_test_shot(&v, "check_view_different");
+	v.resize(340, 560);
+	for (QPushButton *b : v.findChildren<QPushButton *>())
+		if (b->text() == "Block")
+			b->click();
+	CHECK(blocks == 1 && !v.block_offered(), "they could not be blocked from there, or can twice");
 
 	if (QPushButton *scan = nullptr; true) {
 		for (QPushButton *b : v.findChildren<QPushButton *>())

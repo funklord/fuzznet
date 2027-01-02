@@ -771,8 +771,14 @@ static size_t hebrew_or_none(void *, const char *line, char *reply, size_t cap)
 	return n ? n : (size_t)snprintf(reply, cap, "error unknown verb\n");
 }
 
+static bool bob_checked;
+
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
+	/* WHOM THIS USER COMPARED NUMBERS WITH, sec 2410. */
+	if (!strncmp(line, "get contact-check ", 18))
+		return (size_t)snprintf(reply, cap, "ok 012345678901234567890123456789012345678901234567890123456789 %s\n",
+		                        bob_checked && !strcmp(line + 18, BOB) ? "1797000000" : "0");
 	if (ask_lines && (!strncmp(line, "add message ", 12) || !strncmp(line, "remove message ", 15)))
 		asked_of_lines << QString::fromUtf8(line);
 	if (!strcmp(line, "list contact 0") && people_silent)
@@ -7183,6 +7189,34 @@ int main(int argc, char **argv)
 		      qPrintable("a node that cannot block offers " + n.line_actions(1).join('|')));
 		n.hide();
 		crew_on = 0;
+	}
+
+	/* WHOM THEY ARE WITH IS CHECKED, sec 2410: in the heading, with what it means under the mouse. */
+	{
+		fzn_conversation_view n(node, nullptr);
+		const auto head = [&n]() {
+			for (QLabel *l : n.findChildren<QLabel *>())
+				if (l->text().startsWith("With "))
+					return l;
+			return (QLabel *)nullptr;
+		};
+
+		n.set_now(NOW);
+		n.resize(320, 460);
+		n.show();
+		crew_on = 1;
+		CHECK(n.open("bob") && head() && head()->text() == "With bob" && head()->toolTip().isEmpty() && !n.checked_s(),
+		      "one who was not checked is said to be");
+		bob_checked = true;
+		CHECK(n.refresh() && head()->text() == "With bob (checked)" && n.checked_s() == 1797000000u
+		              && head()->toolTip().contains("You compared numbers with bob on 2026-12-1"),
+		      qPrintable("one who was checked meanwhile is " + head()->text() + "|" + head()->toolTip()));
+		QApplication::processEvents();
+		fzn_test_shot(&n, "conversation_view_checked");
+		CHECK(n.open("@crew") && head()->text() == "With crew (group)" && !n.checked_s(), "a group is said to be checked");
+		crew_on = 0;
+		bob_checked = false;
+		n.hide();
 	}
 
 	/* TWO OF ONE NAME IN A GROUP, sec 2411, told apart by their keys: as written, edited, reacted,

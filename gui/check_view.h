@@ -7,6 +7,10 @@
  * and what to do. One that is the same is kept as checked without a further press, as that
  * was the question. Read aloud, nothing here hears it, and the button says so instead.
  *
+ * HEARD AS ANOTHER, sec 2410, they say so too, and are told the same, with the way to block
+ * whoever this is. That it was is not kept: a mark nobody can act on stays where the person
+ * was removed and added anew.
+ *
  * NOT CHECKED IS NO WARNING, as most never are.
  *
  * Through the typed client on the host's ask callback (`rpc_ask.h`).
@@ -18,8 +22,14 @@
 #include "notebook_view.h"
 
 #include <QString>
+#include <QDateTime>
+#include <QObject>
 #include <QWidget>
 
+#include <functional>
+#include <utility>
+
+class QBoxLayout;
 class QImage;
 class QLabel;
 class QLineEdit;
@@ -28,6 +38,13 @@ class fzn_camera_feed;
 class fzn_qr_frame_reader;
 class fzn_qr_view;
 struct fzn_gui_rpc;
+
+/* WHAT CHECKED MEANS, in the words every view says it with (sec 2410). */
+static inline QString fzn_checked_words(const QString &who, quint64 since)
+{
+	return QObject::tr("You compared numbers with %1 on %2: nobody stands between you.")
+	        .arg(who, QDateTime::fromSecsSinceEpoch((qint64)since).toString(QStringLiteral("yyyy-MM-dd")));
+}
 
 class fzn_check_view : public QWidget {
 public:
@@ -47,7 +64,16 @@ public:
 
 	QString number() const; /* in fives, as shown */
 	quint64 checked_s() const { return m_checked_s; }
+	/* THEY ARE DIFFERENT, as a person says who heard another number: no longer checked where
+	 * they were, and what to do said. */
+	void say_different();
+	/* THE WAY TO BLOCK them from there, the host's: offered where it gives one. */
+	void on_block(std::function<bool()> block) { m_block_them = std::move(block); }
+	bool block_offered() const;
 	QString status() const;
+
+protected:
+	void resizeEvent(QResizeEvent *event) override;
 
 private:
 	bool fail();
@@ -59,8 +85,10 @@ private:
 	quint64 m_checked_s = 0;
 	QLabel *m_intro, *m_number, *m_since, *m_status;
 	fzn_qr_view *m_qr;
+	QBoxLayout *m_shown; /* the number and the code */
 	QLineEdit *m_theirs;
-	QPushButton *m_same, *m_scan;
+	QPushButton *m_same, *m_other, *m_block, *m_scan;
+	std::function<bool()> m_block_them;
 	fzn_camera_feed *m_camera;
 	fzn_qr_frame_reader *m_reader;
 	QByteArray m_scanned;

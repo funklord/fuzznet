@@ -3887,6 +3887,10 @@ SABOTAGES = [
 		"gui/call_bar.cpp",
 		"m_said->setText(tr(\"Calling %1 (%2)...\").arg(fzn_own_way(m_who), what));",
 		"m_said->setText(tr(\"Calling %1...\").arg(fzn_own_way(m_who)));",
+	),
+	(
+		"m_said->setText(tr(\"Calling %1 (%2)...\").arg(said_of(m_who, m_id), what));",
+		"m_said->setText(tr(\"Calling %1...\").arg(m_who));",
 		"a call ringing out says what it carries -- sec 1491",
 	),
 	(
@@ -4298,8 +4302,8 @@ SABOTAGES = [
 	(
 		"conversation-view-group-title-at",
 		"gui/conversation_view.cpp",
-		": tr(\"With %1\").arg(fzn_conversation_name(contact)));",
-		": tr(\"With %1\").arg(contact));",
+		"\tconst QString who = fzn_conversation_name(m_contact);\n\tm_title",
+		"\tconst QString who = m_contact;\n\tm_title",
 		"a group's conversation is titled by its name, not its @ address -- fuzzypickles' Android walk, item 11",
 	),
 	(
@@ -16636,9 +16640,9 @@ SABOTAGES = [
 	(
 		"contact-check-kept-when-gone",
 		"node/daemon.c",
-		"\tcontact_checked_gone(key);\n",
+		"\t\t(void)compared_write(key, NULL, 0);\n",
 		"",
-		"somebody removed and added anew is checked already; live_contact_check only -- sec 1873",
+		"somebody removed and added anew is checked already; live_contact_check c and e -- secs 1873, 2410",
 	),
 	(
 		"contact-check-short-is-another",
@@ -16650,7 +16654,7 @@ SABOTAGES = [
 	(
 		"check-view-another-stays-checked",
 		"gui/check_view.cpp",
-		"\t\tif (m_checked_s)\n\t\t\t(void)say_checked(false);\n",
+		"\t\tsay_different();\n",
 		"",
 		"a contact found to be another is still said to be checked; check_view_test -- sec 1873",
 	),
@@ -38445,6 +38449,55 @@ SABOTAGES = [
 		"\tconst QString text = fzn_turned_by_nothing(said);\n",
 		"\tconst QString text = said;\n",
 		"a line with an override in it turns the program's words beside it; conversation_view_test -- sec 2370",
+	),
+	(
+		"compared-by-the-first-said",
+		"node/daemon.c",
+		"x->at != y->at ? (x->at > y->at ? -1 : 1) : memcmp(y->host, x->host, FZN_PUBKEY_LEN);\n}\n\nstatic void compared_walked(",
+		"x->at != y->at ? (x->at > y->at ? 1 : -1) : memcmp(y->host, x->host, FZN_PUBKEY_LEN);\n}\n\nstatic void compared_walked(",
+		"what a phone said first stands, whatever was said since; live_contact_check e -- sec 2410",
+	),
+	(
+		"different-and-still-checked",
+		"gui/check_view.cpp",
+		"\tconst bool kept = m_checked_s && !say_checked(false);\n",
+		"\tconst bool kept = false;\n",
+		"somebody heard as another stands as checked; check_view_test -- sec 2410",
+	),
+	(
+		"different-and-no-way-to-block",
+		"gui/check_view.cpp",
+		"\tm_block->setVisible(m_block_them != nullptr);\n",
+		"",
+		"a person told that somebody stands between is not given the way to block; check_view_test -- sec 2410",
+	),
+	(
+		"code-covered-on-a-phone-held-across",
+		"gui/check_view.cpp",
+		"	if (m_shown->direction() != way)\n",
+		"	if (0 && m_shown->direction() != way)\n",
+		"A PHONE HELD ACROSS has the number's code half under the field below it: no camera reads it; check_view_test -- sec 2410",
+	),
+	(
+		"met-said-of-a-card-pasted",
+		"gui/contacts_view.cpp",
+		"\tm_met_button->hide();\n\tm_added = ",
+		"\tm_added = ",
+		"somebody whose card came by mail is offered as met; contacts_view_test -- sec 2410",
+	),
+	(
+		"checked-unsaid-in-the-heading",
+		"gui/conversation_view.cpp",
+		"\telse\n\t\tlook_checked();\n",
+		"",
+		"one checked while the conversation is open is not shown to be; conversation_view_test -- sec 2410",
+	),
+	(
+		"everybody-rings-as-checked",
+		"gui/call_bar.cpp",
+		"\treturn m_checked && id == m_id ?",
+		"\treturn id == m_id ?",
+		"a caller nobody compared numbers with is said to be checked; call_bar_test -- sec 2410",
 	),
 	(
 		"writer-row-to-a-client-of-before",

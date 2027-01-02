@@ -511,6 +511,7 @@ bool fzn_call_bar::refresh()
 	m_whose = chosen && chosen->has_user && (chosen->state == FZN_RPC_RINGING_IN || !chosen->has_group)
 	                  ? QByteArray((const char *)chosen->user, 32)
 	                  : QByteArray();
+	look_checked();
 	if (chosen)
 		m_faces->look();
 	m_id = chosen ? QString::fromLatin1(chosen->id) : QString();
@@ -676,6 +677,25 @@ void fzn_call_bar::place_words()
 
 /* THE CALL UP `id` IN WORDS: how long, and how this end is heard and what
  * is wrong, where the sound has said (sec 1491). */
+/* WHETHER THEY ARE WHO THEY SAY, sec 2410, where this user compared numbers with them: asked once
+ * for each the bar is about. */
+void fzn_call_bar::look_checked()
+{
+	const QByteArray key = m_whose.toHex();
+	fzn_rpc_contact_check_t k;
+
+	if (m_whose == m_checked_for)
+		return;
+	m_checked_for = m_whose;
+	m_checked = key.size() == 64 && fzn_rpc_contact_check(&m_rpc->c, key.constData(), (size_t)key.size(), &k) == FZN_RPC_OK && k.checked_s;
+}
+
+/* `who` AS THE BAR SAYS THEM, whose call is `id`. */
+QString fzn_call_bar::said_of(const QString &who, const QString &id) const
+{
+	return m_checked && id == m_id ? tr("%1 (checked)").arg(fzn_own_way(who)) : fzn_own_way(who);
+}
+
 QString fzn_call_bar::up_words(const QString &id) const
 {
 	const seen s = m_seen.value(id);
@@ -692,7 +712,7 @@ QString fzn_call_bar::up_words(const QString &id) const
 	const QString trouble = !m_audio->trouble().isEmpty() ? m_audio->trouble()
 	                        : m_video                     ? m_video->trouble()
 	                                                      : QString();
-	QString line = s.group.isEmpty() ? tr("In a call with %1 (%2), %3.").arg(fzn_own_way(s.who), what, elapsed_words(now() - s.up_at))
+	QString line = s.group.isEmpty() ? tr("In a call with %1 (%2), %3.").arg(said_of(s.who, id), what, elapsed_words(now() - s.up_at))
 	                                 : tr("In a call in %1 (%2), %3.").arg(fzn_own_way(s.group), what, elapsed_words(now() - s.up_at));
 
 	if (!m_audio->quality().isEmpty())
@@ -732,7 +752,7 @@ void fzn_call_bar::say_shown()
 	else if (m_state == FZN_RPC_RINGING_IN && !m_others.isEmpty())
 		m_said->setText(tr("%1 is calling %2 (%3)").arg(fzn_own_way(m_who), fzn_own_way(m_others), what) + under);
 	else if (m_state == FZN_RPC_RINGING_IN)
-		m_said->setText(tr("%1 is calling you (%2)").arg(fzn_own_way(m_who), what) + under);
+		m_said->setText(tr("%1 is calling you (%2)").arg(said_of(m_who, m_id), what) + under);
 	/* A RING NOT YET GOT THERE SAID SO, sec 1997: "Calling bo..." until "no
 	 * answer" read as though it rang where bo was away. */
 	else if (m_state == FZN_RPC_RINGING_OUT && !m_group.isEmpty() && !m_reached)
@@ -740,11 +760,11 @@ void fzn_call_bar::say_shown()
 	else if (m_state == FZN_RPC_RINGING_OUT && !m_group.isEmpty())
 		m_said->setText(tr("Calling everyone in %1 (%2)...").arg(fzn_own_way(m_group), what));
 	else if (m_state == FZN_RPC_RINGING_OUT && !m_reached)
-		m_said->setText(tr("Calling %1 (%2): not reached yet...").arg(fzn_own_way(m_who), what));
+		m_said->setText(tr("Calling %1 (%2): not reached yet...").arg(said_of(m_who, m_id), what));
 	else if (m_state == FZN_RPC_RINGING_OUT && !m_others.isEmpty())
 		m_said->setText(tr("Calling %1 (%2)...").arg(m_others, what));
 	else if (m_state == FZN_RPC_RINGING_OUT)
-		m_said->setText(tr("Calling %1 (%2)...").arg(fzn_own_way(m_who), what));
+		m_said->setText(tr("Calling %1 (%2)...").arg(said_of(m_who, m_id), what));
 	else
 		m_said->setText(up_words(m_id));
 	/* A REFUSAL SAID FOR A FEW SECONDS, sec 2028, before the call it was of. */

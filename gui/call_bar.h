@@ -266,7 +266,10 @@ private:
 	fzn_call_video *m_video;
 	/* WHO IT IS WITH, as a picture: whose, and the words' line it stands in. */
 	class fzn_faces *m_faces;
-	QByteArray m_whose;
+	QByteArray m_whose, m_checked_for; /* and for whom it was asked whether they are checked */
+	bool m_checked = false;
+	void look_checked();
+	QString said_of(const QString &who, const QString &id) const;
 	QWidget *m_named = nullptr;
 	class QBoxLayout *m_named_row = nullptr;
 	QLabel *m_face = nullptr;

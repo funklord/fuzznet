@@ -93681,7 +93681,7 @@ of the two people, the same at both ends, and not where each holds M's.
   every device of theirs knows it. Kept **with the number it was said of**: an estate or a
   contact that goes by another key is not checked any more, with nothing to clean up. It goes
   as the contact does, so one removed and added anew is to be checked anew. A device that may
-  not write the estate's settings is refused, in words.
+  not write the estate's settings was refused, in words, until sec 2410 gave each its own.
 - **Held against the other's by the machine, where it can be.** `fzn_rpc_contact_check_same`
   takes the code, or the digits as typed or sent, and says the same, another, or no such
   number: sixty digits compared by eye are compared badly. The same is kept as checked at
@@ -93696,7 +93696,8 @@ From a conversation's menu too, where the host shows the view: `on_check` of
 
 *Rejected:* words or pictures in place of digits, which two people with two languages cannot
 read to each other; and the host's scope for a device that may not write the estate's, as one
-person would then have said so on one device and not another.
+person would then have said so on one device and not another, which the latest of all hosts'
+words has not (sec 2410).
 
 **Tests:** `contact_check_test`, `rpc_test`, `check_view_test`, `contacts_view_test`, and
 `tool/live_contact_check.py`, with M's card in place of each. Sabotage: six entries.
@@ -117170,6 +117171,62 @@ does; a build from before; somebody rung in again by another; killed and started
 blocked by another. `live_group_call` has the hand-over off, as it tests a call carried on by who left it. Not tried:
 phones. Sabotage: `carry-*`, `sessions-crossed-*`, `rpc-call-carrier-rings-lost`, `call-bar-moved-unsaid`,
 `call-bar-ends-anothers`, `call-bar-contact-offered`.
+
+## 2410. Checked on a phone, in person, and seen where it matters, 2027-01-02 {#checked-where-it-matters}
+
+Status:  settled 2027-01-02
+Decides: checked-where-it-matters
+
+**The number two people compare has been there since sec 1873**, sixty digits and a code, and four things kept it from being
+used: a phone could not say that the two were the same, being no admin as a rule; whoever heard another number had no button
+for it; two people who had just scanned each other's card in a kitchen were as unchecked as two who never met; and that
+somebody was checked was said in Contacts alone, and not where one writes to them or is rung by them.
+
+- **Any device of a person's may say it.** Each writes a setting of its own host, `contact/compared/KEY`, which the others
+  hold as they hold what each host blocked (sec 2293), and where it may write the estate's it writes `contact/checked/KEY`
+  besides, for those of before that read nothing else. Of all of them the latest word stands, by the estate's time, and one
+  from more than a day ahead stands behind every other. *Not any more* is a word too, `off`, and so is the removal of the
+  contact, written by the one host that removes them: added anew they are checked nowhere.
+- **They are different** stands beside *They are the same*. It takes an earlier word back and says what it may be and what
+  to do: the wrong contact looked at, or somebody between; nothing secret here, meet or ring them another way, compare
+  again, and then remove them and add them from a card in their own hand. *Block* stands under it. That it was different is
+  not kept.
+- **The code stands beside the number** where the page is wide enough: a phone held across was too low for one over the other.
+- **Met in person is checked, where the person says so.** The check on a card read off a screen is the one the number makes:
+  the key came from them and nobody else. But a camera reads a picture of a card, sent by whoever, just as well as a screen
+  held out, so nothing is taken for granted: after one is scanned, *They showed it to me themselves* is offered once, and
+  marks them. Not after a card pasted. Whoever was scanned has not scanned in turn, and is offered nothing.
+- **Seen:** *With anna (checked)* over the conversation, with the day it was compared under the mouse, *anna (checked) is
+  calling you* and the same through a call of two. In words, which a screen reader reads, and nothing where nobody checked:
+  most never do, and a warning on every contact is one nobody reads. A host that draws its own heading has `checked_s()`.
+
+**What it was compared of cannot move unseen.** A contact is the first key of their estate, and every change of their
+devices and roots is proved back to that (secs 1863, 1873); whoever comes with another first key is another contact,
+unchecked. This person's own estate becoming another gives other digits, and the word is kept with the digits it was said
+of, so all are unchecked then.
+
+*Rejected:* the host's setting alone, as devices of before would lose what they show. The estate's, asked of an admin's
+device by the phone: there may be none on the net when two people stand side by side. A mark for *different* kept and shown:
+after the person is removed and added anew it would say it of somebody put right, and before that the only thing to do is
+what was just said. A card scanned marked at once. Shorter digits for the phone: sec 1873 has the sum. A tick or a colour in
+place of the word.
+
+*Left:*
+
+- **Devices of before read the estate's setting alone:** what a phone that is no admin says is not seen there, and one of
+  them that takes an earlier word back clears that setting and not what a phone said, so the newer devices go on by the
+  phone's.
+- **A word said on a phone while the contact was being removed on another device**, not heard of there, stands if they are
+  added anew. Said again or taken back, it is right.
+- **Whoever holds a phone of this person's can say that somebody is checked**, for all their devices, as they can write in
+  this person's name from it. It was an admin's device they needed.
+- **A group's page and a request say nothing of it**, and a group's call names nobody as checked. Nor do a group's lines.
+- **An open conversation shows it with the next line or as it is opened again**, not at once.
+
+**Tests:** `check_view_test`, `contacts_view_test`, `conversation_view_test`, `call_bar_test`, `live_contact_check` e, with
+a phone that may write none of the estate's settings. Sabotage: `compared-by-the-first-said`, `different-*`,
+`code-covered-on-a-phone-held-across`, `met-said-of-a-card-pasted`, `checked-unsaid-in-the-heading`,
+`everybody-rings-as-checked`, and `contact-check-kept-when-gone` of sec 1873.
 
 ## 2411. Whose key wrote a group's line, 2027-01-02 {#line-writer-key}
 

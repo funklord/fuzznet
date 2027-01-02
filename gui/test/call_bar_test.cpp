@@ -73,6 +73,8 @@ static int frames_over;
 static int keeps_quiet;
 static char quiet_of[64];
 
+static int numbers_compared;
+
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
 	(void)ctx;
@@ -80,6 +82,10 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		snprintf(quiet_of, sizeof quiet_of, "%s", line + 10);
 		return keeps_quiet ? (size_t)snprintf(reply, cap, "ok hand 0 0 0 0 0 0 0\n") : 0u;
 	}
+	/* THE ONE THIS USER COMPARED NUMBERS WITH, sec 2410. */
+	if (!strncmp(line, "get contact-check ", 18))
+		return (size_t)snprintf(reply, cap, "ok 012345678901234567890123456789012345678901234567890123456789 %s\n",
+		                        numbers_compared && !strcmp(line + 18, BOB) ? "1797000000" : "0");
 	if (!strcmp(line, "list call") && ++listed)
 		return (size_t)snprintf(reply, cap, "ok %s\n", live);
 	if (!strcmp(line, "list contact 0"))
@@ -269,6 +275,27 @@ int main(int argc, char **argv)
 	bar.audio()->set_test_io([](int16_t *, size_t) { return (size_t)0; }, [](const int16_t *, size_t) {});
 	bar.set_now(NOW);
 	CHECK(bar.refresh() && bar.isHidden() && bar.said().isEmpty(), "the bar showed with no call");
+
+	/* WHO THIS USER COMPARED NUMBERS WITH, sec 2410, said so as they ring and as they talk; in a
+	 * group's call nobody is. */
+	{
+		fzn_call_bar own(node, nullptr);
+
+		own.audio()->set_test_io([](int16_t *, size_t) { return (size_t)0; }, [](const int16_t *, size_t) {});
+		own.set_now(NOW);
+		numbers_compared = 1;
+		snprintf(live, sizeof live, "1 " IN ",ringing-in,1," BOB);
+		CHECK(own.refresh() && own.said() == "bob (checked) is calling you (audio)" && own.who() == "bob",
+		      qPrintable("one who was checked rings as " + own.said()));
+		fzn_test_shot(&own, "call_bar_checked");
+		snprintf(live, sizeof live, "1 " IN ",up,1," BOB);
+		CHECK(own.refresh() && own.said().startsWith("In a call with bob (checked) (audio), "), qPrintable("and is talked to as " + own.said()));
+		snprintf(live, sizeof live, "1 " IN ",ringing-in,1," CLEO);
+		CHECK(own.refresh() && own.said() == "cleo is calling you (audio)", qPrintable("one who was not rings as " + own.said()));
+		numbers_compared = 0;
+		snprintf(live, sizeof live, "0");
+		(void)own.refresh();
+	}
 
 	/* RINGING HERE: who, and Answer and Decline. */
 	int held = 0; /* what plays, sec 2321 */

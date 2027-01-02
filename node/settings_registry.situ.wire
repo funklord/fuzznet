@@ -78,6 +78,7 @@ registry node
   key="catalog/watch/" cell=text family display=advanced max_size=256 min_size=5 scope=host
   key="contact/blocked/" cell=text family max_size=161 min_size=3 scope=host
   key="contact/checked/" cell=text family display=verb max_size=81 min_size=62 scope=estate
+  key="contact/compared/" cell=text family max_size=81 min_size=3 scope=host
   key="contact/name/" cell=words family display=verb max_size=96 min_size=1 scope=estate
   key="contact/refused/" cell=text family max_size=32 min_size=7 scope=host
   key="group/member" cell=text max_size=255 min_size=1 scope=host
