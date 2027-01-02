@@ -809,6 +809,18 @@ private:
 	bool end_poll(const QByteArray &id);
 	bool ask_poll(const QByteArray &text);
 	QString meet(const QByteArray &line, const QByteArray &who, const QString &name, const QString &self);
+	/* WHO WROTE A GROUP'S LINE, sec 2336, found among the group's members as they are now, and else
+	 * among the contacts: by the name or the digits `writer` its listing says. */
+	struct written_by {
+		QByteArray key, group; /* theirs, and the group's id; no key where nobody is found */
+		bool contact = false;
+	};
+	bool find_writer(const QByteArray &writer, written_by *out);
+	bool ask_block(const QByteArray &writer, const QString &said);
+	bool block_writer(const QByteArray &key, const QString &said, bool on);
+	bool open_member_ask(const QByteArray &writer, const QString &said);
+	bool m_can_block = false;
+	QByteArray m_member_group; /* the one whose member is being asked */
 	/* WHAT WHO IS INTRODUCED IS TO THIS USER: nobody, and may be asked; asked, and still to
 	 * answer; or a contact. */
 	enum met { MET_NOT, MET_ASKED, MET_CONTACT };

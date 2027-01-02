@@ -115502,7 +115502,8 @@ counted as unread like a friend's. Every messenger has a block, and it is the fi
   what the person's devices say the latest stands on all of them, as a mute's does.
 - **A contact is removed first, and by the same right**: a device that may take none off is refused, and nobody is half
   blocked. Somebody this person adds again is blocked no more, and somebody let ask again is no contact until they have: what they asked while blocked is not shown.
-- **Where**: *Block* beside *Remove* and beside *Reject*, and for a member of a group who is no contact; each asked twice. Those
+- **Where**: *Block* beside *Remove* and beside *Reject*, for a member of a group who is no contact, and on a line of theirs (sec
+  2336); each asked twice. Those
   blocked are listed under the contacts, with *Unblock*. From a command line: `peer-block`, `peer-unblock`, `peer-blocked`.
 
 *Rejected:* their lines left out of the group altogether: the answers to them would make no sense, and that somebody is hidden
@@ -116313,3 +116314,29 @@ device passes it to 16 at most, and that the later of two stands are read in the
 
 **Tests:** `live_card_devices`. Sabotage: `card-request-*`, and `request-refused-here-alone`, `blocked-here-alone` and
 `member-ask-answered-elsewhere-stays`, which now break the one place that is asked whether a request is over.
+
+## 2336. Somebody blocked from the line they wrote, 2027-01-02 {#block-from-a-line}
+
+Status:  settled 2027-01-02
+Decides: block-from-a-line
+
+**What a group's line offered said nothing of who wrote it.** Reply, react, copy, delete: whoever read something foul had to leave
+the conversation, find the group's own page and there the one who wrote it, and a contact could not be blocked there at all. A line
+of somebody blocked offered *Show the line* and no way back.
+
+- **Every line another wrote in a group has *Block NAME*** last in its menu, by the name the line shows. It is asked first, beside
+  the lines, in the words the other places use; of a contact it says besides that they are one no longer.
+- **One who is no contact has *Ask NAME to be a contact***, which opens the page an introduction does (sec 2284) and asks as the
+  group's own page does (sec 2266): what one calls them, offered as what they call themselves, and one's own name.
+- **A blocked line has *Unblock NAME***, shown or not.
+- **Who it is, is found as it is pressed**: a line comes with a contact's name or the first digits of a key, so the group's members
+  are read then, and the contacts for one who has left. Who left and was no contact is known by digits alone, which cannot be
+  blocked, and it is said. Two strangers with the same sixteen digits would be taken for one another, as everywhere they are shown.
+- **A node of before blocking** offers none of it.
+
+*Rejected:* a key with every line over the local socket: each page of a conversation would carry 32 bytes a line for what is pressed
+once in a year.
+
+*Left:* a conversation with one person has nothing of it in a line's menu, being theirs whole: Contacts blocks them.
+
+**Tests:** `conversation_view_test`. Sabotage: `gui-line-block*`, `gui-line-writer-who-left-unknown`, `gui-line-ask*`.

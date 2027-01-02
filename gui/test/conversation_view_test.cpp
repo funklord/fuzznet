@@ -199,6 +199,7 @@ static int lines_before_refused = -1;
  * left; two of its members are called anna. How often its roster was asked. */
 static int crew_on, crew_asked, crew_read;
 #define CREW_ID "c4e30000000000000000000000000000000000000000000000000000000000c4"
+#define ZED "0570000000000000000000000000000000000000000000000000000000000000"
 #define SELF "5e1f000000000000000000000000000000000000000000000000000000000005"
 #define ANNA1 "a1a1000000000000000000000000000000000000000000000000000000000001"
 #define ANNA2 "a2a2000000000000000000000000000000000000000000000000000000000002"
@@ -988,6 +989,12 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		return (size_t)snprintf(reply, cap, "ok 3 0 bob," BOB " anna," ANNA1 " Anna%%20Berg," ANNA2 "\n");
 	if (crew_on && !strcmp(line, "get identity"))
 		return (size_t)snprintf(reply, cap, "ok " SELF " " SELF "\n");
+	/* WITH A STRANGER IN IT, sec 2336, by the name or by its id. */
+	if (crew_on == 41 && (!strcmp(line, "get group crew member 0") || !strcmp(line, "get group " CREW_ID " member 0")))
+		return (size_t)snprintf(reply, cap, "ok 5 0 *" SELF " bob anna Anna%%20Berg " ZED "\n");
+	/* WHOM IT HAS NO MORE. */
+	if (crew_on == 42 && !strcmp(line, "get group " CREW_ID " member 0"))
+		return (size_t)snprintf(reply, cap, "ok 3 0 *" SELF " anna Anna%%20Berg\n");
 	if (crew_on && !strcmp(line, "get group crew member 0")) {
 		crew_asked++;
 		return (size_t)snprintf(reply, cap, "ok 4 0 *" SELF " bob anna Anna%%20Berg\n");
@@ -1023,7 +1030,7 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		                        "ok 0 2 0 " BOB ",@crew," ID4 ",out,read,1700005800000,1700005800000,1,and%%20more "
 		                        BOB ",@crew:anna," ID1 ",in,-,1700005600000,1700005600000,1,hello\n");
 	/* A STRANGER'S FILE AND BOB'S LINE, sec 2293. */
-	if (crew_on == 41 && !strcmp(line, "list message @crew 0"))
+	if ((crew_on == 41 || crew_on == 42) && !strcmp(line, "list message @crew 0"))
 		return (size_t)snprintf(reply, cap,
 		                        "ok 0 2 0 " BOB ",@crew:bob," ID4 ",in,-,1700005800000,1700005800000,1,and%%20more "
 		                        BOB ",@crew:0570000000000000," ID1 ",in,-,1700005600000,1700005600000,1,a%%20foul%%20word\n");
@@ -6784,11 +6791,11 @@ int main(int argc, char **argv)
 		crew_on = 41;
 		CHECK(n.open("@crew") && n.lines().size() == 2 && n.lines().value(0).contains("a foul word"),
 		      qPrintable("fixture: a stranger's line: " + n.lines().join('|')));
-		people.blocked.insert(QByteArray::fromHex("0570000000000000" "0000000000000000" "0000000000000000" "0000000000000000"), "Zed");
+		people.blocked.insert(QByteArray::fromHex(ZED), "Zed");
 		CHECK(n.refresh() && n.lines().value(0).endsWith("A line of somebody you blocked") && !n.lines().value(0).contains("0570")
 		              && n.lines().value(1).contains("and more"),
 		      qPrintable("lines of one blocked and one not: " + n.lines().join('|')));
-		CHECK(n.line_actions(0) == QStringList("Show the line") && n.line_actions(1).contains("Reply"),
+		CHECK(n.line_actions(0) == QStringList({ "Show the line", "Unblock Zed" }) && n.line_actions(1).contains("Reply"),
 		      qPrintable("a line of one blocked offers " + n.line_actions(0).join('|')));
 		n.select_line(0);
 		CHECK(n.status() == "Somebody you blocked wrote this." && n.offered() == "Show the line", qPrintable(n.status() + "|" + n.offered()));
@@ -6797,6 +6804,77 @@ int main(int argc, char **argv)
 		n.resize(320, 460);
 		CHECK(n.take_offer() && n.lines().value(0).contains("a foul word") && n.refresh() && n.lines().value(0).contains("a foul word"),
 		      qPrintable("a line asked for is not shown: " + n.lines().join('|')));
+		n.hide();
+		crew_on = 0;
+	}
+
+	/* WHOEVER WROTE A GROUP'S LINE, sec 2336: blocked from it, asked first, or asked to be a contact. */
+	{
+		fzn_conversation_view n(node, nullptr);
+		picture_node people;
+		const QByteArray zed = QByteArray::fromHex(ZED), bob = QByteArray::fromHex(BOB);
+
+		people.call(zed, "Zed");
+		n.answer_binary(picture_node::answer, &people);
+		n.answer_binary_here(picture_node::answer, &people);
+		n.set_now(NOW);
+		n.resize(320, 460);
+		n.show();
+		crew_on = 41;
+		CHECK(n.open("@crew") && picture_until([&]() { return n.lines().value(0).contains("~Zed"); }) && n.lines().value(1).contains("bob"),
+		      qPrintable("fixture: a stranger's line: " + n.lines().join('|')));
+		CHECK(n.line_actions(0).contains("Ask ~Zed to be a contact") && n.line_actions(0).last() == "Block ~Zed",
+		      qPrintable("the line of one who is no contact offers " + n.line_actions(0).join('|')));
+		CHECK(n.line_actions(1).last() == "Block bob" && !n.line_actions(1).join('|').contains("to be a contact"),
+		      qPrintable("a contact's line offers " + n.line_actions(1).join('|')));
+		/* ONE WHO IS NO CONTACT: asked first, and hidden once said. */
+		CHECK(n.line_act(0, "Block ~Zed") && people.blocked.isEmpty() && n.offered() == "Block"
+		              && n.status() == "Block ~Zed? Nothing they ask will reach you, their lines here are not shown, and they are not told.",
+		      qPrintable("blocking somebody is asked as " + n.status() + "|" + n.offered()));
+		QApplication::processEvents();
+		fzn_test_shot(&n, "conversation_view_block");
+		n.resize(320, 460);
+		CHECK(n.take_offer() && people.blocked.contains(zed) && n.status() == "~Zed is blocked, on all your devices. They are not told."
+		              && n.lines().value(0).endsWith("A line of somebody you blocked"),
+		      qPrintable("one blocked from their line: " + n.status() + "|" + n.lines().join('|')));
+		/* AND LET BE, from the line that says so. */
+		people.refuses = true;
+		CHECK(!n.line_act(0, "Unblock Zed") && n.status().startsWith("Zed is blocked still: "), qPrintable("a refusal was said as " + n.status()));
+		people.refuses = false;
+		CHECK(n.line_act(0, "Unblock Zed") && people.blocked.isEmpty() && n.status() == "Zed is blocked no more, and may ask to be a contact."
+		              && n.lines().value(0).contains("a foul word"),
+		      qPrintable("one blocked no more: " + n.status() + "|" + n.lines().join('|')));
+		/* A CONTACT: that they are one no longer is said, and it is them by their key. */
+		CHECK(n.line_act(1, "Block bob") && people.blocked.isEmpty() && n.status().startsWith("Block bob? They are no longer a contact, "),
+		      qPrintable("blocking a contact is asked as " + n.status()));
+		CHECK(n.take_offer() && people.blocked.keys() == QList<QByteArray>({ bob }), "a contact was not blocked by their key");
+		people.blocked.clear();
+		/* ASKED TO BE A CONTACT, as from the group's own page. */
+		fzn_meet_ask *ask = n.meet_page();
+		/* WHAT WAS OFFERED of a line goes with the lines the page is over. */
+		n.select_line(0);
+		CHECK(n.offered() == "Reply", "fixture: a line chosen offers an answer");
+		CHECK(n.refresh() && n.line_act(0, "Ask ~Zed to be a contact") && ask->opened() && ask->name() == "Zed"
+		              && ask->who().startsWith("~Zed is in crew with you. ") && n.offered().isEmpty(),
+		      qPrintable("the page to ask a member says " + ask->who() + "|" + ask->name()));
+		QApplication::processEvents();
+		fzn_test_shot(&n, "conversation_view_member_ask");
+		n.resize(320, 460);
+		ask->set_self("Ada");
+		CHECK(ask->ask() && !ask->opened() && people.member_asked == QByteArray::fromHex(CREW_ID) + zed + QByteArray("\3Zed\3Ada")
+		              && people.meet_asked.isEmpty() && n.status().startsWith("Asked Zed to be a contact"),
+		      qPrintable("a member was asked as " + QString::fromLatin1(people.member_asked.toHex()) + "|" + n.status()));
+		/* OUT OF THE GROUP: nobody knows who a stranger is, and a contact is known still. */
+		crew_on = 42;
+		CHECK(!n.line_act(0, "Block ~Zed") && n.status().startsWith("~Zed is not in this group any more") && n.offered().isEmpty(),
+		      qPrintable("one who left is blocked with " + n.status()));
+		CHECK(n.line_act(1, "Block bob") && n.status().startsWith("Block bob? They are no longer a contact"),
+		      qPrintable("a contact who left the group could not be blocked: " + n.status()));
+		/* A NODE OF BEFORE can block nobody, and offers it nowhere. */
+		crew_on = 41;
+		people.old = true;
+		CHECK(n.refresh() && !n.line_actions(1).contains("Block bob") && n.line_actions(1).contains("Reply"),
+		      qPrintable("a node that cannot block offers " + n.line_actions(1).join('|')));
 		n.hide();
 		crew_on = 0;
 	}

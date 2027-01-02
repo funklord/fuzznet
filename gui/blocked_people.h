@@ -74,6 +74,21 @@ class fzn_blocked_people {
 	{
 		return alone ? QObject::tr("A line of somebody you blocked") : QObject::tr("a line of somebody you blocked");
 	}
+	/* WHAT THEY WERE CALLED whom a group's listing calls `sender`, or that itself. */
+	QString called(const QByteArray &sender) const
+	{
+		for (const one &p : m_rows)
+			if (p.key.left(8).toHex() == sender && !p.name.isEmpty())
+				return p.name;
+		return QString::fromUtf8(sender);
+	}
+	/* WHAT BLOCKING `who`, or letting them be, came to: `why` it did not, or empty. */
+	static QString done(bool on, const QString &who, const QString &why)
+	{
+		return !why.isEmpty() ? (on ? QObject::tr("%1 was not blocked: %2") : QObject::tr("%1 is blocked still: %2")).arg(who, why)
+		       : on           ? QObject::tr("%1 is blocked, on all your devices. They are not told.").arg(who)
+		                      : QObject::tr("%1 is blocked no more, and may ask to be a contact.").arg(who);
+	}
 
       private:
 	QVector<one> m_rows;
@@ -163,9 +178,7 @@ class fzn_blocked_list : public QWidget {
 					show_them(got);
 				if (why.isEmpty() && m_changed)
 					m_changed();
-				say(!why.isEmpty() ? (on ? tr("%1 was not blocked: %2") : tr("%1 is blocked still: %2")).arg(who, why)
-				    : on ? tr("%1 is blocked, on all your devices. They are not told.").arg(who)
-				         : tr("%1 is blocked no more, and may ask to be a contact.").arg(who));
+				say(fzn_blocked_people::done(on, who, why));
 			};
 		});
 		if (!begun)

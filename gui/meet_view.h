@@ -1,7 +1,7 @@
 /*
  * gui/meet_view.h -- one contact introduced to another, sec 2284: what the line says, the page
  * where somebody is chosen to be introduced, and the one where who was introduced is asked to
- * be a contact.
+ * be a contact, or whoever wrote a line in a group (sec 2336).
  *
  * Both pages stand in the lines' place, as a poll's do (poll_view.h), and are never a window of
  * their own.
@@ -238,7 +238,8 @@ class fzn_meet_ask : public QWidget {
 	}
 
 	void on_open(std::function<void(bool on)> open) { m_open = std::move(open); }
-	/* ASKED, by the line's id: empty where it was, or why it was not. */
+	/* ASKED, by the line's id, which is empty for a member of the group: empty where it was, or
+	 * why it was not. */
 	void on_ask(std::function<QString(const QByteArray &line, const QByteArray &who, const QString &name, const QString &self)> ask)
 	{
 		m_send = std::move(ask);
@@ -259,6 +260,25 @@ class fzn_meet_ask : public QWidget {
 		if (m_open)
 			m_open(true);
 		fzn_type_here(m_self->text().isEmpty() ? m_self : m_name);
+		qtkit_announce(m_name, m_who->text());
+	}
+	/* `said`, who wrote in `group` and is no contact, by what they call themselves, or by nothing
+	 * where they said none: asked as one of it, with no line to say who they are. */
+	void open_member(const QByteArray &who, const QString &group, const QString &said, const QString &called, const QString &self)
+	{
+		m_line.clear();
+		m_key = who;
+		m_who->setText(tr("%1 is in %2 with you. Your request goes to their devices, and says which groups you are both in. They "
+		                  "decide, and you hear nothing until they let you in.")
+		                       .arg(said, group));
+		m_name->setText(called);
+		if (m_self->text().isEmpty())
+			m_self->setText(self);
+		m_said->hide();
+		show();
+		if (m_open)
+			m_open(true);
+		fzn_type_here(m_self->text().isEmpty() && !called.isEmpty() ? m_self : m_name);
 		qtkit_announce(m_name, m_who->text());
 	}
 	bool opened() const { return !isHidden(); }

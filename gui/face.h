@@ -270,6 +270,8 @@ public:
 				return QStringLiteral("~%1 (%2)").arg(name, QString::fromLatin1(key.left(2).toHex()));
 		return QLatin1Char('~') + name;
 	}
+	/* What they call themselves, bare, as a name to give them; empty where they said nothing. */
+	QString called_by(const QByteArray &key) const { return m_called.value(key); }
 	/* The same of the key whose first digits `writer` is, as a group's line names one who is no
 	 * contact; `writer` itself where it is none, or its person said nothing. */
 	QString writer(const QString &writer) const

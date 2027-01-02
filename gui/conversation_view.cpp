@@ -138,6 +138,9 @@ extern "C" {
 #define ROLE_PERSON (Qt::UserRole + 63)
 /* A GROUP'S LINE of somebody blocked, its words not shown (sec 2293). */
 #define ROLE_BLOCKED (Qt::UserRole + 64)
+/* WHO WROTE a line that came in a group, as the group's listing names them, and as the line says. */
+#define ROLE_WRITER (Qt::UserRole + 65)
+#define ROLE_WRITER_SAID (Qt::UserRole + 66)
 #define ROLE_IN (Qt::UserRole + 2)
 /* A LINE'S PARTS FOR A BUBBLE, sec 1241: what it says -- with who said it,
  * for a group member's -- and when, with where this user's has got to. */
@@ -2189,6 +2192,9 @@ bool fzn_conversation_view::show_named()
 	return shown;
 }
 
+/* ONE THE LISTING NAMES BY THE DIGITS OF A KEY is no contact. */
+static bool by_digits(const QByteArray &writer) { return writer.size() == 16 && QByteArray::fromHex(writer).size() == 8; }
+
 /* ONE LINE'S ROW: its words, a reply's quote and its reactions from what
  * is held, who wrote it -- this user, the contact, or a group's member --
  * and where it has got to. */
@@ -2229,6 +2235,8 @@ QListWidgetItem *fzn_conversation_view::line_item(const fzn_rpc_group_line_t &h,
 
 		item->setText(row);
 		item->setData(ROLE_BLOCKED, true);
+		item->setData(ROLE_WRITER, QByteArray(l->sender_name, (int)l->sender_name_len));
+		item->setData(ROLE_WRITER_SAID, m_blocked->called(QByteArray(l->sender_name, (int)l->sender_name_len)));
 		item->setData(ROLE_ID, id_of(l));
 		item->setData(ROLE_AT, (qulonglong)l->stime);
 		item->setData(ROLE_IN, true);
@@ -2239,6 +2247,11 @@ QListWidgetItem *fzn_conversation_view::line_item(const fzn_rpc_group_line_t &h,
 	}
 	item->setData(ROLE_TAKEN_OUT, taken_out);
 	item->setData(ROLE_KEPT, kept);
+	if (about.group && !l->outgoing && l->sender_name_len) {
+		item->setData(ROLE_WRITER, QByteArray(l->sender_name, (int)l->sender_name_len));
+		/* ONE WHO SAID NO NAME is called what the group's own page calls them. */
+		item->setData(ROLE_WRITER_SAID, by_digits(writer.toUtf8()) ? tr("the member %1").arg(writer) : writer);
+	}
 	item->setData(ROLE_ID, id_of(l));
 	item->setData(ROLE_AT, (qulonglong)l->stime);
 	item->setData(ROLE_UNSENT, l->state == FZN_RPC_LINE_UNSENT);
@@ -3114,7 +3127,7 @@ bool fzn_conversation_view::fill_lines()
 		return false;
 	/* WHOM THIS USER BLOCKED, whose lines in a group are not shown (sec 2293). */
 	if (m_contact.startsWith(QLatin1Char('@')))
-		(void)m_blocked->read(m_rpc);
+		m_can_block = m_blocked->read(m_rpc);
 	const uint32_t now = m_now ? m_now : (uint32_t)time(NULL);
 	fzn_rpc_lines_place_t place;
 	QVector<fzn_rpc_group_line_t> page;
@@ -4490,6 +4503,14 @@ bool fzn_conversation_view::may_unsend(const QListWidgetItem *item)
 /* THE WORDS OF A REACTION'S ENTRY in a line's menu. */
 static QString react_words(const QString &reaction) { return QObject::tr("React %1").arg(reaction); }
 
+/* AND OF WHAT IS DONE ABOUT WHOEVER WROTE IT, sec 2336, who is named: several write in a group. */
+static QString block_words(const QListWidgetItem *item) { return QObject::tr("Block %1").arg(item->data(ROLE_WRITER_SAID).toString()); }
+static QString unblock_words(const QListWidgetItem *item) { return QObject::tr("Unblock %1").arg(item->data(ROLE_WRITER_SAID).toString()); }
+static QString ask_writer_words(const QListWidgetItem *item)
+{
+	return QObject::tr("Ask %1 to be a contact").arg(item->data(ROLE_WRITER_SAID).toString());
+}
+
 QStringList fzn_conversation_view::line_actions(int row)
 {
 	QListWidgetItem *item = row >= 0 ? m_lines->item(row) : nullptr;
@@ -4497,8 +4518,9 @@ QStringList fzn_conversation_view::line_actions(int row)
 
 	if (!item)
 		return out;
+	const QByteArray writer = item->data(ROLE_WRITER).toByteArray();
 	if (item->data(ROLE_BLOCKED).toBool())
-		return out << tr("Show the line");
+		return out << tr("Show the line") << unblock_words(item);
 	const QByteArray ref = item->data(ROLE_FILE).toByteArray();
 	const QByteArray sticker = item->data(ROLE_STICKER).toByteArray();
 	const QByteArray id = item->data(ROLE_ID).toByteArray();
@@ -4572,6 +4594,15 @@ QStringList fzn_conversation_view::line_actions(int row)
 	/* ANY LINE, whoever sent it and however old, sec 2158; not a past call. */
 	if (id.size() == (int)FZN_MESSAGE_ID_LEN)
 		out << tr("Delete for me") << tr("Choose several");
+	/* WHOEVER WROTE IT, sec 2336: what the group's own page offers of a member, here where they are
+	 * met. After what is done with the line, and not where the node is from before blocking. */
+	if (!writer.isEmpty() && m_can_block) {
+		const bool blocked = m_blocked->hides(writer.constData(), (size_t)writer.size());
+
+		if (by_digits(writer) && !blocked)
+			out << ask_writer_words(item);
+		out << (blocked ? unblock_words(item) : block_words(item));
+	}
 	return out;
 }
 
@@ -4974,6 +5005,20 @@ bool fzn_conversation_view::line_act(int row, const QString &action)
 	select_line(row);
 	if (action == tr("Show the line"))
 		return show_blocked(id);
+	if (const QByteArray writer = item->data(ROLE_WRITER).toByteArray(); !writer.isEmpty()) {
+		const QString said = item->data(ROLE_WRITER_SAID).toString();
+
+		if (action == block_words(item) || action == unblock_words(item)) {
+			if (action == block_words(item))
+				return ask_block(writer, said);
+			for (const fzn_blocked_people::one &p : m_blocked->rows())
+				if (p.key.left(8).toHex() == writer)
+					return block_writer(QByteArray(p.key), said, false);
+			return false;
+		}
+		if (action == ask_writer_words(item))
+			return open_member_ask(writer, said);
+	}
 	if (action == tr("Save the file"))
 		return save_to(QString());
 	if (action == tr("Get the file"))
@@ -5729,16 +5774,118 @@ bool fzn_conversation_view::open_meet(const QByteArray &id)
 			continue;
 		const QString name = fzn_person_introduced(raw.constData(), (size_t)raw.size(), &who);
 		close_pages();
+		m_notice->clear(); /* "Answer this line", of a line the page is over */
 		m_meet_ask->open(id, who, fzn_conversation_name(m_contact), name, m_faces->my_name());
 		return true;
 	}
 	return false;
 }
 
+bool fzn_conversation_view::find_writer(const QByteArray &writer, written_by *out)
+{
+	const QByteArray group = open_who().mid(1);
+	fzn_rpc_group_show_resp_t show;
+	fzn_rpc_peer_list_resp_t peers;
+
+	*out = written_by();
+	memset(&show, 0, sizeof show);
+	if (fzn_rpc_group_show(&m_rpc->c, group.constData(), (size_t)group.size(), &show) != FZN_RPC_OK) {
+		m_notice->say(failed_words(m_rpc));
+		free(show.members);
+		return false;
+	}
+	out->group = QByteArray((const char *)show.chat_id, 32);
+	for (size_t i = 0; i < show.member_count && out->key.isEmpty(); i++) {
+		const fzn_rpc_group_member_entry_t *m = &show.members[i];
+		const QByteArray key((const char *)m->root_pubkey, 32);
+
+		if (m->name_len ? QByteArray(m->name, (int)m->name_len) == writer : key.left(8).toHex() == writer) {
+			out->key = key;
+			out->contact = m->name_len != 0;
+		}
+	}
+	free(show.members);
+	if (!out->key.isEmpty())
+		return true;
+	/* WHO LEFT THE GROUP is a contact still, where they were one. */
+	memset(&peers, 0, sizeof peers);
+	if (fzn_rpc_peer_list(&m_rpc->c, &peers) == FZN_RPC_OK)
+		for (size_t i = 0; i < peers.count && out->key.isEmpty(); i++)
+			if (QByteArray(peers.entries[i].name, (int)peers.entries[i].name_len) == writer) {
+				out->key = QByteArray((const char *)peers.entries[i].root_pubkey, 32);
+				out->contact = true;
+			}
+	fzn_rpc_peer_list_release(&peers);
+	return true;
+}
+
+/* ASKED FIRST, beside the line, and what it does said: of a contact, that they are one no longer. */
+bool fzn_conversation_view::ask_block(const QByteArray &writer, const QString &said)
+{
+	const QByteArray in = open_who();
+	written_by by;
+
+	if (!find_writer(writer, &by))
+		return false;
+	if (by.key.isEmpty()) {
+		m_notice->say(tr("%1 is not in this group any more, and is no contact of yours: nothing here says who they are, so they "
+		                 "cannot be blocked.").arg(said));
+		return false;
+	}
+	m_notice->offer(by.contact
+	                        ? tr("Block %1? They are no longer a contact, nothing they ask will reach you, their lines here are not "
+	                             "shown, and they are not told.").arg(said)
+	                        : tr("Block %1? Nothing they ask will reach you, their lines here are not shown, and they are not told.").arg(said),
+	                tr("Block"), [this, by, said, in]() {
+		                if (in == open_who())
+			                (void)block_writer(by.key, said, true);
+	                });
+	return true;
+}
+
+bool fzn_conversation_view::block_writer(const QByteArray &key, const QString &said, bool on)
+{
+	QString why;
+
+	if (fzn_rpc_block(&m_rpc->c, (const uint8_t *)key.constData(), on ? 1 : 0) != FZN_RPC_OK)
+		why = failed_words(m_rpc);
+	else
+		refresh();
+	m_notice->say(fzn_blocked_people::done(on, said, why));
+	return why.isEmpty();
+}
+
+bool fzn_conversation_view::open_member_ask(const QByteArray &writer, const QString &said)
+{
+	written_by by;
+
+	if (!find_writer(writer, &by))
+		return false;
+	if (by.key.isEmpty()) {
+		m_notice->say(tr("%1 is not in this group any more, so they cannot be asked from here.").arg(said));
+		return false;
+	}
+	close_pages();
+	m_notice->clear(); /* "Answer this line", of a line the page is over */
+	m_member_group = by.group;
+	m_meet_ask->open_member(by.key, m_contact.mid(1), said, m_faces->called_by(by.key), m_faces->my_name());
+	return true;
+}
+
 QString fzn_conversation_view::meet(const QByteArray &line, const QByteArray &who, const QString &name, const QString &self)
 {
 	const QByteArray by = typing_key(), local = name.toUtf8(), mine = self.toUtf8();
 
+	/* A MEMBER OF THE GROUP, sec 2336, asked as the group's own page asks. */
+	if (line.isEmpty() && m_member_group.size() == 32 && who.size() == 32) {
+		if (fzn_rpc_member_ask(&m_rpc->c, (const uint8_t *)m_member_group.constData(), (const uint8_t *)who.constData(), local.constData(),
+		                       (size_t)local.size(), mine.constData(), (size_t)mine.size())
+		    != FZN_RPC_OK)
+			return failed_words(m_rpc);
+		refresh();
+		m_notice->say(tr("Asked %1 to be a contact; they answer from their requests.").arg(name), true);
+		return QString();
+	}
 	if (by.size() != 32 || line.size() != (int)FZN_MESSAGE_ID_LEN || who.size() != 32)
 		return tr("this conversation is not open any more");
 	if (fzn_rpc_meet_ask(&m_rpc->c, (const uint8_t *)by.constData(), (const uint8_t *)line.constData(), (const uint8_t *)who.constData(),
