@@ -3467,6 +3467,21 @@ static void test_a_line_taken_back_before_it_was_marked(void)
 	      "another device's later mark brought back a line taken back");
 }
 
+/* TWO DEVICES' MARKS OF ONE LINE: the newest stands on both, whichever is read last. */
+static void test_the_newer_mark_stands(void)
+{
+	setup();
+	CHECK(write_line(&A, X, FZN_MESSAGE_OUT, 1u, "a line"), "fixture: a line of A's");
+	sync_b();
+	CHECK(mark(&B, X, FZN_MESSAGE_OUT, 1u, FZN_MESSAGE_NOT_DELIVERED) && mark(&A, X, FZN_MESSAGE_OUT, 1u, FZN_MESSAGE_SETTLED),
+	      "fixture: B gives it up, and A has it delivered after");
+	sync_a();
+	sync_b();
+	CHECK(list(&A, X, 0u, 4u) && count == 1u && page[0].state == FZN_MESSAGE_SETTLED,
+	      "a line delivered is said to have failed by an older mark that came later");
+	CHECK(list(&B, X, 0u, 4u) && count == 1u && page[0].state == FZN_MESSAGE_SETTLED, "the newer mark did not reach the other");
+}
+
 /* A LINE TAKEN BACK, sec 1284: its text let go, listed as a shell marked
  * unsent and its neighbour untouched; a delivery marked after it moves
  * nothing back; carried to the user's other device, which lets its own
@@ -7199,6 +7214,7 @@ int main(void)
 	test_the_unsend_of_a_line();
 	test_a_line_taken_back();
 	test_a_line_taken_back_before_it_was_marked();
+	test_the_newer_mark_stands();
 	test_edits_go_with_their_line();
 	test_a_line_from_a_device_taken_out();
 	test_a_line_disowned_by_its_writer();
