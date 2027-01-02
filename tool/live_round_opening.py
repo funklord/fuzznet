@@ -253,20 +253,29 @@ def main(argv):
 				expect(socks["m0"], "m0", "set setting host net/address %s %d" % (at, port["m0"]), "ok")
 				wait("e: where m0 says it is not read at m4",
 				     lambda: at in ask(socks["m4"], "get setting host=%s net/address" % keys["m0"]))
-				# M0 HELD STILL meanwhile: a hello of its own from loopback first, and m4 asks it there.
-				started["m4"].stop()
-				# WHERE M4 LAST HEARD IT let go of (sec 2218): silent at its address, m0 would be asked there.
-				for name in os.listdir(dirs["m4"]):
-					if re.fullmatch("87-[0-9a-f]{64}", name):
-						os.unlink(os.path.join(dirs["m4"], name))
-				os.kill(started["m0"].proc.pid, signal.SIGSTOP)
-				try:
-					up("m4")
-					wait("e: m4, started anew, had no round", lambda: "a round's end, " in started["m4"].log(), 60.0)
-				finally:
-					os.kill(started["m0"].proc.pid, signal.SIGCONT)
 				both = "hello to %s at a way held besides" % keys["m4"][:8]
-				wait("e: m0 never held m4 at two ways", lambda: both in started["m0"].log()[-20000:], 120.0)
+				# THREE TIMES AT MOST: which of its two ways m4 is heard at first is not this script's to
+				# say, and where it is the one m0 holds already there is no second. 2 runs of 8.
+				for again in range(3):
+					# M0 HELD STILL meanwhile: a hello of its own from loopback first, and m4 asks it there.
+					started["m4"].stop()
+					# WHERE M4 LAST HEARD IT let go of (sec 2218): silent at its address, m0 would be asked there.
+					for name in os.listdir(dirs["m4"]):
+						if re.fullmatch("87-[0-9a-f]{64}", name):
+							os.unlink(os.path.join(dirs["m4"], name))
+					os.kill(started["m0"].proc.pid, signal.SIGSTOP)
+					try:
+						up("m4")
+						wait("e: m4, started anew, had no round", lambda: "a round's end, " in started["m4"].log(), 60.0)
+					finally:
+						os.kill(started["m0"].proc.pid, signal.SIGCONT)
+					held_at = time.monotonic() + 30.0
+					while both not in started["m0"].log()[-20000:] and time.monotonic() < held_at:
+						time.sleep(0.5)
+					if both in started["m0"].log()[-20000:]:
+						break
+				else:
+					raise failed("e: m0 never held m4 at two ways, m4 started anew three times")
 				time.sleep(2 * ROUND_S)
 				mark = len(started["m0"].log())
 				wait("e: m0's rounds did not come",
