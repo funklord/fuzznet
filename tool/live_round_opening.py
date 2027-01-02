@@ -176,6 +176,10 @@ def main(argv):
 					for k in members if not idle(k))))
 			seen = [m.groups() for k in members for m in list(OPENING_RE.finditer(started[k].log()))[-6:]]
 			good = [s for s in seen if int(s[0]) >= 7 and int(s[1]) <= 1 and int(s[2]) == 0]
+			# BESIDE A BUILD OF BEFORE, tool/live_mixed.py, which has other questions and answers what it
+			# does not know in a few bytes each: what is asked for there is that openings are answered.
+			if os.environ.get("FZN_LIVE_MIXED"):
+				good = [s for s in seen if int(s[0]) >= 7 and int(s[2]) == 0]
 			if len(good) * 4 < len(seen) * 3:
 				raise failed("a: of the last %d openings, %d were answered as expected but for the clock: %s"
 				             % (len(seen), len(good), seen))
