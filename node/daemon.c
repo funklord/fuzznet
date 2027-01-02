@@ -40790,7 +40790,8 @@ static size_t group_file(const fzn_group_t *g, const fzn_contact_device_t *own)
 				    && fzn_group_lines_sender_keep(&group_lines, g->id, filed_id, line.sender)
 				               == FZN_GROUP_LINES_OK
 				    && (tried = 1)
-				    && (imported = fzn_messages_import(&node_messages.m, g->id, FZN_MESSAGE_IN,
+				    && (imported = FZN_FAULT_REFUSE("group.import") ? FZN_MESSAGES_ERR_BACKEND
+				                   : fzn_messages_import(&node_messages.m, g->id, FZN_MESSAGE_IN,
 				                                       filed_id, line.stime,
 				                                       (const char *)line.text, line.text_len,
 				                                       &written))
@@ -40819,14 +40820,21 @@ static size_t group_file(const fzn_group_t *g, const fzn_contact_device_t *own)
 					    (unsigned)line.epoch, (unsigned)g->epoch,
 					    fzn_group_host(g, line.host) ? "listed" : "not listed",
 					    fzn_group_is_member(g, line.sender) ? "a member" : "no member");
-				else if (!own_line && !tried)
-					say(FZN_ENTRY_WARNING, "node/groups",
-					    "a line of group %02x%02x%02x%02x not filed: its id or sender was not kept",
-					    g->id[0], g->id[1], g->id[2], g->id[3]);
-				else if (!own_line && imported != FZN_MESSAGES_OK)
-					say(FZN_ENTRY_WARNING, "node/groups",
-					    "a line of group %02x%02x%02x%02x not filed: %s", g->id[0], g->id[1],
-					    g->id[2], g->id[3], fzn_messages_err_str(imported));
+				else if (!own_line && (!tried || imported != FZN_MESSAGES_OK)) {
+					const int store = !tried || imported == FZN_MESSAGES_ERR_BACKEND
+					                  || imported == FZN_MESSAGES_ERR_JOURNAL || imported == FZN_MESSAGES_ERR_SEAL;
+					/* THE STORE WOULD NOT TAKE IT, sec 2420: a disk full for a minute, and
+					 * the line, marked filed, was never shown here. Tried again, as one
+					 * that will not open is, and as long. */
+					const int again = store && line_try_again(g->id, heads[i].host, s);
+
+					say(FZN_ENTRY_WARNING, "node/groups", "a line of group %02x%02x%02x%02x not filed: %s%s",
+					    g->id[0], g->id[1], g->id[2], g->id[3],
+					    tried ? fzn_messages_err_str(imported) : "its id or sender was not kept",
+					    again ? "; tried again" : "");
+					if (again)
+						break;
+				}
 				/* A MEMBER'S UNSEND, sec 1284: their own line, named by the id
 				 * every member files it under (sec 1285) -- so from any of
 				 * their hosts -- sent within the hour before it, its sender

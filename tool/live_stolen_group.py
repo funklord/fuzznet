@@ -8,7 +8,8 @@ funk's, who makes the group family and puts funk in it.
 
     a  all three hold the group and its secret
     b  a night: F1 is off, F3 is stolen, and the thief writes into the group as funk from it;
-       B files the line as funk's
+       B files the line as funk's -- its store would not take it at first, and it was marked
+       filed all the same and shown nowhere (sec 2420)
     c  the thief's phone goes off; F1 starts, and funk marks F3 lost and takes it out; B
        drops F3. F3 off first, as a thief keeps it: F1 started beside it takes its journal in
        before it is out, the line with it, as funk's own -- 41f9f598 listed it `out,delivered`
@@ -58,6 +59,7 @@ def main(argv):
 		dirs = {k: os.path.join(scratch, k) for k in WHO}
 		socks = {k: os.path.join(sock_dir, k) for k in WHO}
 		started, key, names = {}, {}, {}
+		refusals = os.path.join(scratch, "refusals")
 
 		def up(who):
 			os.environ["FZN_MACHINE_ID"] = "stolen-group-" + who
@@ -124,7 +126,10 @@ def main(argv):
 				if who in ("f1", "b"):
 					os.environ["FZN_MACHINE_ID"] = "stolen-group-" + who
 					command(run, ["--fuzznet-dir=" + dirs[who], "--new-root"], None)
+				if who == "b":
+					os.environ["FZN_FAULT_REFUSE_FILE"] = refusals
 				up(who)
+				os.environ.pop("FZN_FAULT_REFUSE_FILE", None)
 			for who in ("f1", "b"):
 				does(who, "set setting host net/address 127.0.0.1 " + port[who])
 			root = said("f1", "get identity").split()[2]
@@ -166,8 +171,14 @@ def main(argv):
 			time.sleep(2.0)
 			stolen = time.time()
 			time.sleep(2.0)
+			with open(refusals, "w") as f:
+				f.write("group.import\n")
 			does("f3", "add message @%s out %s night_group" % (names["f3"], "05" * 16))
 			does("f3", "add message @%s out %s night_left" % (group_name("f3", left), "06" * 16))
+			until("b: B was never refused by its store", lambda: "; tried again" in started["b"].log(), 180.0)
+			if line_state("b", "night_group"):
+				raise failed("b: the thief's line is at B, whose store refused it")
+			os.unlink(refusals)
 			until("b: the thief's line in the other group never reached B",
 			      lambda: "night_left" in said("b", "list message @" + left), 180.0)
 			until("b: the thief's group line never reached B", lambda: (line_state("b", "night_group") or "").startswith("in,"),

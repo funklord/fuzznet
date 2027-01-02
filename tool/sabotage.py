@@ -38797,6 +38797,13 @@ SABOTAGES = [
 		'a group this user has left is the first told of at every talk, and what a stolen device wrote in another is never heard of; live_stolen_group d -- sec 2420',
 	),
 	(
+		'group-line-the-store-refused-is-filed',
+		'node/daemon.c',
+		'\t\t\t\t\tconst int again = store && line_try_again(',
+		'\t\t\t\t\tconst int again = 0 && store && line_try_again(',
+		'a disk full for a minute, and the group lines of that minute are never shown here; live_stolen_group b -- sec 2420',
+	),
+	(
 		"asker-cookie-not-sent",
 		"node/daemon.c",
 		"\t\tf->cookie = shown;\n",
