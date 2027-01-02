@@ -1041,6 +1041,42 @@ static void test_text_in_pieces(void)
 	hex_id(hex, id);
 	CHECK(text_piece(id, text, 5u, 0u, 5u) && status_at(0, FZN_STATUS_ERROR),
 	      "a checklist's text was set in pieces");
+	/* ITS ITEMS AT ONCE, sec 2440, by who says what version they were made of: taken while
+	 * that stands, and busy once an item came, which stays. */
+	{
+		static const uint8_t bread[] = { 1, 0, 5, 'b', 'r', 'e', 'a', 'd' };
+		uint8_t seen[16], row[128], msg[160];
+		uint32_t row_len = 0, msg_len = 0;
+		int k;
+
+		for (k = 0; k < 2; k++) {
+			if (!k) {
+				snprintf(line, sizeof(line), "get note %s version", hex);
+				CHECK(ask(line) == FZN_REPLY_OK && strlen(detail_of()) == 32u, "fixture: the list's version");
+				for (i = 0; i < 16u; i++) {
+					unsigned byte = 0;
+
+					(void)sscanf(detail_of() + 2u * i, "%2x", &byte);
+					seen[i] = (uint8_t)byte;
+				}
+			}
+			n_said = 0;
+			CHECK(fzn_notes_local_text_build(row, sizeof(row), id, sizeof(bread), 0u, bread, sizeof(bread), 0u, seen,
+			                                 &row_len) == SITU_OK
+			              && fzn_notes_local_message_build_text(msg, sizeof(msg), FZN_CMD_NOTES, row, row_len, &msg_len)
+			                         == SITU_OK
+			              && fzn_node_notes_binary(&notes, FZN_ORIGIN_SAME_USER, msg, msg_len, bput, NULL),
+			      "fixture: the list's items asked at once");
+			CHECK(status_at(0, k ? FZN_STATUS_BUSY : FZN_STATUS_OK),
+			      k ? "a list was written over an item added since it was read" : "a list as it was read was not written");
+			if (!k) {
+				snprintf(line, sizeof(line), "add item %s butter", hex);
+				CHECK(ask(line) == FZN_REPLY_OK, "fixture: an item from elsewhere");
+			}
+		}
+		snprintf(line, sizeof(line), "get note %s items", hex);
+		CHECK(ask(line) == FZN_REPLY_OK && !strcmp(detail_of(), "2 0 1,bread 0,butter"), "the list is not both's");
+	}
 }
 
 /* A WRITE IN BINARY IS TOLD TO THE CALLER, sec 2208, as the verbs' are (sec 449): a window

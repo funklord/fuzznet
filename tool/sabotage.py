@@ -39462,6 +39462,20 @@ SABOTAGES = [
 		'cards imported over one that cannot be read, with nothing said of it; notebook_view_test -- sec 2440',
 	),
 	(
+		'list-whole-over-a-moved-list',
+		'node/notes.c',
+		'\t\t\t    || memcmp(stands, n->author.seen, sizeof(stands)) != 0) {\n',
+		'\t\t\t    || 0) {\n',
+		'a checklist saved whole takes away the item another device added meanwhile; notes_test -- sec 2440',
+	),
+	(
+		'list-whole-not-joined',
+		'local/rpc.c',
+		'if (rc == FZN_RPC_OK) rc = node_items_join(c, have, now, want);',
+		'',
+		'a checklist saved whole takes away the item another device added meanwhile, asked again or not; rpc_test -- sec 2440',
+	),
+	(
 		"asker-cookie-not-sent",
 		"node/daemon.c",
 		"\t\tf->cookie = shown;\n",

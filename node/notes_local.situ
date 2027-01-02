@@ -200,7 +200,9 @@ struct item {
 // so a message stays under the local leg's 0x1fff. A STATUS ok answers
 // each; the last, at which the text is whole, saves it as `set note ID
 // text` would, and its STATUS is the save's. ROW and SEEN as a change's,
-// read from the last piece.
+// read from the last piece. A CHECKLIST's text is its items, each FLAGS
+// LEN(2) TEXT, and is taken where SEEN is the version that stands, and
+// answered busy where it is not (sec 2440).
 struct text {
 	u8   id[32];
 	u32  total [max = 262144];

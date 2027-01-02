@@ -1551,10 +1551,10 @@ static void test_every_newest_line_is_read(void)
 /* A SCRIPTED BINARY NODE: one answer of framed messages a request, in order,
  * and the bytes it was asked. */
 struct bscript {
-	uint8_t replies[4][1024];
-	size_t lens[4], n, at;
-	uint8_t asked[4][256];
-	size_t asked_len[4];
+	uint8_t replies[6][1024];
+	size_t lens[6], n, at;
+	uint8_t asked[6][256];
+	size_t asked_len[6];
 };
 
 static int bscripted(void *ctx, const uint8_t *msg, size_t len, uint8_t *reply, size_t reply_cap,
@@ -8392,6 +8392,8 @@ static void test_note_open_in_binary(void)
 }
 
 /* A NOTE'S FIELDS ROW of kind `type`, sec 2002, onto answer `i`. */
+/* THE VERSION the fields below name, none where a test does not say. */
+static const uint8_t *fields_version = NO_VERSION;
 static void typed_fields_onto(struct bscript *s, size_t i, uint16_t type, uint32_t length, const uint8_t *ref,
                               uint32_t ref_len)
 {
@@ -8400,7 +8402,7 @@ static void typed_fields_onto(struct bscript *s, size_t i, uint16_t type, uint32
 
 	memset(parent, 0xcd, sizeof(parent));
 	if (fzn_notes_local_note_fields_build(row, sizeof(row), type, 0x01u, 1000u, 2000u, parent, 0u, length, 1u, 0u,
-	                                      0u, (const uint8_t *)"milk", 4, NULL, 0, ref, ref_len, NO_VERSION, 0u, 1u,
+	                                      0u, (const uint8_t *)"milk", 4, NULL, 0, ref, ref_len, fields_version, 0u, 1u,
 	                                      &row_len)
 	            == SITU_OK
 	    && fzn_notes_local_message_build_note_fields(m, sizeof(m), (uint8_t)FZN_CMD_NOTES, row, row_len, &n)
@@ -8521,6 +8523,35 @@ static void test_older_note_calls_in_binary(void)
 	              && items.at == 4u && items.asked[2][1] == 0xad && items.asked[2][35] == 0
 	              && !memcmp(items.asked[2] + 38, "eggs", 4) && items.asked[3][1] == 0x8c && items.asked[3][34] == 2u,
 	      "a checklist's item was not rewritten and ticked in binary");
+
+	/* A LIST WRITTEN WHOLE, sec 2440, over the version it was read at; an item added on
+	 * another device between is read, joined, and the whole asked again. */
+	{
+		static struct bscript moved;
+		static const uint8_t first[16] = { 0x11 }, second[16] = { 0x22 };
+		static const uint8_t with_milk[] = { 0, 0, 3, 'e', 'g', 'g', 0, 0, 4, 'm', 'i', 'l', 'k' };
+		static const uint8_t joined[] = { 1, 0, 4, 'e', 'g', 'g', 's', 0, 0, 4, 'm', 'i', 'l', 'k' };
+
+		for (size_t i = 0; i < 4; i++) {
+			if (i == 2)
+				continue;
+			fields_version = i < 3 ? first : second;
+			typed_fields_onto(&moved, i, 2u, i < 3 ? sizeof(had_items) : sizeof(with_milk), NULL, 0);
+			raw_piece_onto(&moved, i, i < 3 ? had_items : with_milk, i < 3 ? sizeof(had_items) : sizeof(with_milk));
+			status_onto(&moved, i, FZN_STATUS_OK, NULL);
+		}
+		fields_version = NO_VERSION;
+		status_onto(&moved, 2, FZN_STATUS_BUSY, "the checklist was changed since it was read");
+		status_onto(&moved, 4, FZN_STATUS_OK, NULL);
+		bon(&c, &moved);
+		CHECK(fzn_rpc_notes_edit(&c, id, FZN_RPC_NOTES_EDIT_TEXT, NULL, 0u, want_items, sizeof(want_items)) == FZN_RPC_OK
+		              && moved.at == 5u && moved.asked[2][1] == 0x8d && moved.asked[2][44 + sizeof(want_items) + 2] == 0x11,
+		      "a checklist written whole did not say what version it was made of");
+		CHECK(moved.asked[4][1] == 0x8d && moved.asked[4][43] == sizeof(joined)
+		              && !memcmp(moved.asked[4] + 44, joined, sizeof(joined))
+		              && moved.asked[4][44 + sizeof(joined) + 2] == 0x22,
+		      "an item added on another device between went when a checklist was written whole");
+	}
 
 	status_onto(&share, 0, FZN_STATUS_OK, NULL);
 	bon(&c, &share);

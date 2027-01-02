@@ -315,6 +315,8 @@ static const fzn_tree_node_t *find(const fzn_node_notes_t *n, const uint8_t id[F
  * its row), the 32 hex `get note ID version` gave; the author's `seen`
  * with it, for this request alone. */
 static uint8_t seen_version[FZN_NOTE_BASE_LEN];
+/* A CHECKLIST REFUSED BECAUSE IT MOVED, sec 2440, for the binary answer to say BUSY. */
+static int list_moved;
 
 /* `seen HASH` next: 1 when it was there and read, -1 when it was there and
  * is no version, 0 when absent. */
@@ -1384,9 +1386,21 @@ static size_t set(fzn_node_notes_t *n, const uint8_t *at, size_t left, char *rep
 		const fzn_tree_node_t *node;
 
 		if (fzn_notes_view_load(&n->store, view) == FZN_NOTES_OK
-		    && (node = find(n, id, &idx)) != NULL && node->content_type == FZN_NOTE_TYPE_LIST)
-			return say(reply, cap, FZN_REPLY_ERROR,
-			           "a checklist's items change through the item verbs");
+		    && (node = find(n, id, &idx)) != NULL && node->content_type == FZN_NOTE_TYPE_LIST) {
+			uint8_t stands[FZN_NOTE_BASE_LEN];
+
+			/* ALL ITS ITEMS AT ONCE BY WHO SAYS WHICH VERSION THEY WERE MADE OF, sec 2440,
+			 * and only while that one stands: an item added since is not written over, and
+			 * not joined here either, since the writer alone knows what it took out. */
+			if (!is_word(field, field_len, "text") || !n->author.seen)
+				return say(reply, cap, FZN_REPLY_ERROR,
+				           "a checklist's items change through the item verbs");
+			if (!fzn_notes_version_of(&n->store, id, view->writers[idx], stands)
+			    || memcmp(stands, n->author.seen, sizeof(stands)) != 0) {
+				list_moved = 1;
+				return say(reply, cap, FZN_REPLY_ERROR, "the checklist was changed since it was read");
+			}
+		}
 	}
 	if (is_word(field, field_len, "text"))
 		return set_text(n, id, at, left, reply, cap);
@@ -5891,7 +5905,10 @@ static int binary_write(fzn_node_notes_t *n, situ_view_t v, fzn_node_notes_put_t
 			head += 6u;
 			memmove(staged + head, text_was, staged_total);
 		}
+		list_moved = 0;
 		r = set(n, staged, head + staged_total, reply, sizeof(reply));
+		if (list_moved)
+			return binary_status(put, put_ctx, FZN_STATUS_BUSY, "the checklist was changed since it was read");
 		return verb_status(put, put_ctx, reply, r);
 	}
 	if (op == FZN_NOTES_LOCAL_OP_CHANGE) {

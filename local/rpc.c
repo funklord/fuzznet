@@ -3670,34 +3670,112 @@ static int note_item_words(fzn_rpc_t *c, const uint8_t id[32], size_t index, con
 
 /* A CHECKLIST'S ITEMS AS THEY STAND, in binary first (sec 2002): the
  * note's own bytes, or `get note ID items` page by page. */
-static int node_items_have(fzn_rpc_t *c, const uint8_t id[32], const char *hex, node_items_t *have) {
+static int node_items_have(fzn_rpc_t *c, const uint8_t id[32], const char *hex, node_items_t *have, uint8_t version[16]) {
 	fzn_rpc_note_open_t open;
 	int text = 0;
+	memset(version, 0, 16);
 	int rc = note_open_binary(c, NULL, id, -1, &open, &text);
 	if (!text && rc == FZN_RPC_OK) {
 		if (open.content_type != 0x0002) rc = fail(c, FZN_RPC_ERR_STORAGE_IO, "not a checklist");
 		else if (open.pending) rc = fail(c, FZN_RPC_ERR_STORAGE_IO, "the items are not here yet");
 		else rc = node_items_of(c, open.text, open.text_len, have);
+		/* NAMED ONLY WHERE ALL OF IT IS HELD: an item shown cut would be written back cut. */
+		if (rc == FZN_RPC_OK && have->text_len + 3 * have->n == open.text_len) memcpy(version, open.version, 16);
 	}
 	fzn_rpc_note_open_release(&open);
 	return text ? node_items_read(c, "note", hex, have) : rc;
+}
+
+/* Item `i` of `l` among `in`'s by its words, or -1. */
+static long node_item_in(const node_items_t *in, const node_items_t *l, size_t i) {
+	for (size_t k = 0; k < in->n; k++)
+		if (in->v[k].len == l->v[i].len && !memcmp(in->text + in->v[k].at, l->text + l->v[i].at, l->v[i].len))
+			return (long)k;
+	return -1;
+}
+
+/* WHAT CAME INTO THE LIST SINCE `base` WAS READ, put into `want` too, sec 2440: an item
+ * added goes at the end, one ticked there and left alone here is ticked, and one taken
+ * out there and left alone here goes. */
+static int node_items_join(fzn_rpc_t *c, const node_items_t *base, const node_items_t *now, node_items_t *want) {
+	size_t stays = 0;
+	for (size_t i = 0; i < want->n; i++) {
+		const long was = node_item_in(base, want, i);
+		if (was < 0 || base->v[was].checked != want->v[i].checked || node_item_in(now, want, i) >= 0)
+			want->v[stays++] = want->v[i];
+	}
+	want->n = stays;
+	for (size_t i = 0; i < now->n; i++) {
+		const long was = node_item_in(base, now, i), mine = node_item_in(want, now, i);
+		if (was < 0 && mine < 0) {
+			char *const to = node_item_room(c, want, now->v[i].len);
+			if (!to) return c->error_code;
+			memcpy(to, now->text + now->v[i].at, now->v[i].len);
+			node_item_put(want, now->v[i].len, now->v[i].checked);
+		} else if (was >= 0 && mine >= 0 && want->v[mine].checked == base->v[was].checked) {
+			want->v[mine].checked = now->v[i].checked;
+		}
+	}
+	return FZN_RPC_OK;
+}
+
+/* THE WHOLE LIST AS ONE CHANGE, sec 2440, over the version it was read at: one that moved
+ * between is read again, what came into it joined, and asked again. `*apart` 1 where the
+ * node takes items one at a time alone, and then nothing was written. */
+static int node_items_whole(fzn_rpc_t *c, const uint8_t id[32], const char *hex, node_items_t *have, uint8_t version[16],
+                            node_items_t *want, int *apart) {
+	static FZN_PER_THREAD node_items_t now_room;
+	static FZN_PER_THREAD char raw[FZN_RPC_NOTES_TEXT_MAX];
+	int rc = FZN_RPC_OK;
+	*apart = 0;
+	for (unsigned tries = 0; tries < 4; tries++) {
+		size_t used = 0;
+		const fzn_rpc_note_at_t at = { -1, version };
+		for (size_t i = 0; i < want->n; i++)
+			if (!want->v[i].len) return node_unasked(c, FZN_RPC_ERR_MALFORMED, "a checklist item cannot be empty");
+		size_t whole = 0;
+		for (size_t i = 0; i < want->n; i++) whole += 3 + want->v[i].len;
+		if (whole > sizeof raw)
+			return node_unasked(c, FZN_RPC_ERR_MALFORMED, "that checklist is too long to write as a whole: change its items one at a time");
+		node_items_encode(want, raw, &used);
+		rc = fzn_rpc_note_set_text_at(c, id, &at, raw, used);
+		if (rc == FZN_RPC_ERR_STORAGE_IO && strstr(c->error, "the item verbs")) {
+			*apart = 1; /* a node from before */
+			return FZN_RPC_OK;
+		}
+		if (rc != FZN_RPC_ERR_BUSY) return rc;
+		node_items_t *const now = node_items_begin(c, &now_room);
+		rc = node_items_have(c, id, hex, now, version);
+		if (rc == FZN_RPC_OK) rc = node_items_join(c, have, now, want);
+		if (rc != FZN_RPC_OK) return rc;
+		const node_items_t was = *have;
+		*have = *now;
+		*now = was;
+	}
+	return fail(c, FZN_RPC_ERR_BUSY, "the checklist is being changed elsewhere: try again");
 }
 
 /* The item changes that make checklist ID's items `want`, each asked in
  * binary first (sec 2002) and by its verb where the node reads none:
  * `add item`, `set note ID item N text|check|uncheck`, `remove item`. A
  * note just made has no items, `fresh`, so none are read. */
-static int node_items_write(fzn_rpc_t *c, const char *hex, int fresh, const node_items_t *want) {
+static int node_items_write(fzn_rpc_t *c, const char *hex, int fresh, node_items_t *want) {
+	static const uint8_t none[16];
 	static FZN_PER_THREAD node_items_t have_room;
 	node_items_t *const have = node_items_begin(c, &have_room);
-	uint8_t id[32];
+	uint8_t id[32], version[16] = { 0 };
 	if (!node_key(hex, 64, id)) return encode_failed(c);
-	int rc = fresh ? FZN_RPC_OK : node_items_have(c, id, hex, have);
+	int rc = fresh ? FZN_RPC_OK : node_items_have(c, id, hex, have, version);
 	/* ONE PAST WHAT A NOTE'S TEXT HOLDS was shown cut, so the text given back is not
 	 * all of it: written, the items never shown would be taken out. */
 	if (rc == FZN_RPC_OK && have->text_len + 3 * have->n > FZN_RPC_NOTES_TEXT_MAX)
 		return node_unasked(c, FZN_RPC_ERR_MALFORMED,
 		                    "that checklist is too long to write as a whole: change its items one at a time");
+	if (rc == FZN_RPC_OK && memcmp(version, none, sizeof version)) {
+		int apart = 0;
+		rc = node_items_whole(c, id, hex, have, version, want, &apart);
+		if (!apart) return rc;
+	}
 	for (size_t i = 0; rc == FZN_RPC_OK && i < want->n; i++) {
 		const node_item_t *w = &want->v[i], *h = i < have->n ? &have->v[i] : NULL;
 		const char *words = want->text + w->at;
@@ -10833,7 +10911,10 @@ static int write_binary(fzn_rpc_t *c, const uint8_t *ask, size_t ask_len, int ro
 	if (*text || rc != FZN_RPC_OK) return rc;
 	if (a.bad || !a.status_seen) return unreadable(c); /* a write's answer cut short */
 	if (a.code != FZN_STATUS_OK)
-		return fail(c, a.code == FZN_STATUS_DENIED ? FZN_RPC_ERR_NOT_AUTHORIZED : FZN_RPC_ERR_STORAGE_IO,
+		return fail(c,
+		            a.code == FZN_STATUS_DENIED ? FZN_RPC_ERR_NOT_AUTHORIZED
+		            : a.code == FZN_STATUS_BUSY ? FZN_RPC_ERR_BUSY
+		                                        : FZN_RPC_ERR_STORAGE_IO,
 		            a.why[0] ? a.why : "the node refused it");
 	if (a.rows != rows) return unreadable(c);
 	if (id && rows) memcpy(id, a.id, 32);
