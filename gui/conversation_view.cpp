@@ -2506,12 +2506,14 @@ void fzn_conversation_view::look_going()
 bool fzn_conversation_view::refresh()
 {
 	look_going();
+	/* THE ONE SOMEBODY IS AT, by the keys, while they choose several. */
+	const QString stands = m_several->choosing() ? choice_key(m_lines->currentItem()) : m_chosen;
 	m_refreshing = true;
 	const bool r = refresh_lines();
 	m_refreshing = false;
 	int at = -1;
-	for (int i = 0; !m_chosen.isEmpty() && i < m_lines->count() && at < 0; i++)
-		if (choice_key(m_lines->item(i)) == m_chosen)
+	for (int i = 0; !stands.isEmpty() && i < m_lines->count() && at < 0; i++)
+		if (choice_key(m_lines->item(i)) == stands)
 			at = i;
 	if (at >= 0) {
 		/* CHOSEN AGAIN WHERE IT IS, NOT SCROLLED TO (fuzzypickles' Android

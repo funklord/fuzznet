@@ -5,6 +5,7 @@
 #include "open_on_tap.h"
 #include "plain_label.h"
 #include "rpc_ask.h"
+#include "let_press.h"
 #include "tab_as_read.h"
 
 #include <QApplication>
@@ -85,7 +86,7 @@ fzn_tasks_view::fzn_tasks_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	connect(m_list, &QListWidget::currentRowChanged, this, [this](int row) {
 		const QListWidgetItem *item = m_list->item(row);
 
-		m_toggle->setEnabled(item != nullptr);
+		fzn_let_press(m_toggle, item != nullptr);
 		m_toggle->setText(item && item->data(ROLE_DONE).toBool() ? QStringLiteral("Mark not done")
 		                                                         : QStringLiteral("Mark done"));
 	});

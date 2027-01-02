@@ -12,6 +12,7 @@
 
 #include "rpc_ask.h"
 #include "own_way.h"
+#include "let_press.h"
 #include "tab_as_read.h"
 
 #include <QByteArray>
@@ -578,9 +579,9 @@ void fzn_call_view::select(int row)
 	const int state = item ? item->data(ROLE_STATE).toInt() : 0;
 	/* WHAT EACH STATE ALLOWS: a call ringing here is answered or declined;
 	 * one ringing out or up is hung up. */
-	m_answer->setEnabled(state == FZN_RPC_RINGING_IN);
-	m_decline->setEnabled(state == FZN_RPC_RINGING_IN);
-	m_hang_up->setEnabled(state == FZN_RPC_RINGING_OUT || state == FZN_RPC_UP);
+	fzn_let_press(m_answer, state == FZN_RPC_RINGING_IN);
+	fzn_let_press(m_decline, state == FZN_RPC_RINGING_IN);
+	fzn_let_press(m_hang_up, state == FZN_RPC_RINGING_OUT || state == FZN_RPC_UP);
 }
 
 bool fzn_call_view::respond(const char *what, int state)

@@ -5,6 +5,7 @@
 #include "open_on_tap.h"
 #include "plain_label.h"
 #include "rpc_ask.h"
+#include "let_press.h"
 #include "tab_as_read.h"
 
 /* A FINDER'S KEYS INTO ITS LIST, sec 1975. */
@@ -356,9 +357,9 @@ void fzn_mail_view::current_changed()
 {
 	const int row = chosen_row();
 
-	m_mark->setEnabled(row >= 0);
+	fzn_let_press(m_mark, row >= 0);
 	m_mark->setText(row >= 0 && row_unread(row) ? QStringLiteral("Mark read") : QStringLiteral("Mark unread"));
-	m_flag->setEnabled(row >= 0);
+	fzn_let_press(m_flag, row >= 0);
 	m_flag->setText(row >= 0 && row_flagged(row) ? QStringLiteral("Unflag") : QStringLiteral("Flag"));
 }
 

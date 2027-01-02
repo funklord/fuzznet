@@ -5,6 +5,7 @@
 #include "phone_layout.h"
 #include "plain_label.h"
 #include "rpc_ask.h"
+#include "keep_place.h"
 #include "tab_as_read.h"
 
 #include <QCheckBox>
@@ -206,6 +207,8 @@ fzn_power_view::~fzn_power_view()
 
 void fzn_power_view::fill()
 {
+	const fzn_keep_place place(m_rows);
+
 	m_rows->clear();
 	for (const change &c : std::as_const(m_all))
 		if (!c.seen || m_earlier->isChecked()) {

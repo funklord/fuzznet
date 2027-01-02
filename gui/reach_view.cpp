@@ -14,6 +14,7 @@
 #include "host_names.h"
 
 #include "rpc_ask.h"
+#include "let_press.h"
 #include "tab_as_read.h"
 
 extern "C" {
@@ -188,7 +189,7 @@ fzn_reach_view::fzn_reach_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	connect(m_advertise, &QPushButton::clicked,
 	        [this]() { advertise(m_seen_by->indexOfTopLevelItem(m_seen_by->currentItem())); });
 	connect(m_seen_by, &QTreeWidget::itemSelectionChanged,
-	        [this]() { m_advertise->setEnabled(!m_seen_by->selectedItems().isEmpty()); });
+	        [this]() { fzn_let_press(m_advertise, !m_seen_by->selectedItems().isEmpty()); });
 	connect(m_look_here, &QPushButton::clicked, [this]() { look_here(); });
 	connect(m_refresh, &QPushButton::clicked, [this]() { refresh(); });
 	m_outside->setText(tr("Where others see this host is not known yet."));

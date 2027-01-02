@@ -7,6 +7,7 @@
 #include "phone_layout.h"
 #include "plain_label.h"
 #include "rpc_ask.h"
+#include "keep_place.h"
 #include "tab_as_read.h"
 
 #include <qtkit/qtkit_flow_layout.h>
@@ -263,6 +264,8 @@ bool fzn_calendar_view::refresh()
 void fzn_calendar_view::fill_day()
 {
 	const QDate day = m_month->selectedDate();
+	/* THE ROW SOMEBODY IS AT, where the day has it still. */
+	const fzn_keep_place place(m_list);
 
 	m_list->clear();
 	for (const item &it : m_items) {

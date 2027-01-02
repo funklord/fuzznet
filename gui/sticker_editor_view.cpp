@@ -405,6 +405,11 @@ fzn_sticker_editor_view::fzn_sticker_editor_view(fzn_notebook_view_ask_t ask, vo
 		if (m_layout == layout_mode::mobile && item)
 			show_detail_page();
 	});
+	/* AND BY RETURN, where a window is narrow and has a keyboard, sec 2450. */
+	connect(m_stickers, &QListWidget::itemActivated, [this](QListWidgetItem *) {
+		if (m_layout == layout_mode::mobile)
+			show_detail_page();
+	});
 	/* A screen reader's double tap moves neither: both, as a tap would. */
 	qtkit_choose_by_screen_reader(m_stickers, [this](const QModelIndex &at) {
 		m_stickers->setCurrentRow(at.row());

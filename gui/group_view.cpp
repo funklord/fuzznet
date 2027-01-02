@@ -1,5 +1,6 @@
 /* One group's members, as a widget: gui/group_view.h, sec 1143. */
 #include "group_view.h"
+#include "let_press.h"
 #include "tab_as_read.h"
 #include "words_button.h"
 #include "group_code_view.h"
@@ -651,11 +652,11 @@ void fzn_group_view::enable()
 	const bool admin = item && item->data(ROLE_ADMIN).toBool();
 	/* WHO MAY CHANGE THE GROUP: an admin, of any member but this user -- a
 	 * contact by name, anybody else by key (sec 1985). */
-	m_add->setEnabled(m_admin && m_contacts->currentIndex() >= 0);
-	m_contacts->setEnabled(m_admin);
-	m_remove->setEnabled(m_admin && named);
-	m_make_admin->setEnabled(m_admin && named && !admin);
-	m_unmake_admin->setEnabled(m_admin && named && admin);
+	fzn_let_press(m_add, m_admin && m_contacts->currentIndex() >= 0);
+	fzn_let_press(m_contacts, m_admin);
+	fzn_let_press(m_remove, m_admin && named);
+	fzn_let_press(m_make_admin, m_admin && named && !admin);
+	fzn_let_press(m_unmake_admin, m_admin && named && admin);
 	m_earlier->setEnabled(m_admin && m_earlier_known);
 	m_leave->setEnabled(!m_group.isEmpty());
 	m_name_ask->setEnabled(m_admin);

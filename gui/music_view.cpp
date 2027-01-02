@@ -1,6 +1,7 @@
 /* The music this user's hosts hold, as a widget: gui/music_view.h, secs 1449, 1458. */
 #include "music_view.h"
 #include "own_way.h"
+#include "let_press.h"
 #include "tab_as_read.h"
 #include "type_here.h"
 #include <qtkit/qtkit_field.h>
@@ -322,10 +323,10 @@ fzn_music_view::fzn_music_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	connect(m_tree, &QTreeWidget::currentItemChanged, [this](QTreeWidgetItem *, QTreeWidgetItem *) {
 		QTreeWidgetItem *it = chosen();
 		const bool track = it && it->parent();
-		m_fetch->setEnabled(track && !it->data(0, ROLE_HERE).toBool());
-		m_play_button->setEnabled(it && (track ? (bool)m_play : (bool)m_play_all));
-		m_video->setEnabled(track && m_play && !it->data(0, ROLE_VIDEO).toByteArray().isEmpty());
-		m_details->setEnabled(track);
+		fzn_let_press(m_fetch, track && !it->data(0, ROLE_HERE).toBool());
+		fzn_let_press(m_play_button, it && (track ? (bool)m_play : (bool)m_play_all));
+		fzn_let_press(m_video, track && m_play && !it->data(0, ROLE_VIDEO).toByteArray().isEmpty());
+		fzn_let_press(m_details, track);
 	});
 	/* A SCREEN READER CHOOSES TOO, sec 1423: its double tap only selects. */
 	qtkit_choose_by_screen_reader(m_tree, nullptr);

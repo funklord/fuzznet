@@ -2,6 +2,7 @@
  * secs 1450, 1460. */
 #include "photo_view.h"
 #include "own_way.h"
+#include "let_press.h"
 #include "tab_as_read.h"
 #include "type_here.h"
 #include "compact.h"
@@ -750,10 +751,10 @@ void fzn_photo_view::show_chosen()
 	m_shown = QImage();
 	m_shown_root.clear();
 	m_picture->clear();
-	m_fetch->setEnabled(photo ? !it->data(0, ROLE_HERE).toBool() : !not_here(it).isEmpty());
+	fzn_let_press(m_fetch, photo ? !it->data(0, ROLE_HERE).toBool() : !not_here(it).isEmpty());
 	m_fetch->setText(it && !photo ? tr("Get this month") : tr("Get it"));
-	m_play_button->setEnabled(photo && it->data(0, ROLE_VIDEO).toBool() && (bool)m_play);
-	m_adjust->setEnabled(photo);
+	fzn_let_press(m_play_button, photo && it->data(0, ROLE_VIDEO).toBool() && (bool)m_play);
+	fzn_let_press(m_adjust, photo);
 	if (!photo)
 		return;
 	/* A VIDEO is played, not decoded here. */
