@@ -8045,6 +8045,7 @@ static int lost_here(const uint8_t key[FZN_PUBKEY_LEN])
 
 static int contact_first_gone(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN]);
 static int contact_device_gone(const uint8_t key[FZN_PUBKEY_LEN]);
+static int host_out(const uint8_t host[FZN_PUBKEY_LEN]);
 
 /* A HOST THAT IS ITS MACHINE'S OWN, sec 1900, as the estate says of it: a member, and
  * nobody's device. */
@@ -8088,7 +8089,17 @@ static int auth_whose(void *ctx, const uint8_t key[FZN_PUBKEY_LEN], uint8_t root
 		memset(root, 0, FZN_PUBKEY_LEN);
 		return 1;
 	}
-	return running_admin && fzn_node_admin_contact_of(running_admin, key, root);
+	if (running_admin && fzn_node_admin_contact_of(running_admin, key, root))
+		return 1;
+	/* A DEVICE OF THIS ESTATE'S THAT IS OUT IS NOBODY, sec 2330: taken back, it was nobody's
+	 * by this and so itself, and a login granted to its own key let this person's stolen
+	 * phone in on the very host that took it back. Asked last, as one that changed account
+	 * is somebody else's now (sec 2221). */
+	if (host_out(key)) {
+		memset(root, 0, FZN_PUBKEY_LEN);
+		return 1;
+	}
+	return 0;
 }
 
 /* WHAT A LOGIN MAY DO AT THIS HOST'S DOOR, gone with it: with the visits, below. */

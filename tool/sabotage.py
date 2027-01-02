@@ -16890,8 +16890,8 @@ SABOTAGES = [
 	(
 		"login-any-device-of-a-contact",
 		"node/daemon.c",
-		"\treturn running_admin && fzn_node_admin_contact_of(running_admin, key, root);\n}\n\n",
-		"\treturn 0;\n}\n\n",
+		"\tif (running_admin && fzn_node_admin_contact_of(running_admin, key, root))\n\t\treturn 1;\n\t/* A DEVICE OF",
+		"\tif (0 && running_admin && fzn_node_admin_contact_of(running_admin, key, root))\n\t\treturn 1;\n\t/* A DEVICE OF",
 		"a login given to a contact lets in one of their devices and no other -- sec 1835",
 	),
 	(
@@ -53155,6 +53155,13 @@ SABOTAGES = [
 		"\tif (contact_device_gone(key)) {\n",
 		"\tif (contact_device_gone(key) && 0) {\n",
 		"a contact's stolen phone, taken back by them, logs in by the grant made to its key; live_first_host f only -- sec 2223",
+	),
+	(
+		"auth-own-device-out-as-itself",
+		"node/daemon.c",
+		"\tif (host_out(key)) {\n\t\tmemset(root",
+		"\tif (0 && host_out(key)) {\n\t\tmemset(root",
+		"this person's own stolen phone, taken back, logs in by a grant made to its key; live_taken_back only -- sec 2330",
 	),
 	(
 		"auth-contact-device-gone-for-good",

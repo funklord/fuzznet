@@ -116308,6 +116308,26 @@ end; they are sorted by `qsort` and pointed once.
 *Left*: the tables of `gui/` are Qt's own, and the library's (`node/*.c` beside the daemon) grow by their own rules, which
 this does not touch.
 
+## 2330. This person's own stolen phone, by a grant to its key, 2027-01-02 {#own-device-out-is-nobody}
+
+Status:  settled 2027-01-02
+Decides: own-device-out-is-nobody
+
+**A device its person had taken back was let in by a login granted to its own key**, on the very host that took it back and
+on every other. The key is no member's once it is out, and no contact's, so it was a person of its own, and `grant login
+network KEY` stood. A contact's device taken back has been nobody's since sec 2223; this person's own was not. Found by
+asking: Alice revoked her tablet, and her phone answered `ok admit fuzznet:KEY chain`.
+
+**Now it is nobody's**, as long as it is out: one that held a chain of this estate's and holds it no more. Asked last, so
+one that has changed account since is its new person's (sec 2221).
+
+*Rejected:* asking the revocations for the key, as "is out" is asked elsewhere: one of any power at all matches, and a
+device that only lost being in charge would be let in nowhere. Taking the grant back with the device: it may have been made
+by another authority's hand, and the device may be put back.
+
+**Tests:** `live_taken_back`, at the host that took it back, at one that joined since and at one restored. Sabotage:
+`auth-own-device-out-as-itself`.
+
 ## 2335. A request made by a card is on every device of whoever's card it is, 2027-01-02 {#card-request-everywhere}
 
 Status:  settled 2027-01-02
