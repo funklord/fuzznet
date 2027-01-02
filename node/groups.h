@@ -302,6 +302,16 @@ fzn_group_log_err_t fzn_node_groups_secret(const fzn_node_groups_t *g,
                                            const uint8_t id[FZN_GROUP_ID_LEN], uint32_t epoch,
                                            uint8_t out[FZN_GROUP_SECRET_LEN]);
 
+/* THE EPOCH A LINE WRITTEN AT `ms` BELONGS TO, sec 905, as `self`, a host of the group's,
+ * seals it. Lines are sealed at the next round, and sealed under the epoch of that moment one
+ * written before a member joined reached it, with the group's backfill off. So a group that
+ * does not backfill goes back past each member added since the line, to the end of the second,
+ * as a joining's floor does (sec 656). A removal stops the walk: what was written before it is
+ * sealed where the removed cannot read. NO FURTHER BACK THAN THIS HOST'S OWN JOINING where the
+ * secret is not held, sec 2420: that one is never given to it. */
+uint32_t fzn_node_groups_epoch_at(const fzn_node_groups_t *g, const fzn_group_t *held, const uint8_t self[FZN_PUBKEY_LEN],
+                                  uint64_t ms);
+
 /* THE SAME, AND THE ONE GROUP `held` COMMITTED TO for that epoch, sec 1519:
  * a secret this host drew on the side of a fork that lost is not the
  * epoch's, so it is forgotten here and ABSENT is returned -- the duties

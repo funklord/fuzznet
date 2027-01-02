@@ -38762,6 +38762,13 @@ SABOTAGES = [
 		'of nine votes the command and the window list seven; live_rpc k2 -- sec 2420',
 	),
 	(
+		'group-epoch-before-own-joining',
+		'node/groups.c',
+		'\t\tepoch = me->joined_epoch;\n',
+		'\t\t;\n',
+		'a line of a new member whose clock runs behind is sealed to nobody; groups_test -- sec 2420',
+	),
+	(
 		"asker-cookie-not-sent",
 		"node/daemon.c",
 		"\t\tf->cookie = shown;\n",

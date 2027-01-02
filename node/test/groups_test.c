@@ -468,6 +468,20 @@ static void test_epochs_reach_members_and_no_one_else(void)
 	(void)tend(c, id);
 	CHECK(same_secret(a, c, id, 4u), "C was not given the current epoch");
 	CHECK(!holds(c, id, 3u) && !holds(c, id, 1u), "C was backfilled with backfill off");
+	/* A LINE C WRITES WITH ITS CLOCK BEHIND A'S, sec 2420: before its own joining by the stamps,
+	 * in an epoch whose secret it never gets, so the line went to nobody. A's own of that time
+	 * is sealed where C cannot read, as it was written before C came. */
+	{
+		static fzn_group_t g;
+
+		(void)fzn_group_log_get(&c->ops, id, &g);
+		CHECK(g.epoch == 4u
+		              && fzn_node_groups_epoch_at(&c->groups, &g, fzn_contact_device_key(&c->device), 1000u) == 4u,
+		      "a line of a member whose clock is behind was given an epoch it has no secret of");
+		(void)fzn_group_log_get(&a->ops, id, &g);
+		CHECK(fzn_node_groups_epoch_at(&a->groups, &g, fzn_contact_device_key(&a->device), 1000u) == 3u,
+		      "a line written before a member joined was given the epoch it joined at");
+	}
 }
 
 /* A BACKFILL STEPS OVER AN EPOCH NEVER KEYED, sec 1523: two members added

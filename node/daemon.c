@@ -40098,36 +40098,6 @@ static int seal_wanted(const fzn_message_t *p, const uint8_t *self)
  * pages stopped at FZN_MESSAGES_WALK_MAX, so a line further back than
  * that was never sealed. Not from the owed floor alone: a group's lines
  * are delivered and never settled, so its floor never rises. */
-/* THE EPOCH A LINE WRITTEN AT `ms` BELONGS TO, sec 905. Lines are sealed at the
- * next round, and sealed under the epoch of that moment one written before a
- * member joined reached it, with the group's backfill off. So a group that
- * does not backfill goes back past each member added since the line, to the
- * end of the second, as a joining's floor does (sec 656). A removal stops the
- * walk: what was written before it is sealed where the removed cannot read. */
-static uint32_t group_epoch_at(const fzn_group_t *g, uint64_t ms)
-{
-	static uint8_t act[FZN_GROUP_ACT_MAX];
-	static fzn_group_act_t a;
-	uint32_t epoch = g->epoch, s;
-	size_t len = 0;
-
-	if (g->backfill)
-		return epoch;
-	for (s = g->seq; s > 0u && epoch > 1u; s--) {
-		if (fzn_group_log_act(&node_groups.log, g->id, s - 1u, act, sizeof(act), &len)
-		            != FZN_GROUP_LOG_OK
-		    || fzn_group_act_decode(act, len, &a) != FZN_GROUP_ACT_OK)
-			break;
-		if (a.kind != FZN_GROUP_ACT_ADD && a.kind != FZN_GROUP_ACT_REMOVE
-		    && a.kind != FZN_GROUP_ACT_LEAVE)
-			continue;
-		if (a.kind != FZN_GROUP_ACT_ADD || (a.at + 1u) * 1000u <= ms)
-			break;
-		epoch--;
-	}
-	return epoch;
-}
-
 /* EPOCH `epoch`'s SECRET AS THE GROUP COMMITTED IT, sec 1519: one drawn
  * on a fork's losing side is forgotten, not used. An epoch whose
  * commitment is no longer kept is read as held. */
@@ -40183,7 +40153,7 @@ static size_t group_seal_own(const fzn_group_t *g, const fzn_contact_device_t *o
 				continue;
 			/* ITS OWN EPOCH'S SECRET, or it waits: a later epoch reaches a
 			 * member it was kept from. */
-			epoch = group_epoch_at(g, p->stime);
+			epoch = fzn_node_groups_epoch_at(&node_groups, g, self, p->stime);
 			if (epoch != g->epoch
 			    && !epoch_secret(g, epoch, earlier))
 				continue;

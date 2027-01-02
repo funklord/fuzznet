@@ -1042,6 +1042,39 @@ static int secret_of(const fzn_node_groups_t *g, const fzn_group_t *held, uint32
 	return 0;
 }
 
+uint32_t fzn_node_groups_epoch_at(const fzn_node_groups_t *g, const fzn_group_t *held, const uint8_t self[FZN_PUBKEY_LEN],
+                                  uint64_t ms)
+{
+	static uint8_t act[FZN_GROUP_ACT_MAX];
+	static fzn_group_act_t a;
+	uint8_t secret[FZN_GROUP_SECRET_LEN];
+	const fzn_group_host_t *me;
+	uint32_t epoch = held->epoch, s;
+	size_t len = 0;
+
+	if (held->backfill)
+		return epoch;
+	for (s = held->seq; s > 0u && epoch > 1u; s--) {
+		if (fzn_group_log_act(&g->log, held->id, s - 1u, act, sizeof(act), &len) != FZN_GROUP_LOG_OK
+		    || fzn_group_act_decode(act, len, &a) != FZN_GROUP_ACT_OK)
+			break;
+		if (a.kind != FZN_GROUP_ACT_ADD && a.kind != FZN_GROUP_ACT_REMOVE && a.kind != FZN_GROUP_ACT_LEAVE)
+			continue;
+		if (a.kind != FZN_GROUP_ACT_ADD || (a.at + 1u) * 1000u <= ms)
+			break;
+		epoch--;
+	}
+	/* WRITTEN BEFORE THIS HOST'S OWN JOINING BY ITS CLOCK, which runs behind that of whoever
+	 * added it: in a secret it never gets, the line waited until the next one was sealed, and
+	 * was then never looked at again. */
+	me = fzn_group_host(held, self);
+	if (me && epoch < me->joined_epoch && me->joined_epoch <= held->epoch
+	    && fzn_node_groups_secret(g, held->id, epoch, secret) != FZN_GROUP_LOG_OK)
+		epoch = me->joined_epoch;
+	fzn_wipe(secret, sizeof(secret));
+	return epoch;
+}
+
 fzn_group_log_err_t fzn_node_groups_secret_committed(const fzn_node_groups_t *g, const fzn_group_t *held,
                                                      uint32_t epoch, uint8_t out[FZN_GROUP_SECRET_LEN])
 {
