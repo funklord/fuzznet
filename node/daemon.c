@@ -56482,15 +56482,17 @@ static int local_governance(int fd, fzn_origin_t origin, unsigned op)
 		(void)gov_word(&p, &w);
 		for (i = 0; i < count; i++) {
 			n = gov_word(&p, &w);
-			/* THE NEXT REPLY OF THEM, sec 2420: one holds seven votes, and the rest went unsaid. */
-			if (!n && !roots && i) {
+			/* THE NEXT REPLY OF THEM, secs 2420, 2440: one holds seven votes, or thirteen roots, and
+			 * the rest went unsaid. */
+			if (!n && i) {
 				was = count;
-				(void)snprintf(arg, sizeof(arg), "vote from %zu", i);
+				(void)snprintf(arg, sizeof(arg), "%s from %zu", roots ? "root" : "vote", i);
 				r = gov_ask(origin, FZN_VERB_LIST, arg, reply, sizeof(reply));
 				if (!gov_ok(reply, r))
 					return gov_refused(fd, reply, r);
 				if (sscanf(reply + 2, "%lu %lu", &quorum, &count) != 2 || count != was)
-					return local_binary_status(fd, FZN_STATUS_ERROR, "the votes changed while they were listed"), 0;
+					return local_binary_status(fd, FZN_STATUS_ERROR, roots ? "those in charge changed while they were listed"
+					                                                         : "the votes changed while they were listed"), 0;
 				p = reply + 2;
 				(void)gov_word(&p, &w);
 				(void)gov_word(&p, &w);

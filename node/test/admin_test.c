@@ -1548,6 +1548,52 @@ int main(void)
 				r->used = used;
 				r->quorum = quorum;
 			}
+			/* AND THE ROOTS PAST THOSE A REPLY HOLDS, sec 2440. */
+			{
+				unsigned char added[FZN_PUBKEY_LEN], seen[16] = { 0 };
+				char added_hex[(FZN_PUBKEY_LEN * 2u) + 1u], asked_for[96], big_said[FZN_REPLY_MAX], *at;
+				size_t i, pages = 0, from = 0, got;
+				unsigned long all = 0;
+
+				for (i = 0; i < sizeof(seen); i++) {
+					memset(added, (int)(0xc0u + i), sizeof(added));
+					hex(added, FZN_PUBKEY_LEN, added_hex);
+					snprintf(asked_for, sizeof(asked_for), "add root %s", added_hex);
+					CHECK(ask(&admin, &owner, asked_for, reply, sizeof(reply), &reply_len)
+					              && fzn_reply_of(reply, reply_len, &detail, &detail_len) == FZN_REPLY_OK,
+					      "fixture: a root added");
+				}
+				do {
+					snprintf(asked_for, sizeof(asked_for), from ? "list root from %zu" : "list root", from);
+					big_said[0] = '\0';
+					if (ask(&admin, &member, asked_for, reply, sizeof(reply), &reply_len)
+					    && fzn_reply_of(reply, reply_len, &detail, &detail_len) == FZN_REPLY_OK
+					    && detail_len < sizeof(big_said)) {
+						memcpy(big_said, detail, detail_len);
+						big_said[detail_len] = '\0';
+					}
+					got = 0;
+					if (sscanf(big_said, "%lu %lu", &k, &all) == 2 && (at = strchr(big_said, ' ')) != NULL)
+						for (at = strchr(at + 1, ' '); at; at = strchr(at + 1, ' '), got++)
+							for (i = 0; i < sizeof(seen); i++) {
+								memset(added, (int)(0xc0u + i), sizeof(added));
+								hex(added, FZN_PUBKEY_LEN, added_hex);
+								seen[i] = (unsigned char)(seen[i] + !strncmp(at + 1, added_hex, FZN_PUBKEY_LEN * 2u));
+							}
+					from += got;
+				} while (got && from < all && ++pages < 9u);
+				for (i = 0; i < sizeof(seen); i++)
+					CHECK(seen[i] == 1u, "one in charge was listed in no reply, or in two");
+				CHECK(pages && from == all && all == sizeof(seen) + 2u, "those in charge did not go past one reply");
+				for (i = 0; i < sizeof(seen); i++) {
+					memset(added, (int)(0xc0u + i), sizeof(added));
+					hex(added, FZN_PUBKEY_LEN, added_hex);
+					snprintf(asked_for, sizeof(asked_for), "remove root %s none", added_hex);
+					CHECK(ask(&admin, &owner, asked_for, reply, sizeof(reply), &reply_len)
+					              && fzn_reply_of(reply, reply_len, &detail, &detail_len) == FZN_REPLY_OK,
+					      "fixture: a root taken out again");
+				}
+			}
 		}
 		snprintf(line, sizeof(line), "remove root %s zz", key);
 		CHECK(ask(&admin, &owner, line, reply, sizeof(reply), &reply_len)

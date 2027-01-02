@@ -38855,8 +38855,8 @@ SABOTAGES = [
 	(
 		'votes-binary-one-page',
 		'node/daemon.c',
-		'\t\t\tif (!n && !roots && i) {\n',
-		'\t\t\tif (0) {\n',
+		'\t\t\tif (!n && i) {\n',
+		'\t\t\tif (!n && roots && i) {\n',
 		'of nine votes the command and the window list seven; live_rpc k2 -- sec 2420',
 	),
 	(
@@ -39474,6 +39474,20 @@ SABOTAGES = [
 		'if (rc == FZN_RPC_OK) rc = node_items_join(c, have, now, want);',
 		'',
 		'a checklist saved whole takes away the item another device added meanwhile, asked again or not; rpc_test -- sec 2440',
+	),
+	(
+		'roots-past-a-reply',
+		'node/admin.c',
+		'\tfor (i = from; i < n; i++) {\n\t\tint is_acting',
+		'\tfor (i = 0; i < n; i++) {\n\t\tint is_acting',
+		'the fourteenth in charge of an estate is listed nowhere; admin_test -- sec 2440',
+	),
+	(
+		'roots-cut-unsaid',
+		'local/rpc.c',
+		'\tout->more |= out->count < n;\n',
+		'',
+		'a list of those in charge cut at the thirteenth is shown as all of them; rpc_test -- sec 2440',
 	),
 	(
 		"asker-cookie-not-sent",

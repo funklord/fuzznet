@@ -6530,6 +6530,14 @@ static void test_governance_typed(void)
 	              && strcmp(r.root[1].key, ID_B) == 0 && !strcmp(roots.asked[0], "list root")
 	              && !r.root[0].fallback && r.root[1].fallback,
 	      "the roots were not read with k, the one this host acts as and the fallback");
+	CHECK(!r.more, "all those in charge read, and said to be more");
+	{
+		static struct script cut = { { "ok 2 3 " ID_A ",acting " ID_B }, 0, 1, 0, { { 0 } } };
+
+		on(&c, &cut);
+		CHECK(fzn_rpc_roots(&c, &r) == FZN_RPC_OK && r.count == 2u && r.more,
+		      "a reply that stopped before the last of those in charge was read as all of them");
+	}
 	{
 		/* k AND WHAT TO OFFER, sec 1937: with one fewer in charge too, and from a node of
 		 * before that does not say it, what it offers now. */

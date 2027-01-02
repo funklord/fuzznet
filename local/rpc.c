@@ -15149,6 +15149,8 @@ static int gov_roots_text(fzn_rpc_t *c, fzn_rpc_roots_t *out) {
 		}
 		out->count++;
 	}
+	/* A REPLY FULL before all of them: said, not taken for the whole (sec 2440). */
+	out->more |= out->count < n;
 	return FZN_RPC_OK;
 }
 

@@ -1058,8 +1058,9 @@ static size_t list_all_votes(fzn_node_admin_t *admin, size_t from, char *reply, 
 /* THE ESTATE'S ROOTS, sec 1023: `list root` answers `ok K N KEY[,acting] ...`,
  * each root that stands once, `acting` on the one this node acts as. No verb
  * read them: `add root` and `remove root` changed a set nobody could see, and
- * `set quorum` a k nobody could read back. */
-static size_t list_roots(fzn_node_admin_t *admin, char *reply, size_t cap)
+ * `set quorum` a k nobody could read back. `list root from N`, sec 2440: a reply holds
+ * thirteen, and the fourteenth of those in charge was said nowhere. */
+static size_t list_roots(fzn_node_admin_t *admin, size_t from, char *reply, size_t cap)
 {
 	static char detail[FZN_REPLY_MAX];
 	static uint8_t (*keys)[FZN_PUBKEY_LEN];
@@ -1093,7 +1094,7 @@ static size_t list_roots(fzn_node_admin_t *admin, char *reply, size_t cap)
 	if (w < 0 || (size_t)w >= sizeof(detail))
 		return 0;
 	at = (size_t)w;
-	for (i = 0; i < n; i++) {
+	for (i = from; i < n; i++) {
 		int is_acting = acting && memcmp(acting, keys[i], FZN_PUBKEY_LEN) == 0;
 
 		if (at + 1u + (FZN_PUBKEY_LEN * 2u) + 7u > limit)
@@ -2639,8 +2640,8 @@ size_t fzn_node_admin_handle(void *ctx, fzn_authz_verdict_t verdict, fzn_origin_
 		       : rest                                   ? list_votes(admin, rest, rest_len, reply, reply_cap)
 		                                                : list_all_votes(admin, 0u, reply, reply_cap);
 	if (request->parsed == FZN_VERB_LIST && subject_word(request, "root", &rest, &rest_len)
-	    && !rest && admin->roots)
-		return list_roots(admin, reply, reply_cap);
+	    && (!rest || vote_from(rest, rest_len, &from)) && admin->roots)
+		return list_roots(admin, rest ? from : 0u, reply, reply_cap);
 	/* ADMINS, sec 416: only on a node whose config names the capability. */
 	if (admin->state->config.has_admin && request->parsed == FZN_VERB_GRANT
 	    && subject_word(request, "admin", &rest, &rest_len) && rest)
