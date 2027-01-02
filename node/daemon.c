@@ -13147,10 +13147,18 @@ static int trim_slice_on(void *ctx)
 static void heads_tick(void)
 {
 	static size_t moved;
+	static uint64_t mended;
 	fzn_buckets_let_go_memo_t *const memo = node_records.cache ? &node_records.cache->let_go : NULL;
 	const uint64_t began = mono_ms();
 	size_t some = 0;
 
+	/* A BUCKET'S LIST MADE AGAIN, sec 2440, whose stored rows did not fit
+	 * each other: from the pieces that do and the items' own rows. */
+	if (fzn_buckets_mended() != mended) {
+		say(FZN_ENTRY_WARNING, "records", "%llu damaged list(s) of what is held were made again from what is held",
+		    (unsigned long long)(fzn_buckets_mended() - mended));
+		mended = fzn_buckets_mended();
+	}
 	if (!memo || !memo->n_heads || !node_records.b)
 		return;
 	while (memo->n_heads && trim_slice_on((void *)(uintptr_t)&began)) {

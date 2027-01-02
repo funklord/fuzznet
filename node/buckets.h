@@ -105,6 +105,10 @@ int fzn_buckets_digest_of(const fzn_buckets_t *b, fzn_buckets_kind_t kind, const
                           uint32_t month, uint64_t count, const uint8_t sum[FZN_BUCKETS_ID_LEN],
                           uint8_t digest[FZN_BUCKETS_ID_LEN]);
 
+/* HOW MANY BUCKETS THIS PROCESS HAS MADE WHOLE, sec 2440: a row of one or of its ids was
+ * damaged, and it stands again of what its other rows and its items say. */
+uint64_t fzn_buckets_mended(void);
+
 /* An item's id: the hash of its bytes. */
 int fzn_buckets_id(const fzn_hash_ops_t *hash, const uint8_t *item, size_t len,
                    uint8_t id[FZN_BUCKETS_ID_LEN]);

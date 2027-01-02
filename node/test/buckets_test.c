@@ -2065,6 +2065,95 @@ static void test_a_store_that_fails_to_read(void)
 	      "a store that failed to read has lost something by it");
 }
 
+static int ids_all_there(const uint8_t s[FZN_PUBKEY_LEN], unsigned n)
+{
+	static uint8_t ids[300][FZN_BUCKETS_ID_LEN], item[64];
+	uint8_t id[FZN_BUCKETS_ID_LEN];
+	uint64_t total = 0;
+	size_t got = 0, k;
+	unsigned i, seen;
+
+	if (fzn_buckets_ids(&A, FZN_BUCKETS_MESSAGES, s, 800u, 0u, ids, 300u, &got, &total) != FZN_BUCKETS_OK || got != n || total != n)
+		return 0;
+	for (i = 0; i < n; i++) {
+		if (!fzn_buckets_id(&HASH, item, item_of(item, i, 30u), id))
+			return 0;
+		for (k = 0, seen = 0; k < got; k++)
+			seen += memcmp(ids[k], id, sizeof(id)) == 0;
+		if (seen != 1u)
+			return 0;
+	}
+	return 1;
+}
+
+/* A DAMAGED ROW, sec 2440: a chunk of a bucket's ids gone, one cut short, the bucket's own cut
+ * short -- each mended when it is met, of the items' rows, to what it was, and added to as before.
+ * And a bucket whose row no longer fits ends no listing of the others. */
+static void test_a_damaged_bucket_is_mended(void)
+{
+	static fzn_bucket_t list[8];
+	uint8_t s[FZN_PUBKEY_LEN], t[FZN_PUBKEY_LEN], lost[FZN_BUCKETS_ID_LEN], item[64];
+	fzn_bucket_t was, is;
+	uint64_t mends = fzn_buckets_mended();
+	size_t n = 0, went = 0;
+	unsigned i, how;
+	int r;
+
+	fresh();
+	subject_of(s, 61);
+	subject_of(t, 62);
+	for (i = 0; i < 200u; i++)
+		CHECK(add_n(&A, s, 800u, i, 30u), "fixture: item");
+	CHECK(add_n(&A, t, 800u, 900u, 30u), "fixture: another conversation");
+	CHECK(fzn_buckets_bucket(&A, FZN_BUCKETS_MESSAGES, s, 800u, &was) == FZN_BUCKETS_OK && was.count == 200u && ids_all_there(s, 200u),
+	      "fixture: two hundred");
+	for (how = 0; how < 4u; how++) {
+		struct row *hit = NULL;
+
+		for (r = 0; r < ROWS; r++) {
+			struct row *at = &mem_a.rows[r];
+
+			if (!at->used || at->slot != (how == 2u ? FZN_PERSIST_BUCKET : FZN_PERSIST_BUCKET_IDS))
+				continue;
+			if (how == 2u ? memcmp(at->bytes + 2, s, FZN_PUBKEY_LEN) == 0
+			              : at->len == (how == 3u ? 8u : (size_t)FZN_BUCKETS_CHUNK) * FZN_BUCKETS_ID_LEN)
+				hit = at;
+		}
+		CHECK(hit != NULL, "fixture: the row to damage");
+		if (!hit)
+			continue;
+		if (how == 0u)
+			memset(hit, 0, sizeof(*hit));
+		else
+			hit->len -= how == 3u ? 64u : 5u;
+		/* THE LAST CHUNK'S DAMAGE IS MET BY WHAT IS ADDED. */
+		if (how == 3u)
+			CHECK(add_n(&A, s, 800u, 200u, 30u), "nothing is added to a bucket whose last ids are damaged");
+		CHECK(ids_all_there(s, how == 3u ? 201u : 200u), "a bucket with a damaged row is not what it was");
+		CHECK(how == 3u || (fzn_buckets_bucket(&A, FZN_BUCKETS_MESSAGES, s, 800u, &is) == FZN_BUCKETS_OK && is.count == 200u
+		                    && !memcmp(is.digest, was.digest, sizeof(is.digest))),
+		      "a mended bucket is not taken for the same by another device");
+		CHECK(fzn_buckets_mended() == ++mends, "a mending is not counted, or done twice");
+	}
+	/* ONE LET GO OF, its row gone: the rest close up over its place. */
+	CHECK(fzn_buckets_id(&HASH, item, item_of(item, 3u, 30u), lost)
+	              && fzn_buckets_let_go_many(&A, FZN_BUCKETS_MESSAGES, (const uint8_t (*)[FZN_BUCKETS_ID_LEN])lost, 1u, &went) == FZN_BUCKETS_OK,
+	      "fixture: one let go of");
+	for (r = 0; r < ROWS; r++)
+		if (mem_a.rows[r].used && mem_a.rows[r].slot == FZN_PERSIST_BUCKET_IDS
+		    && mem_a.rows[r].len == (size_t)FZN_BUCKETS_CHUNK * FZN_BUCKETS_ID_LEN)
+			mem_a.rows[r].len--;
+	CHECK(fzn_buckets_ids(&A, FZN_BUCKETS_MESSAGES, s, 800u, 0u, &lost, 1u, &n, &(uint64_t){ 0 }) == FZN_BUCKETS_OK
+	              && fzn_buckets_bucket(&A, FZN_BUCKETS_MESSAGES, s, 800u, &is) == FZN_BUCKETS_OK && is.count == 200u,
+	      "a bucket of which one was let go of is not mended");
+	for (r = 0; r < ROWS; r++)
+		if (mem_a.rows[r].used && mem_a.rows[r].slot == FZN_PERSIST_BUCKET && memcmp(mem_a.rows[r].bytes + 2, s, FZN_PUBKEY_LEN) == 0)
+			mem_a.rows[r].len = 400u;
+	CHECK(fzn_buckets_list(&A, FZN_BUCKETS_MESSAGES, list, 8u, &n) == FZN_BUCKETS_OK && n == 1u
+	              && !memcmp(list[0].subject, t, FZN_PUBKEY_LEN),
+	      "one damaged bucket keeps every other from being listed");
+}
+
 /* A HEAD FROM BEFORE, sec 572: read as let go, found by a walk, and moved. */
 static void test_heads_of_their_own_are_moved(void)
 {
@@ -3467,6 +3556,7 @@ int main(void)
 	test_ids_let_go_of_share_rows();
 	test_a_store_that_fails_to_read();
 	test_heads_of_their_own_are_moved();
+	test_a_damaged_bucket_is_mended();
 	test_items_are_swept_out();
 	test_past_any_fixed_room();
 	test_a_push_past_16384_ids();

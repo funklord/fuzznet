@@ -22646,8 +22646,8 @@ SABOTAGES = [
 	(
 		'buckets-add-finds-the-last-counted',
 		'node/buckets.c',
-		'\t\tindexed = memcmp(chunk + last * FZN_BUCKETS_ID_LEN, id, FZN_BUCKETS_ID_LEN) == 0;',
-		'\t\tindexed = 0;',
+		'indexed = count && memcmp(chunk + last * FZN_BUCKETS_ID_LEN, id, FZN_BUCKETS_ID_LEN) == 0;',
+		'indexed = 0;',
 		'an item whose taking crashed after its count is counted twice, and its bucket never agrees again -- sec 564',
 	),
 	(
@@ -39509,6 +39509,20 @@ SABOTAGES = [
 		'\t\t\tif (row_failed)\n\t\t\t\treturn 0;\n\t\t\ttally->passed++;\n',
 		'\t\t\treturn 0;\n\t\t\ttally->passed++;\n',
 		"one damaged row of the attachments' index ends their trim -- sec 2440",
+	),
+	(
+		'bucket-damaged-never-listed-again',
+		'node/buckets.c',
+		'if (mended++ || !damage_mended(b, kind, subject, month))',
+		'if (1)',
+		'a bucket whose list of ids is damaged is never listed again -- sec 2440',
+	),
+	(
+		'buckets-listing-ends-at-a-damaged-one',
+		'node/buckets.c',
+		'\t\tif (len != FZN_PERSIST_LOAD_FAILED)\n\t\t\treturn 1;\n',
+		'',
+		'one damaged bucket ends the listing of them all -- sec 2440',
 	),
 	(
 		"asker-cookie-not-sent",
