@@ -379,13 +379,15 @@ bool fzn_alarms_view::mark_seen()
 	return true;
 }
 
-/* A MATTER SEEN ON EVERY MACHINE OF IT, sec 2355: an alarm a step, the window free between them;
- * one the node refuses ends it, said with how far it came. */
+/* A MATTER SEEN ON EVERY MACHINE OF IT, sec 2355: an alarm a step, the window free between them.
+ * One refused is passed by -- its machine may have found the problem gone meanwhile -- and counted;
+ * a node that does not answer ends it, said with how far it came. */
 bool fzn_alarms_view::mark_all_seen(const QString &matter)
 {
 	struct todo {
 		QList<row> left;
-		int all = 0;
+		int all = 0, marked = 0;
+		QString why;
 	};
 	auto t = std::make_shared<todo>();
 
@@ -395,18 +397,25 @@ bool fzn_alarms_view::mark_all_seen(const QString &matter)
 	t->all = (int)t->left.size();
 	const bool begun = m_marking->start([this, t]() -> int {
 		const row r = t->left.takeFirst();
-		const int done = t->all - (int)t->left.size();
+		const int rc = fzn_rpc_alarm_seen(&m_rpc->c, r.key.toLatin1().constData(), r.subject.toUtf8().constData());
+		const bool silent = rc == FZN_RPC_ERR_SEND_FAILED || rc == FZN_RPC_ERR_TIMEOUT;
 		QString said;
 
-		if (fzn_rpc_alarm_seen(&m_rpc->c, r.key.toLatin1().constData(), r.subject.toUtf8().constData()) != FZN_RPC_OK)
-			said = tr("Marked seen on %1 of %2, then not: %3").arg(done - 1).arg(t->all).arg(QString::fromUtf8(fzn_gui_rpc_silent(m_rpc)));
-		else if (t->left.isEmpty())
-			said = tr("Marked seen on %1. It still goes only where each finds the problem gone.")
-			               .arg(fzn_count_words(t->all, "machine", "machines"));
-		if (said.isEmpty()) {
-			m_status->setText(tr("Marking seen: %1 of %2.").arg(done).arg(t->all));
+		if (rc == FZN_RPC_OK)
+			t->marked++;
+		else
+			t->why = QString::fromUtf8(fzn_gui_rpc_silent(m_rpc));
+		if (!silent && !t->left.isEmpty()) {
+			m_status->setText(tr("Marking seen: %1 of %2.").arg(t->all - (int)t->left.size()).arg(t->all));
 			return FZN_WORK_MORE;
 		}
+		if (t->why.isEmpty())
+			said = tr("Marked seen on %1. It still goes only where each finds the problem gone.")
+			               .arg(fzn_count_words(t->all, "machine", "machines"));
+		else if (silent)
+			said = tr("Marked seen on %1 of %2, then not: %3").arg(t->marked).arg(t->all).arg(t->why);
+		else
+			said = tr("Marked seen on %1 of %2. Not on the others: %3").arg(t->marked).arg(t->all).arg(t->why);
 		/* THE LAST STEP'S OWN TURN ENDED FIRST, so that the button is offered as it is. */
 		QTimer::singleShot(0, this, [this, said]() {
 			refresh();

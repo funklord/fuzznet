@@ -420,10 +420,13 @@ static void hundreds(QApplication &app)
 	CHECK(!w.group_many("Two words", true) && !w.doing_many(), "a name no group has was asked for");
 	many_hosts_set[many_key(295) + " group/member"] = "shop";
 	CHECK(w.refresh() && w.ticked().size() == 60, "a round took the ticks away");
+	/* PUT IN ANOTHER FROM ELSEWHERE since the list was read. */
+	many_hosts_set[many_key(290) + " group/member"] = "office";
 	CHECK(w.group_many("Tills", true) && w.doing_many() && stop && !stop->isHidden() && !with->isEnabled(), "many were not put in a group");
 	CHECK(finished() && many_hosts_set.value(many_key(300) + " group/member") == "tills"
 	              && many_hosts_set.value(many_key(295) + " group/member") == "shop tills" && w.status().contains("done on 60 machines"),
 	      "the group was not set on each, beside those it was in");
+	CHECK(many_hosts_set.value(many_key(290) + " group/member") == "office tills", "a group it was put in since the list was read was taken from it");
 	CHECK(w.status().contains("of them do not answer now, and have it once they are back"), "those silent were not said to have it later");
 	CHECK(w.sorts().contains("Group tills (60)") && w.many_actions().contains("Take out of tills"), "the group made is not one to show or leave");
 	w.choose_several(false);

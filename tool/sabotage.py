@@ -38174,6 +38174,20 @@ SABOTAGES = [
 		"the command's listing says nothing of what was not heard; live_kept i -- sec 2360",
 	),
 	(
+		'estate-many-groups-from-the-list',
+		'gui/estate_tree.cpp',
+		"QStringList groups = now.value(peer).value(of).split(QLatin1Char(' '), Qt::SkipEmptyParts);",
+		'QStringList groups;',
+		'a machine put in a group loses those it was put in since the list was read; estate_tree_test -- sec 2355',
+	),
+	(
+		'alarms-many-marked-to-the-first-refusal',
+		'gui/alarms_view.cpp',
+		'\t\tif (!silent && !t->left.isEmpty()) {',
+		'\t\tif (rc == FZN_RPC_OK && !t->left.isEmpty()) {',
+		"one machine's alarm gone meanwhile, and those after it are not marked; alarms_view_test -- sec 2355",
+	),
+	(
 		"asker-cookie-not-sent",
 		"node/daemon.c",
 		"\t\tf->cookie = shown;\n",
@@ -53950,8 +53964,8 @@ SABOTAGES = [
 	(
 		'alarms-many-marked-one',
 		'gui/alarms_view.cpp',
-		'\t\tif (said.isEmpty()) {',
-		'\t\tif (said.isEmpty() && false) {',
+		'\t\tif (!silent && !t->left.isEmpty()) {',
+		'\t\tif (false && !silent && !t->left.isEmpty()) {',
 		'a matter of a hundred marked seen is marked on one; alarms_view_test -- sec 2355',
 	),
 	(

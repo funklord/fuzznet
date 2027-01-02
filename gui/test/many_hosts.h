@@ -35,6 +35,7 @@ static std::atomic<int> many_hosts_slow_ms;
 static bool many_hosts_told_of;
 /* Whether each has its alarm seen. */
 static QHash<QByteArray, bool> many_hosts_seen;
+static int many_hosts_alarm_gone = -1; /* whose alarm went since it was listed */
 
 static inline QByteArray many_key(int i)
 {
@@ -115,6 +116,8 @@ static inline size_t many_hosts(void *ctx, const char *line, char *reply, size_t
 		return (size_t)snprintf(reply, cap, "ok %d %d %d%s\n", from, shown, from + shown < all ? 1 : 0, rows.constData());
 	}
 	if (l.startsWith("set alarm ")) {
+		if (many_hosts_alarm_gone >= 0 && l.mid(10, 16) == many_key(many_hosts_alarm_gone).left(16))
+			return (size_t)snprintf(reply, cap, "error no such alarm\n");
 		many_hosts_seen[l.mid(10, 16)] = true;
 		return (size_t)snprintf(reply, cap, "ok\n");
 	}

@@ -116824,6 +116824,10 @@ or counted has to be read anyway. A page for the many beside the list, where the
 - **A setting for a group by its name** (`set setting group=NAME`, sec 868) has no place in the view: what is set here is set on
   each, and a machine put in the group afterwards has it not.
 
+**Amended, 2027-01-02:** two things done to many at once. Put in a group or taken out of it, each machine's groups are read as
+they stand before they are written, being one value: a group it was put in since the list was read was lost. And marking an
+alarm seen on all its machines passed no refusal by: where one's problem had gone meanwhile, those after it stayed unmarked.
+
 **Tests:** `estate_tree_test`, `hosts_view_test`, `alarms_view_test`, `rpc_test`, `live_rpc` q. Sabotage: `hosts-table-not-still`,
 `first-names-all-said`, `estate-tree-made-anew-each-round`, `estate-tree-in-place-unwritten`, `estate-tree-cell-makes-anew`,
 `estate-tree-cell-order-stale`, `estate-alarms-sort-as-words`, `estate-find-*`, `estate-older-never`,

@@ -422,7 +422,6 @@ private:
 	struct one_of_many {
 		QString machine, name;
 		QStringList peers;
-		QHash<QString, QStringList> groups; /* by peer */
 		bool silent = false;
 		QString refused; /* not asked at all, and why */
 	};

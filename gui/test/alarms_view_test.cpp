@@ -273,6 +273,19 @@ int main(int argc, char **argv)
 		CHECK(many_hosts_seen.size() == 100 && w.unseen() == 0 && w.status().contains("Marked seen on 99 machines"),
 		      "the matter was not marked seen on every machine of it");
 		CHECK(w.rows().value(0).endsWith("(seen)") && fzn_alarms_notice(many_hosts, nullptr).isEmpty(), "all seen, and still told of");
+		/* ONE'S PROBLEM GONE since they were listed: its refusal leaves none of the others out. */
+		many_hosts_seen.clear();
+		many_hosts_alarm_gone = 42;
+		CHECK(w.refresh() && w.rows().size() == 1, "fixture: one row, none of it seen");
+		w.select(0);
+		CHECK(w.mark_seen(), "fixture: marking again");
+		t.restart();
+		while (w.marking() && t.elapsed() < 20000)
+			QApplication::processEvents(QEventLoop::AllEvents, 20);
+		QApplication::processEvents();
+		CHECK(many_hosts_seen.size() == 99 && w.status().contains("Marked seen on 99 of 100. Not on the others: "),
+		      qPrintable(QString("one refused left others unmarked: %1, %2").arg(many_hosts_seen.size()).arg(w.status())));
+		many_hosts_alarm_gone = -1;
 		many_hosts_seen.clear();
 		/* SAID BY ONE OF A HUNDRED OTHERS, each named at its subject's end: one matter still. */
 		many_hosts_told_of = true;

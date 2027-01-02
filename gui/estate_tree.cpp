@@ -2081,10 +2081,8 @@ bool fzn_estate_tree::do_many(const QString &text, bool carried, many_fn act)
 
 		one.machine = m;
 		one.name = machine_name(m);
-		for (const fzn_estate_row &r : *m_by_machine.constFind(m)) {
+		for (const fzn_estate_row &r : *m_by_machine.constFind(m))
 			one.peers.append(r.peer);
-			one.groups.insert(r.peer, r.groups);
-		}
 		one.silent = is_sort(QStringLiteral("silent"), m);
 		if (text == tr("Turn off") && m_turn_off_why_not)
 			one.refused = m_turn_off_why_not(m);
@@ -2275,7 +2273,18 @@ bool fzn_estate_tree::group_many(const QString &typed, bool in)
 
 		               a.done = true;
 		               for (const QString &peer : one.peers) {
-			               QStringList groups = one.groups.value(peer);
+			               /* AS IT STANDS NOW, and not as the list last had it: the whole value is written,
+			                * and what another window or a command put there since would go. */
+			               static const std::atomic<bool> never(false);
+			               static const QString of(QStringLiteral("group/member"));
+			               const auto now = fzn_estate_read_settings(r, { peer }, { of }, never);
+
+			               if (!now.contains(peer)) {
+				               a.done = false;
+				               a.words = tr("its groups could not be read");
+				               continue;
+			               }
+			               QStringList groups = now.value(peer).value(of).split(QLatin1Char(' '), Qt::SkipEmptyParts);
 
 			               if (groups.contains(name) == in)
 				               continue;
