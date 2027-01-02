@@ -111,6 +111,8 @@ public:
 	/* HOW LONG SINCE THE OTHER END'S LAST PICTURE, in ms, or -1 for none
 	 * on this channel: a picture that stopped is not left standing. */
 	qint64 picture_age_ms() const;
+	/* THE SAME of one participant's, by the number it comes from. */
+	qint64 picture_age_ms(uint16_t from) const;
 	/* A CHANNEL THE NODE CLOSED for a call is not opened again for it
 	 * (sec 1491): `start` refuses that call until another is started. */
 	QString closed_id() const { return m_closed_id; }

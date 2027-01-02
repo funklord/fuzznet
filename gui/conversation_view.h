@@ -289,6 +289,8 @@ public:
 	bool delete_several();
 	class fzn_several_bar *several() const { return m_several; }
 	class fzn_pin_bar *pin_bar() const { return m_pin; }
+	/* THE CALL OF THIS CONVERSATION that goes on without this user, sec 2350, with Join. */
+	class fzn_call_going *call_going() const { return m_going; }
 	bool line_act(int row, const QString &action);
 	/* A LINE COPIED, AND SENT ON, sec 1765: its words alone to the clipboard,
 	 * and the line itself -- words, a sticker, a file this host has whole -- to
@@ -862,6 +864,8 @@ private:
 	QSet<QByteArray> m_names_me; /* every line held that names them */
 	QPushButton *m_named = nullptr;
 	class fzn_pin_bar *m_pin = nullptr;
+	class fzn_call_going *m_going = nullptr;
+	void look_going();
 	bool m_can_pin = true;
 	void pin_now();
 	void ask_unpin();

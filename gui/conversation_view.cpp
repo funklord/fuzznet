@@ -10,6 +10,7 @@
 #include "conversation_name.h"
 #include "allow_way.h"
 #include "compact.h"
+#include "call_going.h"
 #include "count_words.h"
 #include "day_words.h"
 #include "found_words.h"
@@ -1144,8 +1145,10 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 		(void)follow_arriving();
 		if (isVisible() && !watch_now())
 			(void)redraw_waiting();
-		if (isVisible())
+		if (isVisible()) {
 			(void)look_typing();
+			look_going();
+		}
 	});
 	m_watch->start();
 	m_suggest_soon = new QTimer(this);
@@ -1247,6 +1250,8 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	m_pin->go = [this] { (void)show_line(m_pin->id()); };
 	m_pin->off = [this] { ask_unpin(); };
 	col->insertWidget(1, m_pin);
+	m_going = new fzn_call_going(ask, ask_ctx, this);
+	col->insertWidget(1, m_going);
 	/* WHO HAS READ A LINE, sec 2157, in the lines' place while it is open. */
 	m_line_people = new fzn_line_people(this);
 	m_line_people->on_open([this](bool on) {
@@ -2419,8 +2424,17 @@ static QString choice_key(const QListWidgetItem *item)
 /* THE LINES AGAIN, the line chosen kept by its key -- not its scroll,
  * which follows the newest line -- and with it what the notice offers
  * (sec 1253). A line no longer there takes its offer with it. */
+/* A CALL UNDER WAY is no line of the conversation and moves no mark: looked at by itself. */
+void fzn_conversation_view::look_going()
+{
+	const QByteArray key = typing_key();
+
+	m_going->look(key, m_typing_group);
+}
+
 bool fzn_conversation_view::refresh()
 {
+	look_going();
 	m_refreshing = true;
 	const bool r = refresh_lines();
 	m_refreshing = false;
@@ -7873,6 +7887,7 @@ void fzn_conversation_view::apply_touch()
 	m_poll->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	for (QPushButton *b : m_pin->buttons())
 		b->setMinimumHeight(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
+	m_going->button()->setMinimumHeight(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	for (QPushButton *b : m_several->buttons())
 		b->setMinimumHeight(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);
 	m_poll_ask->set_least_height(finger ? FZN_NOTICE_LINE_TOUCH_PX : 0);

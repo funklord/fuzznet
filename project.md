@@ -116515,6 +116515,60 @@ sealed values; grants, roots and votes against who signs them; contacts' names a
 writer and key, and a purge against its note; files against references, catalogue, claims and grants; streams after a backup. Not
 gone through: introductions, mutes and quiet hours, standing orders, and a group's code on the side of who makes it.
 
+## 2350. A call of five to ten, as its people see it, 2027-01-02 {#group-call-people}
+
+Status:  settled 2027-01-02
+Decides: group-call-people
+
+**A group's call was walked as ten people would have it**, on a phone and a desktop. What was there: a group or several contacts
+rung at once (secs 1984, 2054), the caller's host passing every frame on, one line of words, and one picture. Four things stopped
+people, and are built:
+
+1. **Two who spoke at once were heard in pieces.** All of them shared one jitter buffer and one decoder, so each one's frames took
+   the other's place. Each has their own now, mixed (`local/call_sound.c`).
+2. **Nobody could see who is in it**, still rung, speaking, muted or on a bad line, nor whose was the one picture shown. The bar
+   shows each of them (`gui/call_people.h`): face or camera, name, and in words how they are. Whoever speaks has their name on the
+   ground of a chosen row; no tile grows or moves for it. Cameras are as large as two fifths of the window allow, and where
+   there is room for a part of the people, whoever speaks is among them and the rest are counted.
+3. **Whoever missed it, turned it down or dropped out was never told that it goes on**, and could not get in. It is said over the
+   group's conversation with **Join**, and in the bar to whoever lost it, missed it or had their device off. Not in the bar to one
+   who turned it down or left it there: they know, and the conversation has it. Joining lets go of the call one is in, as Answer does.
+4. **The caller's Hang up ended it for everybody, unsaid.** In a call of several it is **Leave**, for each of them, and the caller
+   has **End for everyone** beside it, pressed twice. Left by its caller the call goes on through their device, which says so with
+   Join and End for everyone, and it ends when fewer than two are left. The caller can **Bring in...** anybody: one rung before, or another contact, into
+   a call of two as well.
+
+**On the wire**, one kind of word more, GOING (14, `node/call.situ`), which a program from before passes over: the caller's host
+says who is in the call to every host it rang, those out of it too, each two seconds to those in it, five to the others, and as it
+changes. **Why** somebody is not in it -- declined, no answer, not reached -- is said to the caller alone; the others read that they
+are not. Coming back is the ANSWER there was. A program from before in the call sees what it saw.
+
+**A bad line** is a tenth or more lost between somebody and the caller's device, as that device counts it, both ways. From a
+twentieth on the caller's own sound is sent with each frame twice.
+
+**The history** has one record a person, answered, with all the time they were in it: of two records of one call the longer stays
+(`messages/messages.c`), as each leaving writes one.
+
+**Decided otherwise before, and left so:** Answer lets the other call go (sec 1997), by leaving where it is one of several; the
+first screen shown is the one looked at (sec 2182); a member who is no contact of the caller is not reached (sec 1984).
+
+*Rejected:* the speaker made large and the others small, as Meet and Zoom have it, on a bar that stands over a page: it moves under
+the finger each time somebody coughs. Ringing a member whose device comes up in the middle of a call: an hour into it that is
+noise, so it is offered. Handing the call to another host when its caller leaves: every frame's sender would be numbered anew, and
+a caller's device that stays on needs none of it.
+
+*Left:*
+
+- **The call ends for all where the caller's device goes off**, since it carries it.
+- **Only who rang it brings somebody in**; another member asks them.
+- **Joining is for the device one is at**: a call this user is in on another device is not offered.
+- **One screen at a time**, the first shown, with no choice among several.
+- **A call turned down on one device** is offered once on the others, with Not now.
+
+**Tests:** `call_sound_test`, `call_audio_test`, `live_test`, `messages_test`, `rpc_test`, `call_bar_test`, `live_group_call` h to m.
+Sabotage: `sound-*`, `live-join-few-slots`, `call-longer-not-kept`, `call-going-unsaid`, `call-why-told-to-all`,
+`call-left-ends-it`, `call-rung-again-not`, `rpc-call-people-mine-lost`, `group-call-*`.
+
 ## 2355. Three hundred hosts in charge of: quick, found, and asked many at once, 2027-01-02 {#hundreds-in-charge}
 
 Status:  settled 2027-01-02

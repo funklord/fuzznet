@@ -153,6 +153,10 @@ bool fzn_call_video::opened(const QString &id)
 	m_id = id;
 	m_open = true;
 	m_picture_at_ms = -1;
+	/* ANOTHER CALL'S PEOPLE have the same numbers. */
+	m_pictures.clear();
+	m_pictures_at.clear();
+	m_showing = false;
 	/* A CHANNEL OPEN FOR IT, by `start` or `attach`: no longer closed. */
 	m_closed_id.clear();
 	m_trouble.clear();
@@ -273,6 +277,11 @@ bool fzn_call_video::send_picture(const QImage &image)
 qint64 fzn_call_video::picture_age_ms() const
 {
 	return m_picture_at_ms < 0 ? -1 : QDateTime::currentMSecsSinceEpoch() - m_picture_at_ms;
+}
+
+qint64 fzn_call_video::picture_age_ms(uint16_t from) const
+{
+	return m_open && m_pictures_at.contains(from) ? QDateTime::currentMSecsSinceEpoch() - m_pictures_at.value(from) : -1;
 }
 
 uint64_t fzn_call_video::clock_ms() const { return (uint64_t)m_clock.elapsed() + 1u; }

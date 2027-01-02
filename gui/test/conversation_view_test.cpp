@@ -16,6 +16,7 @@
 #include "../voice_message.h"
 #include "../voice_strip.h"
 #include "../hush.h"
+#include "../call_going.h"
 #include "../conversation_view.h"
 #include "../find_lines.h"
 #include "../name_list.h"
@@ -203,6 +204,7 @@ static int crew_on, crew_asked, crew_read;
 #define SELF "5e1f000000000000000000000000000000000000000000000000000000000005"
 #define ANNA1 "a1a1000000000000000000000000000000000000000000000000000000000001"
 #define ANNA2 "a2a2000000000000000000000000000000000000000000000000000000000002"
+static int call_goes_on; /* one of the crew, without this user */
 static int typing_contacts, bob_typing, typing_off, group_bob_typing;
 /* A READING TOLD IN THE GROUP, sec 2046: this user's "dinner?" read by a
  * member, which moves no line and leaves the newest line's state as it was. */
@@ -1094,6 +1096,8 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		                        "@bobby%%20can%%20you%%20fzn:names/0101000006b0b00000000000000000000000000000 "
 		                        BOB ",@crew:anna," ID1 ",in,-,1700005600000,1700005600000,1,"
 		                        "hi%%20@nabs%%20fzn:names/01010003055e1f0000000000000000000000000000\n");
+	if (!strcmp(line, "list call standing") && call_goes_on)
+		return (size_t)snprintf(reply, cap, "ok 1 c9c9c9c9c9c9c9c9,1," BOB "," CREW_ID ",125,4,0\n");
 	if (!strcmp(line, "list contact 0") && typing_contacts)
 		return (size_t)snprintf(reply, cap, "ok 2 0 bob," BOB " uma,a0a0000000000000000000000000000000000000000000000000000000000001\n");
 	if (!strncmp(line, "add typing ", 11)) {
@@ -7094,6 +7098,20 @@ int main(int argc, char **argv)
 		              && picture_until([&]() { return shown(face->pixmap(Qt::ReturnByValue)) == QColor(120, 0, 0); }) && face->isVisible()
 		              && shown(w.face(40)) == QColor(120, 0, 0),
 		      "a group's picture is not at the head of its conversation");
+		/* A CALL OF THE GROUP THAT GOES ON without this user, sec 2350, over its conversation alone,
+		 * as it is opened and while it stands open. */
+		call_goes_on = 1;
+		CHECK(w.open("@crew") && w.call_going()->said() == "A call is under way: 4 in it, 2:05.",
+		      qPrintable("a group's call under way was not said over its conversation: " + w.call_going()->said()));
+		CHECK(w.open("bob") && w.call_going()->said().isEmpty(), "a group's call was said over another conversation");
+		call_goes_on = 0;
+		CHECK(w.open("@crew") && w.call_going()->said().isEmpty(), "fixture: no call under way");
+		/* NOTHING ELSE NEW in it, which would draw it again. */
+		(void)w.watch_now();
+		CHECK(!w.watch_now(), "fixture: a conversation where nothing is new");
+		call_goes_on = 1;
+		CHECK(picture_until([&]() { return !w.call_going()->said().isEmpty(); }), "a call that began while its conversation stood open was not said");
+		call_goes_on = 0;
 		crew_on = 0;
 		typing_contacts = 0;
 	}

@@ -8,9 +8,13 @@
  */
 #include "../call_bar.h"
 #include "../call_audio.h"
+#include "../call_going.h"
+#include "../call_people.h"
 #include "../call_video.h"
 #include "../contrast.h"
+#include "../face.h"
 #include "../hush.h"
+#include "../menu_exec.h"
 #include "../rpc_ask.h"
 #include "shot.h"
 #include "picture_node.h"
@@ -21,6 +25,9 @@
 #include <QEventLoop>
 #include <QImage>
 #include <QLabel>
+#include <QMenu>
+#include <QPainter>
+#include <QVBoxLayout>
 #include <QList>
 #include <QPushButton>
 
@@ -131,6 +138,87 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strcmp(line, "add call dave audio"))
 		return (size_t)snprintf(reply, cap, "error no such contact\n");
 	return (size_t)snprintf(reply, cap, "error no such thing\n");
+}
+
+/* A CALL OF SEVERAL, sec 2350, at a node of its own: who is in it, what it is told, and the one
+ * that goes on without this user. */
+struct several {
+	QStringList people, told;
+	QString going;   /* the standing call, as listed */
+	QString others;  /* other calls listed beside it */
+	bool up = true, refuses = false;
+	int muted = -1;  /* who says they are muted */
+	QString ended = QStringLiteral("left");
+};
+
+static QString several_key(int i) { return QStringLiteral("%1").arg(i + 1, 2, 10, QLatin1Char('0')).repeated(32); }
+
+static size_t several_node(void *ctx, const char *line, char *reply, size_t cap)
+{
+	several *s = static_cast<several *>(ctx);
+	static const char *const NAMES[] = { "ada", "bo", "cy", "dan", "eve", "fay", "gus", "hal", "ida", "jo" };
+	const QString l = QString::fromUtf8(line);
+	QString out = QStringLiteral("error no such thing");
+
+	if (l == "list call") {
+		const QString own = s->up ? QStringLiteral(IN ",up,3,%1," CABIN).arg(several_key(0)) : QString();
+		const QStringList all = QStringList({ own, s->others }).filter(QStringLiteral(","));
+		out = QStringLiteral("ok %1 %2").arg(all.size()).arg(all.join(QLatin1Char(' ')));
+	} else if (l == "list call standing") {
+		out = QStringLiteral("ok %1 %2").arg(s->going.isEmpty() ? 0 : 1).arg(s->going);
+	} else if (l == "get call " IN " people") {
+		out = QStringLiteral("ok %1 %2").arg(s->people.size()).arg(s->people.join(QLatin1Char(' ')));
+	} else if (l.startsWith("get call ")) {
+		out = QStringLiteral("ok ended %1").arg(s->ended);
+	} else if (l == "list contact 0") {
+		out = QStringLiteral("ok 10 0");
+		for (int i = 0; i < 10; i++)
+			out += QStringLiteral(" %1,%2").arg(QLatin1String(NAMES[i]), several_key(i));
+	} else if (l == "list group 0") {
+		out = QStringLiteral("ok 1 0 cabin,3," CABIN ",0");
+	} else if (l.startsWith("set call ")) {
+		s->told << l.mid(9);
+		out = s->refuses ? QStringLiteral("error they are in the call") : QStringLiteral("ok");
+		if (!s->refuses && l == "set call " IN " answer") {
+			s->up = true;
+			s->going.clear();
+		} else if (!s->refuses && (l == "set call " IN " leave" || l == "set call " IN " hangup"))
+			s->up = false;
+	} else if (l.startsWith("add frame ")) {
+		out = QStringLiteral("ok sent");
+	} else if (l.startsWith("list frame ")) {
+		out = s->muted < 0 ? QStringLiteral("ok 0 0") : QStringLiteral("ok 1 0 4,0,0,0,1,02,%1").arg(s->muted);
+	}
+	return (size_t)snprintf(reply, cap, "%s\n", out.toUtf8().constData());
+}
+
+/* AS `w` BY `h`, to be looked at. */
+static void several_shot(QWidget *w, int across, int down, const char *name)
+{
+	const char *dir = getenv("FZN_SHOT_DIR");
+
+	w->show();
+	/* TWICE, as a layout for a phone wants less width than the one it takes over from. */
+	for (int i = 0; i < 2; i++) {
+		w->resize(across, down);
+		for (int j = 0; j < 8; j++)
+			QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+	}
+	if (dir && *dir)
+		(void)w->grab().save(QStringLiteral("%1/%2-%3x%4.png").arg(QString::fromUtf8(dir), QString::fromUtf8(name)).arg(across).arg(down));
+}
+
+/* A CAMERA'S PICTURE, of somebody before a wall. */
+static QImage several_camera(int i)
+{
+	QImage out(320, 240, QImage::Format_RGB32);
+
+	out.fill(QColor::fromHsl(i * 37 % 360, 90, 120));
+	QPainter p(&out);
+	p.setBrush(QColor(230, 200, 170));
+	p.drawEllipse(110, 50, 100, 120);
+	p.drawEllipse(70, 180, 180, 120);
+	return out;
 }
 
 /* THE GROUND A BUTTON IS DRAWN ON, beside its words at three heights: the one its white words read
@@ -832,6 +920,228 @@ int main(int argc, char **argv)
 		frames_over = 0;
 		ender.set_now(NOW + 5u + FZN_CALL_BAR_ENDED_S);
 		ender.refresh();
+	}
+
+	/* WHO IS IN A CALL OF SEVERAL, sec 2350: ten of cabin, this user the fourth, as the node says
+	 * them; each as a tile with how they are, and who is rung or out in a line under them. */
+	{
+		several s;
+		const auto person = [](int i, int how, int lost, bool mine) {
+			return QStringLiteral("%1,%2,%3,%4,%5").arg(i).arg(how).arg(lost).arg(mine ? 1 : 0).arg(several_key(i));
+		};
+		s.up = false;
+		/* OVER A PAGE, as a host has it; made first, so that the bar is gone before it. */
+		QWidget page;
+		fzn_call_bar w(several_node, &s);
+		s.up = true;
+		auto *col = new QVBoxLayout(&page);
+
+		col->setContentsMargins(0, 0, 0, 0);
+		col->addWidget(&w);
+		col->addStretch(1);
+		fzn_call_people *who = w.people();
+		QStringList log;
+
+		w.audio()->set_test_io([](int16_t *, size_t) { return (size_t)0; }, [](const int16_t *, size_t) {});
+		w.on_log([&log](const QString &line) { log << line; });
+		w.set_now(NOW);
+		s.people = QStringList({ person(0, 2, 0, false), person(1, 2, 34, false), person(2, 2, 255, false), person(3, 2, 0, true),
+		                         person(4, 2, 2, false), person(5, 2, 0, false), person(6, 2, 0, false), person(7, 1, 255, false),
+		                         person(8, 4, 255, false), person(9, 1, 255, false) });
+		s.muted = 2;
+		page.resize(900, 680);
+		page.show();
+		CHECK(w.refresh(), "fixture: a call of ten in cabin");
+		w.audio()->tick(1000);
+		w.tick();
+		CHECK(!who->isHidden() && who->said()
+		              == QStringList({ "ada", "bo: bad connection", "cy: muted", "eve", "fay", "gus", "You", "Ringing: hal, jo. Not in the call: ida." }),
+		      qPrintable("who is in a call of several, and how, was not said: " + who->said().join(" | ")));
+		CHECK(w.buttons().contains("Leave") && !w.buttons().contains("Hang up") && !w.buttons().contains("End for everyone")
+		              && !w.buttons().contains("Bring in..."),
+		      "one of several was not offered to leave, or what is only for who rang it");
+		several_shot(&page, 900, 680, "group_member");
+		several_shot(&page, 640, 360, "group_member");
+		several_shot(&page, 320, 640, "group_member");
+		{
+			const fzn_test_touch finger;
+
+			several_shot(&page, 320, 640, "group_member_finger");
+			several_shot(&page, 640, 360, "group_member_finger");
+			CHECK(w.minimumSizeHint().width() <= 320, "a call of several asks more width than a cover screen has");
+		}
+		/* A MEMBER LEAVES by hanging up as ever, and is not offered it again in the bar: they know of it. */
+		s.told.clear();
+		s.going = QStringLiteral(IN ",3,%1," CABIN ",240,6,0").arg(several_key(0));
+		CHECK(w.hang_up() && s.told == QStringList({ IN " leave" }) && w.said() == "You left the call in cabin after 0:00." && !w.buttons().contains("Join"),
+		      qPrintable("leaving was not said as leaving, or the call offered at once: " + w.said()));
+		w.set_now(NOW + 60u);
+		CHECK(w.refresh() && w.isHidden(), "the bar stood for a call the person left");
+
+		/* WHOEVER RANG IT: brings in, ends it for all, and leaves it to the others. */
+		s.up = true;
+		s.going.clear();
+		s.muted = -1;
+		s.people = QStringList({ person(0, 2, 0, true), person(1, 2, 0, false), person(2, 5, 255, false), person(3, 6, 255, false),
+		                         person(4, 2, 0, false) });
+		CHECK(w.refresh() && w.buttons().contains("Leave") && w.buttons().contains("End for everyone") && w.buttons().contains("Bring in...")
+		              && who->said() == QStringList({ "bo", "eve", "You", "Not in the call: cy (declined), dan (did not answer)." }),
+		      qPrintable("whoever rang a call of several was not offered what they can do: " + w.buttons().join(", ") + " | " + who->said().join(" | ")));
+		{
+			const fzn_test_touch finger;
+
+			several_shot(&page, 900, 680, "group_caller_finger");
+			several_shot(&page, 640, 360, "group_caller_finger");
+			several_shot(&page, 320, 640, "group_caller_finger");
+			CHECK(w.minimumSizeHint().width() <= 320, "the caller's buttons ask more width than a cover screen has");
+		}
+		QStringList offered;
+		fzn_menu_set_exec([&offered](QMenu *menu, QWidget *, const QPoint &) {
+			QAction *pick = nullptr;
+
+			for (QAction *a : menu->actions()) {
+				offered << a->text();
+				if (a->text() == "cy")
+					pick = a;
+			}
+			return pick;
+		});
+		s.told.clear();
+		w.findChild<QPushButton *>("call_bar_bring")->click();
+		CHECK(offered == QStringList({ "Ring again:", "cy", "dan", "Bring in a contact:", "fay", "gus", "hal", "ida", "jo" })
+		              && s.told == QStringList({ QString(IN " ring ") + several_key(2) }),
+		      qPrintable("bringing in did not offer who is out and the other contacts, or rang nobody: " + offered.join(", ")));
+		s.refuses = true;
+		w.findChild<QPushButton *>("call_bar_bring")->click();
+		CHECK(w.said().startsWith("Could not ring cy: they are in the call."), "somebody not rung was not said");
+		s.refuses = false;
+		fzn_menu_set_exec({});
+		w.set_now(NOW + 70u);
+
+		/* ANOTHER RINGS: Answer leaves the one of several, and ends nobody's call. */
+		s.others = QStringLiteral(SECOND ",ringing-in,1,%1").arg(several_key(5));
+		s.told.clear();
+		page.resize(900, 680);
+		QCoreApplication::processEvents();
+		CHECK(w.refresh() && w.buttons().contains("Answer and leave the call in cabin"), "Answer did not say that it leaves the call of several");
+		CHECK(w.answer() && s.told == QStringList({ SECOND " answer", IN " leave" }), qPrintable("answering did not leave the call of several: " + s.told.join(", ")));
+		s.others.clear();
+
+		/* LEFT BY WHOEVER CARRIES IT: it goes on through here, said so, and is theirs to end or join. */
+		s.going = QStringLiteral(IN ",3,-," CABIN ",300,2,1");
+		(void)w.refresh();
+		w.set_now(NOW + 80u);
+		CHECK(w.refresh() && !w.isHidden() && w.said() == "The call in cabin goes on through this device: 2 in it, 5:00."
+		              && w.buttons() == QStringList({ "End for everyone", "Join" }),
+		      qPrintable("a call this device carries for others was not said, or not to be ended: " + w.said() + " | " + w.buttons().join(", ")));
+		several_shot(&page, 320, 640, "group_goes_on");
+		s.told.clear();
+		CHECK(w.join() && s.told == QStringList({ IN " answer" }) && w.up_id() == IN && who->said().contains("bo"), "the call that goes on was not joined again");
+		/* ENDED FOR ALL by two presses, not one. */
+		s.told.clear();
+		w.findChild<QPushButton *>("call_bar_end")->click();
+		CHECK(s.told.isEmpty() && w.buttons().contains("Press again to end it"), "one press ended the call for everybody");
+		w.findChild<QPushButton *>("call_bar_end")->click();
+		CHECK(s.told == QStringList({ IN " hangup" }) && w.up_id().isEmpty(), "End for everyone did not end the call");
+
+		/* DROPPED OUT: offered with Join, and not once it was put aside; nor one turned down. */
+		s.up = true;
+		s.going.clear();
+		s.ended = QStringLiteral("gone");
+		CHECK(w.refresh(), "fixture: in the call again");
+		s.up = false;
+		s.going = QStringLiteral(IN ",3,%1," CABIN ",320,2,0").arg(several_key(1));
+		CHECK(w.refresh() && w.said() == "Call in cabin lost after 0:00: the other end went away. A call in cabin is under way: 2 in it, 5:20."
+		              && w.buttons() == QStringList({ "Not now", "Join" }),
+		      qPrintable("a call dropped out of was not offered again: " + w.said()));
+		s.refuses = true;
+		CHECK(!w.join() && w.said().startsWith("Could not join the call: they are in the call."), "a call not joined was not said");
+		s.refuses = false;
+		w.not_now();
+		CHECK(w.isHidden(), "a call put aside was offered on");
+		/* A CALL OF TWO as ever. */
+		s.going.clear();
+		s.others = QStringLiteral(SECOND ",up,1,%1").arg(several_key(5));
+		CHECK(w.refresh() && who->isHidden() && w.buttons() == QStringList({ "Mute", "Hang up" }), "a call of two was shown as one of several");
+		s.others.clear();
+		(void)w.refresh();
+	}
+
+	/* THE TILES: as large as the height allows, a part of them where it is little, whoever speaks
+	 * among it; and the cameras of ten with their names. */
+	{
+		static const char *const NAMES[] = { "ada", "Bartholomew Featherstonehaugh", "cy", "dan", "eve", "fay", "gus", "hal", "ida", "You" };
+		QVector<fzn_call_person> ten;
+		QWidget page;
+		auto *col = new QVBoxLayout(&page);
+		auto *who = new fzn_call_people([](const fzn_call_person &p, int px) { return fzn_face_draw(QImage(), p.name, p.key, px, 1.0); }, &page);
+
+		col->addWidget(who);
+		col->addStretch(1);
+		for (int i = 0; i < 10; i++) {
+			fzn_call_person p;
+
+			p.from = (uint16_t)i;
+			p.how = FZN_RPC_HOW_IN;
+			p.key = QByteArray::fromHex(several_key(i).toLatin1());
+			p.name = NAMES[i];
+			ten << p;
+		}
+		ten[8].speaking = true;
+		ten[1].lost = 20;
+		page.resize(320, 640);
+		page.show();
+		QCoreApplication::processEvents();
+		who->show_people(ten, 3 * who->fontMetrics().height());
+		CHECK(who->said().contains("ida: speaking") && who->said().last() == QStringLiteral("And %1 more in the call.").arg(10 - who->columns()),
+		      qPrintable("where a row fits, whoever speaks was not in it, or the rest not counted: " + who->said().join(" | ")));
+		for (int i = 0; i < 10; i++)
+			if (i != 4)
+				ten[i].picture = several_camera(i);
+		const auto seen = [&](int across, int down) {
+			page.resize(across, down);
+			QCoreApplication::processEvents();
+			who->show_people(ten, down * 2 / 5);
+			several_shot(&page, across, down, "group_cameras");
+			CHECK(who->pictures() == 9 && who->said().size() == 10 && who->height() <= down / 2 && page.minimumSizeHint().width() <= across,
+			      qPrintable(QStringLiteral("nine cameras at %1 by %2: %3 shown, %4 high, %5 at the least wide").arg(across).arg(down).arg(who->pictures()).arg(who->height()).arg(page.minimumSizeHint().width())));
+		};
+		seen(900, 680);
+		seen(320, 640);
+		for (int i = 2; i < 10; i++)
+			ten[i].picture = QImage();
+		page.resize(320, 640);
+		QCoreApplication::processEvents();
+		who->show_people(ten, 256);
+		several_shot(&page, 320, 640, "group_two_cameras");
+		CHECK(who->pictures() == 2, "two cameras among ten were not shown");
+		page.resize(640, 360);
+		QCoreApplication::processEvents();
+		who->show_people(ten, 144);
+		several_shot(&page, 640, 360, "group_two_cameras");
+		CHECK(who->height() <= 180, "two cameras took more than half a phone on its side");
+		who->show_people(QVector<fzn_call_person>(), 144);
+		CHECK(who->isHidden(), "with nobody in a call its people stood");
+	}
+
+	/* OVER A CONVERSATION, the call of it that goes on: the group's over the group's, and not over
+	 * the one with whoever rang it. */
+	{
+		several s;
+		fzn_call_going over(several_node, &s, nullptr);
+		int joined = 0;
+
+		s.up = false;
+		s.going = QStringLiteral(IN ",3,%1," CABIN ",200,3,0").arg(several_key(0));
+		over.joined = [&joined] { joined++; };
+		over.look(QByteArray::fromHex(several_key(0).toLatin1()), false);
+		CHECK(over.isHidden(), "a group's call was said over the conversation with whoever rang it");
+		over.look(QByteArray::fromHex(CABIN), true);
+		CHECK(over.said() == "A call is under way: 3 in it, 3:20.", qPrintable("a group's call under way was not said over its conversation: " + over.said()));
+		s.others = QStringLiteral(SECOND ",up,1,%1").arg(several_key(5));
+		over.button()->click();
+		CHECK(s.told == QStringList({ IN " answer", SECOND " leave" }) && joined == 1 && over.isHidden(),
+		      qPrintable("Join did not join the call and let the other go: " + s.told.join(", ")));
 	}
 
 	CHECK(0, "deliberate");

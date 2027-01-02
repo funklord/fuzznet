@@ -3,6 +3,8 @@
 #include "face.h"
 #include "plain_label.h"
 #include "call_audio.h"
+#include "call_going.h"
+#include "call_people.h"
 #include "clock_words.h"
 #include "call_screen.h"
 #include "contrast.h"
@@ -28,6 +30,9 @@
 #include <QResizeEvent>
 #include <QScreen>
 #include <QTimer>
+
+#include <algorithm>
+#include <utility>
 
 #include <string.h>
 #include <time.h>
@@ -139,6 +144,13 @@ fzn_call_bar::fzn_call_bar(fzn_notebook_view_ask_t ask, void *ask_ctx, const QSt
 	m_theirs->hide();
 	m_col->addWidget(m_theirs, 1);
 	m_col->addWidget(m_picture);
+	/* WHO IS IN A CALL OF SEVERAL, sec 2350, in the place of the one picture. */
+	m_people_shown = new fzn_call_people(
+	        [this](const fzn_call_person &p, int px) {
+		        return m_faces->face(p.name, p.mine ? fzn_faces::own() : p.key, px, devicePixelRatioF());
+	        },
+	        this);
+	m_col->addWidget(m_people_shown);
 	m_row = new QBoxLayout(QBoxLayout::LeftToRight);
 	m_col->addLayout(m_row);
 	/* WHO IT IS WITH, their picture or initial beside the words (sec 2225). */
@@ -174,8 +186,33 @@ fzn_call_bar::fzn_call_bar(fzn_notebook_view_ask_t ask, void *ask_ctx, const QSt
 	m_apart->setObjectName(QStringLiteral("call_bar_apart"));
 	m_apart->setToolTip(tr("Their screen in a window of its own"));
 	m_apart->hide();
-	for (QPushButton *b : { m_mute, m_speaker, m_camera, m_screen, m_apart, m_hang_up })
+	m_bring = new QPushButton(tr("Bring in..."), this);
+	m_bring->setObjectName(QStringLiteral("call_bar_bring"));
+	m_bring->setToolTip(tr("Ring somebody into this call, or once more"));
+	m_end = new QPushButton(tr("End for everyone"), this);
+	m_end->setObjectName(QStringLiteral("call_bar_end"));
+	m_join = new QPushButton(tr("Join"), this);
+	m_join->setObjectName(QStringLiteral("call_bar_join"));
+	m_join->setAccessibleName(tr("Join the call under way"));
+	m_later = new QPushButton(tr("Not now"), this);
+	m_later->setObjectName(QStringLiteral("call_bar_later"));
+	m_later->setAccessibleName(tr("Do not offer this call here"));
+	for (QPushButton *b : { m_mute, m_speaker, m_camera, m_screen, m_apart, m_bring, m_end, m_hang_up, m_later, m_join })
 		m_row->addWidget(b);
+	m_more = new QBoxLayout(QBoxLayout::LeftToRight);
+	m_col->addLayout(m_more);
+	connect(m_bring, &QPushButton::clicked, [this]() { ask_bring_in(); });
+	connect(m_end, &QPushButton::clicked, [this]() {
+		/* ASKED FOR TWICE, as it is over for other people too. */
+		if (m_end_again.confirmed(m_up_id + m_going_id)) {
+			(void)end_for_all();
+			return;
+		}
+		m_end->setText(tr("Press again to end it"));
+		QTimer::singleShot(FZN_PRESS_AGAIN_S * 1000, m_end, [this]() { m_end->setText(tr("End for everyone")); });
+	});
+	connect(m_join, &QPushButton::clicked, [this]() { (void)join(); });
+	connect(m_later, &QPushButton::clicked, [this]() { not_now(); });
 	connect(m_screen, &QPushButton::clicked, [this]() { ask_screen(); });
 	connect(m_unshow, &QPushButton::clicked, [this]() { stop_screen(); });
 	connect(m_apart, &QPushButton::clicked, [this]() { set_apart(!apart()); });
@@ -208,8 +245,11 @@ fzn_call_bar::fzn_call_bar(fzn_notebook_view_ask_t ask, void *ask_ctx, const QSt
 	QObject::connect(m_ticker, &QTimer::timeout, [this]() { tick(); });
 	/* NOTHING OFFERED until a call is read (sec 1513): a node that cannot
 	 * list calls left every button showing over an empty window. */
-	for (QPushButton *b : { m_answer, m_decline, m_mute, m_speaker, m_camera, m_screen, m_hang_up })
+	for (QPushButton *b : { m_answer, m_decline, m_mute, m_speaker, m_camera, m_screen, m_bring, m_end, m_hang_up, m_later, m_join })
 		b->hide();
+	m_people_ticker = new QTimer(this);
+	m_people_ticker->setInterval(FZN_CALL_BAR_PEOPLE_MS);
+	QObject::connect(m_people_ticker, &QTimer::timeout, [this]() { show_people(); });
 	fzn_phone_layout_watch(this);
 	refresh();
 }
@@ -299,7 +339,7 @@ void fzn_call_bar::answer_binary(fzn_rpc_binary_answer_t answer, void *ctx) { m_
  * the call's own picture stands. */
 void fzn_call_bar::draw_face()
 {
-	const bool shown = m_whose.size() == 32 && m_picture->isHidden() && !m_theirs_shown;
+	const bool shown = m_whose.size() == 32 && m_picture->isHidden() && m_people_shown->isHidden() && !m_theirs_shown;
 	const int px = fontMetrics().height() * (m_screen_on ? 6 : 2);
 
 	m_face->setPixmap(shown ? m_faces->face(m_who, m_whose, px, devicePixelRatioF()) : QPixmap());
@@ -405,7 +445,11 @@ bool fzn_call_bar::refresh()
 		if (!it->group.isEmpty()) {
 			const QString &g = it->group;
 
-			if (it->state == FZN_RPC_UP) {
+			if (it->state == FZN_RPC_UP && m_left.contains(it.key())) {
+				/* LEFT, sec 2350: it goes on, which "ended" denied. */
+				log(tr("The call in %1 was left (%2), and goes on for the others.").arg(g, elapsed_words(t - it->up_at)));
+				m_ended = tr("You left the call in %1 after %2.").arg(g, elapsed_words(t - it->up_at));
+			} else if (it->state == FZN_RPC_UP) {
 				log(tr("The call in %1 ended: %2 (%3).").arg(g, words, elapsed_words(t - it->up_at)));
 				m_ended = why == QLatin1String("gone")
 				                  ? tr("Call in %1 lost after %2: the other end went away.").arg(g, elapsed_words(t - it->up_at))
@@ -438,7 +482,9 @@ bool fzn_call_bar::refresh()
 			log(tr("The call with %1 ended: %2.").arg(it->who, words));
 		/* AN END GONE SAID SO, sec 1997: "ended -- ended" for a node killed
 		 * mid-call told nobody what had happened. */
-		if (it->state == FZN_RPC_UP && why == QLatin1String("gone"))
+		if (it->state == FZN_RPC_UP && m_left.contains(it.key()))
+			m_ended = tr("You left the call with %1 after %2.").arg(it->who, elapsed_words(t - it->up_at));
+		else if (it->state == FZN_RPC_UP && why == QLatin1String("gone"))
 			m_ended = tr("Call with %1 lost after %2: their end went away.").arg(it->who, elapsed_words(t - it->up_at));
 		else if (it->state == FZN_RPC_UP)
 			m_ended = tr("Call with %1 ended, %2.").arg(it->who, elapsed_words(t - it->up_at));
@@ -477,6 +523,12 @@ bool fzn_call_bar::refresh()
 	 * stopped the sound of the one up while it rang (fuzzypickles' media
 	 * walk). */
 	m_up_id = up ? QString::fromLatin1(up->id) : QString();
+	for (auto it = m_left.begin(); it != m_left.end();)
+		it = m_seen.contains(it.key()) ? std::next(it) : m_left.erase(it);
+	/* IN IT AGAIN, wherever it was joined: losing it is news once more. */
+	m_not_now.remove(m_up_id);
+	ask_people();
+	look_going();
 	/* HUNG UP HERE, whatever the node said, sec 2028: a call the node still
 	 * lists after Hang up carries no sound and no picture from this end. */
 	for (auto it = m_hung.begin(); it != m_hung.end();)
@@ -492,16 +544,24 @@ bool fzn_call_bar::refresh()
 		set_camera(true);
 	} else if (m_video && !up && m_camera->isChecked())
 		set_camera(false);
-	if (up)
+	if (up || !m_going_id.isEmpty())
 		m_ticker->start();
 	else
 		m_ticker->stop();
 	show_pictures();
+	show_people();
+	/* WHAT WAS JUST REFUSED of a call offered, said before it. */
+	const bool fresh = !m_refused.isEmpty() && t - m_refused_at < FZN_CALL_BAR_ENDED_S;
 	if (chosen) {
 		say_shown();
 		m_ended.clear();
 	} else if (!m_ended.isEmpty() && t - m_ended_at < FZN_CALL_BAR_ENDED_S) {
-		m_said->setText(m_ended);
+		const QString first = m_going_id.isEmpty() || !fresh ? m_ended : m_refused;
+
+		m_said->setText(m_going_id.isEmpty() ? first : first + QLatin1Char(' ') + m_going_words);
+	} else if (!m_going_id.isEmpty()) {
+		m_ended.clear();
+		m_said->setText(fresh ? m_refused + QLatin1Char(' ') + m_going_words : m_going_words);
 	} else {
 		m_ended.clear();
 		m_said->clear();
@@ -519,6 +579,7 @@ bool fzn_call_bar::refresh()
 	say_screen();
 	show_theirs();
 	m_hang_up->setVisible(up || m_state == FZN_RPC_RINGING_OUT);
+	say_people_buttons();
 	/* RINGING HERE: the host told as it starts and stops, and the bar a
 	 * screen while it rings, where allowed (sec 1247). */
 	const bool ringing = m_state == FZN_RPC_RINGING_IN && !m_seen.value(m_id).hushed;
@@ -540,8 +601,12 @@ bool fzn_call_bar::refresh()
 }
 
 /* ANSWER, WHILE ANOTHER CALL IS UP, says it ends that one. */
-QString fzn_call_bar::answer_ending(const seen &up)
+QString fzn_call_bar::answer_ending(const seen &up) const
 {
+	/* ONE OF SEVERAL goes on without this user (sec 2350). */
+	if (goes_on())
+		return up.group.isEmpty() ? tr("Answer and leave the call with %1").arg(up.who)
+		                          : tr("Answer and leave the call in %1").arg(up.group);
 	return up.group.isEmpty() ? tr("Answer and end the call with %1").arg(up.who)
 	                          : tr("Answer and end the call in %1").arg(up.group);
 }
@@ -549,8 +614,11 @@ QString fzn_call_bar::answer_ending(const seen &up)
 /* AT A PHONE'S WIDTH, said as a sentence of its own: "Answer and end the
  * call with bo" on its button was cut at both ends in 411 dp and Decline
  * squeezed to a quarter (fuzzypickles, Android 13, sec 2101). */
-QString fzn_call_bar::answer_ends(const seen &up)
+QString fzn_call_bar::answer_ends(const seen &up) const
 {
+	if (goes_on())
+		return up.group.isEmpty() ? tr("Answering leaves the call with %1.").arg(up.who)
+		                          : tr("Answering leaves the call in %1.").arg(up.group);
 	return up.group.isEmpty() ? tr("Answering ends the call with %1.").arg(up.who)
 	                          : tr("Answering ends the call in %1.").arg(up.group);
 }
@@ -590,14 +658,18 @@ void fzn_call_bar::place_words()
 	if (m_phone && beside) {
 		m_row->removeWidget(m_named);
 		m_col->insertWidget(m_col->indexOf(m_picture) + 1, m_named);
-		/* AND A FIFTH BUTTON under the four, which fill the width. */
-		m_row->removeWidget(m_screen);
-		m_col->addWidget(m_screen);
+		/* AND A FIFTH BUTTON AND MORE under the four, which fill the width. */
+		for (QPushButton *b : { m_screen, m_bring, m_end }) {
+			m_row->removeWidget(b);
+			m_more->addWidget(b);
+		}
 	} else if (!m_phone && !beside) {
 		m_col->removeWidget(m_named);
 		m_row->insertWidget(0, m_named, 1);
-		m_col->removeWidget(m_screen);
-		m_row->insertWidget(m_row->indexOf(m_camera) + 1, m_screen);
+		for (QPushButton *b : { m_end, m_bring, m_screen }) {
+			m_more->removeWidget(b);
+			m_row->insertWidget(m_row->indexOf(m_camera) + 1, b);
+		}
 	}
 }
 
@@ -698,11 +770,321 @@ void fzn_call_bar::tick()
 			m_undrawn = m_video->refused();
 			m_undrawn_in = m_up_id;
 		}
+		/* WHO IS IN IT is asked too, in a call of several: nothing says that a line went bad. */
+		if (of_several()) {
+			ask_people();
+			say_people_buttons();
+		}
 		say_shown();
 		say_screen();
 		show_theirs();
 		show_pictures();
+		show_people();
+	} else if (!m_going_id.isEmpty()) {
+		(void)refresh();
 	}
+}
+
+/* THE PEOPLE OF THE CALL UP, sec 2350, as the node has them. */
+void fzn_call_bar::ask_people()
+{
+	size_t n = 0;
+
+	m_people.clear();
+	if (m_up_id.isEmpty())
+		return;
+	std::vector<fzn_rpc_call_person_t> got(FZN_CALL_PEOPLE_MAX);
+	if (fzn_rpc_call_people(&m_rpc->c, m_up_id.toLatin1().constData(), got.data(), got.size(), &n) != FZN_RPC_OK)
+		return;
+	got.resize(n);
+	m_people = std::move(got);
+	/* WHAT EVERYBODY HEARS OF THIS END goes through one path each, known here alone. */
+	if (rang_it())
+		for (const fzn_rpc_call_person_t &p : m_people)
+			if (!p.mine && p.how == FZN_RPC_HOW_IN && p.lost != FZN_RPC_LOST_UNKNOWN && p.lost >= FZN_CALL_PEOPLE_BAD_PCT / 2)
+				m_audio->set_lossy();
+}
+
+bool fzn_call_bar::of_several() const
+{
+	return !m_people.empty() && (m_people.size() > 2 || !m_seen.value(m_up_id).group.isEmpty());
+}
+
+/* WHETHER THIS USER RANG IT: theirs is then the number of who did. */
+bool fzn_call_bar::rang_it() const
+{
+	for (const fzn_rpc_call_person_t &p : m_people)
+		if (p.mine && p.from == 0)
+			return true;
+	return false;
+}
+
+/* WHETHER IT GOES ON WITHOUT THIS USER: two others in it, or one in it and one rung. */
+bool fzn_call_bar::goes_on() const
+{
+	int in = 0, rung = 0;
+
+	for (const fzn_rpc_call_person_t &p : m_people)
+		if (!p.mine) {
+			in += p.how == FZN_RPC_HOW_IN;
+			rung += p.how == FZN_RPC_HOW_RINGING;
+		}
+	return in && in + rung > 1;
+}
+
+QString fzn_call_bar::name_of(const QByteArray &user)
+{
+	const auto it = m_names.constFind(user);
+	char name[FZN_RPC_PEER_NAME_MAX + 1];
+
+	if (it != m_names.constEnd())
+		return *it;
+	if (fzn_rpc_user_name(&m_rpc->c, (const uint8_t *)user.constData(), name, sizeof name) && name[0]) {
+		m_names.insert(user, QString::fromUtf8(name));
+		return QString::fromUtf8(name);
+	}
+	/* NO CONTACT: by what they call themselves, once that is known. */
+	const QString called = m_faces->called(user);
+
+	return called.isEmpty() ? tr("Someone") : called;
+}
+
+/* WHO IS IN IT, drawn: what the node says of each, and what is heard of them here. */
+void fzn_call_bar::show_people()
+{
+	QVector<fzn_call_person> out;
+
+	if (!of_several() || m_screen_on) {
+		m_people_ticker->stop();
+		if (!m_people_shown->isHidden()) {
+			m_people_shown->show_people(out, 0);
+			draw_face();
+		}
+		return;
+	}
+	const QVector<fzn_call_heard_t> heard = m_audio->heard();
+	const QHash<uint16_t, QImage> pictures = m_video && !m_theirs_shown ? m_video->pictures() : QHash<uint16_t, QImage>();
+	fzn_call_person me;
+
+	for (const fzn_rpc_call_person_t &p : m_people) {
+		fzn_call_person q;
+
+		q.from = p.from;
+		q.how = p.how;
+		q.lost = p.lost;
+		q.mine = p.mine;
+		q.key = QByteArray((const char *)p.user, 32);
+		if (p.mine) {
+			q.name = tr("You");
+			q.speaking = m_audio->speaking();
+			q.muted = m_mute->isChecked();
+			q.picture = m_theirs_shown ? QImage() : m_own;
+			me = q;
+			continue;
+		}
+		q.name = name_of(q.key);
+		if (q.in())
+			for (const fzn_call_heard_t &h : heard)
+				if (h.from == p.from) {
+					q.speaking = h.speaking;
+					q.muted = h.muted;
+					q.away = h.away;
+				}
+		const qint64 age = m_video ? m_video->picture_age_ms(p.from) : -1;
+		if (q.in() && age >= 0 && age <= FZN_CALL_BAR_STILL_MS)
+			q.picture = pictures.value(p.from);
+		out << q;
+	}
+	/* THEIR OWN LAST, where a picture of oneself stands everywhere. */
+	if (me.mine)
+		out << me;
+	/* LESS THAN HALF THE WINDOW, which the page under the bar keeps; beside a screen shown, which
+	 * has half of it, a row. */
+	const int tall = window()->height();
+	m_people_shown->show_people(out, m_theirs_shown ? 3 * fontMetrics().height() : tall * 2 / 5);
+	m_people_ticker->start();
+	draw_face();
+}
+
+/* WHAT A CALL OF SEVERAL OFFERS, and one under way without this user. */
+void fzn_call_bar::say_people_buttons()
+{
+	const bool up = !m_up_id.isEmpty() && !m_hung.contains(m_up_id);
+	const bool rang = up && rang_it(), offered = m_id.isEmpty() && !m_going_id.isEmpty();
+
+	m_hang_up->setText(up && goes_on() ? tr("Leave") : tr("Hang up"));
+	m_bring->setVisible(rang);
+	m_end->setVisible((rang && goes_on()) || (offered && m_going_here));
+	m_join->setVisible(offered);
+	m_later->setVisible(offered && !m_going_here);
+	if (m_end->isHidden()) {
+		m_end_again.armed.clear();
+		m_end->setText(tr("End for everyone"));
+	}
+}
+
+/* A CALL UNDER WAY WITHOUT THIS USER, looked for while there is no other: the one this device
+ * carries first, as it ends with it. */
+void fzn_call_bar::look_going()
+{
+	fzn_rpc_call_standing_t on[FZN_RPC_CALLS_MAX];
+	const fzn_rpc_call_standing_t *chosen = nullptr;
+	const QString was = m_going_id;
+	size_t n = 0;
+
+	m_going_id.clear();
+	m_going_words.clear();
+	m_going_here = false;
+	if (!m_id.isEmpty() || fzn_rpc_call_standing(&m_rpc->c, on, FZN_RPC_CALLS_MAX, &n) != FZN_RPC_OK)
+		return;
+	for (size_t i = 0; i < n; i++)
+		if (on[i].here ? !chosen || !chosen->here : !chosen && !m_not_now.contains(QString::fromLatin1(on[i].id)))
+			chosen = &on[i];
+	if (!chosen)
+		return;
+	char name[FZN_RPC_PEER_NAME_MAX + 1];
+	const QString going = fzn_call_going_words(*chosen);
+	QString where;
+
+	m_going_id = QString::fromLatin1(chosen->id);
+	m_going_here = chosen->here;
+	if (chosen->has_group && fzn_rpc_group_name_of(&m_rpc->c, chosen->group, name, sizeof name))
+		where = QString::fromUtf8(name);
+	if (!where.isEmpty())
+		m_going_words = m_going_here ? tr("The call in %1 goes on through this device: %2.").arg(where, going)
+		                             : tr("A call in %1 is under way: %2.").arg(where, going);
+	else {
+		const QString who = chosen->has_user ? name_of(QByteArray((const char *)chosen->user, 32)) : tr("someone");
+
+		m_going_words = m_going_here ? tr("The call with %1 goes on through this device: %2.").arg(who, going)
+		                             : tr("The call from %1 is under way: %2.").arg(who, going);
+	}
+	if (m_going_id != was)
+		log(tr("A call goes on without this user, and is offered: %1").arg(m_going_words));
+}
+
+bool fzn_call_bar::join()
+{
+	const QByteArray id = m_going_id.toLatin1();
+	QStringList ended;
+
+	if (id.isEmpty())
+		return false;
+	if (!fzn_call_join(&m_rpc->c, id.constData(), &ended)) {
+		const QString why = why_not();
+
+		log(tr("The call under way could not be joined: %1").arg(why));
+		m_refused = tr("Could not join the call: %1.").arg(why);
+		m_refused_at = now();
+		(void)refresh();
+		return false;
+	}
+	log(tr("The call under way was joined; %n other(s) let go for it.", nullptr, (int)ended.size()));
+	m_ended.clear();
+	(void)refresh();
+	return true;
+}
+
+void fzn_call_bar::not_now()
+{
+	if (!m_going_id.isEmpty())
+		m_not_now.insert(m_going_id, true);
+	m_ended.clear();
+	(void)refresh();
+}
+
+bool fzn_call_bar::end_for_all()
+{
+	const QString id = !m_up_id.isEmpty() ? m_up_id : m_going_here ? m_going_id : QString();
+
+	if (id.isEmpty())
+		return false;
+	if (!respond_to(id, "hangup")) {
+		const QString why = why_not();
+
+		m_refused = tr("Could not end the call: %1.").arg(why);
+		m_refused_at = now();
+		(void)refresh();
+		return false;
+	}
+	log(tr("The call was ended for everybody in it."));
+	(void)refresh();
+	return true;
+}
+
+bool fzn_call_bar::bring_in(const QByteArray &user)
+{
+	if (m_up_id.isEmpty() || user.size() != 32)
+		return false;
+	const QString who = name_of(user);
+
+	if (fzn_rpc_call_ring_one(&m_rpc->c, m_up_id.toLatin1().constData(), (const uint8_t *)user.constData()) != FZN_RPC_OK) {
+		const QString why = why_not();
+
+		log(tr("%1 was not rung into the call: %2").arg(who, why));
+		m_refused = tr("Could not ring %1: %2.").arg(who, why);
+		m_refused_at = now();
+		say_shown();
+		return false;
+	}
+	log(tr("%1 is rung into the call.").arg(who));
+	(void)refresh();
+	return true;
+}
+
+/* WHOM TO BRING IN: those rung who are not in it, and the contacts. */
+void fzn_call_bar::ask_bring_in()
+{
+	const QString call = m_up_id;
+	QMenu menu;
+	QHash<QByteArray, bool> there;
+	QPointer<fzn_call_bar> here(this);
+	const auto add = [&](const QByteArray &key, const QString &words) {
+		const QFontMetrics fm(menu.font());
+
+		menu.addAction(fm.elidedText(words, Qt::ElideRight, 40 * fm.averageCharWidth()).replace(QLatin1Char('&'), QLatin1String("&&")))
+		        ->setData(key);
+	};
+
+	for (const fzn_rpc_call_person_t &p : m_people) {
+		const QByteArray key((const char *)p.user, 32);
+
+		there.insert(key, true);
+		if (p.mine || p.how == FZN_RPC_HOW_IN || p.how == FZN_RPC_HOW_RINGING)
+			continue;
+		if (menu.isEmpty())
+			menu.addAction(tr("Ring again:"))->setEnabled(false);
+		add(key, name_of(key));
+	}
+	fzn_rpc_peer_list_resp_t peers;
+	std::vector<std::pair<QString, QByteArray>> others;
+
+	memset(&peers, 0, sizeof peers);
+	if (fzn_rpc_peer_list(&m_rpc->c, &peers) == FZN_RPC_OK)
+		for (size_t i = 0; i < peers.count; i++) {
+			const QByteArray key((const char *)peers.entries[i].root_pubkey, 32);
+
+			if (peers.entries[i].state == FZN_RPC_CONTACT_ACTIVE && fzn_gui_is_key(key) && !there.contains(key))
+				others.emplace_back(QString::fromUtf8(peers.entries[i].name, (int)peers.entries[i].name_len), key);
+		}
+	free(peers.entries);
+	std::sort(others.begin(), others.end(),
+	          [](const auto &a, const auto &b) { return a.first.compare(b.first, Qt::CaseInsensitive) < 0; });
+	if (!others.empty())
+		menu.addAction(tr("Bring in a contact:"))->setEnabled(false);
+	for (const auto &o : others)
+		add(o.second, o.first);
+	if (menu.isEmpty())
+		menu.addAction(tr("Every contact is in the call, or rung."))->setEnabled(false);
+	const QAction *chosen = fzn_menu_exec(&menu, m_bring, m_bring->mapToGlobal(QPoint(0, m_bring->height())));
+
+	if (!here || !chosen || !chosen->data().isValid())
+		return;
+	if (m_up_id != call) {
+		log(tr("The call somebody was to be brought into is over: nobody is rung."));
+		return;
+	}
+	(void)bring_in(chosen->data().toByteArray());
 }
 
 bool fzn_call_bar::picture_shown() const { return !m_picture->isHidden() && !m_remote.isNull(); }
@@ -724,7 +1106,8 @@ void fzn_call_bar::show_pictures()
 		m_remote = QImage();
 	if (m_video && !m_video->camera_on())
 		m_own = QImage();
-	if ((m_remote.isNull() && m_own.isNull()) || m_theirs_shown) {
+	/* IN A CALL OF SEVERAL each one's stands with their name (sec 2350). */
+	if ((m_remote.isNull() && m_own.isNull()) || m_theirs_shown || of_several()) {
 		m_picture->clear();
 		m_picture->hide();
 		draw_face();
@@ -877,13 +1260,30 @@ bool fzn_call_bar::respond(const char *what, int state)
 	/* ANSWERED OVER A CALL UP, the one up ended, as a phone's "end and
 	 * answer": both stood up, the bar saying only the new one. */
 	for (const QString &other : ending)
-		if (respond_to(other, "hangup"))
+		if (let_go(other))
 			log(tr("The call with %1 ended to answer %2.").arg(m_seen.value(other).who, m_who));
+	/* TURNED DOWN HERE: not offered again, though it goes on without them. */
+	if (!strcmp(what, "decline"))
+		m_not_now.insert(m_id, true);
 	refresh();
 	if (held && !m_mute->isHidden())
 		m_mute->setFocus(Qt::OtherFocusReason);
 	else if (held && !m_hang_up->isHidden())
 		m_hang_up->setFocus(Qt::OtherFocusReason);
+	return true;
+}
+
+/* THE CALL `id` LET GO: left where it goes on without this user, sec 2350, and else ended. */
+bool fzn_call_bar::let_go(const QString &id)
+{
+	if (id != m_up_id || !goes_on())
+		return respond_to(id, "hangup");
+	if (fzn_rpc_call_leave(&m_rpc->c, id.toLatin1().constData()) != FZN_RPC_OK) {
+		log(tr("The call could not be left: %1").arg(why_not()));
+		return false;
+	}
+	m_left.insert(id, true);
+	m_not_now.insert(id, true);
 	return true;
 }
 
@@ -897,7 +1297,7 @@ bool fzn_call_bar::hang_up()
 	if (!m_up_id.isEmpty()) {
 		/* OFF HERE WHATEVER THE NODE ANSWERS, sec 2028: refused or not answered
 		 * for, the microphone and camera went on with the call still up. */
-		if (!respond_to(m_up_id, "hangup")) {
+		if (!let_go(m_up_id)) {
 			m_hung.insert(m_up_id, why_not());
 			stop_media();
 			if (!m_id.isEmpty())
@@ -1269,7 +1669,8 @@ QString fzn_call_bar::said() const { return m_said->text(); }
 QStringList fzn_call_bar::buttons() const
 {
 	QStringList out;
-	for (const QPushButton *b : { m_decline, m_answer, m_mute, m_speaker, m_camera, m_screen, m_unshow, m_apart, m_hang_up })
+	for (const QPushButton *b : { m_decline, m_answer, m_mute, m_speaker, m_camera, m_screen, m_unshow, m_apart, m_bring, m_end, m_hang_up,
+	                              m_later, m_join })
 		if (!b->isHidden() && (b != m_unshow || !m_shown_row->isHidden()))
 			out << b->text();
 	return out;

@@ -25,6 +25,12 @@
  * screen stands in the bar where its picture was, to be looked at closer, or
  * in a window of its own.
  *
+ * A CALL OF SEVERAL SAYS WHO IS IN IT, sec 2350: each with their face or camera and how they
+ * are, and who is rung or not in it (call_people.h). Hang up is Leave there, as the call goes
+ * on for the others; whoever rang it also has End for everyone, and can bring somebody in. And
+ * a call that goes on without this person -- dropped out of, missed -- is offered with Join
+ * while there is no other, unless they turned it down or left it here.
+ *
  * The host refreshes it when the node says a call changed (`event call`)
  * or on a timer. Through the typed client on the host's ask callback.
  * NO Q_OBJECT AND THEREFORE NO moc.
@@ -33,6 +39,7 @@
 #define FZN_GUI_CALL_BAR_H
 
 #include "notebook_view.h"
+#include "press_again.h"
 #include "screen_feed.h"
 
 #include <QHash>
@@ -42,6 +49,7 @@
 #include <QWidget>
 
 #include <functional>
+#include <vector>
 
 #include <stdint.h>
 
@@ -57,6 +65,9 @@ struct fzn_gui_rpc;
 /* A PICTURE THAT STOPPED is blanked after this long without another, not
  * left standing as though live (fuzzypickles, seen on two emulators). */
 #define FZN_CALL_BAR_STILL_MS 1500
+
+/* HOW OFTEN who speaks, and their pictures, are drawn again in a call of several. */
+#define FZN_CALL_BAR_PEOPLE_MS 250
 
 /* NOBODY HAVING SAID they see the screen for this long, the person is told that
  * the other end may have a program from before, which shows it small; and why
@@ -92,10 +103,21 @@ public:
 
 	/* WHAT A PERSON DOES, public because a headless test cannot click.
 	 * ANSWERED WHILE ANOTHER IS UP, the one up ends, as a phone's "end and
-	 * answer" does, and Answer says so; Hang up ends the one up. */
+	 * answer" does, and Answer says so; Hang up ends the one up, and leaves a
+	 * call of several, which goes on without this user (sec 2350). */
 	bool answer();
 	bool decline();
 	bool hang_up();
+	/* A CALL OF SEVERAL, sec 2350: over for everybody, by whoever rang it, whether up or
+	 * left here; somebody rung into it, by their user's key; the call that goes on without
+	 * this user joined, or offered here no more. */
+	bool end_for_all();
+	bool bring_in(const QByteArray &user);
+	bool join();
+	void not_now();
+	/* The call offered to be joined, by id, or empty; and who is in the call up. */
+	QString going_id() const { return m_going_id; }
+	class fzn_call_people *people() const { return m_people_shown; }
 	/* The call up, by id, or empty: the one shown, or under a call ringing. */
 	QString up_id() const { return m_up_id; }
 	void set_muted(bool muted);
@@ -194,6 +216,30 @@ private:
 	 * end them; a refusal of Answer, Decline or Hang up, said a few seconds
 	 * (sec 2028). */
 	QHash<QString, QString> m_hung;
+	/* THE PEOPLE OF THE CALL UP, sec 2350: the node's rows, asked at each refresh and each second
+	 * of a call of several; empty from a node that does not say. */
+	std::vector<struct fzn_rpc_call_person> m_people;
+	class fzn_call_people *m_people_shown;
+	QHash<QByteArray, QString> m_names;
+	class QTimer *m_people_ticker;
+	void ask_people();
+	void show_people();
+	QString name_of(const QByteArray &user);
+	bool of_several() const;
+	bool rang_it() const;
+	bool goes_on() const;
+	bool let_go(const QString &id);
+	void say_people_buttons();
+	void ask_bring_in();
+	/* A CALL THAT GOES ON WITHOUT THIS USER, offered; those not to be, as they were turned down
+	 * or left here; and those left here, whose ending says so. */
+	void look_going();
+	QString m_going_id, m_going_words;
+	bool m_going_here = false;
+	QHash<QString, bool> m_not_now, m_left;
+	QPushButton *m_bring, *m_end, *m_join, *m_later;
+	class QBoxLayout *m_more;
+	fzn_press_again m_end_again;
 	QString m_refused;
 	uint32_t m_refused_at = 0;
 	QString up_words(const QString &id) const;
@@ -233,8 +279,8 @@ private:
 		bool hushed;
 	};
 	QHash<QString, seen> m_seen;
-	static QString answer_ending(const seen &up);
-	static QString answer_ends(const seen &up);
+	QString answer_ending(const seen &up) const;
+	QString answer_ends(const seen &up) const;
 	/* WHAT ANSWER SAYS, at the width now: on a phone's the ending in
 	 * `m_ending` above the buttons, at a desktop's on the button. */
 	void say_answer();
