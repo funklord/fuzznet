@@ -2893,19 +2893,41 @@ static void test_a_late_copy_is_listed_once(void)
 	      "65 lines, not 66: the copy past the look-back is shown once");
 }
 
+static size_t texts_told;
+static char text_told[32];
+
+static void text_noted(void *ctx, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction, const uint8_t id[FZN_MESSAGE_ID_LEN],
+                       uint32_t epoch, const uint8_t *text, size_t len)
+{
+	(void)ctx;
+	(void)contact;
+	(void)direction;
+	(void)id;
+	(void)epoch;
+	texts_told++;
+	(void)snprintf(text_told, sizeof(text_told), "%.*s", (int)len, (const char *)text);
+}
+
 /* A LINE THAT ARRIVES BEFORE ITS KEY waits sealed in its row, opens when
- * the key comes, and once opened needs no key to read. sec 539. */
+ * the key comes, and once opened needs no key to read. sec 539. What it
+ * says is told once it can be read, so that a file it sends is known for
+ * its own, sec 2315. */
 static void test_a_line_waits_for_its_key(void)
 {
 	setup();
+	texts_told = 0;
+	A.m.on_text = text_noted;
 	CHECK(write_line(&B, X, FZN_MESSAGE_IN, 3u, "from b"), "fixture: B writes a line");
 	sync_a();
 	CHECK(list(&A, X, 0u, 5u) && count == 1u && !page[0].readable && !rows_hold(&A, "from b"),
 	      "A holds B's line before B's key: a shell, kept sealed");
+	CHECK(texts_told == 0u, "words nobody could read were told");
 	keys_b_to_a();
 	CHECK(list(&A, X, 0u, 5u) && is_line(0, 3u, FZN_MESSAGE_IN, "from b")
 	              && rows_hold(&A, "from b"),
 	      "the key arrives and opens the row: readable, and kept opened");
+	CHECK(texts_told > 0u && !strcmp(text_told, "from b"), "the words of a line opened late were not told");
+	A.m.on_text = NULL;
 	keys_gone(&A);
 	journal_cut();
 	CHECK(list(&A, X, 0u, 5u) && is_line(0, 3u, FZN_MESSAGE_IN, "from b"),

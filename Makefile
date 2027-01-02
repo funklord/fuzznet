@@ -10080,6 +10080,8 @@ else
 	@TMPDIR=/dev/shm timeout 420 python3 tool/live_kept.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# WHAT TAKES SPACE, and files let go of on one device alone, sec 2301.
 	@TMPDIR=/dev/shm timeout 300 python3 tool/live_space.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
+	@# A FILE ON A DEVICE SAID TO BE THERE, whatever came first, sec 2315.
+	@TMPDIR=/dev/shm timeout 400 python3 tool/live_claimed.py $(BUILD_DIR)/faults/fuzznetd
 	@TMPDIR=/dev/shm timeout 960 python3 tool/live_later.py $(BUILD_DIR)/faults/fuzznetd $(BUILD_DIR)/fuzznet
 	@# A HOST OFF, ASLEEP OR CUT OFF hears the others before it acts, sec 2214.
 	@TMPDIR=/dev/shm timeout 1140 python3 tool/live_away.py $(BUILD_DIR)/faults/fuzznetd

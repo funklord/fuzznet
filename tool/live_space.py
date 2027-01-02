@@ -160,10 +160,6 @@ def main(argv):
 				raise failed("a: the command says %d %r" % (rc, out))
 			print("livecheck: a: what is kept is counted by kind and by conversation, the largest file first")
 
-			# ITS LINES FIRST, as a window asks for a file by its line: one that no line here
-			# named is fetched and told to nobody.
-			until("b: L never had the lines", lambda: "sheet.bin" in said("l", "list message " + ONE)
-			      and "film.bin" in said("l", "list message " + TWO))
 			for name in ("film", "song"):
 				does("l", "fetch file " + ref[name])
 			until("b: L never fetched them", lambda: whole("l", "film") and whole("l", "song"))

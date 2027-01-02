@@ -115750,7 +115750,10 @@ little. Letting go on every device at once, which is a rule's (`prune attachment
 take is not ours to say, so the room left is given in words.
 
 *Left:* whether another device has a file is what that device claims, so one whose claim has not come yet counts as having none,
-which errs on the side of asking. A picture already drawn in an open conversation stands until it is next opened.
+which errs on the side of asking, and for seconds: a claim never made is made since sec 2315. A picture already drawn in an open
+conversation stands until it is next opened. And `files_local` has no op left: these took the last of 128 to 191, which is all a
+message of the socket has there. The next message about files opens a family of its own, a new schema beside `node/files_local.situ`
+under a command byte not yet taken, and says so in `files_local`, whose messages stay where they are.
 
 **Tests:** `space_test`, `rpc_test`, `library_binary_test`, `space_view_test`, `library_view_test`, `conversation_view_test`,
 `live_space` a to g. Sabotage: `space-only-copy-goes`, `space-silent-device-trusted`, `space-rule-unheeded`, `space-let-go-unsaid`,
@@ -115991,3 +115994,43 @@ quick tries, which ask, never come to it. Which of the two came first was chance
 is made so that it learns of nobody it does not know (sec 1905).
 
 **Tests:** `live_back_at_once` no, by a refusal point, `relay.carries`. Sabotage: `friend-no-kept-for-the-round`.
+
+## 2315. A file here is said to be here, whatever came first, 2027-01-02 {#said-to-be-here}
+
+Status:  settled 2027-01-02
+Decides: said-to-be-here
+
+**A file on two of a person's devices could count as on one, for good.** A device says that it has a file as a fetch of it ends:
+by what another device calls it (sec 1014), and by the line that sent it (sec 1574). Where neither was there yet, it said nothing
+and never looked again. L fetched a film by its reference and the line came after: both had it whole, and both said that nobody
+has. So it goes for a file put on a device before its line was written, for one fetched before it was named in the library, and for
+one that was in a backup before its line. Nothing was lost by it, but keep fetched what there were copies of, duplicates saw too
+few, and a person was told that the only copy would go (secs 1473, 2205, 2301).
+
+- **A line that sends a file has the file looked at**, in or out, by whatever way the line came: every line's words pass one
+  place, a group's whose key came late as soon as they can be read, and those a device put back is given. So has **another device's
+  word of a file**, and a fetch that ended.
+- **Each file here is looked at once at a start**, after the catalogue was read, which mends the stores there are and takes files
+  given to a store whose host was off.
+- **By sec 2303's look**, which asked only whether what is said is so: 5 ms of each pass, not within 2 s of its own words coming,
+  nor while it is catching up. One here and not said to be is said as the end of a fetch would have. Another that nobody calls
+  anything stays unsaid: a claim needs a name, and a library lists names.
+- **A person's word is no claim to have a file** (sec 1715). A file that came in a conversation, given a genre by hand, let go of and
+  come back, was taken for one of the library's own and said to be nowhere.
+- **Taken out of the library on a device and kept there, it stays out**, at another device's word of it and at a start. A line that
+  comes with it says it anew, as one sent from here always did.
+
+**Its siblings, looked at.** A file a note or a saved sticker pack names is in no library and claimed by no device, in any order;
+such a file is not let go of by hand at all (sec 2301), so no count is asked. No device pushes a file to another: each takes it, and
+that ends as a fetch. The only line of one claimed late removed, the file goes and its claims with it, as one claimed in time.
+
+*Rejected:* claiming every file here, named or not: a note's pictures and a pack's would fill the library. Looking at the files each
+time their directory changed, which a fetch does many times a second.
+
+*Left:* a claim taken back because the file was gone (sec 2303) is not told from one a person took back, so a file another device
+has, whose disk here was away as its host was put back and came again, is counted here once it is fetched or its line comes anew.
+That errs on the side of asking.
+
+**Tests:** `live_claimed` a to e, `live_space` b, whose wait for the lines is gone, `messages_test`. Sabotage:
+`claims-line-after-the-file`, `claims-word-after-the-file`, `claims-put-in-the-library-again`, `claims-files-at-a-start-unseen`,
+`claims-a-word-for-a-holding`.
