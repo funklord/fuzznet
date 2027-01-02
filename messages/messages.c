@@ -3605,8 +3605,8 @@ static int calls_cleared(const fzn_messages_t *m, const uint8_t contact[FZN_PUBK
 }
 
 /* ONE CALL KEPT: in its place by when it was rung, the oldest let go past
- * the most; for a call already held, an answered one wins over any other
- * and otherwise the first stays -- each host of this user that rang for a
+ * the most; for a call already held, an answered one wins over any other,
+ * of two answered the longer, and otherwise the first stays -- each host of this user that rang for a
  * call may write one. */
 static int keep_call(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], const fzn_message_call_t *c)
 {
@@ -3615,7 +3615,10 @@ static int keep_call(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_L
 
 	for (i = 0; i < n; i++)
 		if (memcmp(held[i].id, c->id, FZN_MESSAGE_CALL_ID_LEN) == 0) {
-			if (c->outcome != FZN_MESSAGE_CALL_ANSWERED || held[i].outcome == FZN_MESSAGE_CALL_ANSWERED)
+			/* LEFT AND TAKEN UP AGAIN, sec 2350: written at each leaving, the last
+			 * with all the time this user was in it. */
+			if (c->outcome != FZN_MESSAGE_CALL_ANSWERED
+			    || (held[i].outcome == FZN_MESSAGE_CALL_ANSWERED && c->seconds <= held[i].seconds))
 				return 1;
 			memmove(&held[i], &held[i + 1u], (n - i - 1u) * sizeof(held[0]));
 			n--;

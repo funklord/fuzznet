@@ -64,7 +64,7 @@ int fzn_live_read(const uint8_t *bytes, size_t len, fzn_live_word_t *out)
 	memset(out, 0, sizeof(*out));
 	out->kind = (fzn_live_kind_t)fzn_call_message_kind_get(v);
 	memcpy(out->call, fzn_call_message_call_ptr(v), FZN_LIVE_CALL_LEN);
-	if (out->kind != FZN_LIVE_FRAME && out->kind != FZN_LIVE_OTHERS
+	if (out->kind != FZN_LIVE_FRAME && out->kind != FZN_LIVE_OTHERS && out->kind != FZN_LIVE_GOING
 	    && len != FZN_LIVE_HEAD_LEN + fixed_body(out->kind))
 		return 0;
 	switch (out->kind) {
@@ -110,6 +110,19 @@ int fzn_live_read(const uint8_t *bytes, size_t len, fzn_live_word_t *out)
 		out->others_n = fzn_call_others_whom_len(b) / FZN_PUBKEY_LEN;
 		return fzn_call_others_whom_len(b) % FZN_PUBKEY_LEN == 0u && out->others_n
 		       && out->others_n <= out->others_total;
+	case FZN_LIVE_GOING:
+		/* WHOLE PEOPLE, at least one, and none past TOTAL. */
+		if (fzn_call_message_body_going_view(v, &b) != SITU_OK)
+			return 0;
+		out->kinds = fzn_call_going_kinds_get(b);
+		out->group = fzn_call_going_has_group_get(b) ? fzn_call_going_group_ptr(b) : NULL;
+		out->up_s = fzn_call_going_up_s_get(b);
+		out->people_total = fzn_call_going_total_get(b);
+		out->people_first = fzn_call_going_first_get(b);
+		out->people = fzn_call_going_people_ptr(b);
+		out->people_n = fzn_call_going_people_len(b) / FZN_LIVE_PERSON_LEN;
+		return fzn_call_going_people_len(b) % FZN_LIVE_PERSON_LEN == 0u && out->people_n
+		       && out->people_first + out->people_n <= out->people_total;
 	case FZN_LIVE_FRAME:
 		if (fzn_call_message_body_frame_view(v, &b) != SITU_OK)
 			return 0;
@@ -125,6 +138,39 @@ int fzn_live_read(const uint8_t *bytes, size_t len, fzn_live_word_t *out)
 	default:
 		return 0;
 	}
+}
+
+int fzn_live_person_read(const fzn_live_word_t *w, size_t i, fzn_live_person_t *out)
+{
+	situ_msg_t msg;
+	situ_view_t v;
+
+	if (!w || !out || i >= w->people_n)
+		return 0;
+	situ_msg_init(&msg, (uint8_t *)(uintptr_t)(w->people + i * FZN_LIVE_PERSON_LEN), FZN_LIVE_PERSON_LEN);
+	if (fzn_call_person_view(&msg, 0u, &v) != SITU_OK || fzn_call_person_validate(v) != SITU_OK)
+		return 0;
+	out->index = fzn_call_person_index_get(v);
+	out->state = fzn_call_person_state_get(v);
+	if (out->state > FZN_LIVE_OUT)
+		out->state = FZN_LIVE_OUT;
+	out->lost_pct = fzn_call_person_lost_pct_get(v);
+	memcpy(out->whom, fzn_call_person_whom_ptr(v), FZN_PUBKEY_LEN);
+	return 1;
+}
+
+int fzn_live_person_write(const fzn_live_person_t *p, uint8_t *out)
+{
+	uint32_t n = 0;
+	uint8_t state;
+
+	if (!p || !out)
+		return 0;
+	/* WHY IS FOR THE HUB'S OWN USER: who is lost has left, to the others, and every
+	 * other reason is that they are not in it. */
+	state = p->state == FZN_LIVE_LOST ? FZN_LIVE_LEFT : p->state > FZN_LIVE_OUT ? FZN_LIVE_OUT : p->state;
+	return fzn_call_person_build(out, FZN_LIVE_PERSON_LEN, p->index, state, p->lost_pct, p->whom, &n) == SITU_OK
+	       && n == FZN_LIVE_PERSON_LEN;
 }
 
 int fzn_live_read_local(const uint8_t *bytes, size_t len, fzn_live_word_t *out)
@@ -211,6 +257,17 @@ size_t fzn_live_write(const fzn_live_word_t *w, uint8_t *out, size_t cap)
 		err = fzn_call_others_build(out + at, room, w->others_total, w->others,
 		                            (uint32_t)(w->others_n * FZN_PUBKEY_LEN), &body);
 		break;
+	case FZN_LIVE_GOING: {
+		static const uint8_t none[FZN_LIVE_GROUP_LEN];
+
+		if (!w->people || !w->people_n || w->people_n > FZN_LIVE_PEOPLE_MAX
+		    || w->people_first + w->people_n > w->people_total)
+			return 0;
+		err = fzn_call_going_build(out + at, room, 1u, w->kinds, w->group ? 1u : 0u, w->group ? w->group : none,
+		                           w->up_s, w->people_total, w->people_first, w->people,
+		                           (uint32_t)(w->people_n * FZN_LIVE_PERSON_LEN), &body);
+		break;
+	}
 	/* THE LOCAL LEG'S, sec 1113: a channel asked for, and a whole frame. */
 	case FZN_LIVE_MEDIA_OPEN:
 		break;
@@ -343,6 +400,16 @@ int fzn_live_ended(const fzn_live_calls_t *t, const uint8_t call[FZN_LIVE_CALL_L
 		if (memcmp(t->ended[i], call, FZN_LIVE_CALL_LEN) == 0)
 			return 1;
 	return 0;
+}
+
+fzn_live_call_t *fzn_live_reopen(fzn_live_calls_t *t, const uint8_t call[FZN_LIVE_CALL_LEN])
+{
+	size_t i;
+
+	for (i = 0; t && call && i < FZN_LIVE_ENDED; i++)
+		if (memcmp(t->ended[i], call, FZN_LIVE_CALL_LEN) == 0)
+			memset(t->ended[i], 0, FZN_LIVE_CALL_LEN);
+	return fzn_live_open(t, call);
 }
 
 void fzn_live_end(fzn_live_calls_t *t, fzn_live_call_t *c)

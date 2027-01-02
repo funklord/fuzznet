@@ -85,6 +85,89 @@ static inline situ_err_t fzn_call_others_edit_decode(const situ_msg_t *msg,
 	return SITU_OK;
 }
 
+/* `going`, decoded into storage you own.
+ *
+ * Call `backing` for how many bytes the variable members need, then
+ * `decode` with that much storage. Both take the length you have,
+ * because this struct's extent is decided by its own bytes. The
+ * message may go afterwards;
+ * the backing is yours and outlives it, which is the whole trade.
+ */
+typedef struct {
+	uint8_t version;
+	uint8_t kinds;
+	uint8_t has_group;
+	uint8_t group[32u];
+	uint32_t up_s;
+	uint16_t total;
+	uint16_t first;
+	const uint8_t *people;	/* into your backing */
+	uint32_t people_len;
+} fzn_call_going_edit_t;
+
+/* How much backing a whole one needs, from the bytes. */
+static inline situ_err_t fzn_call_going_edit_backing(const situ_msg_t *msg,
+                                        uint32_t len, uint32_t *need)
+{
+	situ_view_t view;
+	const situ_err_t err = fzn_call_going_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	*need = 0u;
+	*need += fzn_call_going_people_len(view);
+	return SITU_OK;
+}
+
+/* Copy into your backing. SITU_ERR_BOUNDS where it does not fit,
+ * which `backing` above answers before you have to guess. */
+static inline situ_err_t fzn_call_going_edit_decode(const situ_msg_t *msg,
+                                       uint32_t len,
+                                       uint8_t *backing, uint32_t cap,
+                                       fzn_call_going_edit_t *out)
+{
+	situ_view_t view;
+	situ_err_t err = fzn_call_going_view(msg, 0u, len, &view);
+	if (err != SITU_OK) {
+		return err;
+	}
+
+	uint32_t need = 0u;
+	err = fzn_call_going_edit_backing(msg, len, &need);
+	if (err != SITU_OK) {
+		return err;
+	}
+	if (need > cap) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	uint32_t at = 0u;
+	const uint8_t *first;
+	out->version = (uint8_t)fzn_call_going_version_get(view);
+	out->kinds = (uint8_t)fzn_call_going_kinds_get(view);
+	out->has_group = (uint8_t)fzn_call_going_has_group_get(view);
+	{
+		const uint8_t *from = fzn_call_going_group_ptr(view);
+
+		for (uint32_t i = 0u; i < 32u; i++) {
+			out->group[i] = (uint8_t)(from == NULL ? 0u : from[i]);
+		}
+	}
+	out->up_s = (uint32_t)fzn_call_going_up_s_get(view);
+	out->total = (uint16_t)fzn_call_going_total_get(view);
+	out->first = (uint16_t)fzn_call_going_first_get(view);
+	out->people_len = fzn_call_going_people_len(view);
+	out->people     = backing + at;
+	first = fzn_call_going_people_ptr(view);
+	for (uint32_t i = 0u; i < out->people_len; i++) {
+		backing[at + i] = first[i];
+	}
+	at += out->people_len;
+	(void)at;
+	return SITU_OK;
+}
+
 /* `frame`, decoded into storage you own.
  *
  * Call `backing` for how many bytes the variable members need, then

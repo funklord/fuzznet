@@ -1940,8 +1940,8 @@ SABOTAGES = [
 	(
 		"call-never-carried-ended",
 		"node/daemon.c",
-		"\t\tif (!k->used || !k->client_ms || k->has_sibling",
-		"\t\tif (!k->used || k->has_sibling",
+		"\t\tif (!k->used || k->left || !k->client_ms || k->has_sibling",
+		"\t\tif (!k->used || k->left || k->has_sibling",
 		"live_call u only: a call no client here ever carried -- one answered on the command line -- is ended as though its window had died -- sec 2151",
 	),
 	(
@@ -33037,8 +33037,8 @@ SABOTAGES = [
 	(
 		"live-ended-forgotten",
 		"node/live.c",
-		"\t\tif (memcmp(t->ended[i], call, FZN_LIVE_CALL_LEN) == 0)\n",
-		"\t\tif (0 && memcmp(t->ended[i], call, FZN_LIVE_CALL_LEN) == 0)\n",
+		"int fzn_live_ended(const fzn_live_calls_t *t, const uint8_t call[FZN_LIVE_CALL_LEN])\n{\n\tsize_t i;\n\n\tfor (i = 0; t && call && i < FZN_LIVE_ENDED; i++)\n\t\tif (memcmp(t->ended[i], call, FZN_LIVE_CALL_LEN) == 0)\n",
+		"int fzn_live_ended(const fzn_live_calls_t *t, const uint8_t call[FZN_LIVE_CALL_LEN])\n{\n\tsize_t i;\n\n\tfor (i = 0; t && call && i < FZN_LIVE_ENDED; i++)\n\t\tif (0 && memcmp(t->ended[i], call, FZN_LIVE_CALL_LEN) == 0)\n",
 		"a ring said again after a decline opens the declined call a second time -- sec 1039",
 	),
 	(
@@ -33170,8 +33170,8 @@ SABOTAGES = [
 	(
 		"call-ended-not-kept",
 		"node/daemon.c",
-		"\tlive_end_siblings(c);\n\tcall_ended_note(c, why);\n\tlive_told(c->call, why);\n",
-		"\tlive_end_siblings(c);\n\tlive_told(c->call, why);\n",
+		"\tlive_end_siblings(c);\n\tstanding_left(c);\n\tcall_ended_note(c, why);\n\tlive_told(c->call, why);\n",
+		"\tlive_end_siblings(c);\n\tstanding_left(c);\n\tlive_told(c->call, why);\n",
 		"a call ended leaves no reason for a client to read -- sec 1082",
 	),
 	(
@@ -39975,7 +39975,7 @@ SABOTAGES = [
 	(
 		"history-answered-loses",
 		"messages/messages.c",
-		"\t\t\tif (c->outcome != FZN_MESSAGE_CALL_ANSWERED || held[i].outcome == FZN_MESSAGE_CALL_ANSWERED)\n\t\t\t\treturn 1;\n",
+		"\t\t\tif (c->outcome != FZN_MESSAGE_CALL_ANSWERED\n\t\t\t    || (held[i].outcome == FZN_MESSAGE_CALL_ANSWERED && c->seconds <= held[i].seconds))\n\t\t\t\treturn 1;\n",
 		"\t\t\treturn 1;\n",
 		"a call answered on one device stays missed in the history kept on the other -- sec 1255",
 	),
@@ -40041,6 +40041,55 @@ SABOTAGES = [
 		"\tif (sound.muted && (!muted_said || turn % 50u == 10u))\n",
 		"\tif (sound.muted && !sound.muted)\n",
 		"nobody in a call is told who is muted; call_audio_test -- sec 2350",
+	),
+	(
+		"live-join-few-slots",
+		"node/live.h",
+		"#define FZN_LIVE_JOIN_SLOTS 16u",
+		"#define FZN_LIVE_JOIN_SLOTS 4u",
+		"in a call of ten the pieces of nine cameras' pictures push one another out and none is seen; live_test -- sec 2350",
+	),
+	(
+		"call-longer-not-kept",
+		"messages/messages.c",
+		"(held[i].outcome == FZN_MESSAGE_CALL_ANSWERED && c->seconds <= held[i].seconds)",
+		"held[i].outcome == FZN_MESSAGE_CALL_ANSWERED",
+		"a call left and taken up again is kept with the time until it was left first; messages_test -- sec 2350",
+	),
+	(
+		"call-going-unsaid",
+		"node/daemon.c",
+		"\tto_out = changed || now_ms >= k->going_out_ms + 5000u;\n",
+		"\tto_out = 0;\n",
+		"whoever turned a group's call down is never told that it goes on; live_group_call h -- sec 2350",
+	),
+	(
+		"call-why-told-to-all",
+		"node/live.c",
+		"p->state > FZN_LIVE_OUT ? FZN_LIVE_OUT : p->state;",
+		"p->state;",
+		"everybody in a call is told who turned it down; live_test -- sec 2350",
+	),
+	(
+		"call-left-ends-it",
+		"node/daemon.c",
+		"\tif (!in || others < 2u || c->state != FZN_LIVE_UP)\n\t\treturn 0;\n",
+		"\tif (!in || others < 200u || c->state != FZN_LIVE_UP)\n\t\treturn 0;\n",
+		"a call its caller leaves is over for everybody; live_group_call j -- sec 2350",
+	),
+	(
+		"call-rung-again-not",
+		"node/daemon.c",
+		"\t\tp->ringing = 1;\n\t\tp->lost = p->why = p->renewed = 0;\n",
+		"\t\tp->lost = p->why = p->renewed = 0;\n",
+		"somebody who left a call is not rung into it again; live_group_call k -- sec 2350",
+	),
+	(
+		"rpc-call-people-mine-lost",
+		"local/rpc.c",
+		"\t\te.mine = v[3] != 0;\n",
+		"\t\te.mine = 0;\n",
+		"nobody in a call is told which of its people they are, by a node that answers in text; rpc_test, call_bar_test -- sec 2350",
 	),
 	(
 		"sound-coded-sent-on-ulaw",
@@ -41824,7 +41873,7 @@ SABOTAGES = [
 	(
 		"call-sound-away-word-unread",
 		"local/call_sound.c",
-		"\t\t\t\ts->away_new = 1;\n",
+		"\t\t\t\tp->away_new = 1;\n",
 		"\t\t\t\t(void)0;\n",
 		"the other end's word that its phone took its sound is passed by; call_audio_test, call_bar_test -- sec 2105",
 	),
@@ -42405,7 +42454,7 @@ SABOTAGES = [
 	(
 		"call-sound-lost-silent",
 		"local/call_sound.c",
-		"\t\tfzn_conceal_lost(&s->conceal, low, FZN_ULAW_FRAME_SAMPLES);\n",
+		"\t\tfzn_conceal_lost(&p->conceal, low, FZN_ULAW_FRAME_SAMPLES);\n",
 		"\t\t(void)0;\n",
 		"a lost mu-law frame plays as silence -- sec 1792",
 	),
@@ -46318,7 +46367,7 @@ SABOTAGES = [
 	(
 		"call-history-one-user-as-several",
 		"node/daemon.c",
-		"\t\t\tif (memcmp(k->participants[m].whom, k->participants[0].whom, FZN_PUBKEY_LEN) != 0) {\n",
+		"\t\t\tif (!k->participants[m].brought\n\t\t\t    && memcmp(k->participants[m].whom, k->participants[0].whom, FZN_PUBKEY_LEN) != 0) {\n",
 		"\t\t\tif (1) {\n",
 		"a call to a contact with two devices is kept in no history at the caller; make livecheck-faults' live_chat d3 -- sec 1984",
 	),

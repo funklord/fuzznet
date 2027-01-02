@@ -6850,6 +6850,79 @@ static void test_calls_in_binary(void)
 	      "hanging up a call nobody holds was not refused in the node's words");
 }
 
+/* WHO IS IN A CALL, AND THOSE UNDER WAY WITHOUT THIS USER, sec 2350: in binary, and by
+ * the verbs of a node that takes none of it so. */
+static void test_call_people(void)
+{
+	static struct bscript people, standing, left, rung, old;
+	static const uint8_t id[8] = { 0xa1, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7, 0xa8 };
+	static const char ID[] = "a1a2a3a4a5a6a7a8";
+	uint8_t row[128], m[160], user[32], group[32];
+	uint32_t row_len = 0, n = 0;
+	fzn_rpc_call_person_t who[2];
+	fzn_rpc_call_standing_t under[1];
+	char hex[65], line[256];
+	size_t count = 0, i;
+	struct script s = { { NULL }, 0, 1, 0, { { 0 } } };
+
+	memset(user, 0x5a, sizeof(user));
+	memset(group, 0x6b, sizeof(group));
+	for (i = 0; i < 3u; i++)
+		if (fzn_call_person_row_build(row, sizeof(row), i == 1u, (uint16_t)i, (uint8_t)(i ? 5u : 2u), (uint8_t)(10u + i), user, &row_len)
+		            == SITU_OK
+		    && fzn_call_message_build_person_row(m, sizeof(m), (uint8_t)FZN_CMD_CALL, id, row, row_len, &n) == SITU_OK)
+			framed(&people, 0, m, n);
+	status_onto(&people, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &people);
+	CHECK(fzn_rpc_call_people(&c, ID, who, 2u, &count) == FZN_RPC_OK && count == 2u && who[0].how == FZN_RPC_HOW_IN && !who[0].mine
+	              && who[1].from == 1u && who[1].how == FZN_RPC_HOW_DECLINED && who[1].mine && who[1].lost == 11u
+	              && who[1].user[31] == 0x5a && people.asked[0][1] == 0x92 && people.asked[0][9] == 0xa8,
+	      "who is in a call was not read in binary, by number, how they are, their line and whose they are");
+	if (fzn_call_standing_row_build(row, sizeof(row), 3u, 1u, user, 1u, group, 42u, 3u, 1u, &row_len) == SITU_OK
+	    && fzn_call_message_build_standing_row(m, sizeof(m), (uint8_t)FZN_CMD_CALL, id, row, row_len, &n) == SITU_OK)
+		framed(&standing, 0, m, n);
+	status_onto(&standing, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &standing);
+	CHECK(fzn_rpc_call_standing(&c, under, 1u, &count) == FZN_RPC_OK && count == 1u && !strcmp(under[0].id, ID) && under[0].kinds == 3u
+	              && under[0].has_user && under[0].has_group && under[0].group[0] == 0x6b && under[0].seconds == 42u
+	              && under[0].in == 3u && under[0].here && standing.asked[0][1] == 0x94,
+	      "a call under way without this user was not read in binary");
+	status_onto(&left, 0, FZN_STATUS_OK, NULL);
+	bon(&c, &left);
+	CHECK(fzn_rpc_call_leave(&c, ID) == FZN_RPC_OK && left.asked[0][1] == 0x96 && left.asked[0][2] == 0xa1,
+	      "a call was not left in binary by its id");
+	status_onto(&rung, 0, FZN_STATUS_ERROR, "they are in the call");
+	bon(&c, &rung);
+	CHECK(fzn_rpc_call_ring_one(&c, ID, user) != FZN_RPC_OK && strstr(c.error, "they are in the call") && rung.asked[0][1] == 0x97
+	              && rung.asked[0][10] == 0x5a && rung.asked[0][41] == 0x5a,
+	      "somebody was not rung into a call in binary, by the call and their key, or a refusal's words were lost");
+	CHECK(fzn_rpc_call_people(&c, "a1", who, 2u, &count) != FZN_RPC_OK && fzn_rpc_call_leave(&c, "zz") != FZN_RPC_OK,
+	      "a call's id of the wrong shape was asked about");
+
+	/* BY THE VERBS. */
+	memset(hex, 'c', 64);
+	hex[64] = '\0';
+	status_onto(&old, 0, FZN_STATUS_MALFORMED, "not a calls request");
+	(void)snprintf(line, sizeof(line), "ok 1 7,6,255,1,%s", hex);
+	s.replies[0] = line;
+	on(&c, &s);
+	c.binary_answer = bscripted;
+	c.binary_ctx = &old;
+	CHECK(fzn_rpc_call_people(&c, ID, who, 2u, &count) == FZN_RPC_OK && count == 1u && who[0].from == 7u
+	              && who[0].how == FZN_RPC_HOW_NO_ANSWER && who[0].lost == FZN_RPC_LOST_UNKNOWN && who[0].user[0] == 0xcc && who[0].mine,
+	      "who is in a call was not read by the verb");
+	memset(&old, 0, sizeof(old));
+	status_onto(&old, 0, FZN_STATUS_MALFORMED, "not a calls request");
+	(void)snprintf(line, sizeof(line), "ok 1 %s,1,-,%s,65,2,0", ID, hex);
+	s.at = 0;
+	on(&c, &s);
+	c.binary_answer = bscripted;
+	c.binary_ctx = &old;
+	CHECK(fzn_rpc_call_standing(&c, under, 1u, &count) == FZN_RPC_OK && count == 1u && !under[0].has_user && under[0].has_group
+	              && under[0].seconds == 65u && under[0].in == 2u && !under[0].here,
+	      "a call under way without this user was not read by the verb");
+}
+
 /* A CALL'S MEDIA BY ASKING, IN BINARY, sec 1990: a piece sent by its id,
  * stream, number, time and bytes, and whether it went; the frames kept read
  * from where the node starts, one past the room counted in `next`; a
@@ -10824,6 +10897,7 @@ int main(void)
 	test_invites_in_binary();
 	test_estate_in_binary();
 	test_show_in_binary();
+	test_call_people();
 	test_calls_in_binary();
 	test_call_others_and_caller();
 	test_call_media_in_binary();

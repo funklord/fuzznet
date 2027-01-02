@@ -40,6 +40,22 @@ Three stores over loopback, A a contact of B and of C, each host running through
        says `missed ID hung-up ada in cabin` (sec 2012): a phone's service
        shows the rest of the line as who calls. Against a watch that names no
        group, `ring ID audio ada`
+    h  somebody out of a call that goes on (sec 2350): A rings cabin, B answers and
+       C declines; A says C turned it down (`get call ID people`, state 5), B
+       that C is not in it (4) and no more; C's `list call standing` has the
+       call as cabin's, two in it. C joins it by `set call ID answer`: up at C,
+       in it at A and B, and C's frame reaches B
+    i  C hangs up, is offered it again, comes back, and its history says the call
+       once, answered
+    j  A, whose host carries it, leaves (`set call ID leave`): A lists it no more
+       and is refused a frame, B's frame reaches C still, and A's own list of
+       calls under way has it as carried here; A comes back. Against a hub that
+       knows no leaving, the word is malformed
+    k  C hangs up and A rings C into it again (`set call ID ring KEY`): C rings
+       and answers; asked again, A is told that C is in the call
+    l  A hangs up: over at B and C, offered to neither
+    m  a call of two made one of three: A rings B alone, B answers, and A rings C
+       into it; C answers, and C's frame reaches B
 
 Against a daemon whose hub passes no participant's frame on to the others, d fails at C
 (run by hand, sec 1022).
@@ -119,6 +135,19 @@ def cli_said(cli, sock, *args):
 	if got.returncode != 0:
 		raise failed("fuzznet %s exited %d: %r" % (" ".join(args), got.returncode, got.stdout))
 	return got.stdout
+
+
+def people(sock, call, keys):
+	"""`get call CALL people` as {who: state}, WHO by `keys`."""
+	got = ask(sock, "get call %s people" % call).split()
+	names = {k: who for who, k in keys.items()}
+	return {names.get(r.split(",")[4]): int(r.split(",")[1]) for r in got[2:]} if got[:1] == ["ok"] else {}
+
+
+def standing(sock):
+	"""`list call standing` as {id: [kinds, user, group, seconds, in, here]}."""
+	got = ask(sock, "list call standing").split()
+	return {r.split(",")[0]: r.split(",")[1:] for r in got[2:]} if got[:1] == ["ok"] else {}
 
 
 def frames(sock, call):
@@ -399,6 +428,124 @@ def main(argv):
 				      lambda: "missed %s hung-up %s in cabin" % (again[1], a_said[who]) in w.said())
 			print("livecheck: w: call-watch said the group's ring and its missed call as "
 			      "`ada in cabin` on B and C")
+
+			# h: A CALL THAT GOES ON WITHOUT ONE OF THEM, sec 2350.
+			ringing, in_it, out, declined = 1, 2, 4, 5
+			rung = ask(socks["a"], "add call @cabin audio").split()
+			if len(rung) != 2 or rung[0] != "ok":
+				raise failed("h: add call @cabin answered %r" % rung)
+			call = rung[1]
+			for who in ("b", "c"):
+				until("h: %s never held the call ringing in" % who.upper(),
+				      lambda: rows(socks[who]).get(call, [""])[0] == "ringing-in")
+			expect(socks["b"], "b", "set call %s answer" % call, "ok")
+			until("h: A never held the call up", lambda: rows(socks["a"]).get(call, [""])[0] == "up")
+			expect(socks["c"], "c", "set call %s decline" % call, "ok")
+
+			def sees(phase, who, want):
+				until("%s: %s never said of who is in the call %r, saying %r"
+				      % (phase, who.upper(), want, people(socks[who], call, keys)),
+				      lambda: {k: v for k, v in people(socks[who], call, keys).items() if k in want} == want)
+
+			sees("h", "a", {"a": in_it, "b": in_it, "c": declined})
+			sees("h", "b", {"a": in_it, "b": in_it, "c": out})
+			until("h: C was never offered the call that goes on, listing %r" % standing(socks["c"]),
+			      lambda: standing(socks["c"]).get(call, [])[1:3] == [keys["a"], group]
+			      and standing(socks["c"])[call][4:] == ["2", "0"])
+			if standing(socks["b"]) or call in rows(socks["c"]):
+				raise failed("h: B is offered a call it is in, %r, or C holds one it declined"
+				             % standing(socks["b"]))
+
+			def joins(phase, who):
+				expect(socks[who], who, "set call %s answer" % call, "ok")
+				if rows(socks[who]).get(call, [""])[0] != "up":
+					raise failed("%s: %s joined, and does not hold the call up" % (phase, who.upper()))
+				for w in ("a", "b", "c"):
+					sees(phase, w, {who: in_it})
+
+			def reaches(phase, frm, seq, to):
+				# A JOIN'S SESSIONS STAND, and one datagram lost is no failure: a
+				# frame more until one is read.
+				sent = []
+
+				def one():
+					sent.append(seq + len(sent))
+					ask(socks[frm], "add frame %s 1 %d 500 0 1 %02x" % (call, sent[-1], sent[-1]))
+					time.sleep(0.2)
+					return any(f.split(",")[:1] == ["1"] and int(f.split(",")[1]) in sent for f in frames(socks[to], call))
+				until("%s: %s never read a frame of %s's" % (phase, to.upper(), frm.upper()), one)
+
+			joins("h", "c")
+			if call in standing(socks["c"]):
+				raise failed("h: C is offered the call it is in")
+			reaches("h", "c", 32, "b")
+			print("livecheck: h: C, who declined, was told that the call goes on and joined it, and B hears C")
+
+			# i: OUT AND BACK AGAIN.
+			expect(socks["c"], "c", "set call %s hangup" % call, "ok")
+			sees("i", "a", {"c": 3})
+			until("i: C was not offered the call it left", lambda: call in standing(socks["c"]))
+			joins("i", "c")
+			print("livecheck: i: C left the call and came back into it")
+
+			# j: THE ONE WHOSE HOST CARRIES IT LEAVES, and comes back.
+			expect(socks["a"], "a", "set call %s leave" % call, "ok")
+			if call in rows(socks["a"]) or standing(socks["a"]).get(call, [""])[-1] != "1":
+				raise failed("j: A left, and lists %r, under way %r" % (rows(socks["a"]), standing(socks["a"])))
+			said = ask(socks["a"], "add frame %s 1 99 500 0 1 63" % call)
+			if said != "error the call ended: left":
+				raise failed("j: A, who left, sent a frame: %r" % said)
+			sees("j", "b", {"a": 3, "b": in_it, "c": in_it})
+			reaches("j", "b", 64, "c")
+			time.sleep(3.0)
+			for who in ("b", "c"):
+				if rows(socks[who]).get(call, [""])[0] != "up":
+					raise failed("j: %s is out of the call A left: %r" % (who.upper(), rows(socks[who])))
+			joins("j", "a")
+			print("livecheck: j: A left the call its host carries, B and C went on in it, and A came back")
+
+			# k: RUNG INTO IT ONCE MORE.
+			expect(socks["c"], "c", "set call %s hangup" % call, "ok")
+			sees("k", "a", {"c": 3})
+			time.sleep(3.0)
+			expect(socks["a"], "a", "set call %s ring %s" % (call, keys["c"]), "ok")
+			until("k: C never rang again", lambda: rows(socks["c"]).get(call, [""])[0] == "ringing-in")
+			sees("k", "b", {"c": ringing})
+			joins("k", "c")
+			said = ask(socks["a"], "set call %s ring %s" % (call, keys["c"]))
+			if said != "error they are in the call":
+				raise failed("k: A rang C, who is in the call: %r" % said)
+			print("livecheck: k: A rang C into the call again, and C answered")
+
+			# l: OVER FOR EVERYBODY.
+			expect(socks["a"], "a", "set call %s hangup" % call, "ok")
+			for who in ("b", "c"):
+				until("l: %s still held the call" % who.upper(), lambda: call not in rows(socks[who]))
+			time.sleep(4.0)
+			for who in ("a", "b", "c"):
+				if standing(socks[who]):
+					raise failed("l: %s is offered a call that is over: %r" % (who.upper(), standing(socks[who])))
+				got = history(socks[who], "@cabin").get(call)
+				if got != (("out" if who == "a" else "in"), "answered"):
+					raise failed("l: %s keeps the call as %r" % (who.upper(), got))
+			print("livecheck: l: A hung up, and the call is over at all three and offered to none")
+
+			# m: A THIRD BROUGHT INTO A CALL OF TWO.
+			rung = ask(socks["a"], "add call bea audio").split()
+			if len(rung) != 2 or rung[0] != "ok":
+				raise failed("m: add call bea answered %r" % rung)
+			call = rung[1]
+			until("m: B never held the call ringing in", lambda: rows(socks["b"]).get(call, [""])[0] == "ringing-in")
+			expect(socks["b"], "b", "set call %s answer" % call, "ok")
+			sees("m", "a", {"a": in_it, "b": in_it})
+			expect(socks["a"], "a", "set call %s ring %s" % (call, keys["c"]), "ok")
+			until("m: C never rang", lambda: rows(socks["c"]).get(call, [""])[0] == "ringing-in")
+			joins("m", "c")
+			reaches("m", "c", 96, "b")
+			expect(socks["a"], "a", "set call %s hangup" % call, "ok")
+			for who in ("b", "c"):
+				until("m: %s still held the call" % who.upper(), lambda: call not in rows(socks[who]))
+			print("livecheck: m: A brought C into the call with B, and B hears C")
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e, file=sys.stderr)
 			return 1

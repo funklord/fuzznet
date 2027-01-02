@@ -1865,10 +1865,54 @@ int fzn_rpc_ring(fzn_rpc_t *c, const char *who, size_t who_len, uint8_t kinds,
 /* `what`: "answer", "decline" or "hangup". */
 int fzn_rpc_respond(fzn_rpc_t *c, const char *id, const char *what);
 int fzn_rpc_calls(fzn_rpc_t *c, fzn_rpc_entry_t *out, size_t cap, size_t *count);
+/* WHO IS IN A CALL (fuzznet sec 2350), and how each is: this user, the one who rang
+ * it, and everybody rung, once each. HOW one of the words below; FROM the number
+ * their sound and picture carry, 0 the one who rang; LOST of what goes between
+ * them and the caller's device lately, percent, FZN_RPC_LOST_UNKNOWN not known.
+ * `*count` of them, at most `cap`. Of a call this user is not in, too, while it
+ * is among those under way. An error from a node from before. */
+enum {
+	FZN_RPC_HOW_RINGING = 1,
+	FZN_RPC_HOW_IN = 2,
+	FZN_RPC_HOW_LEFT = 3,
+	FZN_RPC_HOW_OUT = 4,
+	/* WHY, which only who rang is told */
+	FZN_RPC_HOW_DECLINED = 5,
+	FZN_RPC_HOW_NO_ANSWER = 6,
+	FZN_RPC_HOW_UNREACHED = 7,
+	FZN_RPC_HOW_LOST = 8,
+	FZN_RPC_HOW_BUSY = 9
+};
+#define FZN_RPC_LOST_UNKNOWN 255u
+typedef struct fzn_rpc_call_person {
+	uint16_t from;
+	uint8_t how, lost, mine;
+	uint8_t user[32];
+} fzn_rpc_call_person_t;
+int fzn_rpc_call_people(fzn_rpc_t *c, const char *id, fzn_rpc_call_person_t *out, size_t cap, size_t *count);
+/* CALLS UNDER WAY WITHOUT THIS USER (fuzznet sec 2350): one they missed, turned
+ * down or left, or a group's they were not reached for, while others are in it.
+ * `fzn_rpc_respond` with "answer" joins it. SECONDS how long it has been up; IN
+ * how many are in it; HERE where this node carries it for them. */
+typedef struct fzn_rpc_call_standing {
+	char id[FZN_RPC_ID_HEX + 1];
+	uint8_t kinds, has_user, has_group, here;
+	uint8_t user[32], group[32];
+	uint32_t seconds;
+	uint16_t in;
+} fzn_rpc_call_standing_t;
+int fzn_rpc_call_standing(fzn_rpc_t *c, fzn_rpc_call_standing_t *out, size_t cap, size_t *count);
+/* THIS USER OUT OF THE CALL (fuzznet sec 2350), which goes on for the others where
+ * this node carries it and two of them are in it or rung; "hangup" ends such a one
+ * for everybody. Any other call is hung up. */
+int fzn_rpc_call_leave(fzn_rpc_t *c, const char *id);
+/* THE CONTACT whose user is USER rung into the call, once more or anew: by who rang
+ * the call alone, on the node that carries it. */
+int fzn_rpc_call_ring_one(fzn_rpc_t *c, const char *id, const uint8_t user[32]);
 /* WHY A CALL ENDED, `get call ID` (fuzznet sec 1082): the node keeps a call
  * it ended for 30 s with its reason, so a client that saw one leave `list
  * call` can say why. REASON receives the node's word -- declined, hung-up,
- * no-answer, busy, gone, unreachable, unattended (sec 2151) or ended -- or "" while the call is
+ * no-answer, busy, gone, unreachable, unattended (sec 2151), left (sec 2350) or ended -- or "" while the call is
  * still live. An error, the node's words, when it knows no such call. */
 #define FZN_RPC_REASON_MAX 24
 int fzn_rpc_ended(fzn_rpc_t *c, const char *id, char *reason, size_t cap);

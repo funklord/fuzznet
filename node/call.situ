@@ -23,6 +23,7 @@ enum kind : u8 {
 	answered_elsewhere = 11, // another host of the callee's user answered (sec 1090)
 	declined_elsewhere = 12, // another host of the callee's user declined (sec 1090)
 	others      = 13,  // who else a call of several rings, after each ring (sec 2054)
+	going       = 14,  // who is in a call of several, and how each is (sec 2350)
 	// THE LOCAL LEG'S, sec 1113: between a host and its own client only, in the
 	// range sec 1101 keeps for the local socket; a host refuses them from another.
 	media_open  = 128, // a client's channel for the call's media, held open
@@ -47,6 +48,13 @@ enum kind : u8 {
 	quality_row = 143, // an answer: one stream's measures, one way
 	past_all    = 144, // every conversation's past calls, sec 2155; CALL zero
 	past_all_row = 145, // an answer: one of them and whose, CALL its id
+	// A CALL OF SEVERAL, sec 2350.
+	people      = 146, // who is in CALL, and how each is
+	person_row  = 147, // an answer: one of them
+	standing    = 148, // the calls under way this user is not in; CALL zero
+	standing_row = 149, // an answer: one, CALL its id
+	leave       = 150, // this user out of CALL, which goes on for the others
+	ring_one    = 151, // somebody rung into CALL, once more or anew
 	default     = error,
 }
 
@@ -72,6 +80,35 @@ struct ring {
 struct others {
 	u16 total [min = 1];
 	u8  whom[remaining];
+}
+
+// WHO IS IN A CALL OF SEVERAL, sec 2350, from the hub to every host it rang, in
+// the call or out of it: as it changes, and again while the call stands. One who
+// is out of it learns so that it goes on and may join, by an ANSWER, which a hub
+// has always read from any host it rang. UP_S how long it has been up, in
+// seconds; PEOPLE as many of TOTAL as one word holds, from the FIRST, each a
+// `person`. Its own kind, as OTHERS is: a host from before reads nothing.
+struct going {
+	u8  version [must_eq = 1];
+	u8  kinds [min = 1, max = 3];
+	u8  has_group [max = 1];
+	u8  group[32];
+	u32 up_s;
+	u16 total [min = 1];
+	u16 first;
+	u8  people[remaining];
+}
+
+// ONE OF THEM. INDEX the number their frames carry, 0 the hub's own; STATE 1
+// rings there, 2 in the call, 3 was in it and left, 4 is not in it. Why one is not
+// in it the hub keeps to its own user: that somebody turned a call down is
+// theirs to tell. One it does not know a host reads as 4. LOST_PCT of the sound
+// between them and the hub lately, the worse way; 255 not known.
+struct person {
+	u16 index;
+	u8  state [min = 1];
+	u8  lost_pct;
+	u8  whom[32];
 }
 
 struct frame {
@@ -225,6 +262,35 @@ struct quality_row {
 	u64  held_ms;
 }
 
+// A `person` TO THIS USER'S OWN CLIENT, MINE 1 for this user themselves. STATE
+// may say more at the hub: 5 turned it down, 6 did not answer, 7 is not reached,
+// 8 was lost from the call, 9 refused as busy.
+struct person_row {
+	u8  mine [max = 1];
+	u16 index;
+	u8  state [min = 1];
+	u8  lost_pct;
+	u8  whom[32];
+}
+
+// A CALL UNDER WAY WITHOUT THIS USER. USER who rang it; GROUP as call_row's; UP_S
+// how long it has been up; N_IN how many are in it; HERE 1 where this host carries
+// it for them, its own user having left.
+struct standing_row {
+	u8  kinds [min = 1, max = 3];
+	u8  has_user [max = 1];
+	u8  user[32];
+	u8  has_group [max = 1];
+	u8  group[32];
+	u32 up_s;
+	u16 n_in;
+	u8  here [max = 1];
+}
+
+struct ring_one {
+	u8  whom[32];
+}
+
 struct message {
 	u8         cmd    [must_eq = 18];
 	kind       kind;
@@ -244,6 +310,7 @@ struct message {
 		case kind.answered_elsewhere: nothing    answered_elsewhere;
 		case kind.declined_elsewhere: nothing    declined_elsewhere;
 		case kind.others:      others            others;
+		case kind.going:       going             going;
 		case kind.media_open:  nothing           media_open;
 		case kind.media:       whole             media;
 		case kind.calls:       nothing           calls;
@@ -262,6 +329,12 @@ struct message {
 		case kind.quality_row: quality_row       quality_row;
 		case kind.past_all:    past_all          past_all;
 		case kind.past_all_row: past_all_row     past_all_row;
+		case kind.people:      nothing           people;
+		case kind.person_row:  person_row        person_row;
+		case kind.standing:    nothing           standing;
+		case kind.standing_row: standing_row     standing_row;
+		case kind.leave:       nothing           leave;
+		case kind.ring_one:    ring_one          ring_one;
 		default: error;
 	}
 }

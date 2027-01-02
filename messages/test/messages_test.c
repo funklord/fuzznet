@@ -2040,6 +2040,19 @@ static void test_call_history_travels(void)
 	              && fzn_messages_calls(&A.m, X, got, FZN_MESSAGES_CALLS_MAX + 2u, &n) == FZN_MESSAGES_OK
 	              && n == FZN_MESSAGES_CALLS_MAX && got[0].started == 3000u + FZN_MESSAGES_CALLS_MAX - 1u,
 	      "a reindex did not rebuild the call history from the records");
+	/* LEFT AND TAKEN UP AGAIN, sec 2350: of two answered, the longer is kept, in whichever
+	 * order they come. */
+	c = got[0];
+	c.outcome = FZN_MESSAGE_CALL_ANSWERED;
+	c.seconds = 300u;
+	(void)fzn_messages_call(&A.m, X, &c);
+	c.seconds = 700u;
+	(void)fzn_messages_call(&A.m, X, &c);
+	c.seconds = 90u;
+	(void)fzn_messages_call(&A.m, X, &c);
+	CHECK(fzn_messages_calls(&A.m, X, got, FZN_MESSAGES_CALLS_MAX + 2u, &n) == FZN_MESSAGES_OK
+	              && n == FZN_MESSAGES_CALLS_MAX && got[0].outcome == FZN_MESSAGE_CALL_ANSWERED && got[0].seconds == 700u,
+	      "of a call left and taken up again, the time in it was not the longest said");
 	c.kinds = 0u;
 	CHECK(!fzn_message_call_write(&c, body, sizeof(body)), "a call with no kind was written");
 	c.kinds = 1u;

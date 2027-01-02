@@ -199,6 +199,56 @@ static void test_words(void)
 
 /* A REPORT, and what a receiver counts: a gap lost, a late piece taking one back,
  * and jitter rising with an uneven transit (sec 1021). */
+/* WHO IS IN A CALL, sec 2350: said and read back, what it does not know of a
+ * state read as out, and a word that names more than it says there are refused. */
+static void test_going(void)
+{
+	static uint8_t rows[FZN_LIVE_PEOPLE_MAX * FZN_LIVE_PERSON_LEN];
+	uint8_t word[FZN_SESSION_FRAME_PAYLOAD_MAX], group[FZN_LIVE_GROUP_LEN], one[FZN_LIVE_PERSON_LEN];
+	fzn_live_person_t p, back;
+	fzn_live_word_t w, r;
+	size_t n, i;
+
+	memset(&w, 0, sizeof(w));
+	memset(group, 0xc1, sizeof(group));
+	for (i = 0; i < FZN_LIVE_PEOPLE_MAX; i++) {
+		memset(&p, 0, sizeof(p));
+		p.index = (uint16_t)(i * 3u);
+		p.state = i == 2u ? FZN_LIVE_TURNED_DOWN : FZN_LIVE_IN;
+		p.lost_pct = (uint8_t)i;
+		memset(p.whom, (int)i + 1, sizeof(p.whom));
+		CHECK(fzn_live_person_write(&p, rows + i * FZN_LIVE_PERSON_LEN), "one of a call's people would not write");
+	}
+	/* WHY SOMEBODY IS NOT IN IT is for who rang them, and on no wire. */
+	p.state = FZN_LIVE_LOST;
+	CHECK(rows[2u * FZN_LIVE_PERSON_LEN + 2u] == FZN_LIVE_OUT && fzn_live_person_write(&p, one) && one[2] == FZN_LIVE_LEFT,
+	      "everybody in a call would be told why somebody is not in it");
+	w.kind = FZN_LIVE_GOING;
+	memset(w.call, 7, sizeof(w.call));
+	w.kinds = 3u;
+	w.group = group;
+	w.up_s = 90u;
+	w.people_total = (uint16_t)(FZN_LIVE_PEOPLE_MAX + 4u);
+	w.people_first = 4u;
+	w.people = rows;
+	w.people_n = FZN_LIVE_PEOPLE_MAX;
+	n = fzn_live_write(&w, word, sizeof(word));
+	CHECK(n && n <= FZN_SESSION_FRAME_PAYLOAD_MAX, "the most people one word names do not fit it");
+	CHECK(fzn_live_read(word, n, &r) && r.kind == FZN_LIVE_GOING && r.kinds == 3u && r.up_s == 90u && r.group
+	              && !memcmp(r.group, group, sizeof(group)) && r.people_first == 4u && r.people_n == FZN_LIVE_PEOPLE_MAX
+	              && r.people_total == FZN_LIVE_PEOPLE_MAX + 4u,
+	      "who is in a call did not read back");
+	CHECK(fzn_live_person_read(&r, 1, &back) && back.index == 3u && back.state == FZN_LIVE_IN && back.lost_pct == 1u
+	              && back.whom[0] == 2u && !fzn_live_person_read(&r, r.people_n, &back),
+	      "one of a call's people did not read back, or one past the last did");
+	CHECK(fzn_live_person_read(&r, 2, &back) && back.state == FZN_LIVE_OUT,
+	      "a state past those said between hosts was not read as being out of the call");
+	CHECK(!fzn_live_read(word, n - 1u, &r) && !fzn_live_read(word, FZN_LIVE_HEAD_LEN + FZN_LIVE_GOING_HEAD_LEN, &r),
+	      "a word of people cut short was read");
+	w.people_first = 5u;
+	CHECK(!fzn_live_write(&w, word, sizeof(word)), "people past how many there are were written");
+}
+
 static void test_reports(void)
 {
 	fzn_live_word_t w, r;
@@ -366,6 +416,12 @@ static void test_calls(void)
 	CHECK(c != NULL, "the oldest ended call was not forgotten past FZN_LIVE_ENDED");
 	if (c)
 		fzn_live_end(&t, c);
+	/* TAKEN UP AGAIN, sec 2350: by the call that asks it, and by no ring. */
+	CHECK(fzn_live_ended(&t, id) && (c = fzn_live_reopen(&t, id)) != NULL && !fzn_live_ended(&t, id) && t.n == 1u,
+	      "a call left that goes on was not taken up again");
+	if (c)
+		fzn_live_end(&t, c);
+	CHECK(fzn_live_ended(&t, id), "a call taken up again and left was not remembered as ended");
 	fzn_live_release(&t);
 	CHECK(!t.rows && !t.cap, "a table let go still holds");
 }
@@ -462,6 +518,28 @@ static void test_join(void)
 /* THE LOCAL LEG'S MESSAGES, sec 1113: a whole frame and a channel's asking
  * read back by the local reader, and refused by the reader a host uses on
  * another host's words -- a host never takes them from another. */
+/* NINE CAMERAS AT ONCE, sec 2350: each picture eight pieces, one of each sender's
+ * in turn, and every one whole. */
+static void test_join_many(void)
+{
+	static uint8_t pictures[9][7600];
+	fzn_live_word_t w, whole;
+	size_t i, s, done = 0;
+
+	memset(&joiner, 0, sizeof(joiner));
+	for (s = 0; s < 9u; s++)
+		memset(pictures[s], (int)s + 1, sizeof(pictures[s]));
+	for (i = 0; i < fzn_live_pieces_of(sizeof(pictures[0])); i++)
+		for (s = 0; s < 9u; s++) {
+			w = piece_of(pictures[s], sizeof(pictures[s]), 2, 5, i);
+			w.from = (uint16_t)(s + 1u);
+			if (fzn_live_join(&joiner, &w, &whole) == 1)
+				done += whole.from == s + 1u && whole.media_len == sizeof(pictures[s])
+				        && !memcmp(whole.media, pictures[s], sizeof(pictures[s]));
+		}
+	CHECK(done == 9u, "of nine pictures that came interleaved not every one was whole");
+}
+
 static void test_local_messages(void)
 {
 	uint8_t out[FZN_LIVE_HEAD_LEN + 32u + FZN_LIVE_MEDIA_MAX], media[3000];
@@ -501,10 +579,12 @@ static void test_local_messages(void)
 int main(void)
 {
 	test_words();
+	test_going();
 	test_reports();
 	test_calls();
 	test_ring_time();
 	test_join();
+	test_join_many();
 	test_local_messages();
 	printf("live_test: %d checks, %d failure(s)\n", checks, failures);
 	return failures ? 1 : 0;

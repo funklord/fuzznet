@@ -122,6 +122,9 @@ typedef enum fzn_live_kind {
 	 * RING, which a host from before holds to its length -- a kind it does
 	 * not know it reads as nothing, and rings on. */
 	FZN_LIVE_OTHERS = 13,
+	/* WHO IS IN A CALL OF SEVERAL, sec 2350: the hub to every host it rang,
+	 * those out of the call too. */
+	FZN_LIVE_GOING = 14,
 	/* THE LOCAL LEG'S, sec 1113, between a host and its own client only: a
 	 * channel for a call's media held open, and a whole frame on it either
 	 * way. fzn_live_read refuses both, so a host never takes them from
@@ -159,7 +162,49 @@ typedef struct fzn_live_word {
 	uint16_t others_total;
 	const uint8_t *others;
 	size_t others_n;
+	/* GOING, sec 2350, KINDS and GROUP above: how long the call has been up, and
+	 * `people_n` of the `people_total` in it or rung, from the one numbered
+	 * `people_first` in the hub's list, FZN_LIVE_PERSON_LEN bytes each. */
+	uint32_t up_s;
+	uint16_t people_total, people_first;
+	const uint8_t *people;
+	size_t people_n;
 } fzn_live_word_t;
+
+/* HOW ONE OF A CALL IS, sec 2350: as the hub says to others, and, past
+ * FZN_LIVE_OUT, why one is not in it, which it says to its own user alone. */
+typedef enum fzn_live_how {
+	FZN_LIVE_RUNG = 1,
+	FZN_LIVE_IN = 2,
+	FZN_LIVE_LEFT = 3,
+	FZN_LIVE_OUT = 4,
+	FZN_LIVE_TURNED_DOWN = 5,
+	FZN_LIVE_UNANSWERED = 6,
+	FZN_LIVE_UNREACHED = 7,
+	FZN_LIVE_LOST = 8,
+	FZN_LIVE_REFUSED = 9
+} fzn_live_how_t;
+
+#define FZN_LIVE_LOSS_UNKNOWN 255u
+
+/* ONE OF THE PEOPLE OF A CALL. INDEX the FROM of their frames, 0 the hub's own. */
+typedef struct fzn_live_person {
+	uint16_t index;
+	uint8_t state; /* fzn_live_how_t */
+	uint8_t lost_pct;
+	uint8_t whom[FZN_PUBKEY_LEN];
+} fzn_live_person_t;
+#define FZN_LIVE_PERSON_LEN (2u + 1u + 1u + FZN_PUBKEY_LEN)
+#define FZN_LIVE_GOING_HEAD_LEN (1u + 1u + 1u + FZN_LIVE_GROUP_LEN + 4u + 2u + 2u)
+/* THE MOST ONE WORD NAMES; a call of more is said in several. */
+#define FZN_LIVE_PEOPLE_MAX \
+	((FZN_SESSION_FRAME_PAYLOAD_MAX - FZN_LIVE_HEAD_LEN - FZN_LIVE_GOING_HEAD_LEN) / FZN_LIVE_PERSON_LEN)
+
+/* THE `i`th of a GOING's people read into `out`, a state this host does not know as
+ * FZN_LIVE_OUT; and one written, `out` FZN_LIVE_PERSON_LEN bytes, why they are not in
+ * it left out. 1, or 0. */
+int fzn_live_person_read(const fzn_live_word_t *w, size_t i, fzn_live_person_t *out);
+int fzn_live_person_write(const fzn_live_person_t *p, uint8_t *out);
 
 /* THE MOST OTHERS ONE WORD NAMES, sec 2054: a session frame's payload less
  * the head and TOTAL, 32 bytes each. A call ringing more says TOTAL, and
@@ -224,8 +269,10 @@ int fzn_live_read_local(const uint8_t *bytes, size_t len, fzn_live_word_t *out);
 #define FZN_LIVE_MEDIA_MAX 8160u
 #define FZN_LIVE_PIECES_MAX ((FZN_LIVE_MEDIA_MAX + FZN_LIVE_PIECE_MEDIA - 1u) / FZN_LIVE_PIECE_MEDIA)
 /* FRAMES BEING JOINED AT ONCE: a stream's newest few, as later ones arrive
- * before an earlier one's last piece; the oldest gives way. */
-#define FZN_LIVE_JOIN_SLOTS 4u
+ * before an earlier one's last piece; the oldest gives way. Of a call of ten
+ * with their cameras on nine pictures come interleaved, and in 4 slots each
+ * pushed another out before it was whole (sec 2350). */
+#define FZN_LIVE_JOIN_SLOTS 16u
 
 /* How many pieces `media_len` bytes go in; 0 for none or past the most. */
 size_t fzn_live_pieces_of(size_t media_len);
@@ -300,6 +347,10 @@ fzn_live_call_t *fzn_live_find(fzn_live_calls_t *t, const uint8_t call[FZN_LIVE_
 /* A ROW FOR `call`, new or the one held, grown as needed; NULL with no memory,
  * or for a call among the last FZN_LIVE_ENDED ended here. */
 fzn_live_call_t *fzn_live_open(fzn_live_calls_t *t, const uint8_t call[FZN_LIVE_CALL_LEN]);
+
+/* THE SAME FOR A CALL AMONG THOSE ENDED, which is one of them no more: one this
+ * user left that goes on, taken up again (sec 2350). */
+fzn_live_call_t *fzn_live_reopen(fzn_live_calls_t *t, const uint8_t call[FZN_LIVE_CALL_LEN]);
 
 /* WHETHER `call` IS AMONG the last FZN_LIVE_ENDED ended here: 1, or 0 for one up, ringing or
  * never heard of. */
