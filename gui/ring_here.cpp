@@ -8,6 +8,7 @@
 #include "rpc_ask.h"
 #include "span_words.h"
 #include "own_way.h"
+#include "tab_as_read.h"
 
 #include <qtkit/qtkit_announce.h>
 
@@ -180,6 +181,7 @@ fzn_ring_here::fzn_ring_here(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 	if (over)
 		over->installEventFilter(this);
 	hide();
+	fzn_tab_as_read(this);
 }
 
 fzn_ring_here::~fzn_ring_here()

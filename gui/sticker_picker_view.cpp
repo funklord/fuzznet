@@ -1,5 +1,6 @@
 /* Choosing a sticker, and keeping packs: gui/sticker_picker_view.h, sec 1141. */
 #include "sticker_picker_view.h"
+#include "tab_as_read.h"
 #include "type_here.h"
 #include "compact.h"
 #include "count_words.h"
@@ -220,6 +221,7 @@ fzn_sticker_picker_view::fzn_sticker_picker_view(fzn_notebook_view_ask_t ask, vo
 	m_play = new QTimer(this);
 	m_play->setInterval(PLAY_FRAME_MS);
 	connect(m_play, &QTimer::timeout, [this]() { play_frame(); });
+	fzn_tab_as_read(this);
 }
 
 fzn_sticker_picker_view::~fzn_sticker_picker_view()
@@ -407,6 +409,7 @@ bool fzn_sticker_picker_view::refresh()
 	fzn_rpc_sticker_packs_release(&packs);
 	delete items;
 	show_recent();
+	fzn_tab_as_read(this);
 	if (!was.isEmpty())
 		(void)show_pack(QString::fromLatin1(was));
 	(void)draw_shown();

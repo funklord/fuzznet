@@ -1,5 +1,6 @@
 /* The estate's machines and their peers: gui/estate_tree.h, sec 1820. */
 #include "estate_tree.h"
+#include "tab_as_read.h"
 #include "type_here.h"
 #include "keep_place.h"
 #include <qtkit/qtkit_list.h>
@@ -574,6 +575,7 @@ fzn_estate_tree::fzn_estate_tree(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	 * click hit another machine (diskcfgd, inbox 20261215T1600Z). Nothing here is
 	 * answered but by the menu, which is in the list. */
 	rebuild();
+	fzn_tab_as_read(this);
 }
 
 fzn_estate_tree::~fzn_estate_tree()

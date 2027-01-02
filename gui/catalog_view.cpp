@@ -11,6 +11,7 @@
 #include "plain_label.h"
 #include "rpc_ask.h"
 #include "size_words.h"
+#include "tab_as_read.h"
 #include <qtkit/qtkit_sheet.h>
 #include <qtkit/qtkit_wrapping_label.h>
 
@@ -616,6 +617,7 @@ fzn_catalog_view::fzn_catalog_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	/* AN ACT's ANSWER UNDER THE ACT, sec 1731. */
 	fzn_answer_near(this, m_status);
 	shown_acts();
+	fzn_tab_as_read(this);
 }
 
 fzn_catalog_view::~fzn_catalog_view()
@@ -1726,6 +1728,7 @@ void fzn_catalog_view::place_detail()
 			m_middle->addWidget(m_detail, 2);
 		m_detail->show();
 	}
+	fzn_tab_as_read(this);
 }
 
 void fzn_catalog_view::close_detail()

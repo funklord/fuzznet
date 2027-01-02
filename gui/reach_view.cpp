@@ -14,6 +14,7 @@
 #include "host_names.h"
 
 #include "rpc_ask.h"
+#include "tab_as_read.h"
 
 extern "C" {
 #include "../local/rpc_encoding.h"
@@ -191,6 +192,7 @@ fzn_reach_view::fzn_reach_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	connect(m_look_here, &QPushButton::clicked, [this]() { look_here(); });
 	connect(m_refresh, &QPushButton::clicked, [this]() { refresh(); });
 	m_outside->setText(tr("Where others see this host is not known yet."));
+	fzn_tab_as_read(this);
 }
 
 fzn_reach_view::~fzn_reach_view() { delete m_rpc; }

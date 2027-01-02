@@ -2,6 +2,7 @@
 #include "screen_view.h"
 #include "compact.h"
 #include "plain_label.h"
+#include "tab_as_read.h"
 
 #include <QEvent>
 #include <QHBoxLayout>
@@ -56,6 +57,7 @@ fzn_screen_view::fzn_screen_view(std::function<QImage()> source, QWidget *parent
 	connect(m_whole, &QPushButton::clicked, [this]() { show_whole(); });
 	setFocusPolicy(Qt::StrongFocus);
 	say();
+	fzn_tab_as_read(this);
 }
 
 /* AS LARGE AS FITS, and no larger than it is. */

@@ -1,6 +1,7 @@
 /* Contacts and pairing requests as a widget: gui/contacts_view.h, sec 1107. */
 #include "contacts_view.h"
 #include "face.h"
+#include "tab_as_read.h"
 #include "type_here.h"
 #include "ask_aside.h"
 #include "blocked_people.h"
@@ -526,6 +527,7 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	select_contact(-1);
 	/* AN ACT's ANSWER UNDER THE ACT, sec 1731. */
 	fzn_answer_near(this, m_status);
+	fzn_tab_as_read(this);
 }
 
 fzn_contacts_view::~fzn_contacts_view()

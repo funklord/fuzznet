@@ -24,6 +24,7 @@
 #include "rpc_ask.h"
 #include "size_words.h"
 #include "own_way.h"
+#include "tab_as_read.h"
 
 #include <qtkit/qtkit_announce.h>
 #include <qtkit/qtkit_flow_layout.h>
@@ -123,6 +124,7 @@ class fzn_space_view : public QWidget {
 		 * which would undo it. */
 		connect(m_list, &QListWidget::itemClicked, [this](QListWidgetItem *item) { press(m_list->row(item)); });
 		qtkit_open_by_keys(m_list, [this](const QModelIndex &at) { press(at.row()); });
+		fzn_tab_as_read(this);
 		connect(m_go, &QPushButton::clicked, [this]() { (void)let_go(); });
 		connect(m_anyway, &QPushButton::clicked, [this]() { (void)let_go_anyway(); });
 		connect(m_safe, &QPushButton::clicked, [this]() { choose_safe(); });

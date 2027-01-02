@@ -7,6 +7,7 @@
 #include "picture_load.h"
 #include "qr_frame.h"
 #include "rpc_ask.h"
+#include "tab_as_read.h"
 
 #include <qtkit/qtkit_field.h>
 #include <qtkit/qtkit_flow_layout.h>
@@ -279,6 +280,7 @@ fzn_pair_view::fzn_pair_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 	setTabOrder(m_name, m_code);
 	/* AN ACT's ANSWER UNDER THE ACT, sec 1731. */
 	fzn_answer_near(this, m_status);
+	fzn_tab_as_read(this);
 }
 
 fzn_pair_view::~fzn_pair_view()

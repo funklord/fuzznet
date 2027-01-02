@@ -1,6 +1,7 @@
 /* See notebook_view.h. */
 
 #include "notebook_view.h"
+#include "tab_as_read.h"
 #include "type_here.h"
 #include <qtkit/qtkit_field.h>
 #include <qtkit/qtkit_announce.h>
@@ -1717,6 +1718,7 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	connect(m_unshare, &QPushButton::clicked, this,
 	        [this]() { unshare_with(m_share_to->currentText()); });
 	refresh();
+	fzn_tab_as_read(this);
 }
 
 fzn_notebook_view::~fzn_notebook_view()

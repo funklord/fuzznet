@@ -1,5 +1,6 @@
 #include "log_view.h"
 #include "plain_label.h"
+#include "tab_as_read.h"
 
 extern "C" {
 #include "../cli/log_print.h"
@@ -82,6 +83,7 @@ fzn_log_view::fzn_log_view(QWidget *parent)
 	layout->addWidget(entries_);
 
 	show_stream(nullptr, nullptr, nullptr, 0);
+	fzn_tab_as_read(this);
 }
 
 /* One line off the end. `cli/log_print` terminates both halves with a

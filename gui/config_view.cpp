@@ -1,6 +1,7 @@
 #include "config_view.h"
 #include "plain_label.h"
 #include "combo.h"
+#include "tab_as_read.h"
 
 #include <QComboBox>
 #include <QFormLayout>
@@ -59,6 +60,7 @@ fzn_config_view::fzn_config_view(QWidget *parent)
 
 	message_->setWordWrap(true);
 	show_config(nullptr);
+	fzn_tab_as_read(this);
 }
 
 /* The line edit behind an option, or null for one this form does not carry. */

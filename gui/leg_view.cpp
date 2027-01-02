@@ -8,6 +8,7 @@
 #include "combo.h"
 #include <qtkit/qtkit_refill.h>
 #include "rpc_ask.h"
+#include "tab_as_read.h"
 
 #include <QHeaderView>
 #include <QLabel>
@@ -95,6 +96,7 @@ fzn_leg_view::fzn_leg_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget *
 	col->addWidget(m_status);
 	connect(m_metered, QOverload<int>::of(&QComboBox::activated), [this](int i) { (void)choose_metered(i); });
 	connect(m_budget, QOverload<int>::of(&QComboBox::activated), [this](int i) { (void)choose_budget(i); });
+	fzn_tab_as_read(this);
 }
 
 /* ---- a leg's budget, sec 1728 ---------------------------------------------------- */

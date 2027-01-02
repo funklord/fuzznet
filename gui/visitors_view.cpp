@@ -13,6 +13,7 @@
 #include <qtkit/qtkit_wrapping_check.h>
 #include "rpc_ask.h"
 #include "rules_view.h"
+#include "tab_as_read.h"
 
 #include <algorithm>
 
@@ -229,6 +230,7 @@ fzn_visitors_view::fzn_visitors_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 		m_status->setText(tr("The code is copied."));
 	});
 	fzn_answer_near(this, m_status);
+	fzn_tab_as_read(this);
 }
 
 fzn_visitors_view::~fzn_visitors_view()

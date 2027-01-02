@@ -12,6 +12,7 @@
 #include "rpc_ask.h"
 #include "staged_file.h"
 #include "sticker_render.h"
+#include "tab_as_read.h"
 #include "text_box_canvas.h"
 
 #include <qtkit/qtkit_activity.h>
@@ -486,6 +487,7 @@ fzn_sticker_editor_view::fzn_sticker_editor_view(fzn_notebook_view_ask_t ask, vo
 
 	apply_layout();
 	load_selected_into_widgets();
+	fzn_tab_as_read(this);
 }
 
 fzn_sticker_editor_view::~fzn_sticker_editor_view() { delete m_rpc; }
@@ -559,6 +561,7 @@ void fzn_sticker_editor_view::arrange_layout(bool detail_had_focus)
 		arrange_bottom_row();
 		arrange_art_buttons();
 		show_mode_page(m_desktop_scroll, m_mobile_nav);
+		fzn_tab_as_read(this);
 		return;
 	}
 	/* THE PACK IS THE SCREEN, and a sticker opens over it; the list takes
@@ -586,6 +589,7 @@ void fzn_sticker_editor_view::arrange_layout(bool detail_had_focus)
 	arrange_art_buttons();
 	show_mode_page(m_mobile_nav, m_desktop_scroll);
 	show_pack_page();
+	fzn_tab_as_read(this);
 	if (detail_had_focus)
 		show_detail_page();
 }

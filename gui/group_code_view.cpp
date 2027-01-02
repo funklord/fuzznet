@@ -8,6 +8,7 @@
 #include "qr_view.h"
 #include "rpc_ask.h"
 #include "own_way.h"
+#include "tab_as_read.h"
 
 #include <qtkit/qtkit_flow_layout.h>
 
@@ -73,6 +74,7 @@ fzn_group_code_view::fzn_group_code_view(fzn_notebook_view_ask_t ask, void *ask_
 			m_status->setText(tr("Press Take it back again: nobody more comes in by the code then."));
 	});
 	draw();
+	fzn_tab_as_read(this);
 }
 
 fzn_group_code_view::~fzn_group_code_view() { delete m_aside; }

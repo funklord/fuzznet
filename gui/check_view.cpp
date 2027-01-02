@@ -8,6 +8,7 @@
 #include "qr_frame.h"
 #include "qr_view.h"
 #include "rpc_ask.h"
+#include "tab_as_read.h"
 
 #include <QDateTime>
 #include <QFontDatabase>
@@ -118,6 +119,7 @@ fzn_check_view::fzn_check_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	});
 	fzn_answer_near(this, m_status);
 	shown();
+	fzn_tab_as_read(this);
 }
 
 fzn_check_view::~fzn_check_view()

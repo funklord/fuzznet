@@ -4,6 +4,7 @@
 #include "phone_layout.h"
 #include "plain_label.h"
 #include "rpc_ask.h"
+#include "tab_as_read.h"
 
 extern "C" {
 #include "../node/client.h"
@@ -118,6 +119,7 @@ fzn_clients_view::fzn_clients_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	fzn_answer_near(this, m_status);
 	m_let_go->setEnabled(false);
 	m_let_in->setEnabled(false);
+	fzn_tab_as_read(this);
 }
 
 fzn_clients_view::~fzn_clients_view() { delete m_rpc; }

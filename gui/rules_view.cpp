@@ -9,6 +9,7 @@
 #include "phone_layout.h"
 #include "plain_label.h"
 #include "rpc_ask.h"
+#include "tab_as_read.h"
 
 #include <QDateTime>
 #include <QHBoxLayout>
@@ -141,6 +142,7 @@ fzn_rules_view::fzn_rules_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 		m_status->setText(tr("Copied, the password with it."));
 	});
 	fzn_answer_near(this, m_status);
+	fzn_tab_as_read(this);
 }
 
 fzn_rules_view::~fzn_rules_view() { delete m_rpc; }

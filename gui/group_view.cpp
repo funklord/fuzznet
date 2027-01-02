@@ -1,5 +1,6 @@
 /* One group's members, as a widget: gui/group_view.h, sec 1143. */
 #include "group_view.h"
+#include "tab_as_read.h"
 #include "words_button.h"
 #include "group_code_view.h"
 #include "type_here.h"
@@ -298,6 +299,7 @@ fzn_group_view::fzn_group_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	enable();
 	/* AN ACT's ANSWER UNDER THE ACT, sec 1731. */
 	fzn_answer_near(this, m_status);
+	fzn_tab_as_read(this);
 }
 
 fzn_group_view::~fzn_group_view()

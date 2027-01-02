@@ -16,6 +16,7 @@
 #include "staged_bar.h"
 #include "staged_file.h"
 #include "own_way.h"
+#include "tab_as_read.h"
 
 extern "C" {
 #include "../messages/attachment.h"
@@ -125,6 +126,7 @@ fzn_share_view::fzn_share_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_send->setEnabled(false);
 	m_decline->setEnabled(false);
 	m_what->setText(tr("Nothing to send."));
+	fzn_tab_as_read(this);
 }
 
 fzn_share_view::~fzn_share_view() { delete m_rpc; }

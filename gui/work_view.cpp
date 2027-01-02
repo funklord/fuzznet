@@ -11,6 +11,7 @@
 #include "own_way.h"
 #include <qtkit/qtkit_list.h>
 #include "rpc_ask.h"
+#include "tab_as_read.h"
 
 #include <QDateTime>
 #include <QFont>
@@ -91,6 +92,7 @@ fzn_work_view::fzn_work_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 			        m_cancel->setAccessibleName(tr("Stop adding the file chosen"));
 		        }
 	        });
+	fzn_tab_as_read(this);
 }
 
 fzn_work_view::~fzn_work_view()

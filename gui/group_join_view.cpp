@@ -4,6 +4,7 @@
 #include "compact.h"
 #include "plain_label.h"
 #include "rpc_ask.h"
+#include "tab_as_read.h"
 #include "type_here.h"
 #include "own_way.h"
 
@@ -80,6 +81,7 @@ fzn_group_join_view::fzn_group_join_view(fzn_notebook_view_ask_t ask, void *ask_
 		if (isVisible())
 			(void)refresh();
 	});
+	fzn_tab_as_read(this);
 }
 
 fzn_group_join_view::~fzn_group_join_view()

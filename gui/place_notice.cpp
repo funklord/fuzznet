@@ -4,6 +4,7 @@
 #include "plain_label.h"
 #include "rpc_ask.h"
 #include "own_way.h"
+#include "tab_as_read.h"
 
 #include <qtkit/qtkit_announce.h>
 
@@ -134,6 +135,7 @@ fzn_place_notice::fzn_place_notice(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	m_again->setInterval(FZN_PLACE_NOTICE_EVERY_MS);
 	connect(m_again, &QTimer::timeout, [this]() { (void)refresh(); });
 	m_again->start();
+	fzn_tab_as_read(this);
 }
 
 fzn_place_notice::~fzn_place_notice() { delete m_rpc; }

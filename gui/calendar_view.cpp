@@ -7,6 +7,7 @@
 #include "phone_layout.h"
 #include "plain_label.h"
 #include "rpc_ask.h"
+#include "tab_as_read.h"
 
 #include <qtkit/qtkit_flow_layout.h>
 #include <qtkit/qtkit_style.h>
@@ -101,6 +102,7 @@ fzn_calendar_view::fzn_calendar_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	/* AN ACT's ANSWER UNDER THE ACT, sec 1731. */
 	fzn_answer_near(this, m_status);
 	fzn_phone_layout_watch(this);
+	fzn_tab_as_read(this);
 }
 
 void fzn_calendar_view::resizeEvent(QResizeEvent *event)

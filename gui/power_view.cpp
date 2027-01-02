@@ -5,6 +5,7 @@
 #include "phone_layout.h"
 #include "plain_label.h"
 #include "rpc_ask.h"
+#include "tab_as_read.h"
 
 #include <QCheckBox>
 #include <QDateTime>
@@ -194,6 +195,7 @@ fzn_power_view::fzn_power_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
 	fzn_answer_near(this, m_status);
 	fill();
+	fzn_tab_as_read(this);
 }
 
 fzn_power_view::~fzn_power_view()

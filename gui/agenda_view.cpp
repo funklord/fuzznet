@@ -6,6 +6,7 @@
 #include "open_on_tap.h"
 #include "plain_label.h"
 #include "rpc_ask.h"
+#include "tab_as_read.h"
 #include <qtkit/qtkit_flow_layout.h>
 #include <qtkit/qtkit_list.h>
 
@@ -108,6 +109,7 @@ fzn_agenda_view::fzn_agenda_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	m_monday = QDate::currentDate().addDays(1 - QDate::currentDate().dayOfWeek());
 	/* AN ACT's ANSWER UNDER THE ACT, sec 1731. */
 	fzn_answer_near(this, m_status);
+	fzn_tab_as_read(this);
 }
 
 fzn_agenda_view::~fzn_agenda_view()

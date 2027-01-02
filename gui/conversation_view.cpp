@@ -3,6 +3,7 @@
 #include "pin_bar.h"
 #include "face.h"
 #include "conversation_view.h"
+#include "tab_as_read.h"
 #include "type_here.h"
 #include <qtkit/qtkit_flow_layout.h>
 #include <qtkit/qtkit_style.h>
@@ -1690,6 +1691,7 @@ fzn_conversation_view::fzn_conversation_view(fzn_notebook_view_ask_t ask, void *
 	m_find_open->setEnabled(false);
 	m_send_file->setEnabled(false);
 	m_record->setEnabled(false);
+	fzn_tab_as_read(this);
 }
 
 fzn_conversation_view::~fzn_conversation_view()
@@ -8201,6 +8203,7 @@ void fzn_conversation_view::lay_write(bool narrow)
 		m_write->addWidget(buttons[i], narrow ? 1 : 0, narrow ? i : i + 1);
 	for (int c = 0; c < 6; c++)
 		m_write->setColumnStretch(c, narrow ? (c < n ? 1 : 0) : (c == 0 ? 1 : 0));
+	fzn_tab_as_read(this);
 }
 
 bool fzn_conversation_view::write_row_alone() const

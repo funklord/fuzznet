@@ -9,6 +9,7 @@
 #include <qtkit/qtkit_list.h>
 #include "combo.h"
 #include "rpc_ask.h"
+#include "tab_as_read.h"
 
 #include <QComboBox>
 #include <QFormLayout>
@@ -282,6 +283,7 @@ fzn_governance_view::fzn_governance_view(fzn_notebook_view_ask_t ask, void *ask_
 	        [this]() { choose_preset(m_presets->currentText()); });
 	connect(m_refresh, &QPushButton::clicked, this, [this]() { refresh(); });
 	refresh();
+	fzn_tab_as_read(this);
 }
 
 fzn_governance_view::~fzn_governance_view() { delete m_rpc; }

@@ -6,6 +6,7 @@
 #include "plain_label.h"
 #include "rpc_ask.h"
 #include "own_way.h"
+#include "tab_as_read.h"
 
 #include <qtkit/qtkit_field.h>
 #include <qtkit/qtkit_flow_layout.h>
@@ -123,6 +124,7 @@ fzn_new_group_view::fzn_new_group_view(fzn_notebook_view_ask_t ask, void *ask_ct
 	col->addWidget(m_status);
 	/* AN ACT's ANSWER UNDER THE ACT, sec 1731. */
 	fzn_answer_near(this, m_status);
+	fzn_tab_as_read(this);
 }
 
 fzn_new_group_view::~fzn_new_group_view() { delete m_rpc; }

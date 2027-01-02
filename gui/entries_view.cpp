@@ -5,6 +5,7 @@
 #include "count_words.h"
 #include "plain_label.h"
 #include "combo.h"
+#include "tab_as_read.h"
 
 extern "C" {
 #include "../log/entry.h"
@@ -88,6 +89,7 @@ fzn_entries_view::fzn_entries_view(fzn_gather_ask_t ask, void *ask_ctx, QWidget 
 	connect(m_short, &QCheckBox::toggled, this, [this](bool) { show_lines(); });
 	connect(m_span, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
 	        [this](int at) { m_since = SPANS[at < 0 ? 0 : at]; });
+	fzn_tab_as_read(this);
 }
 
 void fzn_entries_view::set_program(const QString &program)

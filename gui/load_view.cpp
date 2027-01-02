@@ -4,6 +4,7 @@
 #include "contrast.h"
 
 #include "plain_label.h"
+#include "tab_as_read.h"
 
 #include <QFontMetrics>
 #include <QLabel>
@@ -251,6 +252,7 @@ fzn_load_view::fzn_load_view(QWidget *parent) : QWidget(parent)
 	m_rows->addStretch(1);
 	m_scroll->setWidget(m_list);
 	all->addWidget(m_scroll, 1);
+	fzn_tab_as_read(this);
 }
 
 void fzn_load_view::set_rows(const QList<fzn_load_row> &rows)

@@ -22,6 +22,7 @@
 #include "compass_rose.h"
 #include "heading_feed.h"
 #include "own_way.h"
+#include "tab_as_read.h"
 
 extern "C" {
 #include "../location/geo.h"
@@ -245,6 +246,7 @@ fzn_location_view::fzn_location_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	connect(m_keep, QOverload<int>::of(&QComboBox::activated),
 	        [this](int i) { set_keep(m_keep->itemData(i).toUInt()); });
 	select(-1);
+	fzn_tab_as_read(this);
 }
 
 fzn_location_view::~fzn_location_view()

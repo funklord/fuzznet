@@ -6,6 +6,7 @@
 #include "phone_layout.h"
 #include "plain_label.h"
 #include "rpc_ask.h"
+#include "tab_as_read.h"
 #include "words_button.h"
 
 #include <QCoreApplication>
@@ -133,6 +134,7 @@ fzn_apart_view::fzn_apart_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	connect(m_timer, &QTimer::timeout, [this]() { tick(); });
 	fzn_answer_near(this, m_status);
 	shown();
+	fzn_tab_as_read(this);
 }
 
 fzn_apart_view::~fzn_apart_view()

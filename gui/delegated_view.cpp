@@ -8,6 +8,7 @@
 #include "phone_layout.h"
 #include "plain_label.h"
 #include "span_words.h"
+#include "tab_as_read.h"
 #include "type_here.h"
 
 #include "rpc_ask.h"
@@ -1463,6 +1464,7 @@ fzn_delegated_view::fzn_delegated_view(fzn_notebook_view_ask_t ask, void *ask_ct
 	connect(m_form->back_button(), &QPushButton::clicked, [this]() { close_form(); });
 	fzn_answer_near(this, m_status);
 	show_chosen(false);
+	fzn_tab_as_read(this);
 }
 
 fzn_delegated_view::~fzn_delegated_view() { delete m_rpc; }

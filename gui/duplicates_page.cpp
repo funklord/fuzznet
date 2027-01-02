@@ -11,6 +11,7 @@
 #include "plain_label.h"
 #include "rpc_ask.h"
 #include "size_words.h"
+#include "tab_as_read.h"
 
 #include <QCheckBox>
 #include <QSet>
@@ -155,6 +156,7 @@ fzn_duplicates_page::fzn_duplicates_page(struct fzn_gui_rpc *rpc, QWidget *paren
 			refresh();
 		});
 	}
+	fzn_tab_as_read(this);
 }
 
 void fzn_duplicates_page::set_names(const QHash<QByteArray, QPair<QString, QString>> &names) { m_names = names; }

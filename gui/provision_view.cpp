@@ -1,6 +1,7 @@
 #include "provision_view.h"
 #include "plain_label.h"
 #include "qr_view.h"
+#include "tab_as_read.h"
 
 extern "C" {
 #include "../trust/trust.h"
@@ -37,6 +38,7 @@ fzn_provision_view::fzn_provision_view(QWidget *parent)
 	outer->addWidget(code_);
 
 	show_card(nullptr, 0, nullptr, 0);
+	fzn_tab_as_read(this);
 }
 
 void fzn_provision_view::show_card(const uint8_t *bytes, size_t len,

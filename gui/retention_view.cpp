@@ -8,6 +8,7 @@
 #include "rpc_ask.h"
 #include "combo.h"
 #include "size_words.h"
+#include "tab_as_read.h"
 #include <qtkit/qtkit_flow_layout.h>
 #include <qtkit/qtkit_list.h>
 
@@ -254,6 +255,7 @@ fzn_retention_view::fzn_retention_view(fzn_notebook_view_ask_t ask, void *ask_ct
 	connect(m_refresh, &QPushButton::clicked, this, [this]() { refresh(); });
 	refresh();
 	evaluate_now();
+	fzn_tab_as_read(this);
 }
 
 fzn_retention_view::~fzn_retention_view()

@@ -1,5 +1,6 @@
 /* This user's other hosts, as a widget: gui/hosts_view.h, sec 1124. */
 #include "hosts_view.h"
+#include "tab_as_read.h"
 #include "words_button.h"
 #include "compact.h"
 #include "count_words.h"
@@ -526,6 +527,7 @@ fzn_hosts_view::fzn_hosts_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	select(-1);
 	/* AN ACT's ANSWER UNDER THE ACT, sec 1731. */
 	fzn_answer_near(this, m_status);
+	fzn_tab_as_read(this);
 }
 
 /* WHO THIS HOST IS, for its reset: the user's key, and the phrase to type

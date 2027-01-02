@@ -28,6 +28,7 @@
 #include "staged_file.h"
 
 #include "rpc_ask.h"
+#include "tab_as_read.h"
 
 /* A FINDER'S KEYS INTO ITS LIST, sec 1975. */
 #include <qtkit/qtkit_list.h>
@@ -325,6 +326,7 @@ fzn_library_view::fzn_library_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 		apply_filter();
 	});
 	select(-1);
+	fzn_tab_as_read(this);
 }
 
 /* FILES TAKEN IN WHILE THE PERSON GOES ON, sec 1710: a file after another,

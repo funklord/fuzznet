@@ -12,6 +12,7 @@
 
 #include "rpc_ask.h"
 #include "own_way.h"
+#include "tab_as_read.h"
 
 #include <QByteArray>
 #include <QCheckBox>
@@ -172,6 +173,7 @@ fzn_call_view::fzn_call_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidget
 	fzn_keep_answer::said(m_status); /* the view's own words, not an answer (sec 1225) */
 	select(-1);
 	select_past(-1);
+	fzn_tab_as_read(this);
 }
 
 /* ---- every past call, sec 2155 ---------------------------------------------- */

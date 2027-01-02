@@ -1,6 +1,7 @@
 /* See connect_view.h. */
 
 #include "connect_view.h"
+#include "tab_as_read.h"
 #include "words_button.h"
 #include "type_here.h"
 #include <qtkit/qtkit_announce.h>
@@ -211,6 +212,7 @@ fzn_connect_view::fzn_connect_view(fzn_notebook_view_ask_t ask, void *ask_ctx, Q
 	connect(m_waits, &QTimer::timeout, [this]() { look_in(); });
 	connect(m_let, &QPushButton::clicked, [this]() { let_it(); });
 	refresh();
+	fzn_tab_as_read(this);
 }
 
 fzn_connect_view::~fzn_connect_view() { delete m_target; }

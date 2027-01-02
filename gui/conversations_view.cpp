@@ -3,6 +3,7 @@
 #include "pin_bar.h"
 #include "face.h"
 #include "conversations_view.h"
+#include "tab_as_read.h"
 #include "type_here.h"
 #include "contrast.h"
 #include "compact.h"
@@ -559,6 +560,7 @@ fzn_conversations_view::fzn_conversations_view(fzn_notebook_view_ask_t ask, void
 	m_status->setText(tr("No conversations yet."));
 	/* AN ACT's ANSWER UNDER THE ACT, sec 1731. */
 	fzn_answer_near(this, m_status);
+	fzn_tab_as_read(this);
 }
 
 fzn_conversations_view::~fzn_conversations_view()

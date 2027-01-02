@@ -16,6 +16,7 @@
 #include "rpc_ask.h"
 #include "phone_layout.h"
 #include "own_way.h"
+#include "tab_as_read.h"
 
 #include <QByteArray>
 #include <QBoxLayout>
@@ -253,6 +254,7 @@ fzn_call_bar::fzn_call_bar(fzn_notebook_view_ask_t ask, void *ask_ctx, const QSt
 	QObject::connect(m_people_ticker, &QTimer::timeout, [this]() { show_people(); });
 	fzn_phone_layout_watch(this);
 	refresh();
+	fzn_tab_as_read(this);
 }
 
 fzn_call_bar::~fzn_call_bar()
