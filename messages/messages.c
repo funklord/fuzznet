@@ -130,6 +130,9 @@ static int own_back_done(const fzn_messages_t *m);
 static int copy_let_go(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
                        const uint8_t device[FZN_PUBKEY_LEN], uint64_t seq, const fzn_message_part_t *p);
 static int is_act(uint32_t kind);
+static int hear_take(const fzn_messages_t *m, fzn_record_t rec, uint32_t *epoch);
+static int hear_forget(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
+                       const uint8_t id[FZN_MESSAGE_ID_LEN]);
 static int fade_heard(const fzn_messages_t *m, const struct stored *s);
 static int pin_heard(const fzn_messages_t *m, const struct stored *s);
 static int fading_now(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
@@ -1692,9 +1695,9 @@ static int recently_indexed(const fzn_messages_t *m, const uint8_t contact[FZN_P
  * conversation, direction and id, so the same line written by another
  * device is found at once however long ago the first copy came -- where
  * `recently_indexed` looks back only RECENT_ENTRIES. */
-static int line_mark_row(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
-                         uint8_t direction, const uint8_t id[FZN_MESSAGE_ID_LEN],
-                         uint8_t row[FZN_PUBKEY_LEN])
+static int line_row_of(const fzn_messages_t *m, const char *what, const uint8_t contact[FZN_PUBKEY_LEN],
+                       uint8_t direction, const uint8_t id[FZN_MESSAGE_ID_LEN],
+                       uint8_t row[FZN_PUBKEY_LEN])
 {
 	static const char DOMAIN[] = "fuzznet.message.lineid";
 	uint8_t in[sizeof(DOMAIN) - 1u + FZN_PUBKEY_LEN + 1u + FZN_MESSAGE_ID_LEN];
@@ -1706,7 +1709,13 @@ static int line_mark_row(const fzn_messages_t *m, const uint8_t contact[FZN_PUBK
 	in[at + FZN_PUBKEY_LEN] = direction;
 	memcpy(in + at + FZN_PUBKEY_LEN + 1u, id, FZN_MESSAGE_ID_LEN);
 	return m->hash->hash(m->hash->ctx, key, sizeof(key), in, sizeof(in))
-	       && index_row(m, "lineid", key, 0u, row);
+	       && index_row(m, what, key, 0u, row);
+}
+
+static int line_mark_row(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
+                         const uint8_t id[FZN_MESSAGE_ID_LEN], uint8_t row[FZN_PUBKEY_LEN])
+{
+	return line_row_of(m, "lineid", contact, direction, id, row);
 }
 
 /* WHAT A MARK SAYS, sec 2170, `messages/line_record.situ`'s fzn_message_known: that the
@@ -2387,7 +2396,7 @@ static int let_go(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN]
 		s.opened = 0u;
 		s.text_len = 0;
 		s.held = 0u;
-		if (!stored_again(m, &s))
+		if (!hear_forget(m, contact, e.direction, e.id) || !stored_again(m, &s))
 			return 0;
 	}
 	return 1;
@@ -3821,6 +3830,13 @@ static fzn_messages_err_t take_in(const fzn_messages_t *m, const uint8_t device[
 		    && (!m->keeps || memcmp(device, m->issuer, FZN_PUBKEY_LEN) == 0 || m->keeps(m->keeps_ctx, contact))
 		    && !act_take(m, rec, NULL))
 			return FZN_MESSAGES_ERR_BACKEND;
+	} else if (fresh && fzn_record_kind(rec) == FZN_MESSAGE_HEARD_KIND) {
+		/* A VOICE MESSAGE HEARD on another of this user's devices, sec 2360: counted as a
+		 * mark is, for whoever shows the conversation to be told. One since taken from them
+		 * too: what was heard on it was heard, and nothing is lost by its word. */
+		(*marks)++;
+		if (!passed_by(m, device, contact) && !hear_take(m, rec, NULL))
+			return FZN_MESSAGES_ERR_BACKEND;
 	} else if (fresh && fzn_record_kind(rec) == FZN_MESSAGE_READ_KIND
 	           && fzn_message_position_read(fzn_record_body(rec), fzn_record_body_len(rec), id)) {
 		if (!set_read(m, contact, id, fzn_record_issued_at(rec)))
@@ -4468,6 +4484,21 @@ fzn_messages_err_t fzn_messages_file(const fzn_messages_t *m, const uint8_t *ite
 		if (epoch_out)
 			*epoch_out = epoch;
 		return i ? FZN_MESSAGES_OK : FZN_MESSAGES_ERR_BACKEND;
+	}
+	/* A VOICE MESSAGE HEARD, sec 2360, beside the lines of its month. */
+	if (parts == 1u && fzn_record_kind(rec[0]) == FZN_MESSAGE_HEARD_KIND) {
+		int took;
+
+		if (fzn_record_verify(rec[0], m->sign) != FZN_RECORD_OK || fzn_record_stream(rec[0]) != FZN_MESSAGE_STREAM)
+			return FZN_MESSAGES_ERR_REFUSED;
+		epoch = 0u;
+		if (!(took = hear_take(m, rec[0], &epoch)))
+			return FZN_MESSAGES_ERR_BACKEND;
+		if (contact_out)
+			memcpy(contact_out, contact, FZN_PUBKEY_LEN);
+		if (epoch_out)
+			*epoch_out = epoch;
+		return took > 0 ? FZN_MESSAGES_OK : FZN_MESSAGES_ERR_GONE;
 	}
 	/* AND WORDS KEPT APART, OR ENDED, sec 2185: of no month. */
 	if (is_slip(fzn_record_kind(rec[0]))) {
@@ -7223,6 +7254,91 @@ static int copy_let_go(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY
 	return 1;
 }
 
+/* ---- a voice message heard, sec 2360 --------------------------------------------- */
+
+static int heard_row(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], const uint8_t id[FZN_MESSAGE_ID_LEN],
+                     uint8_t row[FZN_PUBKEY_LEN])
+{
+	return line_row_of(m, "heard", contact, FZN_MESSAGE_IN, id, row);
+}
+
+int fzn_messages_heard(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], const uint8_t id[FZN_MESSAGE_ID_LEN])
+{
+	uint8_t row[FZN_PUBKEY_LEN], b[FZN_MESSAGE_HEARD_LEN], of[FZN_MESSAGE_ID_LEN];
+	uint32_t epoch;
+	size_t len = 0;
+
+	return ready(m) && contact && id && heard_row(m, contact, id, row)
+	       && m->store->load(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, b, sizeof(b), &len)
+	       && fzn_message_heard_read(b, len, of, &epoch);
+}
+
+/* WITH THE LINE'S WORDS: whether it was heard says something of it too. */
+static int hear_forget(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,
+                       const uint8_t id[FZN_MESSAGE_ID_LEN])
+{
+	uint8_t row[FZN_PUBKEY_LEN];
+
+	return direction != FZN_MESSAGE_IN || !m->store->remove || !fzn_messages_heard(m, contact, id)
+	       || (heard_row(m, contact, id, row) && m->store->remove(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row));
+}
+
+/* THE RECORD THAT A LINE WAS HEARD, taken in from wherever it came: its row kept, the line here
+ * yet or not, and the record beside its month's lines for the user's other devices. 1; -1 of a
+ * line or a month let go, which is not kept; 0 the store failed. One that will not read is passed
+ * by. */
+static int hear_take(const fzn_messages_t *m, fzn_record_t rec, uint32_t *epoch)
+{
+	static uint8_t item[1u + 2u + FZN_RECORD_MAX_LEN];
+	const uint8_t *contact = fzn_record_subject(rec);
+	uint8_t id[FZN_MESSAGE_ID_LEN], row[FZN_PUBKEY_LEN];
+	uint32_t month = 0;
+
+	if (rec.len > FZN_RECORD_MAX_LEN
+	    || !fzn_message_heard_read(fzn_record_body(rec), fzn_record_body_len(rec), id, &month))
+		return 1;
+	if (epoch)
+		*epoch = month;
+	if (is_gone(m, contact, month) || let_go_marked(m, contact, FZN_MESSAGE_IN, id)
+	    || fading_now(m, contact, FZN_MESSAGE_IN, id) || listed_cleared(m, contact, FZN_MESSAGE_IN, id)
+	    || fzn_messages_state(m, contact, FZN_MESSAGE_IN, id) == FZN_MESSAGE_UNSENT)
+		return -1;
+	if (!fzn_messages_heard(m, contact, id)
+	    && (!heard_row(m, contact, id, row)
+	        || !m->store->save(m->store->ctx, FZN_PERSIST_MESSAGE_INDEX, row, fzn_record_body(rec), FZN_MESSAGE_HEARD_LEN)))
+		return 0;
+	item[0] = 1u;
+	fzn_put_be16(item + 1u, (uint16_t)rec.len);
+	memcpy(item + 3u, rec.base, rec.len);
+	return !m->items || !m->items->add || m->items->add(m->items->ctx, contact, month, item, 3u + rec.len);
+}
+
+fzn_messages_err_t fzn_messages_hear(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
+                                     const uint8_t id[FZN_MESSAGE_ID_LEN])
+{
+	static uint8_t buf[FZN_RECORD_MAX_LEN];
+	uint8_t body[FZN_MESSAGE_HEARD_LEN];
+	fzn_record_t rec;
+	uint64_t place, before;
+	entry_t e;
+
+	if (!ready(m) || !contact || !id || !entry_find(m, contact, FZN_MESSAGE_IN, id, &place, &e)
+	    || entry_let_go(m, contact, &e) || !fzn_message_heard_write(id, e.epoch, body))
+		return FZN_MESSAGES_ERR_MALFORMED;
+	if (fzn_messages_heard(m, contact, id) || is_gone(m, contact, e.epoch))
+		return FZN_MESSAGES_OK;
+	before = own_head(m);
+	/* THE RECORD FIRST, as a mark's: the row is derived from it. */
+	if (fzn_node_journal_append_on(m->journal, m->issuer, FZN_MESSAGE_STREAM, m->sign, FZN_MESSAGE_HEARD_KIND, contact,
+	                               body, sizeof(body), m->now(), NULL)
+	            != FZN_NODE_JOURNAL_OK
+	    || !record_at(m, m->issuer, own_head(m), buf, sizeof(buf), &rec))
+		return FZN_MESSAGES_ERR_JOURNAL;
+	return hear_take(m, rec, NULL) && (!took_own(m, before) || set_cursor(m, m->issuer, own_head(m)))
+	               ? FZN_MESSAGES_OK
+	               : FZN_MESSAGES_ERR_BACKEND;
+}
+
 /* ---- letting go ------------------------------------------------------------------ */
 
 fzn_messages_err_t fzn_messages_let_go(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
@@ -7385,7 +7501,8 @@ done:
 
 /* ---- erasing ----------------------------------------------------------------------- */
 
-/* WHETHER AN ITEM IS A LINE'S, or an act's: its last record read. */
+/* WHETHER AN ITEM IS A LINE'S, or an act's: its last record read. THAT A LINE WAS HEARD, sec
+ * 2360, reads as the line's own, which came in: it goes, is hidden and comes back with it. */
 static int item_read(const uint8_t *item, size_t len, fzn_record_t *rec, fzn_message_part_t *p)
 {
 	size_t at = 1u, n;
@@ -7401,6 +7518,10 @@ static int item_read(const uint8_t *item, size_t len, fzn_record_t *rec, fzn_mes
 		if (len - at < n || fzn_record_open(item + at, n, rec) != FZN_RECORD_OK)
 			return 0;
 		at += n;
+	}
+	if (fzn_record_kind(*rec) == FZN_MESSAGE_HEARD_KIND) {
+		p->direction = FZN_MESSAGE_IN;
+		return fzn_message_heard_read(fzn_record_body(*rec), fzn_record_body_len(*rec), p->id, &p->epoch);
 	}
 	return is_act(fzn_record_kind(*rec))
 	       || (fzn_record_kind(*rec) == FZN_MESSAGE_LINE_KIND
@@ -7478,6 +7599,11 @@ static int judge_clear(void *ctx, const uint8_t id[32], const uint8_t *item, siz
 		/* THE SAME ONE SAID ANEW stands beside it (`tell_step`). */
 		return old.issued == j->c->issued || !clear_within(&old, j->c, 1);
 	}
+	/* THAT A LINE WAS HEARD goes by the line, not by where that was said: said after the clear
+	 * by a device that had not heard of it, or before it of a line that stays. */
+	if (fzn_record_kind(rec) == FZN_MESSAGE_HEARD_KIND)
+		return !let_go_marked(j->m, j->d->contact, p.direction, p.id)
+		       && !listed_cleared(j->m, j->d->contact, p.direction, p.id);
 	if (covers(j->c, FZN_MESSAGE_PLACE_DEVICE, fzn_record_issuer(rec), fzn_record_seq(rec)) != COVERS
 	    && !named_by(j->m, j->d->contact, p.direction, p.id, j->c->act))
 		return 1;
@@ -7519,6 +7645,8 @@ static int row_erase(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_L
 	if (m->on_let_go && s.opened && s.text_len
 	    && !m->on_let_go(m->on_let_go_ctx, contact, e->direction, e->id, s.epoch, s.text, s.text_len))
 		return -1;
+	if (!hear_forget(m, contact, e->direction, e->id))
+		return 0;
 	/* STILL OWED TO SOMEBODY after all this while, and nothing left to send. */
 	if (still_to_send(m, contact, e->direction, e->id)
 	    && (!set_state(m, contact, e->direction, e->id, FZN_MESSAGE_NOT_DELIVERED,
@@ -7957,6 +8085,9 @@ static int judge_back(void *ctx, const uint8_t id[32], const uint8_t *item, size
 	if (b->d->what == DUE_LINE
 	    && (p.direction != b->d->direction || memcmp(p.id, b->d->id, FZN_MESSAGE_ID_LEN) != 0))
 		return 1;
+	if (fzn_record_kind(rec) == FZN_MESSAGE_HEARD_KIND)
+		return let_go_marked(b->m, b->d->contact, p.direction, p.id)
+		       || listed_cleared(b->m, b->d->contact, p.direction, p.id) != NULL;
 	return let_go_marked(b->m, b->d->contact, p.direction, p.id)
 	       || cleared_by(b->m, b->d->contact, FZN_MESSAGE_PLACE_DEVICE, fzn_record_issuer(rec), fzn_record_seq(rec)) != NULL;
 }

@@ -4,7 +4,7 @@
 # delivered; seen up to it at time 1; member 22s seen at time 1; and a
 # call out, audio, answered, id 55s, rung at 1, up 9 seconds; and the same
 # call in, rung by 66s (sec 2054). Then that line let go by this user, in
-# epoch 2; and a conversation cleared in epoch 2 up to 9 in the stream of the
+# epoch 2; that line heard (sec 2360), in epoch 2; and a conversation cleared in epoch 2 up to 9 in the stream of the
 # device 77s, whose record there has an id that begins aas, and up to 5 in the
 # group host 88s's; before it the same as first written, by number alone.
 
@@ -16,6 +16,7 @@ fzn_message_member_seen member 01 22 22 22 22 22 22 22 22 22 22 22 22 22 22 22 2
 fzn_message_call answered 01 01 01 01 55 55 55 55 55 55 55 55 00 00 00 00 00 00 00 01 00 00 00 09
 fzn_message_call2 answered 02 02 01 01 55 55 55 55 55 55 55 55 00 00 00 00 00 00 00 01 00 00 00 09 66 66 66 66 66 66 66 66 66 66 66 66 66 66 66 66 66 66 66 66 66 66 66 66 66 66 66 66 66 66 66 66
 fzn_message_let_go reader 01 02 01 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 00 00 00 02
+fzn_message_heard one 01 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 00 00 00 02
 fzn_message_clear_first two 01 00 00 00 02 02 01 77 77 77 77 77 77 77 77 00 00 00 00 00 00 00 09 02 88 88 88 88 88 88 88 88 00 00 00 00 00 00 00 05
 fzn_message_clear two 02 00 00 00 02 02 01 77 77 77 77 77 77 77 77 00 00 00 00 00 00 00 09 aa aa aa aa aa aa aa aa 02 88 88 88 88 88 88 88 88 00 00 00 00 00 00 00 05 00 00 00 00 00 00 00 00
 

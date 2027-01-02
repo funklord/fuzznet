@@ -122,6 +122,11 @@ struct fzn_message_fading_term size=20
   @0x0008   4         u32        seconds  big
   @0x000c   8         u64        seen  big
 
+struct fzn_message_heard size=21
+  @0x0000   1         u8         version  must_eq=1
+  @0x0001   16        u8         id  big
+  @0x0011   4         u32        epoch  big
+
 struct fzn_message_known size=49
   @0x0000   1         fzn_message_line_what what
   @0x0001   8         u8         act  big

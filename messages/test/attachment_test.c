@@ -279,6 +279,10 @@ static void test_a_kind_by_name(void)
 {
 	const char *k;
 
+	CHECK(fzn_attachment_voice("voice-7s.opus", 13u) && fzn_attachment_voice("voice-1234s.opus", 16u)
+	              && !fzn_attachment_voice("voice-s.opus", 12u) && !fzn_attachment_voice("voice-1x2s.opus", 15u)
+	              && !fzn_attachment_voice("vojce-12s.opus", 14u),
+	      "what a voice message is called");
 	CHECK((k = fzn_attachment_kind("holiday.JPG", 11u)) && !strcmp(k, "image/jpeg"),
 	      "a photograph by its extension");
 	CHECK((k = fzn_attachment_kind("a.b.flac", 8u)) && !strcmp(k, "audio/flac"), "the last extension");

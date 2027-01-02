@@ -54,6 +54,21 @@ struct fade_set size=6..69 mutate=Shifting address=Unstable repr=ValueConverted 
   fade_set.who                           offset=AbsoluteStatic(0x01) size=Bounded(1, 64) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
   fade_set.seconds                       offset=Dynamic size=Fixed(4) align=Unaligned repr=ValueConverted atomic=NonAtomic address=Unstable
 
+struct heard size=17..82 mutate=Shifting address=Unstable atomic=NonAtomic
+  heard.who_len                          offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  heard.who                              offset=AbsoluteStatic(0x01) size=Bounded(0, 65) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+  heard.id                               offset=Dynamic size=Fixed(16) align=Unaligned repr=MemoryIdentical atomic=NonAtomic address=Unstable
+
+struct heard_in size=49..545 mutate=Shifting atomic=NonAtomic
+  heard_in.key                           offset=AbsoluteStatic(0x00) size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+  heard_in.count                         offset=AbsoluteStatic(0x20) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  heard_in.ids                           offset=AbsoluteStatic(0x21) size=Bounded(16, 512) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+  heard_in.ids[]                         offset=FrameStatic(0x00) size=Fixed(16) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+  heard_in.ids[].id                      offset=FrameStatic(0x00) size=Fixed(16) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+
+struct heard_row size=16 atomic=NonAtomic
+  heard_row.id                           offset=AbsoluteStatic(0x00) size=Fixed(16) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+
 struct hours size=29 repr=ValueConverted atomic=NonAtomic
   hours.key                              offset=AbsoluteStatic(0x00) size=Fixed(24) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
   hours.from_min                         offset=AbsoluteStatic(0x18) size=Fixed(2) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
@@ -435,6 +450,18 @@ struct message size=2..4117 mutate=Shifting address=Unstable repr=ValueConverted
   message.body.kept_id.id                offset=AbsoluteStatic(0x02) size=Fixed(16) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.kept_id.outgoing          offset=AbsoluteStatic(0x12) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
   message.body.kept_id.kept_ms           offset=AbsoluteStatic(0x13) size=Fixed(8) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  message.body.heard                     offset=AbsoluteStatic(0x02) size=Bounded(17, 82) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting address=Unstable
+  message.body.heard.who_len             offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  message.body.heard.who                 offset=AbsoluteStatic(0x03) size=Bounded(0, 65) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+  message.body.heard.id                  offset=Dynamic size=Fixed(16) align=Unaligned repr=MemoryIdentical atomic=NonAtomic address=Unstable
+  message.body.heard_in                  offset=AbsoluteStatic(0x02) size=Bounded(49, 545) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+  message.body.heard_in.key              offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.heard_in.count            offset=AbsoluteStatic(0x22) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  message.body.heard_in.ids              offset=AbsoluteStatic(0x23) size=Bounded(16, 512) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+  message.body.heard_in.ids[]            offset=FrameStatic(0x00) size=Fixed(16) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+  message.body.heard_in.ids[].id         offset=FrameStatic(0x00) size=Fixed(16) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic
+  message.body.heard_row                 offset=AbsoluteStatic(0x02) size=Fixed(16) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
+  message.body.heard_row.id              offset=AbsoluteStatic(0x02) size=Fixed(16) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.later                     offset=AbsoluteStatic(0x02) size=Bounded(91, 603) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting
   message.body.later.key                 offset=AbsoluteStatic(0x02) size=Fixed(32) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.later.id                  offset=AbsoluteStatic(0x22) size=Fixed(16) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic

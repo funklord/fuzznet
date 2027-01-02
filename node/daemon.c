@@ -57959,7 +57959,7 @@ static int moved_op(const uint8_t *msg, size_t len)
 		       || msg[1] == FZN_MESSAGES_LOCAL_OP_WRITE_OUT || msg[1] == FZN_MESSAGES_LOCAL_OP_DISOWN
 		       || msg[1] == FZN_MESSAGES_LOCAL_OP_MARK || msg[1] == FZN_MESSAGES_LOCAL_OP_LET_GO
 		       || msg[1] == FZN_MESSAGES_LOCAL_OP_CLEAR || msg[1] == FZN_MESSAGES_LOCAL_OP_FADE_GET
-		       || msg[1] == FZN_MESSAGES_LOCAL_OP_KEEP
+		       || msg[1] == FZN_MESSAGES_LOCAL_OP_KEEP || msg[1] == FZN_MESSAGES_LOCAL_OP_HEARD
 		       || msg[1] == FZN_MESSAGES_LOCAL_OP_FADE_SET || msg[1] == FZN_MESSAGES_LOCAL_OP_MUTE_FOR
 		       || msg[1] == FZN_MESSAGES_LOCAL_OP_AWAY || msg[1] == FZN_MESSAGES_LOCAL_OP_MUTE_ALL
 		       || msg[1] == FZN_MESSAGES_LOCAL_OP_QUIET || msg[1] == FZN_MESSAGES_LOCAL_OP_HOURS;
@@ -58146,6 +58146,20 @@ static int moved_messages(int fd, fzn_origin_t origin, situ_view_t v, char *arg,
 		                               fzn_messages_local_keep_on_get(b) ? "keep" : "keep-no-more",
 		                               fzn_messages_local_keep_direction_get(b) == FZN_MESSAGE_OUT ? "out" : "in", id),
 		              reply, reply_cap);
+		return moved_ok(fd, reply, r, &d) ? local_binary_status(fd, FZN_STATUS_OK, NULL), 0 : 0;
+	/* A VOICE MESSAGE HEARD, sec 2360: `set message WHO heard ID`. */
+	case FZN_MESSAGES_LOCAL_OP_HEARD:
+		if (fzn_messages_local_message_body_heard_view(v, &b) != SITU_OK)
+			break;
+		who = fzn_messages_local_heard_who_ptr(b);
+		who_len = fzn_messages_local_heard_who_len(b);
+		if (!(who = moved_who(who, who_len, &who_len)))
+			return local_binary_status(fd, FZN_STATUS_MALFORMED, "set message WHO heard ID"), 0;
+		hex_of(fzn_messages_local_heard_id_ptr(b), 16u, id);
+		id[32] = '\0';
+		r = moved_ask(origin, FZN_VERB_SET, arg,
+		              (size_t)snprintf(arg, arg_cap, "message %.*s heard %s", (int)who_len, (const char *)who, id), reply,
+		              reply_cap);
 		return moved_ok(fd, reply, r, &d) ? local_binary_status(fd, FZN_STATUS_OK, NULL), 0 : 0;
 	/* HOW LONG A CONVERSATION'S LINES STAY, sec 2160: `get message WHO fade`, and
 	 * `set message WHO fade SECONDS`. */

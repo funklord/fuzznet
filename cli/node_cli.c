@@ -267,6 +267,9 @@ static const char *const usage_pieces[] = {
 	      "                (one line kept past every rule and every message-clear, with its\n"
 	      "                file, for you alone, on all your devices; its sender taking it\n"
 	      "                back takes it all the same)\n"
+	      "  message-heard (--to NAME | --to-group NAME) --id HEX\n"
+	      "                (a voice message that came in, listened to: inbox and group-lines say\n"
+	      "                so of it no more, on all your devices; they are not told)\n"
 	      "  message-kept                               (the lines kept, last kept first, from\n"
 	      "                every conversation, each with its id; search them with\n"
 	      "                search --text \"mark:kept WORDS\")\n"
@@ -5793,6 +5796,39 @@ static int do_message_keep(const char *cmd, const cli_opts_t *o) {
 	return 0;
 }
 
+/* A VOICE MESSAGE HEARD (fuzznet sec 2360), by the id a listing gives. */
+static int do_message_heard(const cli_opts_t *o) {
+	const char *to = o->to ? o->to : o->to_group;
+	uint8_t id[16];
+	char who[CLI_WHO_MAX + 2];
+	if (!o->to == !o->to_group || !length_in(to, 1, CLI_WHO_MAX) || !o->id || strlen(o->id) != 32 ||
+	    hex_decode(o->id, id, sizeof id) != 0) {
+		say("message-heard requires --to NAME or --to-group NAME, and --id HEX (32 hex, as inbox --ids or "
+		    "group-lines prints it)\n");
+		return 2;
+	}
+	snprintf(who, sizeof who, "%s%s", o->to_group ? "@" : "", to);
+	const int rc = fzn_rpc_message_heard(&g_call, who, strlen(who), id);
+	if (rc != FZN_RPC_OK) return call_failed(rc);
+	printf("heard; your other devices follow as they are heard from, and nobody else is told\n");
+	return 0;
+}
+
+/* WHAT IS SAID AFTER A VOICE MESSAGE nobody has listened to yet (fuzznet sec 2360): nothing of any
+ * other line, of one that came before it was kept, or from a node that does not say. */
+static const char *heard_said(const fzn_rpc_inbox_entry_t *e) {
+	static int silent;
+	fzn_attachment_t a;
+	size_t len = 0;
+	const char *own = fzn_message_own_text(e->text, e->text_len, &len);
+	uint8_t heard = 1;
+	if (silent || e->outgoing || e->stime < FZN_ATTACHMENT_HEARD_SINCE_MS / 1000u || !fzn_attachment_parse(own, len, &a) ||
+	    !fzn_attachment_voice(a.name, a.name_len))
+		return "";
+	silent = fzn_rpc_heard_in(&g_call, e->sender_host_pubkey, (const uint8_t(*)[16])e->commitment, 1, &heard) != FZN_RPC_OK;
+	return silent || heard ? "" : "  (not heard yet)";
+}
+
 /* A LINE'S WORDS, and what is said of it besides: a file's name, size and reference. */
 #define CLI_SHOWN_MAX (FZN_RPC_PEER_TEXT_MAX + 384)
 static const char *line_shown(const char *text, char *out, size_t cap);
@@ -6388,7 +6424,7 @@ static int do_group_lines(const cli_opts_t *o) {
 		       fzn_rpc_tty_escape(shown, strlen(shown), safe, sizeof safe));
 		/* WHO HAS READ ONE'S OWN, where they tell it (sec 1273, sec 2046). */
 		if (e->outgoing && lines[i].read_by) printf(" (read by %u)", lines[i].read_by);
-		printf("\n");
+		printf("%s\n", heard_said(e));
 	}
 	free(names.people);
 	if (more) printf("(older lines: --offset %llu)\n", off + (unsigned long long)count);
@@ -6454,11 +6490,11 @@ static int do_inbox(const cli_opts_t *o) {
 		line_shown(e->text, shown, sizeof shown);
 		fzn_rpc_tty_escape(shown, strlen(shown), safe, sizeof safe);
 		if (e->sender_name_len > 0) {
-			printf("%s%s: %s%s\n", dir, writer_said(e->sender_name), safe, whose);
+			printf("%s%s: %s%s%s\n", dir, writer_said(e->sender_name), safe, whose, heard_said(e));
 		} else {
 			printf("%s", dir);
 			print_hex(e->sender_host_pubkey, sizeof(e->sender_host_pubkey));
-			printf(": %s%s\n", safe, whose);
+			printf(": %s%s%s\n", safe, whose, heard_said(e));
 		}
 	}
 	free(names.people);
@@ -11960,6 +11996,7 @@ static int run_command(const char *cmd, const cli_opts_t *o) {
 	if (strcmp(cmd, "message-fade") == 0) return do_message_fade(o);
 	if (strcmp(cmd, "message-delete") == 0 || strcmp(cmd, "message-clear") == 0) return do_message_let_go(cmd, o);
 	if (strcmp(cmd, "message-keep") == 0 || strcmp(cmd, "message-keep-no-more") == 0) return do_message_keep(cmd, o);
+	if (strcmp(cmd, "message-heard") == 0) return do_message_heard(o);
 	if (strcmp(cmd, "message-kept") == 0) return do_message_kept();
 	if (strcmp(cmd, "message-later") == 0) return do_message_later();
 	if (strcmp(cmd, "message-later-change") == 0 || strcmp(cmd, "message-later-now") == 0 ||

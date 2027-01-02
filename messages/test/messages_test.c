@@ -4931,6 +4931,92 @@ static int lost_is(void *ctx, const uint8_t device[FZN_PUBKEY_LEN])
 	return lost_key && memcmp(device, lost_key, FZN_PUBKEY_LEN) == 0;
 }
 
+static int hear_n(device_t *d, uint8_t n)
+{
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+
+	id_of(id, n);
+	return fzn_messages_hear(&d->m, X, id) == FZN_MESSAGES_OK;
+}
+
+static int heard_n(device_t *d, uint8_t n)
+{
+	uint8_t id[FZN_MESSAGE_ID_LEN];
+
+	id_of(id, n);
+	return fzn_messages_heard(&d->m, X, id);
+}
+
+/* sec 2360: A VOICE MESSAGE HEARD on one of a person's devices is known at the other, by the
+ * journal or by the month's items alone, and goes with its line. */
+static void test_a_line_heard(void)
+{
+	uint64_t at[2] = { 0u, 0u };
+	fzn_retain_rule_t r;
+	size_t marks = 0, before;
+
+	setup_two();
+	clock_ms = fzn_message_epoch_start(679u) + 9ull * 86400000u;
+	CHECK(write_line(&A, X, FZN_MESSAGE_IN, 1u, "one") && write_line(&A, X, FZN_MESSAGE_IN, 2u, "two")
+	              && write_line(&A, X, FZN_MESSAGE_IN, 3u, "three") && write_line(&A, X, FZN_MESSAGE_OUT, 4u, "ours"),
+	      "fixture: three lines that came and one of ours");
+	both();
+	CHECK(!heard_n(&A, 1u) && hear_n(&A, 1u) && heard_n(&A, 1u) && !heard_n(&A, 2u) && !heard_n(&B, 1u),
+	      "a line heard is not said so, or another is");
+	CHECK(!hear_n(&A, 4u) && !hear_n(&A, 77u), "a line of our own, or one never held, was heard");
+	before = n_recs;
+	CHECK(hear_n(&A, 1u) && n_recs == before, "a line heard was written down again");
+	CHECK(served(&items_a) == 5u && list(&A, X, 0u, 8u) && count == 4u, "that a line was heard is a line, or is not handed on");
+	/* BY THE JOURNAL, and told so that an open window is. */
+	(void)fzn_node_journal_init_store(&B.journal, &rops, &B.sign, &HASH);
+	(void)fzn_node_journal_follow_stream(&B.journal, B.pub, FZN_MESSAGE_STREAM, NULL);
+	(void)fzn_node_journal_follow_stream(&B.journal, A.pub, FZN_MESSAGE_STREAM, NULL);
+	CHECK(fzn_messages_absorb(&B.m, at, NULL, NULL, &marks) == FZN_MESSAGES_OK && marks == 1u, "a line heard elsewhere is not counted");
+	CHECK(heard_n(&B, 1u) && !heard_n(&B, 2u) && served(&items_b) == 5u, "a line heard at one device is new at the other");
+	/* BY ITEMS ALONE, to a device the journal says nothing. */
+	CHECK(hear_n(&A, 2u), "fixture: a second heard");
+	journal_cut();
+	CHECK(!heard_n(&B, 2u), "fixture: B knows already");
+	exchange(&A, &items_a, &B);
+	CHECK(heard_n(&B, 2u) && served(&items_b) == 6u, "what was heard is not learnt by the month's items");
+	/* LET GO WITH THE LINE: a week at the host that is told, and not taken again. */
+	CHECK(let_go_n(&A, FZN_MESSAGE_IN, 2u), "fixture: it let go");
+	steps(&A);
+	CHECK(!heard_n(&A, 2u) && heard_n(&A, 1u) && served(&items_a) == 5u, "a line let go is still said to be heard, or its item stays");
+	exchange(&B, &items_b, &A);
+	steps(&A);
+	CHECK(!heard_n(&A, 2u) && served(&items_a) == 5u, "what was heard of a line let go came back");
+	/* AND WITH ITS MONTH. */
+	r = rule_of("policy messages drop");
+	CHECK(heard_n(&B, 1u) && write_in(&B, 681u, X, 9u, "october") && trim(&B, &r, 1u), "fixture: the month trimmed");
+	CHECK(!heard_n(&B, 1u), "a month let go still says what was heard of it");
+	exchange(&A, &items_a, &B);
+	CHECK(!heard_n(&B, 1u), "what was heard of a month let go came back");
+}
+
+/* AND A CONVERSATION CLEARED takes it, where a line written since keeps its own. */
+static void test_heard_and_cleared(void)
+{
+	size_t undone = 0;
+
+	setup_two();
+	CHECK(write_line(&A, X, FZN_MESSAGE_IN, 1u, "one") && hear_n(&A, 1u), "fixture: one heard");
+	both();
+	CHECK(heard_n(&B, 1u) && fzn_messages_clear(&A.m, X, NULL, 0u) == FZN_MESSAGES_OK, "fixture: A clears");
+	CHECK(write_line(&A, X, FZN_MESSAGE_IN, 2u, "two") && hear_n(&A, 2u), "fixture: one since");
+	steps(&A);
+	CHECK(!heard_n(&A, 1u) && heard_n(&A, 2u) && list(&A, X, 0u, 8u) && count == 1u && served(&items_a) == 3u,
+	      "a clear left what was heard of a line it took, or took what it did not");
+	/* BROUGHT BACK at the other, where the one that cleared was lost: heard still, and handed on. */
+	both();
+	exchange(&A, &items_a, &B);
+	steps(&B);
+	CHECK(list(&B, X, 0u, 8u) && count == 1u && set_aside(&items_b) == 2u && heard_n(&B, 2u), "fixture: B cleared, in its week");
+	CHECK(fzn_messages_let_go_undo(&B.m, A.pub, &undone) == FZN_MESSAGES_OK && undone == 1u && list(&B, X, 0u, 8u) && count == 2u
+	              && heard_n(&B, 1u) && heard_n(&B, 2u) && set_aside(&items_b) == 0u && served(&items_b) == 4u,
+	      "a line brought back after a clear is not heard any more, or that stays aside");
+}
+
 /* sec 2158: ONE LINE LET GO, on both of a person's devices, and by every way it
  * could come back. */
 static void test_a_line_let_go(void)
@@ -7239,6 +7325,8 @@ int main(void)
 	test_pages_after_a_place();
 	test_lines_told_again();
 	test_a_line_let_go();
+	test_a_line_heard();
+	test_heard_and_cleared();
 	test_the_unread_without_lines_let_go();
 	test_let_go_before_it_is_sent();
 	test_let_go_is_gone_on_with();

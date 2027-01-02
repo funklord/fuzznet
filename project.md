@@ -116177,7 +116177,7 @@ beginning again for the address said near its end; five sent in a row were five 
 - **Moved within** by dragging, by a press anywhere along it, and by the arrow keys five seconds at a time, Page Up and Down fifteen,
   Home and End. What lies before is passed over by each packet's length and not decoded; the decoder is given 80 ms before the place.
   A screen reader is told seconds.
-- **The next one after it plays on**, where the next line is a voice message that came, is here, and was not played in this window. A
+- **The next one after it plays on**, where the next line is a voice message that came, is here, and was not heard yet (sec 2360). A
   line of words between them, one's own, one heard already, another conversation opened, or the view not shown ends it.
 
 **What went wrong meanwhile, looked at:**
@@ -116198,9 +116198,7 @@ a long message is what one cannot find again. Going on by itself after the call,
 
 *Left:*
 
-- **Heard or not is this window's knowledge alone.** Nothing in the tree says that a voice message was played: a line has been read or
-  not, which opening the conversation does. So no line is marked as unheard, one played on another device or before a restart is
-  played on to as though it were new, and nobody is told that theirs was heard. That wants a record synced between one's devices.
+- **Heard or not was this window's knowledge alone**, and is now known on every device of one's own (sec 2360).
 - **The speed is 1x again at the next start.** The views keep no such choice of their own, and the node's settings say what a
   node does, for every program of it. A host that keeps its own sets `voice()->set_speed` as it makes the view, and reads `voice()->speed()`.
 - **A plain slider and no wave:** the shape of the sound needs all of it decoded, and nothing that is sent says it.
@@ -116832,6 +116830,61 @@ or counted has to be read anyway. A page for the many beside the list, where the
 `estate-all-shown-takes-this-one`, `estate-many-*`, `estate-group-overwritten`, `estate-row-press-ticks-nothing`,
 `alarms-not-folded`, `alarms-matter-keeps-machine`, `alarms-many-marked-one`, `alarms-not-wrapped-when-turned`, `estate-rows-*`,
 `host-values-*`, `host-version-unsaid`.
+
+## 2360. A voice message heard, on every device of one's own, 2027-01-02 {#voice-heard}
+
+Status:  settled 2027-01-02
+Decides: voice-heard
+
+**Whether a voice message had been listened to was known to one window, until it closed** (sec 2321). A line is read as the
+conversation is opened, which says nothing of a minute of sound in it, and three that came in while one was out looked like
+the forty before them. Now one not heard yet is in bold and says *(not heard yet)*, in a bubble and in a desktop's row, so
+neither a colour nor a picture has to be told apart and a screen reader reads it. Three seconds of it count, or all of a
+shorter one: a tap by mistake does not. Playing on to the next goes by it, and a window on another device changes as it is
+told.
+
+**It is a record of its own** (`fzn_message_heard`, kind 0xa37: the line's id and its month), carried as a line let go is (sec
+2158): in the stream every device of the person follows, and as an item beside the lines of its month in the exchange by
+bucket. So a phone away past the journal's sixty days, or one that joins next year, has it with the lines it is about.
+
+- **A record for each, and none for what is not heard.** Nobody has thousands unheard for long, but thousands heard is an
+  ordinary year: about 200 bytes each, signed, beside a sound of some 20 kB. What is kept to look it up by is a row of 21
+  bytes.
+- **Heard is never taken back**, so two devices that both say it agree in any order, and there is no clock in it.
+- **It goes with the line:** let go, cleared, faded, or its month let go by a rule. Come again from a device that had not
+  heard of that, it is refused. What a clear let go and its undoing bring back (sec 2184) is heard still.
+- **Told to nobody else.** What a contact is told is that the conversation was read, where this person has said that they may
+  be (sec 1269), and this is not that. No contact is ever sent this stream.
+- **From a device marked lost it is taken all the same**, unlike what such a device let go: nothing is hidden or lost by it,
+  and a new phone would otherwise have every message the lost one played as new.
+- **Of one that came before 2027-01-02 nothing is said** (`FZN_ATTACHMENT_HEARD_SINCE_MS`): nobody wrote down whether it was
+  heard, and all of them would be new. They are marked all the same as they are played.
+
+**To say and to ask it:** `set message WHO heard ID` takes a voice message that came in and nothing else, and says `ok
+unchanged` of one heard already. `list message heard WHO ID...` says which of these were, asked of the lines a view shows and
+not of the whole conversation; locally in binary, ops 195 to 197, 32 ids at a time. `fzn_rpc_message_heard`,
+`fzn_rpc_heard_in`. On the command line `message-heard --to NAME --id HEX`, and `inbox` and `group-lines` end such a line with
+*(not heard yet)*.
+
+*Rejected:* a state of the line, beside delivered and read (kind 0x137): a program from before this would refuse the answer
+that has a state past those it knows, and the mark is one newest word, so *heard* and *not theirs* would write over each
+other. A position, as reading has: voice messages are not heard in the order they came. A setting, as a pin is: a list that
+only grows, sent whole. A month's set in one record, smaller, and wrong as soon as two devices each write it. Counting a
+second, or a part of the length: a second is a slip, and a tenth of four minutes is too much to have to hear. A dot in the
+accent colour, which says less than words.
+
+*Left:*
+
+- **A device on a program from before this** passes the record over and refuses the item, so what was heard meanwhile comes to
+  it only as it is built anew and asks the month again. Nothing else of its lines is touched.
+- **The list of conversations does not say** that an unheard one is in there, and a search finds voice messages, not the
+  unheard.
+- **Moved to past three seconds by the slider counts**, as where it plays is what is asked and not how much was played.
+- **Nobody is told that theirs was heard.** Others tell it; whether this should is the holder's, and it would follow read
+  marks.
+
+**Tests:** `messages_test`, `node/test/messages_test`, `rpc_test`, `attachment_test`, `conversation_view_test`, `live_kept` i
+and j. Sabotage: `heard-*`.
 
 ## 2380. A device that joined after the backup shows who it is, 2027-01-02 {#restored-hears-the-new}
 

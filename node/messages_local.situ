@@ -64,6 +64,9 @@ enum op : u8 {
 	quiet       = 192, // whether a conversation is kept quiet now, or everything, and by what (sec 2288)
 	quiet_row   = 193, // an answer: that
 	hours       = 194, // the hours each day a conversation, or everything, is quiet
+	heard       = 195, // a voice message that came in heard by this user, on every host of theirs (sec 2360)
+	heard_in    = 196, // which of these lines of one conversation were
+	heard_row   = 197, // an answer: one that was
 	mute_all    = 170, // a conversation muted on every host of this user's, or no longer (sec 2180)
 	muted_here  = 171, // those muted on this host alone, as `list muted-here`, each a muted_row
 	away        = 179, // a conversation put away, or brought back, for every host of this user's (sec 2168)
@@ -321,6 +324,25 @@ struct kept_id {
 	u8   id[16];
 	u8   outgoing [max = 1];
 	u64  kept_ms;
+}
+
+// A VOICE MESSAGE HEARD, `set message WHO heard ID`: told to nobody else, and never taken back.
+struct heard {
+	u8   who_len [max = 65];
+	u8   who[who_len];
+	u8   id[16];
+}
+
+// WHICH LINES OF ONE CONVERSATION WERE HEARD, asked of those a list shows: KEY the
+// contact's or the group's, and a heard_row comes for each of IDS that was.
+struct heard_in {
+	u8         key[32];
+	u8         count [min = 1, max = 32];
+	heard_row  ids[count];
+}
+
+struct heard_row {
+	u8   id[16];
 }
 
 // KEY the conversation, NAME what this user calls it, empty where neither contact
@@ -666,6 +688,9 @@ struct message {
 		case op.kept_row:   kept_row   kept_row;
 		case op.kept_in:    kept_in    kept_in;
 		case op.kept_id:    kept_id    kept_id;
+		case op.heard:      heard      heard;
+		case op.heard_in:   heard_in   heard_in;
+		case op.heard_row:  heard_row  heard_row;
 		case op.later:      later      later;
 		case op.later_do:   later_do   later_do;
 		case op.later_list: later_list later_list;

@@ -98,6 +98,11 @@ struct fzn_message_fading_term size=20 repr=ValueConverted atomic=NonAtomic
   fzn_message_fading_term.seconds        offset=AbsoluteStatic(0x08) size=Fixed(4) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
   fzn_message_fading_term.seen           offset=AbsoluteStatic(0x0C) size=Fixed(8) align=Aligned(4) repr=ValueConverted atomic=NonAtomic
 
+struct fzn_message_heard size=21 repr=ValueConverted atomic=NonAtomic
+  fzn_message_heard.version              offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  fzn_message_heard.id                   offset=AbsoluteStatic(0x01) size=Fixed(16) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
+  fzn_message_heard.epoch                offset=AbsoluteStatic(0x11) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+
 struct fzn_message_known size=49 repr=ValueConverted atomic=NonAtomic
   fzn_message_known.what                 offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
   fzn_message_known.act                  offset=AbsoluteStatic(0x01) size=Fixed(8) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic

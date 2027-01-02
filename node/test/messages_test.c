@@ -5031,6 +5031,76 @@ static void test_the_words_of_one_blocked(void)
 	fzn_node_search_answered(&s, hosts_generation, answer, len);
 	CHECK(len && SEARCH("get search") && replied("ok 0 0 2 1 0"), "what one blocked wrote is found by another host");
 }
+
+/* sec 2360: A VOICE MESSAGE HEARD, by the verb, and asked of the lines a list shows. */
+static void test_a_voice_message_heard(void)
+{
+	static char ref[FZN_ATTACHMENT_REF_MAX + 64u], text[FZN_MESSAGE_TEXT_MAX];
+	uint8_t id[FZN_MESSAGE_ID_LEN], crew[FZN_PUBKEY_LEN], ask[2u + 32u + 1u + 3u * 16u] = { 0x0a, 196u };
+	fzn_attachment_t f;
+	size_t n = 0, head, i;
+
+	setup();
+	device_up(&A, 0x11);
+	memset(crew, 0x9d, sizeof(crew));
+	memset(&f, 0, sizeof(f));
+	f.size = 9000u;
+	memcpy(f.name, "voice-12s.opus", f.name_len = 14u);
+	CHECK(fzn_contact_add(&A.store_ops, X, "carol", 5u, 1u) == FZN_CONTACT_OK
+	              && fzn_node_group_rename(&A.store_ops, crew, "crew", 4u) == FZN_CONTACT_OK
+	              && fzn_attachment_format(&f, ref, sizeof(ref), &n),
+	      "fixture: a contact and a group");
+	memset(id, 0xe1, sizeof(id));
+	CHECK(fzn_messages_write(&A.nm.m, X, FZN_MESSAGE_IN, id, clock_ms, ref, n) == FZN_MESSAGES_OK, "fixture: a voice message");
+	/* THE CREW'S, sent in answer to a line. */
+	head = fzn_message_reply_write(id, ref, n, text, sizeof(text));
+	memset(id, 0xe2, sizeof(id));
+	CHECK(head && fzn_messages_write(&A.nm.m, crew, FZN_MESSAGE_IN, id, clock_ms, text, head) == FZN_MESSAGES_OK, "fixture: another");
+	memset(id, 0xe3, sizeof(id));
+	CHECK(fzn_messages_write(&A.nm.m, X, FZN_MESSAGE_IN, id, clock_ms, "words", 5u) == FZN_MESSAGES_OK, "fixture: words");
+	memset(id, 0xe4, sizeof(id));
+	CHECK(fzn_messages_write(&A.nm.m, X, FZN_MESSAGE_OUT, id, clock_ms, ref, n) == FZN_MESSAGES_OK, "fixture: one of ours");
+
+	A.nm.fresh = 0;
+	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, "set message carol heard e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1") && replied("ok")
+	              && !strstr(reply, "unchanged") && A.nm.fresh,
+	      "a voice message was not heard, or the user's other devices are not told at once");
+	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, "set message carol heard e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1") && replied("ok unchanged"),
+	      "one heard twice was said as a change");
+	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, "set message @crew heard e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2") && replied("ok"),
+	      "a group's voice message, sent as an answer, was not heard");
+	for (i = 0; i < 3u; i++) {
+		static const char *const NONE[] = { "set message carol heard e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3",
+			                            "set message carol heard e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4",
+			                            "set message carol heard 77777777777777777777777777777777" };
+
+		CHECK(verb(&A, FZN_ORIGIN_SAME_USER, NONE[i]) && replied("error "), "words, one of ours, or no line at all was heard");
+	}
+	CHECK(verb(&A, FZN_ORIGIN_SAME_USER, "set message carol heard e1") && replied("malformed ")
+	              && verb(&A, FZN_ORIGIN_SAME_USER, "set message carol heard") && replied("malformed "),
+	      "what is no such request was taken");
+
+	CHECK(verb(&A, FZN_ORIGIN_SAME_USER,
+	           "list message heard carol e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3 e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1 "
+	           "e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2")
+	              && replied("ok e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1") && !strstr(reply, "e3e3") && !strstr(reply, "e2e2")
+	              && verb(&A, FZN_ORIGIN_SAME_USER, "list message heard carol e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3") && replied("ok")
+	              && !strstr(reply, "e3") && verb(&A, FZN_ORIGIN_SAME_USER, "list message heard carol") && replied("malformed "),
+	      "which of these were heard was not said by the verb");
+	/* OF THE LINES ASKED ABOUT, those of that conversation alone. */
+	memcpy(ask + 2, X, 32u);
+	ask[34] = 3u;
+	memset(ask + 35, 0xe3, 16u);
+	memset(ask + 51, 0xe1, 16u);
+	memset(ask + 67, 0xe2, 16u);
+	memset(&bin, 0, sizeof(bin));
+	CHECK(fzn_node_messages_binary(&A.nm, ask, sizeof(ask), bin_put, NULL) == 1 && bin.n == 2u && bin.m[0][1] == 197u
+	              && bin.len[0] == 18u && bin.m[0][2] == 0xe1 && bin.m[1][0] == 0x13 && bin.m[1][1] == 0,
+	      "which of these were heard is not one row and an ok");
+	memset(&bin, 0, sizeof(bin));
+	CHECK(fzn_node_messages_binary(&A.nm, ask, sizeof(ask) - 1u, bin_put, NULL) == 1 && bin.n == 1u && bin.m[0][1] != 0,
+	      "an ask cut short was answered");
+}
 #undef SEARCH
 
 /* A LINE KEPT, sec 2185, by the verbs: by the id a conversation lists it by, its words as its
@@ -5264,6 +5334,7 @@ int main(void)
 	CHECK(gives_seen > 0u && keys_left == 0u,
 	      "a give by steps left its keys in the request, or no round gave any");
 	test_lines_kept_by_the_verbs();
+	test_a_voice_message_heard();
 	test_a_line_sent_at_its_time();
 	test_later_with_others();
 	test_a_group_line_two_devices_sent();

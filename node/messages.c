@@ -2505,6 +2505,40 @@ static size_t keep_set(fzn_node_messages_t *nm, const uint8_t contact[FZN_PUBKEY
 	return say(reply, cap, FZN_REPLY_OK, NULL);
 }
 
+/* `set message WHO heard ID`, sec 2360: this user has listened to a voice message that came in,
+ * on every device of theirs, and nobody else told. */
+static size_t heard_set(fzn_node_messages_t *nm, const uint8_t contact[FZN_PUBKEY_LEN], const uint8_t *at, size_t left,
+                        char *reply, size_t cap)
+{
+	static char text[FZN_MESSAGE_TEXT_MAX];
+	static fzn_attachment_t file;
+	uint8_t id[FZN_MESSAGE_ID_LEN], own[FZN_MESSAGE_ID_LEN];
+	char name[FZN_CONTACT_NAME_MAX + 1u];
+	size_t w_len, len = 0, name_len = 0;
+	fzn_messages_err_t err;
+	const uint8_t *w;
+	const char *said;
+	int group, voice;
+
+	if (!fzn_next_word_before_text(&at, &left, &w, &w_len) || !parse_hex(w, w_len, id, FZN_MESSAGE_ID_LEN) || left)
+		return say(reply, cap, FZN_REPLY_MALFORMED, "set message WHO heard ID");
+	/* SO ALREADY: `ok unchanged`, which is published to nobody. */
+	if (fzn_messages_heard(&nm->m, contact, id))
+		return say(reply, cap, FZN_REPLY_OK, "unchanged");
+	group = fzn_node_group_name(nm->m.store, contact, name, &name_len) == FZN_CONTACT_OK;
+	/* ONE SENT IN ANSWER TO A LINE too. */
+	said = says_now(nm, contact, FZN_MESSAGE_IN, group, id, own, text, &len) ? fzn_message_own_text(text, len, &len) : NULL;
+	voice = said && fzn_attachment_parse(said, len, &file) && fzn_attachment_voice(file.name, file.name_len);
+	memset(text, 0, sizeof(text));
+	memset(&file, 0, sizeof(file));
+	if (!voice)
+		return say(reply, cap, FZN_REPLY_ERROR, "no voice message that came in here has that id");
+	if ((err = fzn_messages_hear(&nm->m, contact, id)) != FZN_MESSAGES_OK)
+		return refuse(reply, cap, err);
+	nm->fresh = 1;
+	return say(reply, cap, FZN_REPLY_OK, NULL);
+}
+
 /* WHETHER THE LINE `edit` IS BY WHO WROTE THE ONE KEPT, in a group, by what is kept: the
  * line's own row may be gone. */
 struct kept_writer {
@@ -3201,6 +3235,7 @@ static size_t set(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char 
 	                            "or set message WHO read ID, or set message WHO disown ID, "
 	                            "or set message WHO fade SECONDS, "
 	                            "or set message WHO keep|keep-no-more out|in ID, "
+	                            "or set message WHO heard ID, "
 	                            "or set message WHO later ID now|MS";
 	uint8_t contact[FZN_PUBKEY_LEN], id[FZN_MESSAGE_ID_LEN], direction = 0, state = 0;
 	const uint8_t *w, *rest = at;
@@ -3246,6 +3281,9 @@ static size_t set(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char 
 	} else if (rest = at, rest_left = left, fzn_next_word_before_text(&rest, &rest_left, &w, &w_len) && who(nm, w, w_len, contact)
 	           && fzn_next_word_before_text(&rest, &rest_left, &w, &w_len) && (is_word(w, w_len, "keep") || is_word(w, w_len, "keep-no-more"))) {
 		return keep_set(nm, contact, is_word(w, w_len, "keep"), rest, rest_left, reply, cap);
+	} else if (rest = at, rest_left = left, fzn_next_word_before_text(&rest, &rest_left, &w, &w_len) && who(nm, w, w_len, contact)
+	           && fzn_next_word_before_text(&rest, &rest_left, &w, &w_len) && is_word(w, w_len, "heard")) {
+		return heard_set(nm, contact, rest, rest_left, reply, cap);
 	} else if (rest = at, rest_left = left, fzn_next_word_before_text(&rest, &rest_left, &w, &w_len) && who(nm, w, w_len, contact)
 	           && fzn_next_word_before_text(&rest, &rest_left, &w, &w_len) && is_word(w, w_len, "later")) {
 		return later_set(nm, contact, 0, rest, rest_left, reply, cap);
@@ -5032,6 +5070,34 @@ static size_t list(fzn_node_messages_t *nm, const uint8_t *at, size_t left, char
 			       : one   ? list_kept_in(nm, contact, ufrom, reply, cap)
 			       : kept  ? list_kept(nm, ufrom, reply, cap)
 			               : list_newest(nm, ufrom, reply, cap);
+		}
+	}
+	/* WHICH OF THESE LINES WERE HEARD, sec 2360: `heard WHO ID...`, `ok` and those that were. A
+	 * contact named `heard` is reached by its key. */
+	{
+		static const char HEARD_USAGE[] = "list message heard WHO ID...";
+		const uint8_t *u = at, *uw;
+		size_t u_left = left, uw_len;
+		uint8_t id[FZN_MESSAGE_ID_LEN];
+
+		if (fzn_next_word_before_text(&u, &u_left, &uw, &uw_len) && is_word(uw, uw_len, "heard")) {
+			if (!fzn_next_word_before_text(&u, &u_left, &uw, &uw_len) || !u_left)
+				return say(reply, cap, FZN_REPLY_MALFORMED, HEARD_USAGE);
+			if (!who(nm, uw, uw_len, contact))
+				return who_refused(reply, cap, HEARD_USAGE);
+			while (fzn_next_word_before_text(&u, &u_left, &uw, &uw_len)) {
+				if (!parse_hex(uw, uw_len, id, sizeof(id)))
+					return say(reply, cap, FZN_REPLY_MALFORMED, HEARD_USAGE);
+				if (!fzn_messages_heard(&nm->m, contact, id))
+					continue;
+				if (used + 2u + 2u * sizeof(id) > limit)
+					return say(reply, cap, FZN_REPLY_ERROR, "too many of them for one answer");
+				if (used)
+					detail[used++] = ' ';
+				hex_of(id, sizeof(id), detail + used);
+				used += 2u * sizeof(id);
+			}
+			return answer(reply, cap, FZN_REPLY_OK, detail, used);
 		}
 	}
 	/* WHO HAS READ A CONVERSATION, sec 2157: `readers WHO [FROM]`. A contact

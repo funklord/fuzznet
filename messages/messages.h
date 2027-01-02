@@ -522,6 +522,15 @@ int fzn_messages_held(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_
 int fzn_messages_written_lately(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
                                 uint8_t direction, const uint8_t id[FZN_MESSAGE_ID_LEN]);
 
+/* A VOICE MESSAGE HEARD, sec 2360: that this user has listened to the line `id` that came in,
+ * on every device of theirs and told to nobody else. Heard once it stays so: OK, and nothing is
+ * said, for one heard already. MALFORMED for a line not listed here. Whether the line has a sound
+ * to hear is the caller's to ask. */
+fzn_messages_err_t fzn_messages_hear(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN],
+                                     const uint8_t id[FZN_MESSAGE_ID_LEN]);
+/* WHETHER IT WAS, on any of them, as far as is known here. */
+int fzn_messages_heard(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], const uint8_t id[FZN_MESSAGE_ID_LEN]);
+
 /* WHO WROTE THE LINE (`contact`, `direction`, `id`) as kept here, and whether its text is
  * open here: 1 with them, 0 for a line not kept. */
 int fzn_messages_line_writer(const fzn_messages_t *m, const uint8_t contact[FZN_PUBKEY_LEN], uint8_t direction,

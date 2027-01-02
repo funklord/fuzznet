@@ -101,6 +101,13 @@ int fzn_attachment_unreadable(const char *text, size_t len);
  * client names a file it adds. NULL for a name this does not know. */
 const char *fzn_attachment_kind(const char *name, size_t len);
 
+/* WHETHER A FILE IS A VOICE MESSAGE, by what one is called (sec 1768): `voice-12s.opus`. */
+int fzn_attachment_voice(const char *name, size_t len);
+
+/* FROM WHEN WHETHER ONE WAS HEARD IS KEPT, sec 2360, in estate time: 2027-01-02. Of one that came
+ * before, a view says nothing, as nobody wrote down whether it was: every old one would be new. */
+#define FZN_ATTACHMENT_HEARD_SINCE_MS 1798848000000ull
+
 /* THE NAME FITTED TO `max` BYTES, at most FZN_ATTACHMENT_NAME_MAX, the one rule for the window
  * and the command line (sec 2106): a name that fits is as it is; past it the end of the stem
  * goes, whole characters at a time, and the extension stays -- a short last part after a dot,

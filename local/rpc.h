@@ -3234,6 +3234,12 @@ int fzn_rpc_message_let_go(fzn_rpc_t *c, const char *peer, size_t peer_len, int 
  * this user alone, on every host of theirs, told to nobody else. `outgoing` and `id` as
  * let_go's. NOT_AUTHORIZED for a line that goes after a time, as was agreed. */
 int fzn_rpc_message_keep(fzn_rpc_t *c, const char *peer, size_t peer_len, int outgoing, const uint8_t id[16], int on);
+/* A VOICE MESSAGE THAT CAME IN HEARD (fuzznet sec 2360): for this user alone, on every host of
+ * theirs, never told to who sent it, and never taken back. `id` as a listing gives it. */
+int fzn_rpc_message_heard(fzn_rpc_t *c, const char *peer, size_t peer_len, const uint8_t id[16]);
+/* WHICH OF `n` LINES of the conversation `key` were, `heard[i]` 1 for ids[i]: as many as a view
+ * shows. Refused by a node that keeps no such thing, of which nothing is then to be said. */
+int fzn_rpc_heard_in(fzn_rpc_t *c, const uint8_t key[32], const uint8_t (*ids)[16], size_t n, uint8_t *heard);
 /* THE LINES KEPT, newest kept first, whatever conversation they are of. `name` what this
  * user calls it, empty where neither contact nor group is held any more; `id` as the
  * conversation lists it, `here` 0 once it no longer does, the words kept standing;

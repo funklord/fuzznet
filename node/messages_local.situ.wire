@@ -19,7 +19,7 @@ endian big
 target buffer
 
 enum op : u8 unknown=error
-  newest=128 unread=129 newest_row=130 unread_row=131 lines=132 line_row=133 send=134 read=135 unsend=136 unread_one=137 count_row=138 mail_read=139 mail_unread=140 ring=141 ring_row=142 typing=143 mute=144 draft_set=145 draft_get=146 draft_row=147 unsettled=148 write_out=149 written=150 muted=160 muted_row=161 typing_list=162 typing_row=163 typing_groups=164 drafts=165 draft_place=166 disown=167 mark=168 let_go=180 clear=181 fade_get=182 fade_row=183 fade_set=184 marks=169 named=185 named_row=186 readers=187 reader_row=188 pin=190 pin_row=191 mute_for=176 mutes=177 mute_row=178 quiet=192 quiet_row=193 hours=194 mute_all=170 muted_here=171 away=179 aways=189 lines_after=151 place_row=152 lines_who=153 keep=154 kept=155 kept_row=156 kept_in=157 kept_id=158 later=172 later_do=173 later_list=174 later_row=175
+  newest=128 unread=129 newest_row=130 unread_row=131 lines=132 line_row=133 send=134 read=135 unsend=136 unread_one=137 count_row=138 mail_read=139 mail_unread=140 ring=141 ring_row=142 typing=143 mute=144 draft_set=145 draft_get=146 draft_row=147 unsettled=148 write_out=149 written=150 muted=160 muted_row=161 typing_list=162 typing_row=163 typing_groups=164 drafts=165 draft_place=166 disown=167 mark=168 let_go=180 clear=181 fade_get=182 fade_row=183 fade_set=184 marks=169 named=185 named_row=186 readers=187 reader_row=188 pin=190 pin_row=191 mute_for=176 mutes=177 mute_row=178 quiet=192 quiet_row=193 hours=194 heard=195 heard_in=196 heard_row=197 mute_all=170 muted_here=171 away=179 aways=189 lines_after=151 place_row=152 lines_who=153 keep=154 kept=155 kept_row=156 kept_in=157 kept_id=158 later=172 later_do=173 later_list=174 later_row=175
 
 enum kind : u8 unknown=error
   none=0 text=1 file=2 sticker=3 shell=4 call=5 unsent=6 taken_out=7
@@ -72,6 +72,19 @@ struct fade_set size=6..69
   @0x0000   1         u8         who_len  min=1 max=64
   @0x0001   1..64     u8         who  sized-by=who_len
   ~         4         u32        seconds  big
+
+struct heard size=17..82
+  @0x0000   1         u8         who_len  max=65
+  @0x0001   0..65     u8         who  sized-by=who_len
+  ~         16        u8         id  big
+
+struct heard_in size=49..545
+  @0x0000   32        u8         key  big
+  @0x0020   1         u8         count  min=1 max=32
+  @0x0021   16..512   heard_row  ids  big sized-by=count
+
+struct heard_row size=16
+  @0x0000   16        u8         id  big
 
 struct hours size=29
   @0x0000   24        u8         key  big
@@ -266,6 +279,9 @@ struct message size=2..4117
   body case 192: quiet quiet_ask -
   body case 193: quiet_row quiet_row -
   body case 194: hours hours -
+  body case 195: heard heard -
+  body case 196: heard_in heard_in -
+  body case 197: heard_row heard_row -
   body case default: error
 
 struct mute size=25

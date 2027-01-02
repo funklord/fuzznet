@@ -97,6 +97,20 @@ static void kept_id_one(void *ctx, const uint8_t id[FZN_MESSAGE_ID_LEN], int out
 	        && w->put(w->ctx, out, n);
 }
 
+static void heard_one(void *ctx, const uint8_t id[FZN_MESSAGE_ID_LEN])
+{
+	struct rows *w = ctx;
+	uint8_t row[32], out[40];
+	uint32_t row_len = 0, n = 0;
+
+	if (!w->ok)
+		return;
+	w->ok = fzn_messages_local_heard_row_build(row, sizeof(row), id, &row_len) == SITU_OK
+	        && fzn_messages_local_message_build_heard_row(out, sizeof(out), (uint8_t)FZN_CMD_MESSAGES, row, row_len, &n)
+	                   == SITU_OK
+	        && w->put(w->ctx, out, n);
+}
+
 static int later_one(void *ctx, const fzn_node_later_t *l)
 {
 	struct rows *w = ctx;
@@ -214,6 +228,26 @@ int fzn_node_messages_binary(fzn_node_messages_t *nm, const uint8_t *msg, size_t
 		if (fzn_messages_local_message_body_kept_in_view(v, &b) != SITU_OK)
 			return status(put, put_ctx, FZN_STATUS_MALFORMED, "not a messages request");
 		fzn_node_messages_kept_in(nm, fzn_messages_local_kept_in_key_ptr(b), kept_id_one, &w);
+		listed = 1;
+		break;
+	}
+	/* WHICH OF THESE WERE HEARD, sec 2360. */
+	case FZN_MESSAGES_LOCAL_OP_HEARD_IN: {
+		situ_view_t b, one;
+		uint32_t i, n;
+
+		if (fzn_messages_local_message_body_heard_in_view(v, &b) != SITU_OK)
+			return status(put, put_ctx, FZN_STATUS_MALFORMED, "not a messages request");
+		n = fzn_messages_local_heard_in_count_get(b);
+		for (i = 0; i < n; i++) {
+			const uint8_t *id;
+
+			if (fzn_messages_local_heard_in_ids_at(b, i, &one) != SITU_OK)
+				return status(put, put_ctx, FZN_STATUS_MALFORMED, "not a messages request");
+			id = fzn_messages_local_heard_row_id_ptr(one);
+			if (fzn_messages_heard(&nm->m, fzn_messages_local_heard_in_key_ptr(b), id))
+				heard_one(&w, id);
+		}
 		listed = 1;
 		break;
 	}

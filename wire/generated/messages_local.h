@@ -74,6 +74,9 @@ typedef enum fzn_messages_local_op {
 	FZN_MESSAGES_LOCAL_OP_QUIET = 192,
 	FZN_MESSAGES_LOCAL_OP_QUIET_ROW = 193,
 	FZN_MESSAGES_LOCAL_OP_HOURS = 194,
+	FZN_MESSAGES_LOCAL_OP_HEARD = 195,
+	FZN_MESSAGES_LOCAL_OP_HEARD_IN = 196,
+	FZN_MESSAGES_LOCAL_OP_HEARD_ROW = 197,
 	FZN_MESSAGES_LOCAL_OP_MUTE_ALL = 170,
 	FZN_MESSAGES_LOCAL_OP_MUTED_HERE = 171,
 	FZN_MESSAGES_LOCAL_OP_AWAY = 179,
@@ -147,6 +150,9 @@ static inline int fzn_messages_local_op_is_known(fzn_messages_local_op_t value)
 	case FZN_MESSAGES_LOCAL_OP_QUIET:
 	case FZN_MESSAGES_LOCAL_OP_QUIET_ROW:
 	case FZN_MESSAGES_LOCAL_OP_HOURS:
+	case FZN_MESSAGES_LOCAL_OP_HEARD:
+	case FZN_MESSAGES_LOCAL_OP_HEARD_IN:
+	case FZN_MESSAGES_LOCAL_OP_HEARD_ROW:
 	case FZN_MESSAGES_LOCAL_OP_MUTE_ALL:
 	case FZN_MESSAGES_LOCAL_OP_MUTED_HERE:
 	case FZN_MESSAGES_LOCAL_OP_AWAY:
@@ -3752,6 +3758,397 @@ situ_err_t fzn_messages_local_kept_id_validate(situ_view_t view);
  */
 situ_err_t fzn_messages_local_kept_id_check(situ_view_t view, uint32_t *which);
 #define FZN_MESSAGES_LOCAL_KEPT_ID_OUTGOING_CHECK 0u
+
+/* ---- struct heard ---- */
+
+#define FZN_MESSAGES_LOCAL_HEARD_SIZE_MIN   17u
+#define FZN_MESSAGES_LOCAL_HEARD_SIZE_MAX   82u
+
+/* INVALIDATION: a heard view, and every view derived from
+ * it, is invalidated by writing `who_len` -- those decide where the
+ * members after them start. Use the setters at the end of this
+ * struct's section, which bump the message generation; a stale view
+ * is then caught on use in a SITU_CHECKED build.
+ *
+ * Re-acquire the view after any such write.
+ */
+/** Acquire a view. This struct is a frame: its extent depends on the
+ * data, so the caller supplies the length they have and the bounds
+ * check is made against that. The fields at a static offset are then
+ * constant offsets from the base; the rest resolve through their own
+ * offset functions below.
+ */
+static inline situ_err_t fzn_messages_local_heard_view(const situ_msg_t *msg, uint32_t offset, uint32_t length,
+		situ_view_t *out)
+{
+	if (length < FZN_MESSAGES_LOCAL_HEARD_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_at(msg, offset, length, out);
+}
+
+#define FZN_MESSAGES_LOCAL_HEARD_WHO_LEN_VALUE_MAX 65u
+
+/** heard.who_len : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_messages_local_heard_who_len_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[0u]);
+}
+static inline uint8_t *fzn_messages_local_heard_who_len_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 0u);
+}
+/* No plain setter: `who_len` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_messages_local_heard_who_len_set(),
+ * which takes the message and bumps its generation. */
+
+/** heard.who : u8  at AbsoluteStatic(0x01)
+ * size=Bounded(0, 65) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+ */
+static inline uint32_t fzn_messages_local_heard_who_len(situ_view_t view)
+{
+	return situ_min_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u])),
+		situ_remaining_u32(view.limit, 1u));
+}
+static inline uint8_t *fzn_messages_local_heard_who_ptr(situ_view_t view)
+{
+	return situ_base(view) + 1u;
+}
+
+/* No setter: mutate is Shifting.
+ *   caused by: a member whose length comes from an earlier field
+ *              writing a different length moves every member after this one
+ *   remedy:    pin the length with `[must_eq = N]` to make it fixed, or `[max = N]` to bound the worst case
+ */
+
+/** heard.id : u8  at Dynamic
+ * size=Fixed(16) align=Unaligned repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+static inline uint32_t fzn_messages_local_heard_id_offset(situ_view_t view)
+{
+	uint32_t offset = 1u;
+	offset = situ_advance_u32(offset, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))), view.limit);
+
+	return offset;
+}
+#define FZN_MESSAGES_LOCAL_HEARD_ID_COUNT 16u
+/* The returned pointer is invalidated by any write that changes
+ * the length of what precedes this field; see the INVALIDATION
+ * note on this struct's view accessor. */
+/** NULL where the member does not fit the view: its offset is a sum
+ * of lengths the message chose, so the frame is not known to hold
+ * it. `validate` reports such a message as malformed (26.27).
+ */
+static inline uint8_t *fzn_messages_local_heard_id_ptr(situ_view_t view)
+{
+	return situ_in_bounds(view, fzn_messages_local_heard_id_offset(view), 16u)
+		? situ_base(view) + fzn_messages_local_heard_id_offset(view)
+		: NULL;
+}
+
+/** How many bytes one `heard` occupies at this view's base.
+ *
+ * A run of these is walked rather than indexed, and the walk needs
+ * to know where each one ends. For a struct whose own members are
+ * delimited that is a scan, not a constant.
+ */
+static inline uint32_t fzn_messages_local_heard_extent(situ_view_t view)
+{
+	uint8_t padded[17];
+
+	if (!situ_in_bounds(view, 0u, 17u)) {
+		view = situ_view_padded(view, padded, 17u);
+	}
+
+	uint32_t extent = 17u;
+	extent = situ_add_sat_u32(extent, ((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[0u]))));
+	return extent;
+}
+
+/** How many bytes a whole `heard` needs, given `have` of them.
+ *
+ * SITU_OK            a complete one is present; *need is its length
+ * SITU_ERR_TRUNCATED not yet; *need is a lower bound on the total
+ *
+ * For framing a stream: read, ask, read the difference, ask again. The
+ * length fields are read only once the bytes holding them have arrived,
+ * which is the case every hand-written version of this gets wrong.
+ */
+static inline situ_err_t fzn_messages_local_heard_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	uint32_t at = 17u;
+	situ_view_t view;
+
+	/* A view over what has arrived, so every length expression below
+	 * reads through the same bounds the accessors do. */
+	view.base       = (uint8_t *)(uintptr_t)(const void *)data;
+	view.limit      = have;
+	view.generation = 0u;
+	view.owner      = NULL;
+
+	/* heard.who: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < 1u) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = (uint32_t)situ_nonneg_u32(situ_saturate_i64((uint8_t)(situ_base(view))[0u]));
+
+		at = situ_need_u32(at, len);
+	}
+
+	*need = at;
+	return have >= at ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Writing any of these changes where later members start, so each
+ * one bumps the message generation and invalidates outstanding
+ * views. In a SITU_CHECKED build a stale view is then caught on
+ * use; in a release build the check compiles out.
+ */
+static inline void fzn_messages_local_heard_who_len_set(situ_msg_t *msg, situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[0u] = (uint8_t)value;
+	situ_msg_touch(msg);
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_messages_local_heard_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_messages_local_heard_check(situ_view_t view, uint32_t *which);
+#define FZN_MESSAGES_LOCAL_HEARD_WHO_LEN_CHECK 0u
+#define FZN_MESSAGES_LOCAL_HEARD_WHO_CHECK 1u
+#define FZN_MESSAGES_LOCAL_HEARD_ID_CHECK 2u
+
+/* ---- struct heard_row ---- */
+
+#define FZN_MESSAGES_LOCAL_HEARD_ROW_SIZE_FIXED 16u
+#define FZN_MESSAGES_LOCAL_HEARD_ROW_SIZE_MIN   16u
+#define FZN_MESSAGES_LOCAL_HEARD_ROW_SIZE_MAX   16u
+
+/* INVALIDATION: nothing invalidates a heard_row view.
+ * Every member has a fixed size, so no write can move another.
+ */
+/** Acquire a view. This is the one bounds check; the field
+ * accessors below are constant offsets from the view base.
+ */
+static inline situ_err_t fzn_messages_local_heard_row_view(const situ_msg_t *msg, uint32_t offset, situ_view_t *out)
+{
+	return situ_view_at(msg, offset, FZN_MESSAGES_LOCAL_HEARD_ROW_SIZE_FIXED, out);
+}
+
+/** heard_row.id : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(16) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_MESSAGES_LOCAL_HEARD_ROW_ID_COUNT 16u
+static inline uint8_t *fzn_messages_local_heard_row_id_ptr(situ_view_t view)
+{
+	return situ_base(view) + 0u;
+}
+
+/** How many bytes a whole `heard_row` needs, given `have` of them.
+ *
+ * This one has a single size, so the answer never depends on the bytes.
+ * It is generated anyway: a caller framing a stream should not have to
+ * write one loop for the fixed messages and another for the rest, and
+ * a struct that gains a length field later keeps the same call.
+ */
+static inline situ_err_t fzn_messages_local_heard_row_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	(void)data;
+	*need = FZN_MESSAGES_LOCAL_HEARD_ROW_SIZE_FIXED;
+	return have >= FZN_MESSAGES_LOCAL_HEARD_ROW_SIZE_FIXED ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_messages_local_heard_row_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_messages_local_heard_row_check(situ_view_t view, uint32_t *which);
+
+/* ---- struct heard_in ---- */
+
+#define FZN_MESSAGES_LOCAL_HEARD_IN_SIZE_MIN   49u
+#define FZN_MESSAGES_LOCAL_HEARD_IN_SIZE_MAX   545u
+
+/* INVALIDATION: a heard_in view, and every view derived from
+ * it, is invalidated by writing `count` -- those decide where the
+ * members after them start. Use the setters at the end of this
+ * struct's section, which bump the message generation; a stale view
+ * is then caught on use in a SITU_CHECKED build.
+ *
+ * Re-acquire the view after any such write.
+ */
+/** Acquire a view. This struct is a frame: its extent depends on the
+ * data, so the caller supplies the length they have and the bounds
+ * check is made against that. The fields at a static offset are then
+ * constant offsets from the base; the rest resolve through their own
+ * offset functions below.
+ */
+static inline situ_err_t fzn_messages_local_heard_in_view(const situ_msg_t *msg, uint32_t offset, uint32_t length,
+		situ_view_t *out)
+{
+	if (length < FZN_MESSAGES_LOCAL_HEARD_IN_SIZE_MIN) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_at(msg, offset, length, out);
+}
+
+/** heard_in.key : u8  at AbsoluteStatic(0x00)
+ * size=Fixed(32) align=Aligned(8) repr=MemoryIdentical atomic=NonAtomic mutate=InPlaceFixed
+ */
+#define FZN_MESSAGES_LOCAL_HEARD_IN_KEY_COUNT 32u
+static inline uint8_t *fzn_messages_local_heard_in_key_ptr(situ_view_t view)
+{
+	return situ_base(view) + 0u;
+}
+
+#define FZN_MESSAGES_LOCAL_HEARD_IN_COUNT_VALUE_MIN 1u
+#define FZN_MESSAGES_LOCAL_HEARD_IN_COUNT_VALUE_MAX 32u
+
+/** heard_in.count : u8  at AbsoluteStatic(0x20)
+ * size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord mutate=InPlaceFixed
+ */
+static inline uint8_t fzn_messages_local_heard_in_count_get(situ_view_t view)
+{
+	return (uint8_t)((uint8_t)(situ_base(view))[32u]);
+}
+static inline uint8_t *fzn_messages_local_heard_in_count_ptr(situ_view_t view)
+{
+	return (uint8_t *)(situ_base(view) + 32u);
+}
+/* No plain setter: `count` decides where later members
+ * start, so writing it must invalidate outstanding views. Use
+ * fzn_messages_local_heard_in_count_set(),
+ * which takes the message and bumps its generation. */
+
+/** heard_in.ids : heard_row  at AbsoluteStatic(0x21)
+ * size=Bounded(16, 512) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic mutate=Shifting
+ */
+static inline uint32_t fzn_messages_local_heard_in_ids_count(situ_view_t view)
+{
+	return (uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[32u]));
+}
+static inline situ_err_t fzn_messages_local_heard_in_ids_at(situ_view_t view, uint32_t index, situ_view_t *out)
+{
+	const uint32_t stride = FZN_MESSAGES_LOCAL_HEARD_ROW_SIZE_FIXED;
+	const uint32_t base   = 33u;
+
+	if (index >= fzn_messages_local_heard_in_ids_count(view)) {
+		return SITU_ERR_BOUNDS;
+	}
+
+	return situ_view_sub(view, situ_element_u32(base, index, stride), stride, out);
+}
+
+/** How many bytes one `heard_in` occupies at this view's base.
+ *
+ * A run of these is walked rather than indexed, and the walk needs
+ * to know where each one ends. For a struct whose own members are
+ * delimited that is a scan, not a constant.
+ */
+static inline uint32_t fzn_messages_local_heard_in_extent(situ_view_t view)
+{
+	uint8_t padded[49];
+
+	if (!situ_in_bounds(view, 0u, 49u)) {
+		view = situ_view_padded(view, padded, 49u);
+	}
+
+	uint32_t extent = 33u;
+	extent = situ_add_sat_u32(extent, (situ_need_mul_u32((uint32_t)situ_nonneg_u32(situ_leaf_u64((uint8_t)(situ_base(view))[32u])), 16u)));
+	return extent;
+}
+
+/** How many bytes a whole `heard_in` needs, given `have` of them.
+ *
+ * SITU_OK            a complete one is present; *need is its length
+ * SITU_ERR_TRUNCATED not yet; *need is a lower bound on the total
+ *
+ * For framing a stream: read, ask, read the difference, ask again. The
+ * length fields are read only once the bytes holding them have arrived,
+ * which is the case every hand-written version of this gets wrong.
+ */
+static inline situ_err_t fzn_messages_local_heard_in_required(const uint8_t *data, uint32_t have, uint32_t *need)
+{
+	uint32_t at = 33u;
+	situ_view_t view;
+
+	/* A view over what has arrived, so every length expression below
+	 * reads through the same bounds the accessors do. */
+	view.base       = (uint8_t *)(uintptr_t)(const void *)data;
+	view.limit      = have;
+	view.generation = 0u;
+	view.owner      = NULL;
+
+	/* heard_in.ids: reading its length means reading bytes that
+	 * have to be here first. */
+	if (have < 33u) {
+		*need = at;
+		return SITU_ERR_TRUNCATED;
+	}
+	{
+		const uint32_t len = situ_need_mul_u32((uint32_t)situ_nonneg_u32(situ_saturate_i64((uint8_t)(situ_base(view))[32u])), 16u);
+
+		at = situ_need_u32(at, len);
+	}
+
+	*need = at;
+	return have >= at ? SITU_OK : SITU_ERR_TRUNCATED;
+}
+
+/** Writing any of these changes where later members start, so each
+ * one bumps the message generation and invalidates outstanding
+ * views. In a SITU_CHECKED build a stale view is then caught on
+ * use; in a release build the check compiles out.
+ */
+static inline void fzn_messages_local_heard_in_count_set(situ_msg_t *msg, situ_view_t view, uint8_t value)
+{
+	(situ_base(view))[32u] = (uint8_t)value;
+	situ_msg_touch(msg);
+}
+
+/** Check every constraint this schema states: [must_eq], [max],
+ * [min], and the reserved-bit policy. Called on parse under
+ * SITU_CHECKED, and available explicitly in any build.
+ */
+situ_err_t fzn_messages_local_heard_in_validate(situ_view_t view);
+
+/** The same walk, naming the member that refused. `*which` is one
+ * of the ids below on a refusal and 0xFFFFFFFF when nothing
+ * refused -- it is written either way, so a caller must not
+ * expect its own value to survive the call. NULL asks for
+ * the verdict alone. The id is the contract and the name is
+ * a macro, so nothing here costs a string (0051).
+ */
+situ_err_t fzn_messages_local_heard_in_check(situ_view_t view, uint32_t *which);
+#define FZN_MESSAGES_LOCAL_HEARD_IN_COUNT_CHECK 0u
+#define FZN_MESSAGES_LOCAL_HEARD_IN_IDS_CHECK 1u
 
 /* ---- struct kept_row ---- */
 
@@ -7995,7 +8392,7 @@ static inline fzn_messages_local_op_t fzn_messages_local_message_op_get(situ_vie
 /* message.body : variant  at AbsoluteStatic(0x02)
  * size=Bounded(0, 4115) align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting
  */
-/** `body` is a variant: exactly one of `newest`, `unread`, `newest_row`, `unread_row`, `lines`, `line_row`, `send`, `read`, `unsend`, `unread_one`, `count_row`, `mail_read`, `mail_unread`, `ring`, `ring_row`, `typing`, `mute`, `draft_set`, `draft_get`, `draft_row`, `unsettled`, `write_out`, `written`, `muted`, `muted_row`, `typing_list`, `typing_row`, `typing_groups`, `drafts`, `draft_place`, `lines_after`, `place_row`, `lines_who`, `disown`, `mark`, `let_go`, `clear`, `fade_get`, `fade_row`, `fade_set`, `marks`, `named`, `named_row`, `readers`, `reader_row`, `pin`, `pin_row`, `mute_for`, `mutes`, `mute_all`, `quiet`, `quiet_row`, `hours`, `muted_here`, `mute_row`, `away`, `aways`, `keep`, `kept`, `kept_row`, `kept_in`, `kept_id`, `later`, `later_do`, `later_list`, `later_row` is
+/** `body` is a variant: exactly one of `newest`, `unread`, `newest_row`, `unread_row`, `lines`, `line_row`, `send`, `read`, `unsend`, `unread_one`, `count_row`, `mail_read`, `mail_unread`, `ring`, `ring_row`, `typing`, `mute`, `draft_set`, `draft_get`, `draft_row`, `unsettled`, `write_out`, `written`, `muted`, `muted_row`, `typing_list`, `typing_row`, `typing_groups`, `drafts`, `draft_place`, `lines_after`, `place_row`, `lines_who`, `disown`, `mark`, `let_go`, `clear`, `fade_get`, `fade_row`, `fade_set`, `marks`, `named`, `named_row`, `readers`, `reader_row`, `pin`, `pin_row`, `mute_for`, `mutes`, `mute_all`, `quiet`, `quiet_row`, `hours`, `muted_here`, `mute_row`, `away`, `aways`, `keep`, `kept`, `kept_row`, `kept_in`, `kept_id`, `heard`, `heard_in`, `heard_row`, `later`, `later_do`, `later_list`, `later_row` is
  * present, and which one is in the discriminant. The variant has no
  * accessor of its own -- there is no one thing to hand back -- and
  * each arm's members are below, guarded.
@@ -9571,6 +9968,96 @@ static inline situ_err_t fzn_messages_local_message_body_kept_id_view(situ_view_
 
 #define FZN_MESSAGES_LOCAL_MESSAGE_BODY_KEPT_ID_OUTGOING_VALUE_MAX 1u
 
+/* message.body.heard, present when the discriminant selects `op.heard`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end. */
+/** How many bytes `heard` occupies, for the switch
+ * that places whatever follows the variant.
+ */
+static inline uint32_t fzn_messages_local_message_body_heard_extent(situ_view_t view)
+{
+	situ_view_t whole;
+
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return 0u;
+	}
+	return fzn_messages_local_heard_extent(whole);
+}
+static inline situ_err_t fzn_messages_local_message_body_heard_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_messages_local_message_op_get(view) != 195u) {
+		return SITU_ERR_VERSION;
+	}
+	situ_view_t whole;
+
+	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return SITU_ERR_BOUNDS;
+	}
+	const uint32_t size = fzn_messages_local_heard_extent(whole);
+	if (size < 17u) {
+		return SITU_ERR_BOUNDS;
+	}
+	return situ_view_sub(view, 2u, size, out);
+}
+
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_HEARD_WHO_LEN_VALUE_MAX 65u
+
+/* message.body.heard_in, present when the discriminant selects `op.heard_in`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end. */
+/** How many bytes `heard_in` occupies, for the switch
+ * that places whatever follows the variant.
+ */
+static inline uint32_t fzn_messages_local_message_body_heard_in_extent(situ_view_t view)
+{
+	situ_view_t whole;
+
+	if (situ_view_sub(view, situ_min_u32(2u, view.limit), situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return 0u;
+	}
+	return fzn_messages_local_heard_in_extent(whole);
+}
+static inline situ_err_t fzn_messages_local_message_body_heard_in_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_messages_local_message_op_get(view) != 196u) {
+		return SITU_ERR_VERSION;
+	}
+	situ_view_t whole;
+
+	if (situ_view_sub(view, 2u, situ_remaining_u32(view.limit, 2u), &whole) != SITU_OK) {
+		return SITU_ERR_BOUNDS;
+	}
+	const uint32_t size = fzn_messages_local_heard_in_extent(whole);
+	if (size < 49u) {
+		return SITU_ERR_BOUNDS;
+	}
+	return situ_view_sub(view, 2u, size, out);
+}
+
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_HEARD_IN_COUNT_VALUE_MIN 1u
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_HEARD_IN_COUNT_VALUE_MAX 32u
+
+/** message.body.heard_row, present when the discriminant selects `op.heard_row`.
+ *
+ * Reading another arm's bytes as this one's stays inside the view
+ * and means nothing, so the accessor asks first and refuses. The
+ * code is `default: error`'s, being the same mistake from the
+ * other end.
+ */
+static inline situ_err_t fzn_messages_local_message_body_heard_row_view(situ_view_t view, situ_view_t *out)
+{
+	if (fzn_messages_local_message_op_get(view) != 197u) {
+		return SITU_ERR_VERSION;
+	}
+	return situ_view_sub(view, 2u, FZN_MESSAGES_LOCAL_HEARD_ROW_SIZE_FIXED, out);
+}
+
 /* message.body.later, present when the discriminant selects `op.later`.
  *
  * Reading another arm's bytes as this one's stays inside the view
@@ -10162,6 +10649,27 @@ static inline situ_err_t fzn_messages_local_message_required(const uint8_t *data
 				*need = situ_need_u32(at, part);
 				return SITU_ERR_TRUNCATED;
 			}
+		} else if (fzn_messages_local_message_op_get(view) == 195u) {
+			e = fzn_messages_local_heard_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
+		} else if (fzn_messages_local_message_op_get(view) == 196u) {
+			e = fzn_messages_local_heard_in_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
+		} else if (fzn_messages_local_message_op_get(view) == 197u) {
+			e = fzn_messages_local_heard_row_required(data + pos,
+			                situ_remaining_u32(have, pos), &part);
+			if (e != SITU_OK) {
+				*need = situ_need_u32(at, part);
+				return SITU_ERR_TRUNCATED;
+			}
 		} else if (fzn_messages_local_message_op_get(view) == 172u) {
 			e = fzn_messages_local_later_required(data + pos,
 			                situ_remaining_u32(have, pos), &part);
@@ -10289,10 +10797,13 @@ situ_err_t fzn_messages_local_message_check(situ_view_t view, uint32_t *which);
 #define FZN_MESSAGES_LOCAL_MESSAGE_BODY_KEPT_ROW_CHECK 62u
 #define FZN_MESSAGES_LOCAL_MESSAGE_BODY_KEPT_IN_CHECK 63u
 #define FZN_MESSAGES_LOCAL_MESSAGE_BODY_KEPT_ID_CHECK 64u
-#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_LATER_CHECK 65u
-#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_LATER_DO_CHECK 66u
-#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_LATER_LIST_CHECK 67u
-#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_LATER_ROW_CHECK 68u
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_HEARD_CHECK 65u
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_HEARD_IN_CHECK 66u
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_HEARD_ROW_CHECK 67u
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_LATER_CHECK 68u
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_LATER_DO_CHECK 69u
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_LATER_LIST_CHECK 70u
+#define FZN_MESSAGES_LOCAL_MESSAGE_BODY_LATER_ROW_CHECK 71u
 
 #ifdef __cplusplus
 }

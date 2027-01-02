@@ -93,19 +93,6 @@ static int line_words(const fzn_message_t *p, const char **text, size_t *len)
 	return 1;
 }
 
-/* `voice-12s.opus`, what a voice message's file is called (sec 1768). */
-static int voice_named(const char *name, size_t len)
-{
-	size_t i;
-
-	if (len < 13u || len > 16u || memcmp(name, "voice-", 6u) != 0 || memcmp(name + len - 6u, "s.opus", 6u) != 0)
-		return 0;
-	for (i = 6u; i < len - 6u; i++)
-		if (name[i] < '0' || name[i] > '9')
-			return 0;
-	return 1;
-}
-
 /* WHAT A LINE HOLDS, sec 2144, the facet a conversation's pictures or links are
  * listed by: `picture`, `video`, `voice`, `file` -- by its file's name, all a
  * receiver has of one not fetched -- `sticker`, or `link` for words with a web
@@ -120,10 +107,10 @@ static const char *line_holds(const char *text, size_t len)
 	if (fzn_attachment_parse(text, len, &file)) {
 		const char *kind = fzn_attachment_kind(file.name, file.name_len);
 
-		return voice_named(file.name, file.name_len)      ? "voice"
-		       : kind && strncmp(kind, "image/", 6u) == 0 ? "picture"
-		       : kind && strncmp(kind, "video/", 6u) == 0 ? "video"
-		                                                  : "file";
+		return fzn_attachment_voice(file.name, file.name_len) ? "voice"
+		       : kind && strncmp(kind, "image/", 6u) == 0     ? "picture"
+		       : kind && strncmp(kind, "video/", 6u) == 0     ? "video"
+		                                                      : "file";
 	}
 	if (fzn_sticker_ref_parse(text, len, &sticker))
 		return "sticker";

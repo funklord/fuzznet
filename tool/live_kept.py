@@ -17,6 +17,9 @@ sixty days old and new, are filed on N and carried to L.
        leave it, whole; kept no more, it goes
     g  a line under a time agreed is not kept, said so; and one its sender takes back goes
     h  every device started again keeps what it kept
+    i  a voice message heard on N, by the command, is heard on L and M, still after each is
+       started again; another is not, and the command's listing says so; words are refused
+    j  one heard and let go on L says nothing of itself on any device
 
 BOUNDED FROM INSIDE: one deadline, each daemon gone with this script, scratch removed.
 Exit 0 on a pass, 1 on a failure.
@@ -37,6 +40,7 @@ import live_trim  # noqa: E402
 live_trim.DEADLINE = time.monotonic() + 400.0
 WHO = ("n", "l", "m")
 ONE = "c1" * 32
+TWO = "c2" * 32
 NOW = int(time.time() * 1000)
 OLD = NOW - 65 * 86400000
 
@@ -106,9 +110,13 @@ def main(argv):
 				if len(got) >= int(words[1]) or not rows:
 					return got
 
-		def listed(who):
-			words = does(who, "list message " + ONE).split()
-			return [(w.split(",")[2], w.split(",")[8]) for w in words[4:]]
+		def listed(who, of=ONE):
+			got = []
+			while True:
+				words = does(who, "list message %s %d" % (of, len(got))).split()
+				got += [(w.split(",")[2], w.split(",")[8]) for w in words[4:]]
+				if words[3] == "0" or not words[4:]:
+					return got
 
 		def everywhere(what, want, hosts):
 			for who in hosts:
@@ -251,6 +259,49 @@ def main(argv):
 				start(who)
 			everywhere("h", want, WHO)
 			print("livecheck: h: started again, every device keeps what it kept")
+
+			voices = [30, 31, 32]
+			for k in voices:
+				does("n", "add message %s in %s at %d fzn:file/%s/%s/9000%%20voice-%ds.opus"
+				     % (TWO, line_id(k), NOW + k, "%064x" % k, "%064x" % k, k))
+			does("n", "add message %s in %s at %d words" % (TWO, line_id(33), NOW + 33))
+
+			def heard(who):
+				"""Which of TWO's lines WHO says were heard."""
+				return [int(w, 16) for w in does(who, "list message heard %s %s"
+				        % (TWO, " ".join(line_id(k) for k in voices + [33]))).split()[1:]]
+
+			def heard_everywhere(what, want):
+				for who in WHO:
+					until(lambda: "%s: %s says %s were heard, not %s" % (what, who, heard(who), want),
+					      lambda: heard(who) == want)
+
+			for who in WHO:
+				until(lambda: "i: %s has not the voice messages: %s" % (who, listed(who, TWO)),
+				      lambda: len([t for _, t in listed(who, TWO) if "voice-" in t]) == 3)
+			heard_everywhere("i, before", [])
+			commanded("n", "message-heard", "--to", TWO, "--id", line_id(30))
+			heard_everywhere("i", [30])
+			if does("l", "set message %s heard %s" % (TWO, line_id(30))) != "ok unchanged":
+				raise failed("i: L took one heard on N for new")
+			if not said("n", "set message %s heard %s" % (TWO, line_id(33))).startswith("error "):
+				raise failed("i: words were heard")
+			does("l", "add contact vox " + TWO)
+			shown = {line[:32]: line for line in commanded("l", "inbox", "--peer", "vox", "--ids").splitlines()}
+			if "not heard" in shown[line_id(30)] or "(not heard yet)" not in shown[line_id(31)] or "not heard" in shown[line_id(33)]:
+				raise failed("i: the command lists %s" % shown)
+			for who in WHO:
+				started[who].stop()
+			for who in WHO:
+				start(who)
+			heard_everywhere("i, started again", [30])
+			print("livecheck: i: a voice message heard on one device is heard on every one, and stays so")
+
+			does("m", "set message %s heard %s" % (TWO, line_id(31)))
+			heard_everywhere("j, before", [30, 31])
+			does("l", "remove message %s here in %s" % (TWO, line_id(31)))
+			heard_everywhere("j", [30])
+			print("livecheck: j: with its line let go, that it was heard is let go")
 		except failed as e:
 			print("livecheck: FAILED -- %s" % e)
 			return 1

@@ -2357,6 +2357,59 @@ static void test_lines_kept(void)
 	}
 }
 
+/* A VOICE MESSAGE HEARD, sec 2360: said in binary and by its verb, and asked a page of ids at a
+ * time; a row not asked for is refused, and a node that keeps no such thing said to be one. */
+static void test_lines_heard(void)
+{
+	static struct bscript8 b, old;
+	struct script s = { { "ok", "ok 0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c", "ok 0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d",
+		              "ok 0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e", "malformed no such list" },
+		            0, 5, 0, { { 0 } } };
+	uint8_t ids[40][16], heard[40], row[32], id[16], key[32];
+	uint32_t row_len = 0;
+	size_t i, n = 0;
+
+	memset(id, 0x0c, sizeof(id));
+	memset(key, 0x0d, sizeof(key));
+	for (i = 0; i < 40u; i++)
+		memset(ids[i], (int)i + 1, 16u);
+	memset(&b, 0, sizeof(b));
+	status8(&b, 0, FZN_STATUS_OK, NULL);
+	for (i = 1; i < 4u; i++) {
+		/* THE LAST ONE of each page; then one of another page. */
+		if (fzn_messages_local_heard_row_build(row, sizeof(row), ids[i == 1u ? 31u : i == 2u ? 39u : 35u], &row_len) == SITU_OK)
+			rest_row8(&b, i, FZN_MESSAGES_LOCAL_OP_HEARD_ROW, row, row_len);
+		status8(&b, i, FZN_STATUS_OK, NULL);
+	}
+	bon8(&c, &b);
+	CHECK(fzn_rpc_message_heard(&c, "ada", 3u, id) == FZN_RPC_OK && b.asked_len[0] == 2u + 4u + 16u && b.asked[0][1] == 195u
+	              && b.asked[0][2] == 3u && b.asked[0][6] == 0x0c,
+	      "a voice message heard was not said in the schema's bytes");
+	CHECK(fzn_rpc_heard_in(&c, key, (const uint8_t(*)[16])ids, 40u, heard) == FZN_RPC_OK && b.asked_len[1] == 35u + 32u * 16u
+	              && b.asked[1][1] == 196u && b.asked[1][2] == 0x0d && b.asked[1][34] == 32u && b.asked_len[2] == 35u + 8u * 16u
+	              && b.asked[2][34] == 8u && b.asked[2][35] == 33u,
+	      "which were heard is not asked a page at a time");
+	for (i = 0; i < 40u; i++)
+		n += heard[i];
+	CHECK(n == 2u && heard[31] && heard[39], "which were heard was not read");
+	CHECK(fzn_rpc_heard_in(&c, key, (const uint8_t(*)[16])ids, 32u, heard) != FZN_RPC_OK, "a line not asked about was taken");
+	memset(&old, 0, sizeof(old));
+	for (i = 0; i < 4u; i++)
+		status8(&old, i, FZN_STATUS_MALFORMED, "not a messages request");
+	on(&c, &s);
+	c.binary_answer = bscripted8;
+	c.binary_ctx = &old;
+	CHECK(fzn_rpc_message_heard(&c, "@crew", 5u, id) == FZN_RPC_OK
+	              && !strcmp(s.asked[0], "set message @crew heard 0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c"),
+	      "a voice message was not heard by its verb");
+	CHECK(fzn_rpc_heard_in(&c, key, (const uint8_t(*)[16])ids, 14u, heard) == FZN_RPC_OK && heard[11] && heard[12] && !heard[13]
+	              && !heard[0] && !strncmp(s.asked[1], "list message heard 0d0d", 23u) && strlen(s.asked[1]) == 255u
+	              && strlen(s.asked[2]) == 83u + 2u * 33u,
+	      "which were heard was not asked by the verb, as many as a line has room for");
+	CHECK(fzn_rpc_heard_in(&c, key, (const uint8_t(*)[16])ids, 2u, heard) != FZN_RPC_OK && !heard[0], "a line not asked about was taken");
+	CHECK(fzn_rpc_heard_in(&c, key, (const uint8_t(*)[16])ids, 2u, heard) != FZN_RPC_OK, "a node of before is not said to refuse");
+}
+
 /* WHOM A GROUP'S LINE NAMES, sec 2156: the lines that name this user read in
  * binary and by the verb, a row that is none refused; words marked for the
  * members alone, and a line said by this user's own names. */
@@ -10827,6 +10880,7 @@ int main(void)
 	test_marks();
 	test_space();
 	test_lines_kept();
+	test_lines_heard();
 	test_lines_for_later();
 	test_names();
 	test_away();

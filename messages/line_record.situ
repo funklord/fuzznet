@@ -131,6 +131,18 @@ struct fzn_message_let_go {
 	u32                    epoch;                   // 19 the line's month
 }
 
+// A VOICE MESSAGE HEARD, kind 0xa37, sec 2360: the line that came in whose sound this
+// user has listened to, on any device of theirs, told to no one else. Carried as a line
+// let go is: by the journal, and as an item beside the lines of EPOCH's month, so that it
+// reaches a device that joins years later and goes with the month or the line. Heard is
+// never taken back, so two devices that both say it agree whatever the order. The same
+// bytes are the row a host keeps of it, a line, in persist slot FZN_PERSIST_MESSAGE_INDEX.
+struct fzn_message_heard {
+	u8                     version [must_eq = 1];   //  0
+	u8                     id[16];                  //  1 the line's id
+	u32                    epoch;                   // 17 the line's month
+}
+
 enum fzn_message_stream_of : u8 {
 	device = 1,	// one of this user's: its conversations stream
 	sealer = 2,	// a group member's host: its stream of the group's lines

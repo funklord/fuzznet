@@ -54,6 +54,8 @@
 /* A line's words kept apart from its conversation, and such words ended, sec 2185. */
 #define FZN_MESSAGE_SLIP_RECORD_KIND 0x837u
 #define FZN_MESSAGE_SLIP_END_RECORD_KIND 0x937u
+/* A voice message that came in, heard by this user, sec 2360. */
+#define FZN_MESSAGE_HEARD_KIND 0xa37u
 
 #define FZN_MESSAGE_VERSION 1u
 #define FZN_MESSAGE_ID_LEN 16u
@@ -136,6 +138,7 @@
 #define FZN_MESSAGE_LET_GO_SENDER 1u
 #define FZN_MESSAGE_LET_GO_READER 2u
 #define FZN_MESSAGE_LET_GO_LEN 23u
+#define FZN_MESSAGE_HEARD_LEN 21u
 /* WHOSE STREAM A CLEAR'S PLACE IS IN: a device of this user's, or a group
  * member's host as it sealed the group's lines. */
 #define FZN_MESSAGE_PLACE_DEVICE 1u
@@ -314,6 +317,10 @@ size_t fzn_message_call_len(const uint8_t *body, size_t len);
 /* A line let go's body: 1 or 0. */
 int fzn_message_let_go_write(const fzn_message_let_go_t *g, uint8_t out[FZN_MESSAGE_LET_GO_LEN]);
 int fzn_message_let_go_read(const uint8_t *body, size_t len, fzn_message_let_go_t *out);
+
+/* A voice message heard, `messages/line_record.situ`'s fzn_message_heard: 1 or 0. */
+int fzn_message_heard_write(const uint8_t id[FZN_MESSAGE_ID_LEN], uint32_t epoch, uint8_t out[FZN_MESSAGE_HEARD_LEN]);
+int fzn_message_heard_read(const uint8_t *body, size_t len, uint8_t id[FZN_MESSAGE_ID_LEN], uint32_t *epoch);
 
 /* A clear's body: its length, or 0. Of at most FZN_MESSAGE_CLEAR_PLACES_MAX places where
  * none has a head, written as builds before sec 2184 wrote and read it, and else of at most

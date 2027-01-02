@@ -1992,6 +1992,28 @@ int fzn_rpc_message_keep(fzn_rpc_t *c, const char *peer, size_t peer_len, int ou
 	return rc == FZN_RPC_OK ? FZN_RPC_OK : node_explain_who(c, rc, "", peer, peer_len);
 }
 
+int fzn_rpc_message_heard(fzn_rpc_t *c, const char *peer, size_t peer_len, const uint8_t id[16]) {
+	/* `set message WHO heard ID` (fuzznet sec 2360). */
+	if (!node_conversation_fits(peer, peer_len) || node_stray_space(peer, peer_len)) return encode_failed(c);
+	{
+		uint8_t body[96];
+		uint32_t body_len = 0;
+		int text = 0;
+		const int rc = moved_messages_ask(
+		        c, fzn_messages_local_heard_build(body, sizeof body, (const uint8_t *)peer, (uint32_t)peer_len, id, &body_len),
+		        body, &body_len, fzn_messages_local_message_build_heard, &text);
+		if (!text) return rc;
+	}
+	char hex[33];
+	fzn_hex_encode(id, 16, hex);
+	char arg[16 + NODE_WORD_MAX + 48];
+	const int arg_len = snprintf(arg, sizeof arg, "message %s heard %s", node_who_word(peer, peer_len), hex);
+	const char *rest = NULL;
+	size_t rest_len = 0;
+	const int rc = fzn_rpc_node(c, "set", arg, (size_t)arg_len, &rest, &rest_len);
+	return rc == FZN_RPC_OK ? FZN_RPC_OK : node_explain_who(c, rc, "", peer, peer_len);
+}
+
 int fzn_rpc_conversation_clear(fzn_rpc_t *c, const char *peer, size_t peer_len) {
 	/* `remove message WHO here all` (fuzznet sec 2159). */
 	if (!node_conversation_fits(peer, peer_len) || node_stray_space(peer, peer_len)) return encode_failed(c);
@@ -2695,6 +2717,7 @@ static int rest_messages_row(const uint8_t *msg, size_t len, uint8_t op, situ_vi
 	case FZN_MESSAGES_LOCAL_OP_READER_ROW: return fzn_messages_local_message_body_reader_row_view(v, b) == SITU_OK;
 	case FZN_MESSAGES_LOCAL_OP_NAMED_ROW: return fzn_messages_local_message_body_named_row_view(v, b) == SITU_OK;
 	case FZN_MESSAGES_LOCAL_OP_KEPT_ID: return fzn_messages_local_message_body_kept_id_view(v, b) == SITU_OK;
+	case FZN_MESSAGES_LOCAL_OP_HEARD_ROW: return fzn_messages_local_message_body_heard_row_view(v, b) == SITU_OK;
 	case FZN_MESSAGES_LOCAL_OP_LATER_ROW: return fzn_messages_local_message_body_later_row_view(v, b) == SITU_OK;
 	case FZN_MESSAGES_LOCAL_OP_KEPT_ROW: return fzn_messages_local_message_body_kept_row_view(v, b) == SITU_OK;
 	case FZN_MESSAGES_LOCAL_OP_PIN_ROW: return fzn_messages_local_message_body_pin_row_view(v, b) == SITU_OK;
@@ -20014,6 +20037,80 @@ int fzn_rpc_kept_in(fzn_rpc_t *c, const uint8_t key[32], fzn_rpc_kept_id_t **out
 	}
 	*out = k.rows;
 	*count = k.n;
+	return FZN_RPC_OK;
+}
+
+struct heard_ids {
+	const uint8_t (*ids)[16];
+	size_t n;
+	uint8_t *heard;
+};
+
+static int heard_id_row(void *ctx, const uint8_t *msg, size_t len) {
+	struct heard_ids *h = ctx;
+	situ_view_t b;
+	int asked = 0;
+	if (!rest_messages_row(msg, len, FZN_MESSAGES_LOCAL_OP_HEARD_ROW, &b)) return 0;
+	for (size_t i = 0; i < h->n; i++)
+		if (memcmp(h->ids[i], fzn_messages_local_heard_row_id_ptr(b), 16) == 0) asked = h->heard[i] = 1;
+	return asked;
+}
+
+static int heard_word(struct heard_ids *h, const char *w, size_t n) {
+	uint8_t id[16];
+	char hex[33];
+	int asked = 0;
+	if (n != 32) return 0;
+	memcpy(hex, w, 32);
+	hex[32] = '\0';
+	if (fzn_hex_decode(hex, id, sizeof id) != 0) return 0;
+	for (size_t i = 0; i < h->n; i++)
+		if (memcmp(h->ids[i], id, 16) == 0) asked = h->heard[i] = 1;
+	return asked;
+}
+
+/* `list message heard KEY ID...`, as many ids as a request line has room for. */
+#define HEARD_ASK_TEXT 12u
+
+static int heard_by_verb(fzn_rpc_t *c, const uint8_t key[32], const struct heard_ids *all) {
+	for (size_t at = 0; at < all->n; at += HEARD_ASK_TEXT) {
+		struct heard_ids h = {all->ids + at, all->n - at < HEARD_ASK_TEXT ? all->n - at : HEARD_ASK_TEXT, all->heard + at};
+		char arg[16 + 64 + 33 * HEARD_ASK_TEXT], hex[65];
+		const char *rest = NULL;
+		size_t rest_len = 0, n;
+		fzn_hex_encode(key, 32, hex);
+		n = (size_t)snprintf(arg, sizeof arg, "message heard %s", hex);
+		for (size_t i = 0; i < h.n; i++) {
+			fzn_hex_encode(h.ids[i], 16, hex);
+			n += (size_t)snprintf(arg + n, sizeof arg - n, " %s", hex);
+		}
+		const int rc = fzn_rpc_node(c, "list", arg, n, &rest, &rest_len);
+		if (rc != FZN_RPC_OK) return rc;
+		for (size_t from = 0, end; from < rest_len; from = end + 1) {
+			for (end = from; end < rest_len && rest[end] != ' '; end++) {}
+			if (!heard_word(&h, rest + from, end - from)) return unreadable(c);
+		}
+	}
+	return FZN_RPC_OK;
+}
+
+/* A PAGE OF IDS a request, so that no more is asked than what a list shows, however many
+ * voice messages a conversation has. */
+#define HEARD_ASK 32u
+
+int fzn_rpc_heard_in(fzn_rpc_t *c, const uint8_t key[32], const uint8_t (*ids)[16], size_t n, uint8_t *heard) {
+	uint8_t ask[2 + 32 + 1 + 16 * HEARD_ASK] = {FZN_CMD_MESSAGES, FZN_MESSAGES_LOCAL_OP_HEARD_IN};
+	if (n) memset(heard, 0, n);
+	memcpy(ask + 2, key, 32);
+	for (size_t at = 0; at < n; at += HEARD_ASK) {
+		struct heard_ids h = {ids + at, n - at < HEARD_ASK ? n - at : HEARD_ASK, heard + at};
+		int text = 0;
+		ask[34] = (uint8_t)h.n;
+		memcpy(ask + 35, ids[at], 16 * h.n);
+		int rc = rest_ask(c, ask, 35 + 16 * h.n, heard_id_row, &h, &text);
+		if (text) rc = heard_by_verb(c, key, &h);
+		if (rc != FZN_RPC_OK) return rc;
+	}
 	return FZN_RPC_OK;
 }
 

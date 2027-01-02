@@ -383,6 +383,27 @@ int fzn_message_let_go_read(const uint8_t *body, size_t len, fzn_message_let_go_
 	return 1;
 }
 
+int fzn_message_heard_write(const uint8_t id[FZN_MESSAGE_ID_LEN], uint32_t epoch, uint8_t out[FZN_MESSAGE_HEARD_LEN])
+{
+	uint32_t wrote = 0;
+
+	return id && out
+	       && fzn_line_record_fzn_message_heard_build(out, FZN_MESSAGE_HEARD_LEN, FZN_MESSAGE_VERSION, id, epoch, &wrote)
+	                  == SITU_OK;
+}
+
+int fzn_message_heard_read(const uint8_t *body, size_t len, uint8_t id[FZN_MESSAGE_ID_LEN], uint32_t *epoch)
+{
+	situ_view_t v;
+
+	if (!id || !epoch)
+		return 0;
+	READ_FIXED(heard, body, len, FZN_MESSAGE_HEARD_LEN, v);
+	memcpy(id, fzn_line_record_fzn_message_heard_id_ptr(v), FZN_MESSAGE_ID_LEN);
+	*epoch = fzn_line_record_fzn_message_heard_epoch_get(v);
+	return 1;
+}
+
 /* AS FIRST WRITTEN, by number alone. */
 static size_t clear_first_write(uint32_t epoch, const fzn_message_place_t *places, size_t n, uint8_t *out, size_t cap)
 {
