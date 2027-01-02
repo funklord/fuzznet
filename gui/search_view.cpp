@@ -13,6 +13,7 @@
 #include <qtkit/qtkit_refill.h>
 
 #include "rpc_ask.h"
+#include "own_way.h"
 
 /* A FINDER'S KEYS INTO ITS LIST, sec 1975. */
 #include <qtkit/qtkit_list.h>
@@ -98,6 +99,7 @@ fzn_search_view::fzn_search_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWi
 	m_who->addItem(tr("Mine"), QString());
 	m_go = new QPushButton(tr("Search"), this);
 	m_table = new QTableWidget(0, 3, this);
+	fzn_rows_own_way(m_table);
 	m_table->setHorizontalHeaderLabels({ tr("Found"), tr("In"), tr("When") });
 	/* WHAT WAS FOUND TAKES THE ROOM, where and when what they need, and no
 	 * row numbers, which say nothing (sec 1705's pass at 320 px: the found
@@ -194,7 +196,7 @@ bool fzn_search_view::refresh()
 		for (i = 0; i < peers.count; i++)
 			if (peers.entries[i].state == FZN_RPC_CONTACT_ACTIVE) {
 				const QString name = QString::fromUtf8(peers.entries[i].name);
-				items.append({ tr("With %1").arg(name), name });
+				items.append({ tr("With %1").arg(fzn_own_way(name)), name });
 			}
 		const QSignalBlocker quiet(m_who);
 		QString gone;

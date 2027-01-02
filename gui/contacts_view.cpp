@@ -27,6 +27,7 @@
 
 #include "rpc_ask.h"
 #include "share_reach.h"
+#include "own_way.h"
 
 #include <QByteArray>
 #include <QHBoxLayout>
@@ -108,6 +109,7 @@ static QTableWidget *table(QWidget *parent, const QStringList &heads)
 	t->setSelectionBehavior(QAbstractItemView::SelectRows);
 	t->setSelectionMode(QAbstractItemView::SingleSelection);
 	t->setEditTriggers(QAbstractItemView::NoEditTriggers);
+	fzn_rows_own_way(t);
 	return t;
 }
 
@@ -467,7 +469,7 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 		else if (proposed == tr("(no name given)"))
 			say(tr("Press Reject again to turn away the request that gives no name, key %1.").arg(key.left(16)));
 		else
-			say(tr("Press Reject again to turn away %1's request.").arg(proposed));
+			say(tr("Press Reject again to turn away %1's request.").arg(fzn_own_way(proposed)));
 	});
 	connect(m_block_request, &QPushButton::clicked, [this]() {
 		const int row = m_requests->currentRow();
@@ -477,7 +479,7 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 		if (m_again.confirmed(QStringLiteral("block ") + key))
 			(void)block_request();
 		else
-			say(tr("Press Block again to block %1: nothing they ask will reach you, and they are not told.").arg(asker(row)));
+			say(tr("Press Block again to block %1: nothing they ask will reach you, and they are not told.").arg(fzn_own_way(asker(row))));
 	});
 	connect(m_block_contact, &QPushButton::clicked, [this]() {
 		const int row = m_contacts->currentRow();
@@ -487,7 +489,7 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 			(void)block_contact();
 		else
 			say(tr("Press Block again to remove %1 and block them: nothing they ask will reach you, and they are not told.")
-			            .arg(m_contacts->item(row, 0)->text()));
+			            .arg(fzn_own_way(m_contacts->item(row, 0)->text())));
 	});
 	connect(m_rename, &QPushButton::clicked, [this]() { rename(); });
 	connect(m_remove, &QPushButton::clicked, [this]() {
@@ -501,7 +503,7 @@ fzn_contacts_view::fzn_contacts_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 			/* AND HOW TO UNDO IT (sec 1555), fuzzypickles' 0955Z item 4. */
 			say(tr("Press Remove again to remove %1 as a contact; they are not told, and you can add them "
 			       "back right after.")
-			            .arg(who));
+			            .arg(fzn_own_way(who)));
 	});
 	connect(m_ask_again, &QPushButton::clicked, [this]() { (void)ask_again(); });
 	connect(m_put_back, &QPushButton::clicked, [this]() { (void)put_back(); });
@@ -659,8 +661,8 @@ bool fzn_contacts_view::set_share(bool on, int precision)
 	if (!siblings)
 		say(fzn_share_here_only_words(name, on));
 	else
-		say(on ? tr("%1 sees your location now, %2.").arg(name, m_precision->itemText(precision).toLower())
-		       : tr("%1 no longer sees your location.").arg(name));
+		say(on ? tr("%1 sees your location now, %2.").arg(fzn_own_way(name), m_precision->itemText(precision).toLower())
+		       : tr("%1 no longer sees your location.").arg(fzn_own_way(name)));
 	return true;
 }
 
@@ -820,7 +822,7 @@ QString fzn_contacts_view::request_detail(int row) const
 		when = tr("Asked %1 ago").arg(fzn_count_words(waited / 86400, "day", "days"));
 	const QTableWidgetItem *cell = m_requests->item(row, 2);
 	const QString from = cell ? cell->data(Qt::UserRole).toString() : QString();
-	const QString said = tr("%1%2. Their key: %3").arg(when, from.isEmpty() ? QString() : tr(" from %1").arg(from),
+	const QString said = tr("%1%2. Their key: %3").arg(when, from.isEmpty() ? QString() : tr(" from %1").arg(fzn_own_way(from)),
 	                                                    groups.join(QLatin1Char(' ')));
 	QStringList all(said);
 	/* WHO THEY MAY BE, sec 2266: a request sent from a group comes from a key nobody gave this
@@ -832,7 +834,7 @@ QString fzn_contacts_view::request_detail(int row) const
 	const QByteArray by = m_keys->by.value(m_keys->request.at(row));
 	const int brought = by.isEmpty() ? -1 : (int)m_keys->contact.indexOf(by);
 	if (brought >= 0 && m_contacts->item(brought, 0))
-		all << tr("%1 introduced them to you.").arg(m_contacts->item(brought, 0)->text());
+		all << tr("%1 introduced them to you.").arg(fzn_own_way(m_contacts->item(brought, 0)->text()));
 	/* THEY SAY YOU ARE CONTACTS ALREADY, sec 2192: how that can be, and that it is no proof. */
 	if (cell && cell->data(Qt::UserRole + 2).toInt())
 		all << tr("They say that you are contacts already. That can be so where this device came back from a backup "
@@ -907,7 +909,7 @@ bool fzn_contacts_view::offer_card(const QString &card, const QString &said)
 		return false;
 	}
 	m_ask_card->setFocus();
-	say(first + (offered[0] ? tr("%1's card: press Ask to ask them to be a contact.").arg(QString::fromUtf8(offered))
+	say(first + (offered[0] ? tr("%1's card: press Ask to ask them to be a contact.").arg(fzn_own_way(QString::fromUtf8(offered)))
 	                        : tr("A card that offers no name: name them, then press Ask.")));
 	return true;
 }
@@ -946,7 +948,7 @@ bool fzn_contacts_view::add_contact(const QString &card, const QString &name)
 	                              local.constData(), (size_t)local.size(), own.isEmpty() ? nullptr : own.constData(), (size_t)own.size(), &out)
 	    != FZN_RPC_OK) {
 		const QString refused = QString::fromUtf8(fzn_gui_rpc_silent(m_rpc));
-		if (!offer_addresses(refused, tr("To answer, %1 needs where this device is reached.").arg(QString::fromUtf8(local)),
+		if (!offer_addresses(refused, tr("To answer, %1 needs where this device is reached.").arg(fzn_own_way(QString::fromUtf8(local))),
 		                     [this, card, name]() { return add_contact(card, name); }))
 			say(refused);
 		return false;
@@ -954,7 +956,7 @@ bool fzn_contacts_view::add_contact(const QString &card, const QString &name)
 	m_address_row->hide();
 	m_card_name->clear(); /* the last one's; the name this user gives stays */
 	refresh();
-	say(tr("Asked %1 to be a contact; they answer from their requests.").arg(QString::fromUtf8(local)));
+	say(tr("Asked %1 to be a contact; they answer from their requests.").arg(fzn_own_way(QString::fromUtf8(local))));
 	return true;
 }
 
@@ -1070,7 +1072,7 @@ bool fzn_contacts_view::refresh()
 			const QString from = QString::fromUtf8(r->address, (int)r->address_len);
 			const QString whose = !r->on_word      ? from
 			                      : from.isEmpty() ? tr("Not yet shown to be theirs")
-			                                       : tr("%1 -- not yet shown to be theirs").arg(from);
+			                                       : tr("%1 -- not yet shown to be theirs").arg(fzn_own_way(from));
 			/* THEY SAY YOU ARE CONTACTS ALREADY, sec 2192: their word, and said as that. */
 			auto *cell = new QTableWidgetItem(!r->knows         ? whose
 			                                  : whose.isEmpty() ? tr("Says they know you")
@@ -1103,8 +1105,8 @@ bool fzn_contacts_view::refresh()
 	/* THEY SAID YES, sec 2208: over the last answer, as "asked, they answer from their
 	 * requests" would stand on beside a contact already made. */
 	if (!answered.isEmpty())
-		say(answered.size() == 1 ? tr("%1 said yes: you are contacts now.").arg(answered.first())
-		                         : tr("These said yes, and are contacts now: %1.").arg(answered.join(QStringLiteral(", "))));
+		say(answered.size() == 1 ? tr("%1 said yes: you are contacts now.").arg(fzn_own_way(answered.first()))
+		                         : tr("These said yes, and are contacts now: %1.").arg(fzn_own_ways(answered).join(QStringLiteral(", "))));
 	return true;
 }
 
@@ -1160,7 +1162,7 @@ void fzn_contacts_view::select_contact(int row)
 	{
 		const bool active = chosen && m_keys->state.at(row) == FZN_RPC_CONTACT_ACTIVE;
 		if (active)
-			m_share_whom->setText(tr("Your location, for %1:").arg(m_contacts->item(row, 0)->text()));
+			m_share_whom->setText(tr("Your location, for %1:").arg(fzn_own_way(m_contacts->item(row, 0)->text())));
 		m_share_whom->setVisible(active);
 		m_precision->setVisible(active);
 		m_share->setVisible(active);
@@ -1314,7 +1316,7 @@ bool fzn_contacts_view::approve()
 		return false;
 	}
 	refresh();
-	say(tr("%1 is a contact now.").arg(QString::fromUtf8(name)));
+	say(tr("%1 is a contact now.").arg(fzn_own_way(QString::fromUtf8(name))));
 	return true;
 }
 
@@ -1364,7 +1366,7 @@ bool fzn_contacts_view::block_contact()
 void fzn_contacts_view::show_put_back()
 {
 	m_put_back->setVisible(m_removed.size() == 32 && !m_keys->contact.contains(m_removed) && !m_blocked->people().holds(m_removed));
-	m_put_back->setToolTip(m_put_back->isHidden() ? QString() : fzn_plain_tip(tr("%1, whom you removed").arg(m_removed_name)));
+	m_put_back->setToolTip(m_put_back->isHidden() ? QString() : fzn_plain_tip(tr("%1, whom you removed").arg(fzn_own_way(m_removed_name))));
 }
 
 bool fzn_contacts_view::put_back()
@@ -1380,7 +1382,7 @@ bool fzn_contacts_view::put_back()
 	}
 	m_removed.clear();
 	refresh();
-	say(tr("%1 is a contact again.").arg(name));
+	say(tr("%1 is a contact again.").arg(fzn_own_way(name)));
 	return true;
 }
 
@@ -1407,8 +1409,8 @@ bool fzn_contacts_view::ask_again()
 		return [this, name, why]() {
 			if (why.isEmpty())
 				refresh();
-			say(why.isEmpty() ? tr("Asked %1 again to be a contact; they answer from their requests.").arg(name)
-			                  : tr("%1 was not asked again: %2").arg(name, why));
+			say(why.isEmpty() ? tr("Asked %1 again to be a contact; they answer from their requests.").arg(fzn_own_way(name))
+			                  : tr("%1 was not asked again: %2").arg(fzn_own_way(name), why));
 		};
 	});
 }
@@ -1446,8 +1448,8 @@ bool fzn_contacts_view::rename()
 	}
 	refresh();
 	say(state == FZN_RPC_CONTACT_ACTIVE
-	                          ? tr("Renamed %1.").arg(QString::fromUtf8(name))
-	                          : tr("%1 is a contact again.").arg(QString::fromUtf8(name)));
+	                          ? tr("Renamed %1.").arg(fzn_own_way(QString::fromUtf8(name)))
+	                          : tr("%1 is a contact again.").arg(fzn_own_way(QString::fromUtf8(name))));
 	return true;
 }
 
@@ -1467,7 +1469,7 @@ bool fzn_contacts_view::remove()
 	m_removed = key;
 	m_removed_name = name;
 	refresh();
-	say(tr("%1 is removed. Add them back now if you did not mean it: later it takes their card.").arg(name));
+	say(tr("%1 is removed. Add them back now if you did not mean it: later it takes their card.").arg(fzn_own_way(name)));
 	return true;
 }
 
@@ -1556,8 +1558,8 @@ void fzn_contacts_view::ask_shared()
 			if (n > 5u)
 				said << tr("%n more", nullptr, (int)(n - 5u));
 			m_shared->setText(n ? tr("%1 may fetch %2 from this host: %3.")
-			                              .arg(name, fzn_count_words(n, "file", "files"), said.join(QStringLiteral(", ")))
-			                    : tr("%1 may fetch none of this host's files.").arg(name));
+			                              .arg(fzn_own_way(name), fzn_count_words(n, "file", "files"), fzn_own_ways(said).join(QStringLiteral(", ")))
+			                    : tr("%1 may fetch none of this host's files.").arg(fzn_own_way(name)));
 		};
 	});
 }

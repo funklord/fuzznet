@@ -14,6 +14,7 @@
 #ifndef FZN_GUI_NAME_LIST_H
 #define FZN_GUI_NAME_LIST_H
 
+#include "own_way.h"
 
 extern "C" {
 #include "type_here.h"
@@ -46,6 +47,7 @@ class fzn_name_list : public QListWidget {
 		setTextElideMode(Qt::ElideMiddle);
 		/* THE LINE KEEPS THE FOCUS, and a phone its keyboard. */
 		setFocusPolicy(Qt::NoFocus);
+		fzn_rows_own_way(this);
 		hide();
 		box->installEventFilter(this);
 		connect(this, &QListWidget::itemClicked, [this](QListWidgetItem *item) { (void)take(row(item)); });
@@ -87,7 +89,7 @@ class fzn_name_list : public QListWidget {
 			if (p.self || !p.member || !begins(name, typed))
 				continue;
 			found++;
-			auto *item = new QListWidgetItem(same_named(people, p) ? QStringLiteral("%1 (%2)").arg(name, digits(p)) : name, this);
+			auto *item = new QListWidgetItem(same_named(people, p) ? QStringLiteral("%1 (%2)").arg(fzn_own_way(name), digits(p)) : name, this);
 			item->setData(Qt::UserRole, QByteArray((const char *)p.key, (int)sizeof p.key));
 			item->setData(Qt::UserRole + 1, name);
 			if (m_least)

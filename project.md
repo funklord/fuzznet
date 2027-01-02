@@ -116889,6 +116889,80 @@ accent colour, which says less than words.
 **Tests:** `messages_test`, `node/test/messages_test`, `rpc_test`, `attachment_test`, `conversation_view_test`, `live_kept` i
 and j. Sabotage: `heard-*`.
 
+## 2370. Somebody who writes Hebrew or Arabic, and somebody who needs big letters, 2027-01-02 {#right-to-left-and-big-letters}
+
+    Status:  settled 2027-01-02
+    Decides: right-to-left-and-big-letters
+
+Two people no view had been walked as. One writes Hebrew or Arabic, in a program in English or in one that runs to the left
+itself. The other has the letters of the system at one and a half or two times the size. The views a person meets first were
+drawn for both, at 320x640, 640x360 and 900x680, and looked at.
+
+**What was wrong, for the first:** her line *How are you?* had its mark in front of it, and a list she wrote was in the
+order of neither language. In a row of the log *23:01 NOA: hello?* read as the time, what she said, and then her name; the
+list of conversations had the line before the one who wrote it. The name of a group decided which way a message of another's
+ran. A name that ends in a number, or in a bracket, had it at its front. In a program that runs to the left the bubbles
+stayed where they stand in English, her own at the right. The words of a list's item in Hebrew ticked it when pressed, so
+that the cursor could not be put among them. Of a call with somebody called in Hebrew, *You called NOA, 4:12* had the time it
+took before her name, and a row went to the other side of the list as a word in it was marked.
+
+**And for the second:** eleven pages were wider than a phone at 320 px, so that what stood at the far side was off the
+screen: a group (514 px at two times), the settings (611), the locations (484), contacts, a photograph's date, adding a
+device, one's devices. A box to tick and a button are never narrower than their words on one line, and nothing said so. What
+one searches for had room for four letters. The question of emptying the trash was a word or two to a line, over what is
+under it.
+
+**Two rules, in `gui/own_way.h`, for every view:**
+
+- **A paragraph somebody wrote runs as its own first letter does**, and begins at that side, whichever way the program runs
+  (`fzn_paragraphs`, `fzn_way_of`). A line of several paragraphs has each in its own.
+- **What is a person's is set apart where it is put among the program's words** (`fzn_own_way`), by U+2068 and U+2069, which
+  draw nothing. They are for showing only: what is sent, kept, asked for or compared has none, and a name that holds one is
+  refused already (sec 2071). Text that runs as an English program does is returned as it is, so that nothing changes for
+  who writes in Latin letters, and a screen reader, a copy and a terminal have what they had. In a program that runs to the
+  left every name is set apart, since a sentence not yet translated would otherwise run as the name it begins with does.
+
+A cell or a row that is a name alone is drawn apart by its delegate (`fzn_rows_own_way`) and holds the name as it is,
+because a view asks the node by what its rows hold. `fzn_plain_label` begins where the program begins and not where its
+words do: QLabel put a name in Hebrew at the far side from its picture. The bubbles change sides with the program. How far a
+voice message has played does not, as no player's does.
+
+**For large letters, a page is never wider than the screen**, and what does not fit goes under itself:
+`qtkit_wrapping_check` for a box to tick, `fzn_words_button` for a button alone on its line, `fzn_plain_sentence` for a
+heading, `fzn_field_row` for a field and its name, and a flow for a row of buttons. What one searches for has a line of its
+own where beside the choice of where it would have less than twelve letters. In the list of conversations when is shown
+whole or not at all: *23...* says nothing, and took the room of the line.
+
+*Rejected:* marks of direction put into what is sent, which the other end would keep and compare. Every name set apart
+always, which changes the text of every row for everybody, and of every test. A page that scrolls sideways, as it is the far
+button that is not found. Letters made smaller where they do not fit, for the one person who asked for them large.
+
+*Left:*
+
+- **What is being written stands at the left** in the box for a line and in a note, in Hebrew too: its words and marks are
+  in the right order, and Qt's plain text box has no side by paragraph. A line edit does it.
+- **A file's name that ends in a number** before its extension, *2026.pdf* after Hebrew, is shown with the two changed
+  round, as everywhere that follows Unicode's order. It is opened and saved under its right name.
+- **The month of the calendar** is 393 px wide at one and a half times, and 512 at two: it is Qt's own grid.
+- **Two pages at two times** are still wider than 320 px: the library with duplicates in it (373) and a visitor being let in
+  (346).
+- **A chosen value can be cut** in its box beside its name, *To about 1 k*, at two times: a row goes under itself by the
+  least the box asks for. Opened, the list has it whole.
+- **A view that was wide and is made narrow** in one step keeps its wide layout for that step, in the call bar and where the
+  line is written, and is right at the next. Seen in the walk and not on a phone.
+- **No view is translated**, so the program that runs to the left was looked at with its words in English.
+- **Not walked:** the pages of an estate beyond their width, polls being made, stickers being edited, the meeting of two
+  phones, and nothing on a phone or with a screen reader.
+
+**Tests:** `conversation_view_test`, `conversations_view_test`, `contacts_view_test`, `notebook_view_test`,
+`search_view_test`, `group_view_test`, `settings_view_test`, `location_view_test`, `new_group_view_test`,
+`photo_view_test`, `call_bar_test`, `call_view_test`, `devices_view_test`, `hosts_view_test`; `FZN_WALK_DIR` has every
+one of them that takes a picture take it at the three sizes, three sizes of letters and both ways (`gui/test/shot.h`).
+Sabotage: `own-way-*`, `bubble-sides-not-mirrored`, `label-begins-as-its-words-do`, `voice-place-mirrored`,
+`cells-not-set-apart`, `item-box-at-the-left-alone`, `search-words-squeezed`, `group-box-one-line`,
+`words-button-one-line`, `field-row-never-under`, `sentence-one-line`, `setting-where-one-line`,
+`found-row-turned-round`, `call-name-not-apart`, `list-name-not-set-apart`, `list-when-cut`, `empty-trash-squeezed`.
+
 ## 2380. A device that joined after the backup shows who it is, 2027-01-02 {#restored-hears-the-new}
 
 Status:  settled 2027-01-02

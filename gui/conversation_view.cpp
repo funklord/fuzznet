@@ -33,6 +33,7 @@
 #include "staged_bar.h"
 #include "line_words.h"
 #include "open_way.h"
+#include "own_way.h"
 #include "words_button.h"
 #include "conversation_export.h"
 #include "long_work.h"
@@ -209,7 +210,8 @@ extern "C" {
 #define PLAY_LOOPS 3
 
 /* A LINE AS A BUBBLE ON A PHONE, sec 1241, fuzzypickles' 1700Z item 2: this
- * user's at the right, everyone else's at the left, each wrapped within
+ * user's at the right, everyone else's at the left -- the other way round in a
+ * program that runs to the left (sec 2370) -- each wrapped within
  * three quarters of the width, a sticker drawn inside it, the time and the
  * delivery word small beneath. A desktop keeps the log, one line a row: a
  * QListWidget of caret-form lines read as a log on both. */
@@ -249,7 +251,8 @@ public:
 			w = art.width();
 		w += 2 * PAD;
 		const int h = (icon ? art.height() + GAP : 0) + text.height() + GAP + fs.height() + 2 * PAD;
-		const int x = index.data(ROLE_IN).toBool() ? option.rect.left() + PAD : option.rect.left() + across - PAD - w;
+		const bool at_left = index.data(ROLE_IN).toBool() == (option.direction == Qt::LeftToRight);
+		const int x = at_left ? option.rect.left() + PAD : option.rect.left() + across - PAD - w;
 		return QRect(x, option.rect.top() + GAP / 2, w, h);
 	}
 
@@ -286,18 +289,20 @@ public:
 		const QIcon icon = qvariant_cast<QIcon>(index.data(Qt::DecorationRole));
 		if (!icon.isNull()) {
 			const QSize art = drawn(index, across_now(option) * 3 / 4 - 2 * PAD);
+			const QRect over = QStyle::alignedRect(option.direction, Qt::AlignLeft | Qt::AlignTop, art, at);
 			if (index.data(ROLE_PICTURE).isValid())
-				p->drawPixmap(QRect(at.topLeft(), art), icon.pixmap(icon.actualSize(QSize(4096, 4096))));
+				p->drawPixmap(over, icon.pixmap(icon.actualSize(QSize(4096, 4096))));
 			else
-				icon.paint(p, QRect(at.topLeft(), art), Qt::AlignLeft | Qt::AlignTop);
+				icon.paint(p, over, Qt::AlignLeft | Qt::AlignTop);
 			at.setTop(at.top() + art.height() + GAP);
 		}
 		p->setPen(colours.ink);
 		{
-			QTextLayout words(index.data(ROLE_BODY).toString(), option.font);
-			words.setFormats(styles_of(index, ROLE_BODY_WORDS, words.text()));
-			(void)lay_out(words, at.width());
-			words.draw(p, at.topLeft(), marked ? fzn_found_in(words.text(), looked_for, colours.ink, colours.fill)
+			const QString body = index.data(ROLE_BODY).toString();
+			fzn_paragraphs words;
+
+			(void)words.lay(body, option.font, at.width(), styles_of(index, ROLE_BODY_WORDS, body));
+			words.draw(p, at.topLeft(), marked ? fzn_found_in(body, looked_for, colours.ink, colours.fill)
 			                                   : QVector<QTextLayout::FormatRange>());
 		}
 		p->setFont(small(option.font));
@@ -312,7 +317,8 @@ public:
 			const QSize is(style->pixelMetric(QStyle::PM_IndicatorWidth, nullptr, box.widget),
 			               style->pixelMetric(QStyle::PM_IndicatorHeight, nullptr, box.widget));
 
-			box.rect = QRect(QPoint(in ? across_now(option) - 2 * PAD - is.width() : option.rect.left() + 2 * PAD,
+			box.rect = QRect(QPoint(in == (option.direction == Qt::LeftToRight) ? across_now(option) - 2 * PAD - is.width()
+			                                                                     : option.rect.left() + 2 * PAD,
 			                        b.center().y() - is.height() / 2),
 			                 is);
 			box.state &= ~(QStyle::State_On | QStyle::State_Off | QStyle::State_HasFocus);
@@ -376,36 +382,6 @@ private:
 
 		return qMax(0, qCeil(fzn_lay_row(words, opt, room, styles) - plain));
 	}
-	/* THE WORDS LAID OUT within `width`, at their word boundaries -- and a
-	 * word wider than the bubble broken anywhere (sec 2015): a pasted card
-	 * or a link is one word, Qt::TextWordWrap let it run past the bubble,
-	 * and this user's bubble, placed from the right by its width, began
-	 * left of the screen, the word's start cut off. Measured and drawn by
-	 * the one layout, so the bubble is as tall as what is drawn in it. */
-	static QSizeF lay_out(QTextLayout &layout, int width)
-	{
-		QTextOption how(Qt::AlignLeft | Qt::AlignTop);
-		const qreal leading = QFontMetricsF(layout.font()).leading();
-		qreal y = 0, across = 0;
-
-		how.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
-		layout.setText(layout.text().replace(QLatin1Char('\n'), QChar::LineSeparator));
-		layout.setTextOption(how);
-		layout.beginLayout();
-		for (int n = 0;; n++) {
-			QTextLine line = layout.createLine();
-			if (!line.isValid())
-				break;
-			line.setLineWidth(width);
-			if (n)
-				y += leading;
-			line.setPosition(QPointF(0, y));
-			y += line.height();
-			across = qMax(across, line.naturalTextWidth());
-		}
-		layout.endLayout();
-		return QSizeF(across, y);
-	}
 	/* EACH LINE'S WORDS MEASURED ONCE a width and a font, sec 2154: the list
 	 * asks every row's size again whenever one is put in, and laying each
 	 * out was most of what a long conversation's older page cost. */
@@ -435,9 +411,11 @@ private:
 		 * sticker's bubble keeps its room for the time beneath. */
 		if (body.isEmpty())
 			return QSize(0, QFontMetrics(font).height());
-		QTextLayout words(body, font);
-		words.setFormats(styles);
-		const QSizeF is = lay_out(words, width);
+		/* A WORD WIDER THAN THE BUBBLE IS BROKEN ANYWHERE (sec 2015): a pasted card or a
+		 * link is one word, which ran past the bubble, and this user's, placed by its
+		 * width, began off the screen. */
+		fzn_paragraphs words;
+		const QSizeF is = words.lay(body, font, width, styles);
 		return QSize(qCeil(is.width()), qCeil(is.height()));
 	}
 	/* WHAT IS DRAWN OVER THE WORDS, as large as it is drawn: a picture within
@@ -931,9 +909,9 @@ static QString shown_words(const fzn_rpc_inbox_entry_t *l, const about_lines &a,
 		const QString to = a.words.value(QByteArray((const char *)id, (int)sizeof id)).simplified();
 		const QByteArray own = raw_of(l, a);
 		const QString body = fzn_line_words(own.constData(), (size_t)own.size(), a.hidden);
-		said = to.isEmpty() ? QObject::tr("(in reply to a line not shown) %1").arg(body)
+		said = to.isEmpty() ? QObject::tr("(in reply to a line not shown) %1").arg(fzn_own_way_begun(body))
 		                    : QObject::tr("(in reply to \"%1\") %2")
-		                              .arg(to.size() > 40 ? to.left(39) + QChar(0x2026) : to, body);
+		                              .arg(fzn_own_way(to.size() > 40 ? to.left(39) + QChar(0x2026) : to), fzn_own_way_begun(body));
 	} else if (edited) {
 		const QByteArray own = raw_of(l, a);
 
@@ -2284,12 +2262,15 @@ QListWidgetItem *fzn_conversation_view::line_item(const fzn_rpc_group_line_t &h,
 	                      + (kept ? tr(" (kept)") : QString()) + (unheard ? tr(" (not heard yet)") : QString());
 	/* A DEVICE TAKEN OUT IS NOT "You", sec 2043: what it sent in this user's name is said as its. */
 	const bool taken_out = l->outgoing && l->state == FZN_RPC_LINE_TAKEN_OUT;
+	/* WHERE THE WORDS BEGIN in the row, among marks that set them apart (sec 2370). */
+	int row_words_at = words_at < 0 ? 0 : words_at;
+	const QString said_in_row = fzn_own_way(said, &row_words_at);
 	auto *item = new QListWidgetItem(QStringLiteral("%1 %2: %3")
 	                                         .arg(when_words(now, l->stime),
 	                                              taken_out     ? tr("A device you took out")
 	                                              : l->outgoing ? tr("You")
-	                                                            : writer,
-	                                              said)
+	                                                            : fzn_own_way(writer),
+	                                              said_in_row)
 	                                 + state);
 	/* SOMEBODY BLOCKED, sec 2293: that there is a line, and nothing of what it says or carries. */
 	if (blocked) {
@@ -2313,7 +2294,7 @@ QListWidgetItem *fzn_conversation_view::line_item(const fzn_rpc_group_line_t &h,
 	if (about.group && !l->outgoing && l->sender_name_len) {
 		item->setData(ROLE_WRITER, QByteArray(l->sender_name, (int)l->sender_name_len));
 		/* ONE WHO SAID NO NAME is called what the group's own page calls them. */
-		item->setData(ROLE_WRITER_SAID, by_digits(writer.toUtf8()) ? tr("the member %1").arg(writer) : writer);
+		item->setData(ROLE_WRITER_SAID, by_digits(writer.toUtf8()) ? tr("the member %1").arg(fzn_own_way(writer)) : writer);
 	}
 	item->setData(ROLE_ID, id_of(l));
 	item->setData(ROLE_AT, (qulonglong)l->stime);
@@ -2335,13 +2316,13 @@ QListWidgetItem *fzn_conversation_view::line_item(const fzn_rpc_group_line_t &h,
 	                                                                                            : QVariant());
 	item->setData(ROLE_STICKER_TEXT, sticker_text_of(l->text, l->text_len));
 	item->setData(ROLE_IN, !l->outgoing);
-	item->setData(ROLE_BODY, l->outgoing || !about.group ? said : QStringLiteral("%1\n%2").arg(writer, said));
+	item->setData(ROLE_BODY, l->outgoing || !about.group ? said : QStringLiteral("%1\n%2").arg(fzn_own_way(writer), said));
 	item->setData(ROLE_META, when_words(now, l->stime) + state);
 	item->setData(ROLE_ROW_SAYS, (int)(item->text().size() - state.size()));
 	if (words_at < 0 && item->data(ROLE_FILE).toByteArray().isEmpty() && item->data(ROLE_STICKER).toByteArray().isEmpty())
 		words_at = 0;
 	if (words_at >= 0) {
-		item->setData(ROLE_ROW_WORDS, (int)(item->text().size() - state.size() - said.size()) + words_at);
+		item->setData(ROLE_ROW_WORDS, (int)(item->text().size() - state.size() - said_in_row.size()) + row_words_at);
 		item->setData(ROLE_BODY_WORDS, (int)(item->data(ROLE_BODY).toString().size() - said.size()) + words_at);
 	}
 	return item;
@@ -2412,8 +2393,8 @@ bool fzn_conversation_view::draw_held(bool mark, uint32_t now)
 	/* EMPTY, SAID KINDLY, as fuzzypickles' does (its sec 286): a blank
 	 * page read as one still loading. */
 	refresh_quiet(m_notice, !m_held->lines.isEmpty() ? QString()
-	                        : group ? tr("No messages in %1 yet.").arg(m_contact.mid(1))
-	                                : tr("No messages with %1 yet. Say hello!").arg(m_contact));
+	                        : group ? tr("No messages in %1 yet.").arg(fzn_own_way(m_contact.mid(1)))
+	                                : tr("No messages with %1 yet. Say hello!").arg(fzn_own_way(m_contact)));
 	if (newest_in && mark) {
 		/* READ HERE IS READ EVERYWHERE: the node keeps the position and
 		 * syncs it to this user's other devices (sec 528); a group's by its
@@ -2534,7 +2515,7 @@ static QString call_words(fzn_rpc_t *rpc, const fzn_rpc_call_past_t &p, const QS
 	 * everyone in Cabin", where it read "A call in Cabin". Each caller
 	 * looked up once a fill. */
 	const bool group = who.startsWith(QLatin1Char('@'));
-	const QByteArray name = (group ? who.mid(1) : who).toUtf8();
+	const QByteArray name = fzn_own_way(group ? who.mid(1) : who).toUtf8();
 	char said[256 + 3 * FZN_RPC_PEER_NAME_MAX];
 	QByteArray caller;
 
@@ -2550,7 +2531,7 @@ static QString call_words(fzn_rpc_t *rpc, const fzn_rpc_call_past_t &p, const QS
 		}
 		caller = *known;
 	}
-	if ((group ? fzn_rpc_call_past_group_caller_words(&p, name.constData(), caller.constData(), said, sizeof(said))
+	if ((group ? fzn_rpc_call_past_group_caller_words(&p, name.constData(), fzn_own_way(QString::fromUtf8(caller)).toUtf8().constData(), said, sizeof(said))
 	           : fzn_rpc_call_past_words(&p, name.constData(), said, sizeof(said)))
 	    < 0)
 		return QString();
@@ -2900,7 +2881,7 @@ void fzn_conversation_view::draw_face()
 	const QPixmap pm = m_title->isHidden() ? QPixmap() : face(2 * fontMetrics().height());
 
 	m_face->setPixmap(pm);
-	m_face->setAccessibleName(pm.isNull() ? QString() : tr("The picture of %1").arg(m_contact));
+	m_face->setAccessibleName(pm.isNull() ? QString() : tr("The picture of %1").arg(fzn_own_way(m_contact)));
 	m_face->setVisible(!pm.isNull());
 }
 
@@ -2958,11 +2939,11 @@ bool fzn_conversation_view::look_typing()
 	QString said;
 
 	if (typing && !m_typing_group)
-		said = tr("%1 is typing...").arg(m_contact);
+		said = tr("%1 is typing...").arg(fzn_own_way(m_contact));
 	else if (who.size() == 1)
-		said = tr("%1 is typing...").arg(who[0]);
+		said = tr("%1 is typing...").arg(fzn_own_way(who[0]));
 	else if (who.size() == 2)
-		said = tr("%1 and %2 are typing...").arg(who[0], who[1]);
+		said = tr("%1 and %2 are typing...").arg(fzn_own_way(who[0]), fzn_own_way(who[1]));
 	else if (who.size() > 2)
 		said = tr("Several people are typing...");
 
@@ -3475,10 +3456,10 @@ void fzn_conversation_view::say_staged_gone()
 {
 	if (!m_staged_gone.isEmpty())
 		m_notice->say(m_staged_gone.size() == 1
-		                      ? tr("%1 was ready to be sent and is no longer here. Choose it again to send it.").arg(m_staged_gone[0])
+		                      ? tr("%1 was ready to be sent and is no longer here. Choose it again to send it.").arg(fzn_own_way(m_staged_gone[0]))
 		                      : tr("%n file(s) that were ready to be sent are no longer here: %1. Choose them again to send them.",
 		                           nullptr, (int)m_staged_gone.size())
-		                                .arg(QLocale().createSeparatedList(m_staged_gone)));
+		                                .arg(QLocale().createSeparatedList(fzn_own_ways(m_staged_gone))));
 	m_staged_gone.clear();
 }
 
@@ -3543,7 +3524,7 @@ void fzn_conversation_view::close_picture_edit()
 
 	m_picture_edit->close_it();
 	if (lost)
-		m_notice->say(tr("The changes to %1 were not kept.").arg(fzn_attachment_name_shown(qtkit_picked_name(m_editing))));
+		m_notice->say(tr("The changes to %1 were not kept.").arg(fzn_own_way(fzn_attachment_name_shown(qtkit_picked_name(m_editing)))));
 }
 
 bool fzn_conversation_view::edit_staged(const QString &path)
@@ -3559,7 +3540,7 @@ bool fzn_conversation_view::edit_staged(const QString &path)
 	m_notice->clear();
 	if ((!was.from.isEmpty() && m_picture_edit->open(was.from, was.steps)) || m_picture_edit->open(path))
 		return true;
-	m_notice->say(tr("%1 could not be read.").arg(fzn_attachment_name_shown(qtkit_picked_name(path))));
+	m_notice->say(tr("%1 could not be read.").arg(fzn_own_way(fzn_attachment_name_shown(qtkit_picked_name(path)))));
 	return false;
 }
 
@@ -3701,10 +3682,10 @@ bool fzn_conversation_view::send_staged()
 		if (!went.isEmpty()) {
 			show_staged();
 			m_notice->say(went.size() == 1
-			                      ? tr("%1 was sent or taken out in another window. Nothing was sent now.").arg(went[0])
+			                      ? tr("%1 was sent or taken out in another window. Nothing was sent now.").arg(fzn_own_way(went[0]))
 			                      : tr("%n file(s) were sent or taken out in another window: %1. Nothing was sent now.", nullptr,
 			                           (int)went.size())
-			                                .arg(QLocale().createSeparatedList(went)));
+			                                .arg(QLocale().createSeparatedList(fzn_own_ways(went))));
 			return false;
 		}
 	}
@@ -3716,7 +3697,7 @@ bool fzn_conversation_view::send_staged()
 		const QByteArray who = open_who();
 		const QString first = files[0];
 
-		m_notice->offer(tr("%1 is damaged: part of the picture is missing.").arg(qtkit_picked_name(first)),
+		m_notice->offer(tr("%1 is damaged: part of the picture is missing.").arg(fzn_own_way(qtkit_picked_name(first))),
 		                tr("Send it anyway"), [this, who, first]() {
 			                if (who != open_who() || staged().value(0) != first)
 				                return;
@@ -4170,7 +4151,7 @@ bool fzn_conversation_view::same_person()
 			end_change(words);
 	}
 	(void)open(m_contact);
-	m_notice->say(tr("%1 is somebody else now. Nothing was sent, and what you wrote is kept for whom you wrote it to.").arg(who), true);
+	m_notice->say(tr("%1 is somebody else now. Nothing was sent, and what you wrote is kept for whom you wrote it to.").arg(fzn_own_way(who)), true);
 	return false;
 }
 
@@ -4267,9 +4248,9 @@ void fzn_conversation_view::reply_to(const QByteArray &id)
 	if (quoted.size() > 40)
 		quoted = quoted.left(39) + QChar(0x2026);
 	m_text->setPlaceholderText(m_reply_to.isEmpty() ? tr("Write a line")
-	                                                : tr("Your reply to \"%1\"").arg(quoted));
+	                                                : tr("Your reply to \"%1\"").arg(fzn_own_way(quoted)));
 	if (m_reply_row) {
-		m_reply_said->setText(m_reply_to.isEmpty() ? QString() : tr("Replying to %1: %2").arg(who, quoted));
+		m_reply_said->setText(m_reply_to.isEmpty() ? QString() : tr("Replying to %1: %2").arg(fzn_own_way(who), fzn_own_way(quoted)));
 		m_reply_row->setVisible(!m_reply_to.isEmpty());
 	}
 	if (!m_reply_to.isEmpty())
@@ -4307,7 +4288,7 @@ bool fzn_conversation_view::edit_line(const QByteArray &id)
 		begin_change(words, file);
 		m_text->setPlaceholderText(tr("Your line, changed"));
 		if (m_reply_row) {
-			m_reply_said->setText(tr("Changing your line: %1").arg(quoted));
+			m_reply_said->setText(tr("Changing your line: %1").arg(fzn_own_way(quoted)));
 			m_reply_row->setVisible(true);
 		}
 		fzn_type_here(m_text);
@@ -4605,8 +4586,8 @@ void fzn_conversation_view::offer_for(QListWidgetItem *item)
 		/* WHAT IT CAME TO AS A PICTURE (sec 1999) after it: too large to
 		 * show here offers Save, not a picture nobody can see. */
 		const QString said = item->data(ROLE_PICTURE_SAID).toString();
-		const QString here = said.isEmpty() ? tr("%1, %2, is here.").arg(name, fzn_size_words(file_size(ref)))
-		                                    : tr("%1, %2, is here. %3").arg(name, fzn_size_words(file_size(ref)), said);
+		const QString here = said.isEmpty() ? tr("%1, %2, is here.").arg(fzn_own_way(name), fzn_size_words(file_size(ref)))
+		                                    : tr("%1, %2, is here. %3").arg(fzn_own_way(name), fzn_size_words(file_size(ref)), said);
 		if (fzn_rpc_blob_status(&m_rpc->c, (const uint8_t *)ref.constData(), &st) == FZN_RPC_OK && st.known
 		    && st.complete && pictured(row))
 			m_notice->offer(here, tr("Show the picture"), [this]() { (void)show_picture(m_lines->currentRow()); });
@@ -4633,7 +4614,7 @@ void fzn_conversation_view::offer_for(QListWidgetItem *item)
 				m_notice->offer(text, QString(), nullptr);
 			follow(ref, where, text);
 		} else
-			m_notice->offer(tr("%1, said to be %2.").arg(name, fzn_size_words(file_size(ref))), tr("Get the file"),
+			m_notice->offer(tr("%1, said to be %2.").arg(fzn_own_way(name), fzn_size_words(file_size(ref))), tr("Get the file"),
 			                [this]() { (void)fetch(); });
 		return;
 	}
@@ -4657,10 +4638,10 @@ void fzn_conversation_view::offer_for(QListWidgetItem *item)
 		const QString name = fzn_person_introduced(raw.constData(), (size_t)raw.size(), &who);
 
 		switch (met_already(who)) {
-		case MET_CONTACT: m_notice->offer(tr("%1 is a contact of yours already.").arg(name), QString(), nullptr); break;
-		case MET_ASKED: m_notice->offer(tr("You asked %1 to be a contact, and they have not answered yet.").arg(name), QString(), nullptr); break;
+		case MET_CONTACT: m_notice->offer(tr("%1 is a contact of yours already.").arg(fzn_own_way(name)), QString(), nullptr); break;
+		case MET_ASKED: m_notice->offer(tr("You asked %1 to be a contact, and they have not answered yet.").arg(fzn_own_way(name)), QString(), nullptr); break;
 		case MET_NOT:
-			m_notice->offer(tr("%1 is a contact of theirs, whom you can ask to be yours.").arg(name), tr("Ask to be a contact"),
+			m_notice->offer(tr("%1 is a contact of theirs, whom you can ask to be yours.").arg(fzn_own_way(name)), tr("Ask to be a contact"),
 			                [this, id]() { (void)open_meet(id); });
 			break;
 		}
@@ -4708,11 +4689,11 @@ bool fzn_conversation_view::may_unsend(const QListWidgetItem *item)
 static QString react_words(const QString &reaction) { return QObject::tr("React %1").arg(reaction); }
 
 /* AND OF WHAT IS DONE ABOUT WHOEVER WROTE IT, sec 2336, who is named: several write in a group. */
-static QString block_words(const QListWidgetItem *item) { return QObject::tr("Block %1").arg(item->data(ROLE_WRITER_SAID).toString()); }
-static QString unblock_words(const QListWidgetItem *item) { return QObject::tr("Unblock %1").arg(item->data(ROLE_WRITER_SAID).toString()); }
+static QString block_words(const QListWidgetItem *item) { return QObject::tr("Block %1").arg(fzn_own_way(item->data(ROLE_WRITER_SAID).toString())); }
+static QString unblock_words(const QListWidgetItem *item) { return QObject::tr("Unblock %1").arg(fzn_own_way(item->data(ROLE_WRITER_SAID).toString())); }
 static QString ask_writer_words(const QListWidgetItem *item)
 {
-	return QObject::tr("Ask %1 to be a contact").arg(item->data(ROLE_WRITER_SAID).toString());
+	return QObject::tr("Ask %1 to be a contact").arg(fzn_own_way(item->data(ROLE_WRITER_SAID).toString()));
 }
 
 QStringList fzn_conversation_view::line_actions(int row)
@@ -4916,7 +4897,7 @@ bool fzn_conversation_view::forward(int row, const QString &conversation, const 
 		const QString name = fzn_person_introduced(raw.constData(), (size_t)raw.size(), &who);
 
 		if (met_already(who) != MET_CONTACT) {
-			m_notice->say(tr("%1 is no contact of yours yet, so nobody could ask them through you.").arg(name));
+			m_notice->say(tr("%1 is no contact of yours yet, so nobody could ask them through you.").arg(fzn_own_way(name)));
 			return false;
 		}
 	}
@@ -5119,13 +5100,13 @@ void fzn_conversation_view::send_on(const QVector<fzn_send_place> &to)
 				        continue;
 			        }
 			        left << g->to[i];
-			        not_there << tr("Not to %1: %2").arg(who, g->why[i]);
+			        not_there << tr("Not to %1: %2").arg(fzn_own_way(who), g->why[i]);
 		        }
 		        const QString who = QLocale().createSeparatedList(there);
 		        const QString sent = there.isEmpty() ? QString()
 		                             : g->lines.size() == 1
-		                                     ? tr("Sent on to %1.").arg(who)
-		                                     : tr("%n line(s) sent on to %1.", nullptr, (int)g->lines.size()).arg(who);
+		                                     ? tr("Sent on to %1.").arg(fzn_own_way(who))
+		                                     : tr("%n line(s) sent on to %1.", nullptr, (int)g->lines.size()).arg(fzn_own_way(who));
 		        if (left.isEmpty()) {
 			        m_on_lines.clear();
 			        m_send_on->close_it();
@@ -5355,9 +5336,9 @@ QString fzn_conversation_view::arriving_words(const QByteArray &ref, const fzn_r
 		at = m_arrival.insert(root, qMakePair((quint64)st.leaves_held, now));
 	const qint64 still = now - at.value().second;
 	QString words = where.isEmpty()
-	                        ? tr("%1: %2 of %3 here so far.").arg(name, fzn_size_words(here), fzn_size_words(total))
+	                        ? tr("%1: %2 of %3 here so far.").arg(fzn_own_way(name), fzn_size_words(here), fzn_size_words(total))
 	                        : tr("%1: %2 of %3 here so far; it is saved to %4 once whole.")
-	                                  .arg(name, fzn_size_words(here), fzn_size_words(total), fzn_picked_shown(where));
+	                                  .arg(fzn_own_way(name), fzn_size_words(here), fzn_size_words(total), fzn_own_way(fzn_picked_shown(where)));
 	*stuck = false;
 	if (st.why[0]) {
 		words += QLatin1Char(' ') + tr("It stopped here: %1.").arg(QString::fromUtf8(st.why));
@@ -5391,7 +5372,7 @@ bool fzn_conversation_view::follow_arriving()
 		/* TO BE SAVED WHERE ASKED: the save that lands it says so. */
 		if (!where.isEmpty())
 			return false;
-		m_notice->offer(tr("%1, %2, is here.").arg(QString::fromUtf8(ref.mid(72)), fzn_size_words(st.byte_len)),
+		m_notice->offer(tr("%1, %2, is here.").arg(fzn_own_way(QString::fromUtf8(ref.mid(72))), fzn_size_words(st.byte_len)),
 		                tr("Save the file"), [this, ref]() {
 			                QListWidgetItem *item = m_lines->currentItem();
 			                if (item && item->data(ROLE_FILE).toByteArray() == ref) {
@@ -5495,7 +5476,7 @@ int fzn_conversation_view::land_pending(int within_ms)
 			m_pending_turn = i;
 			m_notice->say(tr("%1 did not arrive within a day and is no longer waited for; open it again to "
 			                 "ask once more.")
-			                      .arg(QString::fromUtf8(p.ref.mid(72))));
+			                      .arg(fzn_own_way(QString::fromUtf8(p.ref.mid(72)))));
 			continue;
 		}
 		m_pending.removeAt(i);
@@ -5558,7 +5539,7 @@ int fzn_conversation_view::save_step()
 		s->staged = new QTemporaryFile(fzn_staged_template("save"));
 		const QString node_path = fzn_stage_out(one.where, *s->staged);
 		if (node_path.isEmpty()) {
-			m_notice->say(tr("%1 could not be written: %2").arg(fzn_picked_shown(one.where), s->staged->errorString()), true);
+			m_notice->say(tr("%1 could not be written: %2").arg(fzn_own_way(fzn_picked_shown(one.where)), s->staged->errorString()), true);
 			return next_save();
 		}
 		s->at = node_path.toUtf8();
@@ -5580,11 +5561,11 @@ int fzn_conversation_view::save_step()
 		return FZN_WORK_MORE;
 	}
 	if (!fzn_stage_out_done(one.where, *s->staged))
-		m_notice->say(tr("%1 could not be written.").arg(fzn_picked_shown(one.where)), true);
+		m_notice->say(tr("%1 could not be written.").arg(fzn_own_way(fzn_picked_shown(one.where))), true);
 	else if (one.how)
 		hand_on(one.ref, one.how, one.where);
 	else
-		offer_saved(tr("Saved %1 to %2.").arg(fzn_size_words(out.byte_len), fzn_picked_shown(one.where)), one.where);
+		offer_saved(tr("Saved %1 to %2.").arg(fzn_size_words(out.byte_len), fzn_own_way(fzn_picked_shown(one.where))), one.where);
 	return next_save();
 }
 
@@ -5641,7 +5622,7 @@ bool fzn_conversation_view::open_saved(const QString &where, bool folder)
 	                                                                                 : where)))
 		return true;
 	m_notice->say(folder ? tr("Nothing here shows the folder %1.").arg(QFileInfo(where).absolutePath())
-	                     : tr("Nothing here opens %1.").arg(fzn_picked_shown(where)));
+	                     : tr("Nothing here opens %1.").arg(fzn_own_way(fzn_picked_shown(where))));
 	return false;
 }
 
@@ -5690,8 +5671,8 @@ void fzn_conversation_view::save_stopped()
 	const bool opening = !s->queue.isEmpty() && s->queue.first().how;
 	s->let_go();
 	s->queue.clear();
-	m_notice->say(opening ? tr("Stopped getting %1 ready to open; nothing was kept.").arg(qtkit_picked_name(where))
-	                      : tr("Stopped saving %1; nothing was kept.").arg(fzn_picked_shown(where)));
+	m_notice->say(opening ? tr("Stopped getting %1 ready to open; nothing was kept.").arg(fzn_own_way(qtkit_picked_name(where)))
+	                      : tr("Stopped saving %1; nothing was kept.").arg(fzn_own_way(fzn_picked_shown(where))));
 }
 
 bool fzn_conversation_view::sending_on() const { return m_sending_on->running(); }
@@ -6097,7 +6078,7 @@ QString fzn_conversation_view::meet(const QByteArray &line, const QByteArray &wh
 		    != FZN_RPC_OK)
 			return failed_words(m_rpc);
 		refresh();
-		m_notice->say(tr("Asked %1 to be a contact; they answer from their requests.").arg(name), true);
+		m_notice->say(tr("Asked %1 to be a contact; they answer from their requests.").arg(fzn_own_way(name)), true);
 		return QString();
 	}
 	if (by.size() != 32 || line.size() != (int)FZN_MESSAGE_ID_LEN || who.size() != 32)
@@ -6106,7 +6087,7 @@ QString fzn_conversation_view::meet(const QByteArray &line, const QByteArray &wh
 	                     local.constData(), (size_t)local.size(), mine.constData(), (size_t)mine.size())
 	    != FZN_RPC_OK)
 		return failed_words(m_rpc);
-	m_notice->say(tr("Asked %1 to be a contact; they answer from their requests.").arg(name), true);
+	m_notice->say(tr("Asked %1 to be a contact; they answer from their requests.").arg(fzn_own_way(name)), true);
 	return QString();
 }
 
@@ -6292,7 +6273,7 @@ bool fzn_conversation_view::save_file(const QByteArray &ref, const QString &wher
 	if (!held)
 		m_pending.append({ ref, where, QDateTime::currentSecsSinceEpoch(), 0 });
 	const QString said = tr("Asked for the file, said to be %1. It is saved to %2 when it arrives.")
-	                             .arg(fzn_size_words(file_size(ref)), fzn_picked_shown(where));
+	                             .arg(fzn_size_words(file_size(ref)), fzn_own_way(fzn_picked_shown(where)));
 	m_notice->say(said);
 	follow(ref, where, said);
 	return true;
@@ -6317,7 +6298,7 @@ bool fzn_conversation_view::open_file(const QByteArray &ref, int how)
 		m_copies = new QTemporaryDir(fzn_staged_template("open"));
 	const QString where = fzn_open_copy_path(*m_copies, ref.left(32), name);
 	if (where.isEmpty()) {
-		m_notice->say(tr("%1 could not be opened: no room for a copy of it here.").arg(name), true);
+		m_notice->say(tr("%1 could not be opened: no room for a copy of it here.").arg(fzn_own_way(name)), true);
 		return false;
 	}
 	memset(&st, 0, sizeof st);
@@ -6340,7 +6321,7 @@ bool fzn_conversation_view::open_file(const QByteArray &ref, int how)
 		m_pending.append({ ref, where, QDateTime::currentSecsSinceEpoch(), how });
 	m_notice->say((how == FZN_OPEN_SHARE ? tr("Asked for %1, said to be %2. It is shared when it arrives.")
 	                                     : tr("Asked for %1, said to be %2. It is opened when it arrives."))
-	                      .arg(name, fzn_size_words(file_size(ref))));
+	                      .arg(fzn_own_way(name), fzn_size_words(file_size(ref))));
 	return true;
 }
 
@@ -6382,10 +6363,10 @@ void fzn_conversation_view::hand_on(const QByteArray &ref, int how, const QStrin
 	if (how == FZN_OPEN_VIEW && refused_open(ref, path))
 		return;
 	if (fzn_open_file(how, path, name))
-		m_notice->say(how == FZN_OPEN_SHARE ? tr("%1 handed on to share.").arg(name) : tr("Opened %1.").arg(name));
+		m_notice->say(how == FZN_OPEN_SHARE ? tr("%1 handed on to share.").arg(fzn_own_way(name)) : tr("Opened %1.").arg(fzn_own_way(name)));
 	else
-		m_notice->say(how == FZN_OPEN_SHARE ? tr("Nothing here took %1 to share.").arg(name)
-		                                    : tr("Nothing here opens %1; save it instead.").arg(name),
+		m_notice->say(how == FZN_OPEN_SHARE ? tr("Nothing here took %1 to share.").arg(fzn_own_way(name))
+		                                    : tr("Nothing here opens %1; save it instead.").arg(fzn_own_way(name)),
 		              true);
 }
 
@@ -6451,7 +6432,7 @@ bool fzn_conversation_view::send_one_file(const QString &conversation, const QSt
 	if (from != m_damaged_sent && fzn_picture_file_damaged(from)) {
 		const QStringList after = m_to_send;
 		m_to_send.clear();
-		m_notice->offer(tr("%1 is damaged: part of the picture is missing.").arg(qtkit_picked_name(from)),
+		m_notice->offer(tr("%1 is damaged: part of the picture is missing.").arg(fzn_own_way(qtkit_picked_name(from))),
 		                tr("Send it anyway"), [this, conversation, from, after]() {
 			                m_damaged_sent = from;
 			                m_to_send = after;
@@ -6533,11 +6514,11 @@ bool fzn_conversation_view::send_one_file(const QString &conversation, const QSt
 		        const QString made = st->taking->made();
 		        sent_one(st->conversation, st->from, QString::fromUtf8(st->name), QString(),
 		                 st->due ? tr("%1, %2, goes %3.")
-		                                   .arg(QString::fromUtf8(st->name), fzn_size_words(stored.byte_len),
+		                                   .arg(fzn_own_way(QString::fromUtf8(st->name)), fzn_size_words(stored.byte_len),
 		                                        fzn_due_words(st->due, m_later->now_ms()))
-		                 : made.isEmpty() ? tr("Sent %1, %2.").arg(QString::fromUtf8(st->name), fzn_size_words(stored.byte_len))
+		                 : made.isEmpty() ? tr("Sent %1, %2.").arg(fzn_own_way(QString::fromUtf8(st->name)), fzn_size_words(stored.byte_len))
 		                                : tr("Sent %1, %2, %3.")
-		                                          .arg(QString::fromUtf8(st->name), fzn_size_words(stored.byte_len), made),
+		                                          .arg(fzn_own_way(QString::fromUtf8(st->name)), fzn_size_words(stored.byte_len), made),
 		                 st->batch);
 		        return (int)FZN_WORK_DONE;
 	        },
@@ -6547,7 +6528,7 @@ bool fzn_conversation_view::send_one_file(const QString &conversation, const QSt
 		        m_batch = sending_batch();
 		        /* WHAT THIS VIEW MADE, stopped, is not lost with the stop
 		         * (sec 2036): offered again, as a failed one is. */
-		        const QString stopped = tr("Stopped sending %1.").arg(QString::fromUtf8(st->name));
+		        const QString stopped = tr("Stopped sending %1.").arg(fzn_own_way(QString::fromUtf8(st->name)));
 		        if (put_back(st->conversation, st->from, stopped))
 			        return;
 		        if (m_kept.contains(st->from) || !st->words.isEmpty())
@@ -6887,14 +6868,14 @@ void fzn_conversation_view::sent_one(const QString &conversation, const QString 
 	if (!batch) {
 		if (why.isEmpty())
 			m_notice->say_briefly(said);
-		else if (const QString text = tr("%1 could not be sent: %2").arg(name, why); !put_back(conversation, from, text))
+		else if (const QString text = tr("%1 could not be sent: %2").arg(fzn_own_way(name), why); !put_back(conversation, from, text))
 			offer_again(conversation, text, { from });
 		return;
 	}
 	if (why.isEmpty())
 		m_batch.sent++;
 	else {
-		m_batch.failed << tr("%1 could not be sent: %2").arg(name, why);
+		m_batch.failed << tr("%1 could not be sent: %2").arg(fzn_own_way(name), why);
 		m_batch.again << from;
 	}
 	if (m_batch.sent + (int)m_batch.failed.size() < m_batch.total) {
@@ -7449,7 +7430,7 @@ bool fzn_conversation_view::send_after(const QString &conversation, const QStrin
 	if (m_waiting_told)
 		m_waiting_told();
 	/* SAID, and so told the host's log. */
-	m_notice->say(tr("%1 will be sent after the file being sent.").arg(qtkit_picked_name(path)));
+	m_notice->say(tr("%1 will be sent after the file being sent.").arg(fzn_own_way(qtkit_picked_name(path))));
 	send_waiting();
 	return true;
 }
@@ -7723,14 +7704,14 @@ bool fzn_conversation_view::show_picture(int row)
 	m_pictures->ref = ref;
 	return m_pictures->large.start(m_rpc, ref.left(32), large_room(), [this](const fzn_picture_got &got) {
 		if (got.image.isNull()) {
-			m_notice->say(tr("%1 could not be shown.").arg(m_pictures->name));
+			m_notice->say(tr("%1 could not be shown.").arg(fzn_own_way(m_pictures->name)));
 			return;
 		}
 		m_pictures->shown = got.image;
 		/* WHAT IS WRONG WITH IT is said over it too; that it moves, it does. */
 		const QString words = got.said == FZN_PICTURE_WELL && !got.still ? QString() : fzn_picture_words(got.said, got.moves, got.still);
-		m_large_name->setText(words.isEmpty() ? m_pictures->name : tr("%1. %2").arg(m_pictures->name, words));
-		m_large->setAccessibleName(tr("%1, shown large: press to close").arg(m_pictures->name));
+		m_large_name->setText(words.isEmpty() ? m_pictures->name : tr("%1. %2").arg(fzn_own_way(m_pictures->name), words));
+		m_large->setAccessibleName(tr("%1, shown large: press to close").arg(fzn_own_way(m_pictures->name)));
 		/* A MOVING ONE PLAYS, sec 1999, from its bytes, through the same four
 		 * decoders: QMovie is told the format and guesses nothing. */
 		if (got.moves && !got.bytes.isEmpty()) {
@@ -7837,7 +7818,9 @@ void fzn_conversation_view::say_picture(QListWidgetItem *item, const QString &wo
 	const QString said = tr("%1. %2").arg(body.left(under), words) + body.mid(under);
 	const int more = (int)(said.size() - body.size());
 	QString text = item->text();
-	const qsizetype at = text.indexOf(body);
+	int words_from = body_words.isValid() ? body_words.toInt() : 0, words_to = words_from + more;
+	const QString body_in_row = fzn_own_way(body, &words_from), said_in_row = fzn_own_way(said, &words_to);
+	const qsizetype at = text.indexOf(body_in_row);
 
 	item->setData(ROLE_PICTURE_SAID, words);
 	item->setData(ROLE_BODY, said);
@@ -7846,9 +7829,9 @@ void fzn_conversation_view::say_picture(QListWidgetItem *item, const QString &wo
 	if (at < 0)
 		return;
 	if (row_words.isValid())
-		item->setData(ROLE_ROW_WORDS, row_words.toInt() + more);
-	item->setData(ROLE_ROW_SAYS, item->data(ROLE_ROW_SAYS).toInt() + more);
-	item->setText(text.replace(at, body.size(), said));
+		item->setData(ROLE_ROW_WORDS, row_words.toInt() + words_to - words_from);
+	item->setData(ROLE_ROW_SAYS, item->data(ROLE_ROW_SAYS).toInt() + (int)(said_in_row.size() - body_in_row.size()));
+	item->setText(text.replace(at, body_in_row.size(), said_in_row));
 }
 
 void fzn_conversation_view::ask_sticker_words(const QByteArray &pack, quint64 id, int limit, const QString &what)

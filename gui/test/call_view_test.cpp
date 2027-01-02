@@ -72,6 +72,9 @@ static size_t past(unsigned from, char *reply, size_t cap)
 	return at + (size_t)snprintf(reply + at, cap - at, "\n");
 }
 
+/* WHAT BOB IS CALLED here. */
+static const char *bob_called = "bob";
+
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
 	unsigned from = 0;
@@ -107,7 +110,7 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 	if (!strcmp(line, "list call"))
 		return (size_t)snprintf(reply, cap, "ok %s\n", live);
 	if (!strcmp(line, "list contact 0"))
-		return (size_t)snprintf(reply, cap, "ok 1 0 bob," BOB "\n");
+		return (size_t)snprintf(reply, cap, "ok 1 0 %s," BOB "\n", bob_called);
 	if (!strcmp(line, "get call " IN))
 		return (size_t)snprintf(reply, cap, ended_in[0] ? "ok ended %s\n" : "ok live\n", ended_in);
 	if (!strcmp(line, "get call " OUT))
@@ -307,6 +310,18 @@ int main(int argc, char **argv)
 		CHECK(p.past().value(1).startsWith("Yesterday 23:45  ") && p.past().value(1).contains("bob") && p.past().value(1).contains("1:05"),
 		      qPrintable(p.past().value(1)));
 		CHECK(p.past().value(2).contains("someone"), qPrintable(p.past().value(2)));
+		/* BY A NAME THAT RUNS TO THE LEFT, sec 2370, how long it took is after it and not before. */
+		{
+			const QString noa = QString::fromUtf8("נועה");
+			const int asks = past_asks;
+
+			bob_called = "נועה";
+			fzn_call_view hers(node, nullptr);
+			CHECK(hers.refresh() && hers.refresh_past() && hers.past().value(1).contains(QChar(0x2068) + noa + QChar(0x2069) + ", 1:05"),
+			      qPrintable("how long a call took is not apart from her name: " + hers.past().value(1)));
+			bob_called = "bob";
+			past_asks = asks;
+		}
 		CHECK(list->item(0)->font().bold() && !list->item(1)->font().bold(), "a missed call does not stand out");
 		CHECK(!back->isEnabled() && !p.call_back(), "with none chosen there is somebody to call back");
 		/* THE GROUP'S, rung back as it rang: sound; bob's with the camera. */

@@ -15,6 +15,7 @@
 #include "plain_label.h"
 #include "size_words.h"
 #include "staged_file.h"
+#include "own_way.h"
 
 #include <QApplication>
 #include <QFile>
@@ -131,8 +132,8 @@ class fzn_staged_bar : public QWidget {
 			const QString name = fzn_attachment_name_shown(qtkit_picked_name(paths[0]));
 
 			/* A PHONE'S PICKED FILE says its size to nobody before it is read. */
-			words = (size > 0 ? tr("%1, %2, is ready to send. What you write goes with it.").arg(name, fzn_size_words((uint64_t)size))
-			                  : tr("%1 is ready to send. What you write goes with it.").arg(name));
+			words = (size > 0 ? tr("%1, %2, is ready to send. What you write goes with it.").arg(fzn_own_way(name), fzn_size_words((uint64_t)size))
+			                  : tr("%1 is ready to send. What you write goes with it.").arg(fzn_own_way(name)));
 		} else if (!paths.isEmpty()) {
 			words = tr("%n file(s) are ready to send. What you write goes with the first.", nullptr, (int)paths.size());
 		}
@@ -207,8 +208,8 @@ class fzn_staged_bar : public QWidget {
 		s.take = new QToolButton(s.tile);
 		s.take->setText(QString(QChar(0x00d7)));
 		s.take->setAutoRaise(true);
-		s.take->setAccessibleName(tr("Take out %1").arg(name));
-		s.take->setToolTip(fzn_plain_tip(tr("Take out %1 and send the others").arg(name)));
+		s.take->setAccessibleName(tr("Take out %1").arg(fzn_own_way(name)));
+		s.take->setToolTip(fzn_plain_tip(tr("Take out %1 and send the others").arg(fzn_own_way(name))));
 		row->addWidget(s.name);
 		row->addWidget(s.take);
 		connect(s.take, &QToolButton::clicked, [this, path]() { take_out(path); });
@@ -324,8 +325,8 @@ class fzn_staged_bar : public QWidget {
 				s.button->setIcon(QIcon(s.small));
 				s.button->setIconSize(s.small.deviceIndependentSize().toSize());
 				s.button->setText(tr("Edit"));
-				s.button->setAccessibleName(tr("Edit the picture %1").arg(name));
-				s.button->setToolTip(fzn_plain_tip(tr("Crop, turn or cover parts of %1 before it is sent").arg(name)));
+				s.button->setAccessibleName(tr("Edit the picture %1").arg(fzn_own_way(name)));
+				s.button->setToolTip(fzn_plain_tip(tr("Crop, turn or cover parts of %1 before it is sent").arg(fzn_own_way(name))));
 				s.button->setFocusPolicy(Qt::StrongFocus);
 				connect(s.button, &QToolButton::clicked, [this, path]() {
 					if (m_edit)
@@ -336,7 +337,7 @@ class fzn_staged_bar : public QWidget {
 				auto *alone = fzn_plain_label(s.tile);
 
 				alone->setPixmap(s.small);
-				alone->setAccessibleName(tr("The picture %1, which goes as it is").arg(name));
+				alone->setAccessibleName(tr("The picture %1, which goes as it is").arg(fzn_own_way(name)));
 				s.place = alone;
 			}
 			((QHBoxLayout *)s.tile->layout())->insertWidget(0, s.place);

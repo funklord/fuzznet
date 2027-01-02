@@ -35,6 +35,7 @@ extern "C" {
 #include <QElapsedTimer>
 #include <QImage>
 #include <QPushButton>
+#include <QStyledItemDelegate>
 #include <QTableWidget>
 #include <QLineEdit>
 
@@ -1194,6 +1195,14 @@ int main(int argc, char **argv)
 	silent = 1;
 	CHECK(!v.refresh() && v.status() == "The node did not answer.", "a silent node was not said so");
 
+	/* A NAME IN A CELL, sec 2370: drawn apart, and held as it is. */
+	for (QTableWidget *t : v.findChildren<QTableWidget *>()) {
+		const auto *draws = qobject_cast<QStyledItemDelegate *>(t->itemDelegate());
+
+		CHECK(draws && draws->displayText(QString::fromUtf8("אורי 2"), QLocale::c()) == QChar(0x2068) + QString::fromUtf8("אורי 2") + QChar(0x2069)
+		              && draws->displayText(QStringLiteral("Ann 2"), QLocale::c()) == QStringLiteral("Ann 2"),
+		      "a name that runs to the left has its number at the wrong end");
+	}
 	CHECK(0, "deliberate");
 	failures--;
 	fzn_test_shot(&v, "contacts_view");

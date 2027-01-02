@@ -23,6 +23,7 @@
 #include "plain_label.h"
 #include "rpc_ask.h"
 #include "size_words.h"
+#include "own_way.h"
 
 #include <qtkit/qtkit_announce.h>
 #include <qtkit/qtkit_flow_layout.h>
@@ -301,7 +302,7 @@ class fzn_space_view : public QWidget {
 		m_key = key;
 		m_name = name;
 		m_left.clear();
-		m_list->setAccessibleName(tr("Files of %1 on this device").arg(name));
+		m_list->setAccessibleName(tr("Files of %1 on this device").arg(fzn_own_way(name)));
 		read_files(QSet<QByteArray>(), QString());
 	}
 	/* ITS FILES, a page at a time; `tick` the ones that stay ticked, and `came` what is said
@@ -378,7 +379,7 @@ class fzn_space_view : public QWidget {
 			const QString name = !t.name[0] ? tr("Somebody who is no contact (key %1)").arg(QString::fromLatin1(key.left(4).toHex()))
 			                                : fzn_conversation_name((t.group ? QStringLiteral("@") : QString()) + QString::fromUtf8(t.name));
 
-			all << one{ t.bytes, tr("%1\n%2").arg(name, tr("%n file(s), %1", nullptr, (int)t.files).arg(fzn_size_words(t.bytes))), name, key };
+			all << one{ t.bytes, tr("%1\n%2").arg(fzn_own_way(name), tr("%n file(s), %1", nullptr, (int)t.files).arg(fzn_size_words(t.bytes))), name, key };
 		}
 		std::stable_sort(all.begin(), all.end(), [](const one &a, const one &b) { return a.bytes > b.bytes; });
 		m_list->clear();
@@ -404,7 +405,7 @@ class fzn_space_view : public QWidget {
 	static QString file_words(const fzn_rpc_space_file_t &f)
 	{
 		const QString name = f.name[0] ? QString::fromUtf8(f.name) : tr("A file without a name");
-		const QString who = f.outgoing ? tr("from you") : f.sender[0] ? tr("from %1").arg(QString::fromUtf8(f.sender)) : QString();
+		const QString who = f.outgoing ? tr("from you") : f.sender[0] ? tr("from %1").arg(fzn_own_way(QString::fromUtf8(f.sender))) : QString();
 		const QString day = f.sent_ms ? QLocale().toString(QDateTime::fromMSecsSinceEpoch((qint64)f.sent_ms).date(), QLocale::ShortFormat) : QString();
 		QStringList facts = { fzn_size_words(f.bytes) }, where;
 
@@ -449,8 +450,8 @@ class fzn_space_view : public QWidget {
 		if (m_list->count() && row >= 0)
 			m_list->setCurrentRow(std::min(row, m_list->count() - 1));
 		m_said->setText(!came.isEmpty() ? came
-		                : v.count       ? tr("%1: %n file(s) here, %2.", nullptr, (int)v.count).arg(m_name, fzn_size_words(sum))
-		                                : tr("No file of %1 is on this device.").arg(m_name));
+		                : v.count       ? tr("%1: %n file(s) here, %2.", nullptr, (int)v.count).arg(fzn_own_way(m_name), fzn_size_words(sum))
+		                                : tr("No file of %1 is on this device.").arg(fzn_own_way(m_name)));
 		show_acts();
 		say_sum();
 		qtkit_announce(m_list, m_said->text());
@@ -499,7 +500,7 @@ class fzn_space_view : public QWidget {
 		const QString name = item->text().section(QLatin1Char('\n'), 0, 0);
 
 		if (on && m_files[i].stays) {
-			m_sum->setText(tr("%1 stays: a rule, a note or a saved sticker pack keeps it here.").arg(name));
+			m_sum->setText(tr("%1 stays: a rule, a note or a saved sticker pack keeps it here.").arg(fzn_own_way(name)));
 			qtkit_announce(m_list, m_sum->text());
 			return;
 		}
@@ -507,7 +508,7 @@ class fzn_space_view : public QWidget {
 		m_left.clear();
 		show_acts();
 		say_sum();
-		qtkit_announce(m_list, (on ? tr("%1, chosen") : tr("%1, no longer chosen")).arg(name) + QLatin1String(". ") + m_sum->text());
+		qtkit_announce(m_list, (on ? tr("%1, chosen") : tr("%1, no longer chosen")).arg(fzn_own_way(name)) + QLatin1String(". ") + m_sum->text());
 	}
 	void say_sum()
 	{

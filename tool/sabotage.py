@@ -3885,8 +3885,8 @@ SABOTAGES = [
 	(
 		"call-bar-kind-unsaid",
 		"gui/call_bar.cpp",
-		"m_said->setText(tr(\"Calling %1 (%2)...\").arg(m_who, what));",
-		"m_said->setText(tr(\"Calling %1...\").arg(m_who));",
+		"m_said->setText(tr(\"Calling %1 (%2)...\").arg(fzn_own_way(m_who), what));",
+		"m_said->setText(tr(\"Calling %1...\").arg(fzn_own_way(m_who)));",
 		"a call ringing out says what it carries -- sec 1491",
 	),
 	(
@@ -4144,7 +4144,7 @@ SABOTAGES = [
 	(
 		"new-group-view-refusal-unsaid",
 		"gui/new_group_view.cpp",
-		"\t\telse\n\t\t\tm_failed << tr(\"%1 -- %2\").arg(who, QString::fromUtf8(fzn_gui_rpc_silent(m_rpc)));\n",
+		"\t\telse\n\t\t\tm_failed << tr(\"%1 -- %2\").arg(fzn_own_way(who), QString::fromUtf8(fzn_gui_rpc_silent(m_rpc)));\n",
 		"",
 		"who could not be added to a new group is said, with why -- sec 1508",
 	),
@@ -7676,7 +7676,7 @@ SABOTAGES = [
 	(
 		"conversations-view-name-cut",
 		"gui/conversations_view.cpp",
-		"\tif (name_w >= width)\n\t\treturn fm.elidedText(name, Qt::ElideRight, width);\n",
+		"\tif (name_w >= width)\n\t\treturn fzn_own_way(fm.elidedText(name, Qt::ElideRight, width));\n",
 		"\tif (name_w >= 0)\n\t\treturn fm.elidedText(name + rest, Qt::ElideRight, width);\n",
 		"a narrow row shows the name whole and cuts only the line after it -- sec 1517",
 	),
@@ -14018,7 +14018,7 @@ SABOTAGES = [
 	(
 		"visitors-check-box-sentence",
 		"gui/visitors_view.cpp",
-		"\tm_open = new QCheckBox(tr(\"Let visitors in\"), this);\n",
+		"\tm_open = new qtkit_wrapping_check(tr(\"Let visitors in\"), this);\n",
 		"\tm_open = new QCheckBox(tr(\"People with a login may configure this machine\"), this);\n",
 		"a check box's sentence, which cannot wrap, scrolls a phone's page sideways at font scale 1.5; visitors_view_test",
 	),
@@ -30336,8 +30336,8 @@ SABOTAGES = [
 	(
 		"conversation-saved-no-open",
 		"gui/conversation_view.cpp",
-		"\t\toffer_saved(tr(\"Saved %1 to %2.\").arg(fzn_size_words(out.byte_len), fzn_picked_shown(one.where)), one.where);\n",
-		"\t\tm_notice->say(tr(\"Saved %1 to %2.\").arg(fzn_size_words(out.byte_len), fzn_picked_shown(one.where)));\n",
+		"\t\toffer_saved(tr(\"Saved %1 to %2.\").arg(fzn_size_words(out.byte_len), fzn_own_way(fzn_picked_shown(one.where))), one.where);\n",
+		"\t\tm_notice->say(tr(\"Saved %1 to %2.\").arg(fzn_size_words(out.byte_len), fzn_own_way(fzn_picked_shown(one.where))));\n",
 		"a saved file offers Dismiss alone; caught by conversation_view_test -- sec 1998",
 	),
 	(
@@ -31197,15 +31197,15 @@ SABOTAGES = [
 	(
 		"call-view-kinds-unsaid",
 		"gui/call_view.cpp",
-		"tr(\"%1 is calling (%2)\").arg(who, kinds_words(e->kinds))",
-		"tr(\"%1 is calling (%2)\").arg(who, tr(\"audio\"))",
+		"tr(\"%1 is calling (%2)\").arg(fzn_own_way(who), kinds_words(e->kinds))",
+		"tr(\"%1 is calling (%2)\").arg(fzn_own_way(who), tr(\"audio\"))",
 		"a call ringing in is not said with what kind it is -- sec 1142",
 	),
 	(
 		"call-view-why-unsaid",
 		"gui/call_view.cpp",
-		".arg(m_seen->who.at(k), QString::fromUtf8(fzn_rpc_ended_words(reason)));",
-		".arg(m_seen->who.at(k), QStringLiteral(\"ended\"));",
+		".arg(fzn_own_way(m_seen->who.at(k)), QString::fromUtf8(fzn_rpc_ended_words(reason)));",
+		".arg(fzn_own_way(m_seen->who.at(k)), QStringLiteral(\"ended\"));",
 		"why a call ended is not said -- sec 1142",
 	),
 	(
@@ -35257,8 +35257,8 @@ SABOTAGES = [
 	(
 		"conversation-bubbles-swapped",
 		"gui/conversation_view.cpp",
-		"\t\tconst int x = index.data(ROLE_IN).toBool() ? option.rect.left() + PAD",
-		"\t\tconst int x = !index.data(ROLE_IN).toBool() ? option.rect.left() + PAD",
+		"index.data(ROLE_IN).toBool() == (option.direction == Qt::LeftToRight);\n\t\tconst int x",
+		"index.data(ROLE_IN).toBool() != (option.direction == Qt::LeftToRight);\n\t\tconst int x",
 		"this user's lines drawn at the left and everyone else's at the right -- sec 1241",
 	),
 	(
@@ -37363,9 +37363,9 @@ SABOTAGES = [
 	),
 	(
 		'gui-style-bubble-no-room',
-		'gui/conversation_view.cpp',
-		'\t\twords.setFormats(styles);\n\t\tconst QSizeF is',
-		'\t\tconst QSizeF is',
+		"gui/conversation_view.cpp",
+		"words.lay(body, font, width, styles);",
+		"words.lay(body, font, width, styles.mid(0, 0));",
 		'a bubble measured without its bold words cuts them off; conversation_view_test -- sec 2273',
 	),
 	(
@@ -37377,9 +37377,9 @@ SABOTAGES = [
 	),
 	(
 		'gui-style-bubble-plain',
-		'gui/conversation_view.cpp',
-		'\t\t\twords.setFormats(styles_of(index, ROLE_BODY_WORDS, words.text()));\n',
-		'',
+		"gui/conversation_view.cpp",
+		"styles_of(index, ROLE_BODY_WORDS, body));\n\t\t\twords.draw",
+		"QVector<QTextLayout::FormatRange>());\n\t\t\twords.draw",
 		'a phone draws no emphasis; conversation_view_test -- sec 2273',
 	),
 	(
@@ -37791,8 +37791,8 @@ SABOTAGES = [
 	(
 		"gui-list-stranger-by-digits",
 		"gui/conversations_view.cpp",
-		"arg(faces.writer(said(e->sender, e->sender_len)), what);",
-		"arg(said(e->sender, e->sender_len), what);",
+		"arg(fzn_own_way(faces.writer(said(e->sender, e->sender_len))), what);",
+		"arg(fzn_own_way(said(e->sender, e->sender_len)), what);",
 		"the list names by digits whom the conversation names; conversations_view_test -- sec 2282",
 	),
 	(
@@ -38298,6 +38298,132 @@ SABOTAGES = [
 		"\tif (!known && !without)\n",
 		"\tif (!known)\n",
 		"a call goes on through who blocked one of them, and that one is out of it; live_test -- sec 2390",
+	),
+	(
+		"own-way-not-set-apart",
+		"gui/own_way.h",
+		"\tif (!fzn_runs_against(text))\n",
+		"\tif (!fzn_runs_against(text) || text.size())\n",
+		"a name in Hebrew takes the time and the words beside it into its own direction; conversation_view_test, conversations_view_test, contacts_view_test -- sec 2370",
+	),
+	(
+		"own-way-paragraph-not-its-own",
+		"gui/own_way.h",
+		"\t\t\tconst bool left = fzn_way_of(said) == Qt::LeftToRight;\n",
+		"\t\t\tconst bool left = QGuiApplication::isLeftToRight();\n",
+		"a line of Hebrew in an English program has its mark at the wrong end; conversation_view_test -- sec 2370",
+	),
+	(
+		"bubble-sides-not-mirrored",
+		"gui/conversation_view.cpp",
+		"\t\tconst bool at_left = index.data(ROLE_IN).toBool() == (option.direction == Qt::LeftToRight);\n",
+		"\t\tconst bool at_left = index.data(ROLE_IN).toBool();\n",
+		"in a program that runs to the left the bubbles stand as in one that does not; conversation_view_test -- sec 2370",
+	),
+	(
+		"label-begins-as-its-words-do",
+		"gui/plain_label.h",
+		"\t\t\tif (!across || across == Qt::AlignLeft || across == m_begins) {\n",
+		"\t\t\tif (across && across == m_begins) {\n",
+		"a label that names somebody in Hebrew stands at the far side from their picture; conversation_view_test -- sec 2370",
+	),
+	(
+		"voice-place-mirrored",
+		"gui/voice_strip.h",
+		"\t\tsetLayoutDirection(Qt::LeftToRight);\n",
+		"",
+		"how far a voice message has played runs to the left in a program that does; conversation_view_test -- sec 2370",
+	),
+	(
+		"cells-not-set-apart",
+		"gui/contacts_view.cpp",
+		"\tfzn_rows_own_way(t);\n",
+		"",
+		"a name in a cell that ends in a number has it at the wrong end; contacts_view_test -- sec 2370",
+	),
+	(
+		"item-box-at-the-left-alone",
+		"gui/notebook_view.cpp",
+		"line.block().textDirection() == Qt::RightToLeft ? at.x() > words.right()",
+		"line.block().textDirection() == Qt::LayoutDirectionAuto ? at.x() > words.right()",
+		"the box of an item in Hebrew does nothing when it is pressed; notebook_view_test -- sec 2370",
+	),
+	(
+		"search-words-squeezed",
+		"gui/search_view.cpp",
+		"< 12 * m_find->fontMetrics().averageCharWidth()",
+		"< 0 * m_find->fontMetrics().averageCharWidth()",
+		"with large letters four letters of what is searched for are in sight; search_view_test -- sec 2370",
+	),
+	(
+		"group-box-one-line",
+		"gui/group_view.cpp",
+		"new qtkit_wrapping_check(",
+		"new QCheckBox(",
+		"with large letters a group is wider than a phone; group_view_test -- sec 2370",
+	),
+	(
+		"words-button-one-line",
+		"gui/words_button.h",
+		"\t\tleast.setWidth(qMin(least.width(), least.width() - wide(text()) + word));\n",
+		"\t\tleast.setWidth(qMin(least.width(), least.width() + word));\n",
+		"with large letters a button of several words makes its page wider than a phone; devices_view_test, hosts_view_test -- sec 2370",
+	),
+	(
+		"field-row-never-under",
+		"gui/plain_label.h",
+		"QFormLayout::WrapLongRows",
+		"QFormLayout::DontWrapRows",
+		"with large letters a field beside its name makes the page wider than a phone; location_view_test -- sec 2370",
+	),
+	(
+		"sentence-one-line",
+		"gui/plain_label.h",
+		"\tQLabel *l = fzn_plain_label(text, parent);\n\n\tl->setWordWrap(true);\n",
+		"\tQLabel *l = fzn_plain_label(text, parent);\n\n",
+		"with large letters a heading makes the contacts wider than a phone; contacts_view_test -- sec 2370",
+	),
+	(
+		"setting-where-one-line",
+		"gui/settings_view.cpp",
+		"\tm_where->setWordWrap(true);\n",
+		"",
+		"with large letters where a setting came from makes the settings wider than a phone; settings_view_test -- sec 2370",
+	),
+	(
+		"list-name-not-set-apart",
+		"gui/conversations_view.cpp",
+		"\t\treturn fzn_own_way(name) + rest;\n",
+		"\t\treturn name + rest;\n",
+		"in the list of conversations what was said stands before who it is with; conversations_view_test -- sec 2370",
+	),
+	(
+		"list-when-cut",
+		"gui/conversations_view.cpp",
+		"c == 2 && want > rest ? 0 :",
+		"c == 2 && want < 0 ? 0 :",
+		"with large letters the time in the list of conversations is cut to 23...; conversations_view_test -- sec 2370",
+	),
+	(
+		"empty-trash-squeezed",
+		"gui/notebook_view.cpp",
+		"\t\tauto *bar = new QVBoxLayout(m_empty_bar);\n",
+		"\t\tauto *bar = new QHBoxLayout(m_empty_bar);\n",
+		"with large letters the question of emptying the trash is a word to a line beside its answers; notebook_view_test -- sec 2370",
+	),
+	(
+		"found-row-turned-round",
+		"gui/found_words.h",
+		"QStyle::visualAlignment(opt.direction, Qt::AlignLeft) | Qt::AlignAbsolute",
+		"Qt::AlignLeft | Qt::AlignAbsolute",
+		"in a program that runs to the left a row goes to the other side as a word in it is marked; conversation_view_test -- sec 2370",
+	),
+	(
+		"call-name-not-apart",
+		"gui/call_view.cpp",
+		"\t\t                                      : fzn_own_way(p.is_group ? who.mid(1) : who).toUtf8();\n",
+		"\t\t                                      : (p.is_group ? who.mid(1) : who).toUtf8();\n",
+		"how long a call with somebody called in Hebrew took is read before who it was with; call_view_test -- sec 2370",
 	),
 	(
 		"asker-cookie-not-sent",
@@ -40353,7 +40479,7 @@ SABOTAGES = [
 	(
 		"share-filter-ignored",
 		"gui/share_view.cpp",
-		"\t\tif (words.isEmpty() || fzn_conversation_name(to).contains(words, Qt::CaseInsensitive)) {\n",
+		"\t\tif (words.isEmpty() || fzn_conversation_called(to).contains(words, Qt::CaseInsensitive)) {\n",
 		"\t\tif (1) {\n",
 		"the filter narrows nothing, and a long contact list is searched by eye -- sec 1257",
 	),
@@ -46906,8 +47032,8 @@ SABOTAGES = [
 	(
 		"group-view-stranger-keyless",
 		"gui/group_view.cpp",
-		"\t\t                       : tr(\"%1 %2\").arg(QString::fromUtf8(fzn_rpc_group_nameless_label(&show, i)), key.left(16));\n",
-		"\t\t                       : QString::fromUtf8(fzn_rpc_group_nameless_label(&show, i));\n",
+		"\t\t                       : tr(\"%1 %2\").arg(fzn_own_way(QString::fromUtf8(fzn_rpc_group_nameless_label(&show, i))), key.left(16));\n",
+		"\t\t                       : fzn_own_way(QString::fromUtf8(fzn_rpc_group_nameless_label(&show, i)));\n",
 		"two members who are no contacts read alike, without the key their lines are signed by; group_view_test -- sec 1985",
 	),
 	(
@@ -48424,9 +48550,9 @@ SABOTAGES = [
 	),
 	(
 		'picked-saved-said-by-address',
-		'gui/conversation_view.cpp',
-		'tr("Saved %1 to %2.").arg(fzn_size_words(out.byte_len), fzn_picked_shown(one.where)), one.where);',
-		'tr("Saved %1 to %2.").arg(fzn_size_words(out.byte_len), one.where), one.where);',
+		"gui/conversation_view.cpp",
+		"tr(\"Saved %1 to %2.\").arg(fzn_size_words(out.byte_len), fzn_own_way(fzn_picked_shown(one.where))), one.where);",
+		"tr(\"Saved %1 to %2.\").arg(fzn_size_words(out.byte_len), one.where), one.where);",
 		'a save to a picked name is said by its name, not its content:// address; conversation_view_test -- sec 2015',
 	),
 	(
@@ -48480,9 +48606,9 @@ SABOTAGES = [
 	),
 	(
 		'long-word-not-broken',
-		'gui/conversation_view.cpp',
-		'\t\thow.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);\n',
-		'\t\thow.setWrapMode(QTextOption::WordWrap);\n',
+		"gui/own_way.h",
+		"\t\t\thow.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);\n",
+		"\t\t\thow.setWrapMode(QTextOption::WordWrap);\n",
 		'a word wider than the bubble is broken onto lines, not cut off at the left; conversation_view_test -- sec 2015',
 	),
 	(

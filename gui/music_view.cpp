@@ -1,5 +1,6 @@
 /* The music this user's hosts hold, as a widget: gui/music_view.h, secs 1449, 1458. */
 #include "music_view.h"
+#include "own_way.h"
 #include "type_here.h"
 #include <qtkit/qtkit_field.h>
 #include <qtkit/qtkit_flow_layout.h>
@@ -183,6 +184,7 @@ fzn_music_view::fzn_music_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_order->addItem(tr("By key"));
 	m_order->addItem(tr("By artist"));
 	m_tree = new QTreeWidget(this);
+	fzn_rows_own_way(m_tree);
 	m_tree->setColumnCount(7);
 	m_tree->setHeaderLabels(
 	        { tr("Title"), tr("Artist"), tr("Length"), tr("BPM"), tr("Key"), tr("Where"), tr("With") });

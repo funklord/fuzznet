@@ -5,6 +5,7 @@
 #include "answer_near.h"
 #include "plain_label.h"
 #include "rpc_ask.h"
+#include "own_way.h"
 
 #include <qtkit/qtkit_field.h>
 #include <qtkit/qtkit_flow_layout.h>
@@ -66,6 +67,7 @@ fzn_new_group_view::fzn_new_group_view(fzn_notebook_view_ask_t ask, void *ask_ct
 		fzn_no_margins(col);
 		m_contacts = new QListWidget(members);
 		m_contacts->setWordWrap(true);
+		fzn_rows_own_way(m_contacts);
 		m_contacts->setAccessibleName(tr("Contacts to add"));
 		auto *add = new QPushButton(tr("Add the ones ticked"), members);
 		auto *skip_button = new QPushButton(tr("Skip"), members);
@@ -168,7 +170,7 @@ bool fzn_new_group_view::create(const QString &name)
 				taken = QString::fromUtf8(peers.entries[i].name, (int)peers.entries[i].name_len) == name.trimmed();
 		free(peers.entries);
 		if (taken) {
-			say(tr("A contact is already called %1; name the group otherwise.").arg(name.trimmed()));
+			say(tr("A contact is already called %1; name the group otherwise.").arg(fzn_own_way(name.trimmed())));
 			return false;
 		}
 	}
@@ -186,7 +188,7 @@ bool fzn_new_group_view::create(const QString &name)
 	m_name = name.trimmed();
 	read_contacts();
 	m_steps->setCurrentIndex(1);
-	say(tr("Made the group %1.").arg(m_name));
+	say(tr("Made the group %1.").arg(fzn_own_way(m_name)));
 	return true;
 }
 
@@ -210,7 +212,7 @@ void fzn_new_group_view::read_contacts()
 		auto *row = new QListWidgetItem(who, m_contacts);
 		if (!memcmp(peers.entries[i].root_pubkey, no_root, 32)) {
 			const QString why = tr("added from a prekey; no verified identity");
-			row->setText(tr("%1 (%2)").arg(who, why));
+			row->setText(tr("%1 (%2)").arg(fzn_own_way(who), why));
 			row->setData(ROLE_WHY, why);
 			row->setFlags(row->flags() & ~(Qt::ItemIsUserCheckable | Qt::ItemIsEnabled));
 		} else {
@@ -246,7 +248,7 @@ bool fzn_new_group_view::tick(const QString &contact, bool on)
 		if (row->data(Qt::UserRole + 1).toString() != contact)
 			continue;
 		if (!row->data(ROLE_WHY).toString().isEmpty()) {
-			say(tr("%1 cannot be added: %2.").arg(contact, row->data(ROLE_WHY).toString()));
+			say(tr("%1 cannot be added: %2.").arg(fzn_own_way(contact), row->data(ROLE_WHY).toString()));
 			return false;
 		}
 		row->setCheckState(on ? Qt::Checked : Qt::Unchecked);
@@ -286,7 +288,7 @@ bool fzn_new_group_view::add_ticked()
 		    == FZN_RPC_OK)
 			m_added << who;
 		else
-			m_failed << tr("%1 -- %2").arg(who, QString::fromUtf8(fzn_gui_rpc_silent(m_rpc)));
+			m_failed << tr("%1 -- %2").arg(fzn_own_way(who), QString::fromUtf8(fzn_gui_rpc_silent(m_rpc)));
 	}
 	skip();
 	return m_failed.isEmpty();
@@ -295,10 +297,10 @@ bool fzn_new_group_view::add_ticked()
 /* READY: said as who is in it, and who is not and why. */
 void fzn_new_group_view::skip()
 {
-	QString line = m_added.isEmpty() ? tr("%1 is made, with you alone in it for now.").arg(m_name)
-	                                 : tr("%1 is made, with you, %2.").arg(m_name, m_added.join(QStringLiteral(", ")));
+	QString line = m_added.isEmpty() ? tr("%1 is made, with you alone in it for now.").arg(fzn_own_way(m_name))
+	                                 : tr("%1 is made, with you, %2.").arg(fzn_own_way(m_name), fzn_own_ways(m_added).join(QStringLiteral(", ")));
 	if (!m_failed.isEmpty())
-		line += QLatin1Char(' ') + tr("Not added: %1.").arg(m_failed.join(QStringLiteral("; ")));
+		line += QLatin1Char(' ') + tr("Not added: %1.").arg(fzn_own_ways(m_failed).join(QStringLiteral("; ")));
 	m_summary->setText(line);
 	m_steps->setCurrentIndex(2);
 	say(line);

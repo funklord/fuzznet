@@ -28,6 +28,7 @@
 #include "plain_label.h"
 #include "rpc_ask.h"
 #include "voice_words.h"
+#include "own_way.h"
 #include <qtkit/qtkit_field.h>
 #include <qtkit/qtkit_announce.h>
 #include <qtkit/qtkit_flow_layout.h>
@@ -217,7 +218,7 @@ class fzn_find_lines : public QWidget {
 		for (const hit &h : m_found) {
 			const QString when = QDateTime::fromMSecsSinceEpoch((qint64)h.at_ms).toString(QStringLiteral("yyyy-MM-dd HH:mm"))
 			                     + QStringLiteral("  ");
-			auto *item = new QListWidgetItem(when + h.said, m_list);
+			auto *item = new QListWidgetItem(when + fzn_own_way(h.said), m_list);
 
 			item->setData(fzn_found_delegate::ROLE_FROM, when.size());
 		}
@@ -225,8 +226,8 @@ class fzn_find_lines : public QWidget {
 		                                        ? tr("None are kept here.")
 		                                        : tr("None were sent here.")
 		                        : m_kind->currentIndex() > 0
-		                                ? tr("None sent here has \"%1\" in it.").arg(words.simplified())
-		                                : tr("Nothing said here has \"%1\" in it.").arg(words.simplified())
+		                                ? tr("None sent here has \"%1\" in it.").arg(fzn_own_way(words.simplified()))
+		                                : tr("Nothing said here has \"%1\" in it.").arg(fzn_own_way(words.simplified()))
 		    : more            ? tr("The best %n found, newest first; more words find fewer.", nullptr, (int)m_found.size())
 		                      : tr("%n found, newest first.", nullptr, (int)m_found.size()));
 		listing(!m_found.isEmpty());

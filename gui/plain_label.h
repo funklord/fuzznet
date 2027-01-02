@@ -30,7 +30,26 @@ public:
 	QSize minimumSizeHint() const override { return silent() ? QSize(0, 0) : QLabel::minimumSizeHint(); }
 	int heightForWidth(int width) const override { return silent() ? 0 : QLabel::heightForWidth(width); }
 
+protected:
+	/* AT THE SIDE THE PROGRAM BEGINS, whatever its words are, sec 2370. QLabel sets each at the side
+	 * its own words begin, so a name in Hebrew stood in an English program at the far side from its
+	 * picture, and one in Latin letters did in a program that runs to the left. Only where it was
+	 * left at its beginning: one set in the middle or at an end stays there. */
+	bool event(QEvent *event) override
+	{
+		if (event->type() == QEvent::Polish || event->type() == QEvent::LayoutDirectionChange) {
+			const Qt::Alignment is = alignment(), across = is & Qt::AlignHorizontal_Mask;
+
+			if (!across || across == Qt::AlignLeft || across == m_begins) {
+				m_begins = (layoutDirection() == Qt::LeftToRight ? Qt::AlignLeft : Qt::AlignRight) | Qt::AlignAbsolute;
+				setAlignment((is & ~Qt::AlignHorizontal_Mask) | m_begins);
+			}
+		}
+		return QLabel::event(event);
+	}
+
 private:
+	Qt::Alignment m_begins;
 	bool silent() const { return text().isEmpty() && pixmap(Qt::ReturnByValue).isNull(); }
 };
 

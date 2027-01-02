@@ -13,6 +13,7 @@
 #define FZN_GUI_LINE_PEOPLE_H
 
 #include "plain_label.h"
+#include "own_way.h"
 #include <qtkit/qtkit_announce.h>
 #include <qtkit/qtkit_sheet.h>
 
@@ -66,7 +67,7 @@ class fzn_line_people : public QWidget {
 			const fzn_rpc_line_reader_t &r = p.readers[i];
 			const QString name = QString::fromUtf8(r.name, (int)r.name_len);
 
-			m_list->addItem(r.by ? tr("%1 has read it, by %2").arg(name, when(r.by)) : tr("%1 has read it").arg(name));
+			m_list->addItem(r.by ? tr("%1 has read it, by %2").arg(fzn_own_way(name), when(r.by)) : tr("%1 has read it").arg(fzn_own_way(name)));
 		}
 		if (p.outgoing && !p.silent_known)
 			m_list->addItem(tr("Who else it went to could not be read."));
@@ -83,7 +84,7 @@ class fzn_line_people : public QWidget {
 		if (!m_list->count())
 			m_list->addItem(tr("Nobody."));
 		m_list->setCurrentRow(0);
-		m_said->setText(tr("About \"%1\"").arg(line));
+		m_said->setText(tr("About \"%1\"").arg(fzn_own_way(line)));
 		show();
 		if (m_open)
 			m_open(true);

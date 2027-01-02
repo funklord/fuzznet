@@ -14,6 +14,7 @@
 #ifndef FZN_GUI_HOST_NAMES_H
 #define FZN_GUI_HOST_NAMES_H
 
+#include "own_way.h"
 #include "../local/rpc.h"
 #include "../local/rpc_err.h"
 #include "rpc_ask.h" /* fzn_gui_sibling_list */
@@ -85,7 +86,7 @@ inline QHash<QString, QString> fzn_host_names(fzn_rpc_t *c, const QStringList &w
 			if (rc != FZN_RPC_OK)
 				continue;
 			for (size_t k = 0; k < n; k++)
-				out.insert(QString::fromLatin1(hosts[k].data()).toLower(), QObject::tr("%1's device").arg(name));
+				out.insert(QString::fromLatin1(hosts[k].data()).toLower(), QObject::tr("%1's device").arg(fzn_own_way(name)));
 		}
 	fzn_rpc_peer_list_release(&peers);
 	return out;

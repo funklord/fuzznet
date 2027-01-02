@@ -15,6 +15,7 @@
 #include "size_words.h"
 #include "staged_bar.h"
 #include "staged_file.h"
+#include "own_way.h"
 
 extern "C" {
 #include "../messages/attachment.h"
@@ -152,7 +153,7 @@ bool fzn_share_view::set_files(const QStringList &paths)
 	}
 	say_shared();
 	if (!refused.isEmpty())
-		m_notice->say(refused.size() == 1 ? tr("%1 is not a file this can send.").arg(fzn_picked_shown(refused.first()))
+		m_notice->say(refused.size() == 1 ? tr("%1 is not a file this can send.").arg(fzn_own_way(fzn_picked_shown(refused.first())))
 		                                  : tr("%n of them are not files this can send.", nullptr, (int)refused.size()));
 	else
 		m_notice->clear();
@@ -185,7 +186,7 @@ void fzn_share_view::say_shared()
 		m_what->setText(words ? tr("Send these words to:") : tr("Nothing to send."));
 	else if (m_files.size() == 1)
 		m_what->setText((words ? tr("Send %1, %2, and these words, to:") : tr("Send %1, %2, to:"))
-		                        .arg(qtkit_picked_name(m_files.first()), fzn_size_words(bytes)));
+		                        .arg(fzn_own_way(qtkit_picked_name(m_files.first())), fzn_size_words(bytes)));
 	else
 		m_what->setText((words ? tr("Send %1 files, %2, and these words, to:") : tr("Send %1 files, %2, to:"))
 		                        .arg(m_files.size())
@@ -273,7 +274,7 @@ void fzn_share_view::fill()
 	/* A GROUP BY ITS NAME, said to be one, its `@NAME` kept beneath
 	 * (fuzzypickles' Android walk, item 11). */
 	for (const QString &to : m_all)
-		if (words.isEmpty() || fzn_conversation_name(to).contains(words, Qt::CaseInsensitive)) {
+		if (words.isEmpty() || fzn_conversation_called(to).contains(words, Qt::CaseInsensitive)) {
 			rows << to;
 		}
 	for (int i = 0; i < m_list->count(); i++)
@@ -385,10 +386,10 @@ void fzn_share_view::may_send()
 	for (const QString &t : to)
 		names << fzn_conversation_name(t);
 	m_send->setText(several ? tr("Send to %n", nullptr, (int)to.size()) : tr("Next"));
-	m_send->setAccessibleName(several     ? tr("Send to %1").arg(QLocale().createSeparatedList(names))
-	                          : to.size() ? tr("Look at it in the conversation with %1 before it is sent").arg(names[0])
+	m_send->setAccessibleName(several     ? tr("Send to %1").arg(QLocale().createSeparatedList(fzn_own_ways(names)))
+	                          : to.size() ? tr("Look at it in the conversation with %1 before it is sent").arg(fzn_own_way(names[0]))
 	                                      : QString());
-	m_to->setText(names.isEmpty() ? QString() : tr("To %1.").arg(QLocale().createSeparatedList(names)));
+	m_to->setText(names.isEmpty() ? QString() : tr("To %1.").arg(QLocale().createSeparatedList(fzn_own_ways(names))));
 	m_to->setVisible(!names.isEmpty());
 	/* WHAT GOES WITH IT is written in the conversation where it is one. */
 	m_text->setPlaceholderText(m_files.isEmpty() ? QString() : tr("Write something to go with it"));
@@ -493,7 +494,7 @@ bool fzn_share_view::send()
 		              went.removeDuplicates();
 		              may_send();
 		              m_notice->say(went.isEmpty()             ? tr("Stopped sending; nothing went.")
-		                            : st->places.size() > 1 ? tr("Stopped sending; %1 had something already.").arg(QLocale().createSeparatedList(where))
+		                            : st->places.size() > 1 ? tr("Stopped sending; %1 had something already.").arg(QLocale().createSeparatedList(fzn_own_ways(where)))
 		                                                    : tr("Stopped sending; %1 went.").arg(went.join(QStringLiteral(", "))));
 	              });
 	return true;
@@ -654,7 +655,7 @@ void fzn_share_view::sent(const sending &st)
 			const QString not_to = QLocale().createSeparatedList(not_reached);
 
 			const QString not_said = some ? tr("Not all of it went to %1: %2").arg(not_to, why) : tr("Not sent to %1: %2").arg(not_to, why);
-			m_notice->say(reached.isEmpty() ? not_said : tr("Sent to %1. %2").arg(to, not_said));
+			m_notice->say(reached.isEmpty() ? not_said : tr("Sent to %1. %2").arg(fzn_own_way(to), not_said));
 			return;
 		}
 		QStringList kept;
@@ -664,11 +665,11 @@ void fzn_share_view::sent(const sending &st)
 			kept << tr("the words");
 		m_notice->say(went.isEmpty() ? why
 		                             : tr("Sent %1 to %2; %3 did not go: %4")
-		                                       .arg(went.join(QStringLiteral(", ")), not_reached[0], kept.join(QStringLiteral(", ")),
+		                                       .arg(went.join(QStringLiteral(", ")), fzn_own_way(not_reached[0]), fzn_own_ways(kept).join(QStringLiteral(", ")),
 		                                            why));
 		return;
 	}
-	const QString said = went.isEmpty() ? tr("Sent to %1.").arg(to) : tr("Sent %1 to %2.").arg(went.join(QStringLiteral(", ")), to);
+	const QString said = went.isEmpty() ? tr("Sent to %1.").arg(fzn_own_way(to)) : tr("Sent %1 to %2.").arg(went.join(QStringLiteral(", ")), fzn_own_way(to));
 	if (!files_since)
 		m_files.clear();
 	if (!words_since)

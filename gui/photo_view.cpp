@@ -1,6 +1,7 @@
 /* The photographs this user's hosts hold, as a widget: gui/photo_view.h,
  * secs 1450, 1460. */
 #include "photo_view.h"
+#include "own_way.h"
 #include "type_here.h"
 #include "compact.h"
 #include "count_words.h"
@@ -120,6 +121,7 @@ fzn_photo_view::fzn_photo_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 	m_find->setClearButtonEnabled(true);
 	qtkit_name_clear_button(m_find);
 	m_tree = new QTreeWidget(this);
+	fzn_rows_own_way(m_tree);
 	m_tree->setColumnCount(5);
 	m_tree->setHeaderLabels({ tr("Taken"), tr("Camera"), tr("Size"), tr("Place"), tr("Where") });
 	m_tree->header()->setStretchLastSection(true);

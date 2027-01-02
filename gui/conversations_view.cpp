@@ -51,6 +51,7 @@ extern "C" {
 #include <QMenu>
 #include "conversation_export.h"
 #include "share_reach.h"
+#include "own_way.h"
 #include <QPainter>
 #include <QPixmap>
 #include <QLineEdit>
@@ -94,11 +95,13 @@ QString fzn_conversations_view::row_shown(const QFontMetrics &fm, const QString 
 {
 	const int name_w = fm.horizontalAdvance(name);
 
+	/* THE NAME SET APART once it is cut, so that the mark of the cut is at the end of it as it
+	 * is read (sec 2370). */
 	if (name_w >= width)
-		return fm.elidedText(name, Qt::ElideRight, width);
+		return fzn_own_way(fm.elidedText(name, Qt::ElideRight, width));
 	if (fm.horizontalAdvance(name + rest) <= width)
-		return name + rest;
-	return name + fm.elidedText(rest, Qt::ElideRight, width - name_w);
+		return fzn_own_way(name) + rest;
+	return fzn_own_way(name) + fm.elidedText(rest, Qt::ElideRight, width - name_w);
 }
 
 /* COLUMN 0 DRAWN NAME FIRST, sec 1517: the name and the newest line are
@@ -228,13 +231,13 @@ static QString line_words(const fzn_rpc_newest_entry_t *e, const fzn_hidden_file
 
 		if (under)
 			what = QObject::tr("%1: %2", "a file, and the words it came with")
-			               .arg(fzn_file_kind_words(e->text, name_len), said(under + 1, e->text_len - name_len - 1u));
+			               .arg(fzn_file_kind_words(e->text, name_len), fzn_own_way(said(under + 1, e->text_len - name_len - 1u)));
 		else
-			what = voice >= 0 ? fzn_voice_words(voice) : QObject::tr("a file: %1").arg(said(e->text, e->text_len));
+			what = voice >= 0 ? fzn_voice_words(voice) : QObject::tr("a file: %1").arg(fzn_own_way(said(e->text, e->text_len)));
 		break;
 	}
 	case FZN_RPC_NEWEST_STICKER:
-		what = e->text_len ? QObject::tr("a sticker: %1").arg(said(e->text, e->text_len))
+		what = e->text_len ? QObject::tr("a sticker: %1").arg(fzn_own_way(said(e->text, e->text_len)))
 		                   : QObject::tr("a sticker");
 		break;
 	case FZN_RPC_NEWEST_SHELL:
@@ -245,7 +248,7 @@ static QString line_words(const fzn_rpc_newest_entry_t *e, const fzn_hidden_file
 		break;
 	/* SENT IN THIS USER'S NAME FROM A DEVICE THEY TOOK OUT, fuzznet sec 2043: never "you". */
 	case FZN_RPC_NEWEST_TAKEN_OUT:
-		return QObject::tr("a device you took out: %1").arg(said(e->text, e->text_len));
+		return QObject::tr("a device you took out: %1").arg(fzn_own_way(said(e->text, e->text_len)));
 	case FZN_RPC_NEWEST_TEXT: {
 		/* A REPLY BY ITS OWN WORDS, A REACTION AS ONE, sec 1282: never the
 		 * reference either rides in. */
@@ -256,7 +259,7 @@ static QString line_words(const fzn_rpc_newest_entry_t *e, const fzn_hidden_file
 		 * came as words and was shown as its raw reference. */
 		if (fzn_message_reply_parse(e->text, e->text_len, id, &at)) {
 			if (!fzn_hidden_file_said(e->text + at, e->text_len - at, hidden, &what))
-				what = said(e->text + at, e->text_len - at);
+				what = fzn_own_way(said(e->text + at, e->text_len - at));
 		} else if (fzn_hidden_file_said(e->text, e->text_len, hidden, &what)) {
 			/* said */
 		} else if (fzn_poll_said(e->text, e->text_len, &what)) {
@@ -267,11 +270,11 @@ static QString line_words(const fzn_rpc_newest_entry_t *e, const fzn_hidden_file
 		           || fzn_pin_said(e->text, e->text_len, e->outgoing, &what)) {
 			return what;
 		} else if (fzn_message_edit_parse(e->text, e->text_len, id, &at))
-			what = QObject::tr("changed a line: %1").arg(said(e->text + at, e->text_len - at));
+			what = QObject::tr("changed a line: %1").arg(fzn_own_way(said(e->text + at, e->text_len - at)));
 		else if (fzn_message_reaction_parse(e->text, e->text_len, id, &at, &n))
-			what = n ? QObject::tr("reacted %1").arg(said(e->text + at, n)) : QObject::tr("took back a reaction");
+			what = n ? QObject::tr("reacted %1").arg(fzn_own_way(said(e->text + at, n))) : QObject::tr("took back a reaction");
 		else
-			what = said(e->text, e->text_len);
+			what = fzn_own_way(said(e->text, e->text_len));
 		break;
 	}
 	case FZN_RPC_NEWEST_NONE:
@@ -306,7 +309,7 @@ static QString line_words(const fzn_rpc_newest_entry_t *e, const fzn_hidden_file
 	if (e->outgoing)
 		return QObject::tr("you: %1").arg(what);
 	if (e->sender_len)
-		return QStringLiteral("%1: %2").arg(faces.writer(said(e->sender, e->sender_len)), what);
+		return QStringLiteral("%1: %2").arg(fzn_own_way(faces.writer(said(e->sender, e->sender_len))), what);
 	return what;
 }
 
@@ -669,7 +672,7 @@ void fzn_conversations_view::show_menu(QTreeWidgetItem *item, const QPoint &at)
 	const QString action = chosen->data().toString();
 	/* SAID, and told the host, as every refusal here is. */
 	if (!place_of(m_tree, item_of(opens, kind, key), m_flat, &group, &row)) {
-		say(tr("%1 is no longer listed.").arg(shown.isEmpty() ? opens : shown));
+		say(tr("%1 is no longer listed.").arg(fzn_own_way(shown.isEmpty() ? opens : shown)));
 		return;
 	}
 	m_members_drawn = drawn;
@@ -831,9 +834,9 @@ bool fzn_conversations_view::mark(const QByteArray &key, const QString &to, int 
 	}
 	(void)refresh();
 	if (what == FZN_RPC_MARK_PINNED)
-		say(on ? tr("%1 stays at the top on all your devices.").arg(to) : tr("%1 is not kept at the top any more.").arg(to));
+		say(on ? tr("%1 stays at the top on all your devices.").arg(fzn_own_way(to)) : tr("%1 is not kept at the top any more.").arg(fzn_own_way(to)));
 	else
-		say(on ? tr("%1 is marked unread on all your devices.").arg(to) : tr("%1 is not marked unread any more.").arg(to));
+		say(on ? tr("%1 is marked unread on all your devices.").arg(fzn_own_way(to)) : tr("%1 is not marked unread any more.").arg(fzn_own_way(to)));
 	return true;
 }
 
@@ -850,13 +853,13 @@ bool fzn_conversations_view::put_away(const QByteArray &key, const QString &to, 
 	}
 	(void)refresh();
 	if (!on)
-		say(tr("%1 is back in the list on all your devices.").arg(to));
+		say(tr("%1 is back in the list on all your devices.").arg(fzn_own_way(to)));
 	else if (muted(to) && to.startsWith(QLatin1Char('@')) && told_when_named(m_rpc, key))
-		say(tr("%1 is put away on all your devices. It is muted here, so it stays there unless a line names you.").arg(to));
+		say(tr("%1 is put away on all your devices. It is muted here, so it stays there unless a line names you.").arg(fzn_own_way(to)));
 	else if (muted(to))
-		say(tr("%1 is put away on all your devices. It is muted here, so it stays there whatever is said in it.").arg(to));
+		say(tr("%1 is put away on all your devices. It is muted here, so it stays there whatever is said in it.").arg(fzn_own_way(to)));
 	else
-		say(tr("%1 is put away on all your devices, until somebody else says something in it.").arg(to));
+		say(tr("%1 is put away on all your devices, until somebody else says something in it.").arg(fzn_own_way(to)));
 	return true;
 }
 
@@ -1295,7 +1298,7 @@ bool fzn_conversations_view::create_group(const QString &name)
 		return false;
 	}
 	if (contact_called(m_rpc, name.trimmed())) {
-		say(tr("A contact is already called %1; name the group otherwise.").arg(name.trimmed()));
+		say(tr("A contact is already called %1; name the group otherwise.").arg(fzn_own_way(name.trimmed())));
 		return false;
 	}
 	/* ASKED AGAIN after no answer under the id it went under, sec 2027:
@@ -1310,7 +1313,7 @@ bool fzn_conversations_view::create_group(const QString &name)
 		return false;
 	}
 	refresh();
-	say(tr("Made the group %1; add its members from its menu.").arg(name.trimmed()));
+	say(tr("Made the group %1; add its members from its menu.").arg(fzn_own_way(name.trimmed())));
 	return true;
 }
 
@@ -1615,7 +1618,7 @@ bool fzn_conversations_view::refresh()
 		if (r.draft)
 			r.text = QStringLiteral("%1 -- %2").arg(shown_name, drafts.value(kept).isEmpty()
 			                                                            ? tr("Draft")
-			                                                            : tr("Draft: %1").arg(drafts.value(kept)));
+			                                                            : tr("Draft: %1").arg(fzn_own_way(drafts.value(kept))));
 		/* AND THEY ARE TYPING, before both: what comes next is theirs. */
 		if (typing.contains(key))
 			r.text = QStringLiteral("%1 -- %2").arg(shown_name, tr("typing..."));
@@ -1899,8 +1902,8 @@ void fzn_conversations_view::members_menu(const QString &group, QStringList *out
 				continue;
 			in.insert(who);
 			m_members.insert(who, m_members.contains(who) ? QByteArray() : QByteArray((const char *)m->root_pubkey, 32));
-			*out << (m->admin ? tr("Stop being an admin: %1").arg(who) : tr("Make an admin: %1").arg(who))
-			     << tr("Remove: %1").arg(who);
+			*out << (m->admin ? tr("Stop being an admin: %1").arg(fzn_own_way(who)) : tr("Make an admin: %1").arg(fzn_own_way(who)))
+			     << tr("Remove: %1").arg(fzn_own_way(who));
 		}
 		/* ONLY A CONTACT WHO STANDS JOINS, as group_view offers (sec 1118). */
 		if (fzn_rpc_peer_list(&m_rpc->c, &peers) == FZN_RPC_OK)
@@ -1909,14 +1912,14 @@ void fzn_conversations_view::members_menu(const QString &group, QStringList *out
 				static const uint8_t no_root[32] = { 0 };
 				if (peers.entries[i].state != FZN_RPC_CONTACT_ACTIVE || in.contains(who))
 					continue;
-				*out << tr("Add a member: %1").arg(who);
+				*out << tr("Add a member: %1").arg(fzn_own_way(who));
 				m_members.insert(who, m_members.contains(who) ? QByteArray()
 				                                              : QByteArray((const char *)peers.entries[i].root_pubkey, 32));
 				/* ADDED FROM A PREKEY, sec 1502: no root key yet, and a group
 				 * names its members by root key -- offered disabled saying
 				 * so, as fuzzypickles' list does. */
 				if (!memcmp(peers.entries[i].root_pubkey, no_root, 32))
-					m_refused.insert(tr("Add a member: %1").arg(who),
+					m_refused.insert(tr("Add a member: %1").arg(fzn_own_way(who)),
 					                 tr("added from a prekey; no verified identity"));
 			}
 	}
@@ -1978,7 +1981,7 @@ bool fzn_conversations_view::member_act(const QString &by, const QString &group,
 			 * every device of theirs, where it said a copy here was deleted. */
 			say(tr("Choose \"Leave the group\" again to leave %1 on all your devices; only an admin can let you in "
 			       "again.")
-			            .arg(group));
+			            .arg(fzn_own_way(group)));
 			return true;
 		}
 		m_armed.clear();
@@ -1988,13 +1991,13 @@ bool fzn_conversations_view::member_act(const QString &by, const QString &group,
 		}
 		/* THE LIST WITHOUT IT, and then said: a refresh says its own. */
 		refresh();
-		say(tr("You have left %1.").arg(group));
+		say(tr("You have left %1.").arg(fzn_own_way(group)));
 		return true;
 	}
 	if (who.isEmpty())
 		return false;
 	if (m_members_drawn.contains(who) && fzn_gui_is_key(m_members_drawn.value(who)) && m_members_drawn.value(who) != key) {
-		say(tr("%1 is somebody else now. Nothing was changed.").arg(who));
+		say(tr("%1 is somebody else now. Nothing was changed.").arg(fzn_own_way(who)));
 		return false;
 	}
 	/* TAKING SOMEBODY OUT, OR CHANGING WHO RUNS IT, CONFIRMED by choosing it
@@ -2007,11 +2010,11 @@ bool fzn_conversations_view::member_act(const QString &by, const QString &group,
 			m_armed = chosen;
 			m_armed_at = now;
 			say(what == tr("Remove")
-			                          ? tr("Choose \"%1\" again to take %2 out of %3.").arg(action, who, group)
+			                          ? tr("Choose \"%1\" again to take %2 out of %3.").arg(action, fzn_own_way(who), fzn_own_way(group))
 			                  : what == tr("Make an admin")
-			                          ? tr("Choose \"%1\" again to make %2 an admin of %3.").arg(action, who, group)
+			                          ? tr("Choose \"%1\" again to make %2 an admin of %3.").arg(action, fzn_own_way(who), fzn_own_way(group))
 			                          : tr("Choose \"%1\" again to stop %2 being an admin of %3.")
-			                                    .arg(action, who, group));
+			                                    .arg(action, fzn_own_way(who), fzn_own_way(group)));
 			return true;
 		}
 		m_armed.clear();
@@ -2039,12 +2042,12 @@ bool fzn_conversations_view::member_act(const QString &by, const QString &group,
 		say((needed - approvals == 1 ? tr("Asked. It takes effect when 1 more admin asks.")
 		                              : tr("Asked. It takes effect when %1 more admins ask.").arg(needed - approvals)));
 	else if (what == tr("Add a member"))
-		say(tr("%1 is in %2 now.").arg(who, group));
+		say(tr("%1 is in %2 now.").arg(fzn_own_way(who), fzn_own_way(group)));
 	else if (what == tr("Remove"))
-		say(tr("%1 is no longer in %2.").arg(who, group));
+		say(tr("%1 is no longer in %2.").arg(fzn_own_way(who), fzn_own_way(group)));
 	else
-		say(what == tr("Make an admin") ? tr("%1 is an admin of %2 now.").arg(who, group)
-		                                              : tr("%1 is no longer an admin of %2.").arg(who, group));
+		say(what == tr("Make an admin") ? tr("%1 is an admin of %2 now.").arg(fzn_own_way(who), fzn_own_way(group))
+		                                              : tr("%1 is no longer an admin of %2.").arg(fzn_own_way(who), fzn_own_way(group)));
 	return true;
 }
 
@@ -2182,7 +2185,7 @@ static int choice_act(fzn_gui_rpc *rpc, const conversation_choice &c, const QByt
 
 		if (!choice_read(rpc, c, key, &why)) {
 			*said = QObject::tr("%1 for %2 was not changed: it could not be read (%3).")
-			                .arg(QObject::tr(c.what), name, why);
+			                .arg(QObject::tr(c.what), fzn_own_way(name), why);
 			return 0;
 		}
 	}
@@ -2197,8 +2200,8 @@ static int choice_act(fzn_gui_rpc *rpc, const conversation_choice &c, const QByt
 		*said = failed_words(rpc);
 		return 0;
 	}
-	*said = follow ? QObject::tr("%1 follows your choice for every conversation.").arg(name)
-	               : QObject::tr(on ? c.told : c.untold).arg(name);
+	*said = follow ? QObject::tr("%1 follows your choice for every conversation.").arg(fzn_own_way(name))
+	               : QObject::tr(on ? c.told : c.untold).arg(fzn_own_way(name));
 	return 1;
 }
 
@@ -2270,8 +2273,8 @@ bool fzn_conversations_view::fade_act(const QByteArray &key, const QString &conv
 	uint32_t seconds = 0;
 
 	if (action.endsWith(QStringLiteral(" *"))) {
-		say(action.contains(tr("Never")) ? tr("Lines with %1 stay on your devices.").arg(name)
-		                                 : tr("That is how it is with %1 already.").arg(name));
+		say(action.contains(tr("Never")) ? tr("Lines with %1 stay on your devices.").arg(fzn_own_way(name))
+		                                 : tr("That is how it is with %1 already.").arg(fzn_own_way(name)));
 		return true;
 	}
 	if (action != what + tr("Never")) {
@@ -2284,7 +2287,7 @@ bool fzn_conversations_view::fade_act(const QByteArray &key, const QString &conv
 		if (!m_clear_again.confirmed(QString::fromLatin1(who) + QLatin1Char('\n') + action)) {
 			say(tr("Choose \"After %1\" again: lines with %2 written from now on go from your devices then, and %2 is "
 			       "told. Theirs go only if they choose the same, and nothing can hold them to it.")
-			            .arg(fzn_span_words(seconds), name));
+			            .arg(fzn_span_words(seconds), fzn_own_way(name)));
 			return true;
 		}
 	}
@@ -2293,8 +2296,8 @@ bool fzn_conversations_view::fade_act(const QByteArray &key, const QString &conv
 		return false;
 	}
 	refresh();
-	say(seconds ? tr("Lines with %1 written from now on go from your devices after %2.").arg(name, fzn_span_words(seconds))
-	            : tr("Lines with %1 written from now on stay on your devices.").arg(name));
+	say(seconds ? tr("Lines with %1 written from now on go from your devices after %2.").arg(fzn_own_way(name), fzn_span_words(seconds))
+	            : tr("Lines with %1 written from now on stay on your devices.").arg(fzn_own_way(name)));
 	return true;
 }
 
@@ -2327,7 +2330,7 @@ bool fzn_conversations_view::clear_chat(const QByteArray &key, const QString &by
 		size_t n = 0;
 		QString words = tr("Choose \"Clear chat\" again to delete everything with %1 up to now, on all your devices. It cannot be "
 		                   "undone. Other people keep their copies.")
-		                        .arg(name);
+		                        .arg(fzn_own_way(name));
 
 		/* AND WHAT STAYS, sec 2185: the lines of it this user keeps. */
 		if (key.size() == 32 && fzn_rpc_kept_in(&m_rpc->c, (const uint8_t *)key.constData(), &kept, &n) == FZN_RPC_OK && n)
@@ -2344,7 +2347,7 @@ bool fzn_conversations_view::clear_chat(const QByteArray &key, const QString &by
 	 * gone. What is typed there and not sent is this user's still, and stays. */
 	unmark(conversation, key);
 	refresh();
-	say(tr("The chat with %1 is cleared. Your other devices follow as they are heard from.").arg(name));
+	say(tr("The chat with %1 is cleared. Your other devices follow as they are heard from.").arg(fzn_own_way(name)));
 	return true;
 }
 
@@ -2359,7 +2362,7 @@ bool fzn_conversations_view::act(int group, int row, const QString &action)
 	if (kind == ROW_CONTACT && !item->data(0, ROLE_STANDING).toString().isEmpty()
 	    && (action == tr("Send a file...") || action == tr("Call") || action == tr("Video call")
 	        || action == tr("Share my location"))) {
-		say(tr("%1 is %2.").arg(to, item->data(0, ROLE_STANDING).toString()));
+		say(tr("%1 is %2.").arg(fzn_own_way(to), item->data(0, ROLE_STANDING).toString()));
 		return false;
 	}
 	/* REFUSED TO ONE WHO IS NOT AN ADMIN, saying why, as offered. */
@@ -2408,10 +2411,10 @@ bool fzn_conversations_view::act(int group, int row, const QString &action)
 			return false;
 		}
 		(void)refresh();
-		say(heard    ? tr("%1 is not muted on this device.").arg(to)
-		    : how < 0 ? tr("%1 is not muted any more.").arg(to)
-		    : !for_s ? (here ? tr("%1 is muted on this device only.") : tr("%1 is muted on all your devices.")).arg(to)
-		             : (here ? tr("%1 is %2.") : tr("%1 is %2 on all your devices.")).arg(to, mute_words(now, for_s, here)));
+		say(heard    ? tr("%1 is not muted on this device.").arg(fzn_own_way(to))
+		    : how < 0 ? tr("%1 is not muted any more.").arg(fzn_own_way(to))
+		    : !for_s ? (here ? tr("%1 is muted on this device only.") : tr("%1 is muted on all your devices.")).arg(fzn_own_way(to))
+		             : (here ? tr("%1 is %2.") : tr("%1 is %2 on all your devices.")).arg(fzn_own_way(to), mute_words(now, for_s, here)));
 		return true;
 	}
 	if (action == tr("When it is quiet...")) {
@@ -2456,7 +2459,7 @@ bool fzn_conversations_view::act(int group, int row, const QString &action)
 		if (!siblings)
 			say(fzn_share_here_only_words(to, on));
 		else
-			say(on ? tr("%1 can see your position now.").arg(to) : tr("%1 no longer sees your position.").arg(to));
+			say(on ? tr("%1 can see your position now.").arg(fzn_own_way(to)) : tr("%1 no longer sees your position.").arg(fzn_own_way(to)));
 		/* THE HOST TOLD (sec 1513), so it can say what is true of this
 		 * device -- location switched off here, a permission not yet
 		 * given -- which a grant alone does not; and how far it reached. */

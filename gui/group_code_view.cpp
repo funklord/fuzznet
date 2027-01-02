@@ -7,6 +7,7 @@
 #include "plain_label.h"
 #include "qr_view.h"
 #include "rpc_ask.h"
+#include "own_way.h"
 
 #include <qtkit/qtkit_flow_layout.h>
 
@@ -97,9 +98,9 @@ void fzn_group_code_view::draw()
 {
 	const bool open = !m_code.isEmpty();
 
-	m_said->setText(!open ? tr("With a code, people join %1 without your having to add each of them.").arg(m_name)
+	m_said->setText(!open ? tr("With a code, people join %1 without your having to add each of them.").arg(fzn_own_way(m_name))
 	                      : tr("Whoever has this code can join %1 until %2, while this device is on: it is the one that lets them in. %3")
-	                                .arg(m_name, QLocale().toString(QDateTime::fromSecsSinceEpoch((qint64)m_until), QLocale::ShortFormat),
+	                                .arg(fzn_own_way(m_name), QLocale().toString(QDateTime::fromSecsSinceEpoch((qint64)m_until), QLocale::ShortFormat),
 	                                     m_used ? tr("%1 came in by it.").arg(fzn_count_words(m_used, "person", "people"))
 	                                            : tr("Nobody has come in by it yet.")));
 	m_qr->show_text(m_code, FZN_QR_LEVEL_L);
@@ -185,6 +186,6 @@ bool fzn_group_code_view::copy()
 	if (m_code.isEmpty())
 		return false;
 	QGuiApplication::clipboard()->setText(m_code);
-	m_status->setText(tr("The code is copied: send it to whom you want in %1.").arg(m_name));
+	m_status->setText(tr("The code is copied: send it to whom you want in %1.").arg(fzn_own_way(m_name)));
 	return true;
 }

@@ -10,6 +10,7 @@
 
 #include "rpc_ask.h"
 #include "sticker_render.h"
+#include "own_way.h"
 
 #include <qtkit/qtkit_activity.h>
 #include <qtkit/qtkit_list.h>
@@ -187,7 +188,7 @@ fzn_sticker_picker_view::fzn_sticker_picker_view(fzn_notebook_view_ask_t ask, vo
 			return;
 		const int now = pack_of_root(root);
 		if (now < 0)
-			say(tr("%1 is no longer among your stickers; it was not saved.").arg(name));
+			say(tr("%1 is no longer among your stickers; it was not saved.").arg(fzn_own_way(name)));
 		else
 			(void)save_pack(now, path);
 	});
@@ -370,8 +371,8 @@ bool fzn_sticker_picker_view::refresh()
 		list->setIconSize(QSize(64, 64));
 		list->setResizeMode(QListView::Adjust);
 		list->setWordWrap(true);
-		list->setAccessibleName(tr("Stickers in %1").arg(said(packs.entries[p].name,
-		                                                   packs.entries[p].name_len)));
+		list->setAccessibleName(tr("Stickers in %1").arg(fzn_own_way(said(packs.entries[p].name,
+		                                                   packs.entries[p].name_len))));
 		if (fzn_rpc_sticker_items(&m_rpc->c, pack.constData(), 64, items) == FZN_RPC_OK) {
 			for (i = 0; i < items->count; i++) {
 				const fzn_rpc_node_sticker_item_t *s = &items->entries[i];
@@ -800,19 +801,19 @@ bool fzn_sticker_picker_view::save_pack(int pack, const QString &path)
 	QTemporaryFile staged(fzn_staged_template("pack"));
 	const QByteArray at = fzn_stage_out(path, staged).toUtf8();
 	if (at.isEmpty()) {
-		say(tr("%1 could not be saved: no place to write it.").arg(name));
+		say(tr("%1 could not be saved: no place to write it.").arg(fzn_own_way(name)));
 		return false;
 	}
 	if (fzn_rpc_sticker_file_write(&m_rpc->c, root, at.constData(), (size_t)at.size(), nullptr) != FZN_RPC_OK) {
-		say(tr("%1 could not be saved: %2").arg(name, failed_words(m_rpc)));
+		say(tr("%1 could not be saved: %2").arg(fzn_own_way(name), failed_words(m_rpc)));
 		return false;
 	}
 	if (!fzn_stage_out_done(path, staged)) {
-		say(tr("%1 could not be written to %2.").arg(name, qtkit_picked_name(path)));
+		say(tr("%1 could not be written to %2.").arg(fzn_own_way(name), fzn_own_way(qtkit_picked_name(path))));
 		return false;
 	}
 	say(tr("Saved %1 to %2; any host keeps it again with Add sticker packs.")
-	                          .arg(name, qtkit_picked_name(path)));
+	                          .arg(fzn_own_way(name), fzn_own_way(qtkit_picked_name(path))));
 	return true;
 }
 
@@ -830,7 +831,7 @@ bool fzn_sticker_picker_view::forget(int pack)
 		return false;
 	}
 	refresh();
-	say(tr("Let %1 go.").arg(name));
+	say(tr("Let %1 go.").arg(fzn_own_way(name)));
 	return true;
 }
 
@@ -852,7 +853,7 @@ bool fzn_sticker_picker_view::keep_files(const QStringList &paths)
 		uint8_t root[32];
 		int host_only = 0;
 		if (at.isEmpty())
-			why << tr("%1: it could not be read").arg(qtkit_picked_name(f));
+			why << tr("%1: it could not be read").arg(fzn_own_way(qtkit_picked_name(f)));
 		else if (fzn_rpc_sticker_file_keep(&m_rpc->c, at.constData(), (size_t)at.size(), root, &host_only)
 		         == FZN_RPC_OK)
 			kept++;

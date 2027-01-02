@@ -13,6 +13,7 @@
 #include "../location_view.h"
 #include "shot.h"
 #include "font_scale.h"
+#include "../plain_label.h"
 #include "../compass_rose.h"
 #include "../menu_exec.h"
 
@@ -1158,6 +1159,17 @@ int main(int argc, char **argv)
 		CHECK(d.minimumSizeHint().width() <= 320, "the devices made the view wider than 320 px");
 		QStringList wide;
 		CHECK(fzn_test_width_at_scale(&d, 1.5, 412, &wide) <= 412, qPrintable("with devices, at font scale 1.5 it is wider than 412 px: " + wide.join(", ")));
+		/* A FIELD GOES UNDER ITS NAME where the two are wider than the page, so the page asks for no more
+		 * than the wider of them. */
+		{
+			QWidget page;
+			auto *what = fzn_plain_label(QStringLiteral("Keep the positions of everybody:"), &page);
+			auto *field = new QPushButton(QStringLiteral("for a month and a half"), &page);
+
+			page.setLayout(fzn_field_row(what, field));
+			CHECK(page.minimumSizeHint().width() < what->minimumSizeHint().width() + field->minimumSizeHint().width(),
+			      "a field beside its name makes the page as wide as both");
+		}
 		CHECK(fzn_test_past_phone(&d).isEmpty(), qPrintable("locations are wider than a phone with large letters: " + fzn_test_past_phone(&d)));
 		(void)d.refresh();
 		settle(d);

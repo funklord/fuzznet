@@ -90,9 +90,12 @@ inline QVector<QTextLayout::FormatRange> fzn_found_in(const QString &text, const
 inline qreal fzn_lay_row(QTextLayout &layout, const QStyleOptionViewItem &opt, int room,
                          const QVector<QTextLayout::FormatRange> &styles)
 {
-	QTextOption how(Qt::AlignLeft | Qt::AlignTop);
+	/* AS THE STYLE LAYS THE ROWS BESIDE IT, sec 2370: the way the program runs. Left to its first
+	 * letter, a row turned round as a word in it was marked. */
+	QTextOption how(QStyle::visualAlignment(opt.direction, Qt::AlignLeft) | Qt::AlignAbsolute | Qt::AlignTop);
 	qreal y = 0;
 
+	how.setTextDirection(opt.direction);
 	how.setWrapMode(opt.features & QStyleOptionViewItem::WrapText ? QTextOption::WordWrap : QTextOption::ManualWrap);
 	layout.setTextOption(how);
 	layout.setFormats(styles);

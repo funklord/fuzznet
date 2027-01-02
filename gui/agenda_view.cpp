@@ -1,5 +1,6 @@
 /* The agenda as a widget: gui/agenda_view.h, sec 1639. */
 #include "agenda_view.h"
+#include "own_way.h"
 #include "keep_place.h"
 #include "answer_near.h"
 #include "open_on_tap.h"
@@ -212,8 +213,8 @@ bool fzn_agenda_view::refresh()
 		else
 			when = QStringLiteral("%1–%2").arg(start.toString(QStringLiteral("HH:mm")),
 			                                        end.toString(QStringLiteral("HH:mm")));
-		row = new QListWidgetItem(r.calendar.isEmpty() ? QStringLiteral("%1  %2").arg(when, r.title)
-		                                               : QStringLiteral("%1  %2  (%3)").arg(when, r.title, r.calendar));
+		row = new QListWidgetItem(r.calendar.isEmpty() ? QStringLiteral("%1  %2").arg(when, fzn_own_way(r.title))
+		                                               : QStringLiteral("%1  %2  (%3)").arg(when, fzn_own_way(r.title), fzn_own_way(r.calendar)));
 		/* CALLED OFF, sec 1661: still shown, struck through and said, so a
 		 * screen reader hears it too. */
 		if (r.cancelled)

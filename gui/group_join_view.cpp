@@ -5,6 +5,7 @@
 #include "plain_label.h"
 #include "rpc_ask.h"
 #include "type_here.h"
+#include "own_way.h"
 
 #include <qtkit/qtkit_field.h>
 
@@ -110,18 +111,18 @@ QString fzn_group_join_view::named(const one &o)
 	const QString group = o.name.isEmpty() ? tr("a group with no name") : o.name;
 
 	/* THEIR OWN WORD, marked as a stranger's name is in a group (sec 2267). */
-	return o.by.isEmpty() ? group : tr("%1, by ~%2").arg(group, o.by);
+	return o.by.isEmpty() ? group : tr("%1, by ~%2").arg(fzn_own_way(group), fzn_own_way(o.by));
 }
 
 QString fzn_group_join_view::said(const one &o)
 {
 	switch (o.state) {
 	case FZN_RPC_GROUP_JOIN_ASKING:
-		return tr("%1: asking. The device that made the code has to be on; it is asked again until it answers.").arg(named(o));
+		return tr("%1: asking. The device that made the code has to be on; it is asked again until it answers.").arg(fzn_own_way(named(o)));
 	case FZN_RPC_GROUP_JOIN_LET_IN:
-		return tr("%1: you are let in, and the group is on its way.").arg(named(o));
+		return tr("%1: you are let in, and the group is on its way.").arg(fzn_own_way(named(o)));
 	case FZN_RPC_GROUP_JOIN_REFUSED:
-		return tr("%1: not joined. %2").arg(named(o), o.why);
+		return tr("%1: not joined. %2").arg(fzn_own_way(named(o)), o.why);
 	default:
 		return named(o);
 	}
@@ -131,9 +132,9 @@ void fzn_group_join_view::show_about(const one &o)
 {
 	const bool open = o.state == FZN_RPC_GROUP_JOIN_LOOKED;
 
-	m_about->setText(open                                      ? tr("Join %1?").arg(named(o))
-	                 : o.state == FZN_RPC_GROUP_JOIN_IN        ? tr("You are in %1 already.").arg(named(o))
-	                 : o.state == FZN_RPC_GROUP_JOIN_OVER      ? tr("The code for %1 has run out. Ask for a new one.").arg(named(o))
+	m_about->setText(open                                      ? tr("Join %1?").arg(fzn_own_way(named(o)))
+	                 : o.state == FZN_RPC_GROUP_JOIN_IN        ? tr("You are in %1 already.").arg(fzn_own_way(named(o)))
+	                 : o.state == FZN_RPC_GROUP_JOIN_OVER      ? tr("The code for %1 has run out. Ask for a new one.").arg(fzn_own_way(named(o)))
 	                                                           : said(o));
 	m_about->show();
 	m_self->setVisible(open && m_own.isEmpty());
@@ -294,7 +295,7 @@ void fzn_group_join_view::draw_asked()
 
 		fzn_no_margins(side);
 		words->setWordWrap(true);
-		button->setAccessibleName(tr("%1: %2").arg(button->text(), named(m_rows[i])));
+		button->setAccessibleName(tr("%1: %2").arg(button->text(), fzn_own_way(named(m_rows[i]))));
 		side->addWidget(words, 1);
 		side->addWidget(button, 0, Qt::AlignTop);
 		const QByteArray group = m_rows[i].group;

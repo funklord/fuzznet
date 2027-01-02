@@ -8,6 +8,7 @@
 #define FZN_GUI_POLL_WORDS_H
 
 extern "C" {
+#include "own_way.h"
 #include "../local/rpc_encoding.h"
 #include "../messages/reply.h"
 }
@@ -32,7 +33,7 @@ inline bool fzn_poll_said(const char *text, size_t len, QString *out)
 	fzn_message_poll_t p;
 
 	if (fzn_message_poll_parse(text, len, &p))
-		*out = QObject::tr("a poll: %1").arg(fzn_poll_words(p.question, p.question_len));
+		*out = QObject::tr("a poll: %1").arg(fzn_own_way(fzn_poll_words(p.question, p.question_len)));
 	else if (fzn_message_vote_parse(text, len, id, &choices))
 		*out = choices ? QObject::tr("voted in a poll") : QObject::tr("took back a vote");
 	else if (fzn_message_poll_end_parse(text, len, id))

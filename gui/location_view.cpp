@@ -21,6 +21,7 @@
 #include "share_reach.h"
 #include "compass_rose.h"
 #include "heading_feed.h"
+#include "own_way.h"
 
 extern "C" {
 #include "../location/geo.h"
@@ -86,6 +87,7 @@ fzn_location_view::fzn_location_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 	m_own = fzn_plain_label(this);
 	m_own->setWordWrap(true);
 	m_table = new QTableWidget(0, 5, this);
+	fzn_rows_own_way(m_table);
 	m_refill = new qtkit_refill(m_table, [this]() { (void)refresh(); });
 	/* AND A SIXTH, FOR A PHONE, sec 1233: who, with how far and how long ago
 	 * under it -- shown alone at a phone's width, where five columns cut
@@ -788,9 +790,9 @@ void fzn_location_view::select(int row)
 	if (level >= 0 && level < m_precision->count()) {
 		m_precision->setCurrentIndex(level);
 		m_status->setText(tr("You share your position with %1, %2.")
-		                          .arg(who, m_precision->itemText(level).toLower()));
+		                          .arg(fzn_own_way(who), m_precision->itemText(level).toLower()));
 	} else if (level == -1) {
-		m_status->setText(tr("You do not share your position with %1.").arg(who));
+		m_status->setText(tr("You do not share your position with %1.").arg(fzn_own_way(who)));
 	}
 	fzn_keep_answer::said(m_status);
 }
@@ -815,7 +817,7 @@ bool fzn_location_view::fetch()
 	const uint32_t at = now();
 	const uint32_t asked = m_asked.value(name, 0);
 	if (asked && at - asked < FZN_LOCATION_VIEW_ASK_GAP_S) {
-		m_status->setText(tr("%1 was asked %2 s ago; their answer comes in a round.").arg(name).arg(at - asked));
+		m_status->setText(tr("%1 was asked %2 s ago; their answer comes in a round.").arg(fzn_own_way(name)).arg(at - asked));
 		return false;
 	}
 	if (fzn_rpc_location_fetch(&m_rpc->c, who.constData(), (size_t)who.size()) != FZN_RPC_OK) {
@@ -823,7 +825,7 @@ bool fzn_location_view::fetch()
 		return false;
 	}
 	m_asked.insert(name, at);
-	m_status->setText(tr("Asked %1 where they are.").arg(name));
+	m_status->setText(tr("Asked %1 where they are.").arg(fzn_own_way(name)));
 	if (!m_fixes.contains(name))
 		say_no_fix(row);
 	return true;
@@ -880,8 +882,8 @@ bool fzn_location_view::share(bool on)
 		m_status->setText(fzn_share_here_only_words(QString::fromUtf8(who), on));
 	else
 		m_status->setText(on ? tr("%1 can see your position now, %2.")
-		                               .arg(QString::fromUtf8(who), m_precision->currentText().toLower())
-		                     : tr("%1 no longer sees your position.").arg(QString::fromUtf8(who)));
+		                               .arg(fzn_own_way(QString::fromUtf8(who)), m_precision->currentText().toLower())
+		                     : tr("%1 no longer sees your position.").arg(fzn_own_way(QString::fromUtf8(who))));
 	return true;
 }
 
@@ -1076,6 +1078,7 @@ void fzn_location_view::make_devices(fzn_notebook_view_ask_t ask, void *ask_ctx)
 	connect(m_which_people, &QPushButton::clicked, [this]() { show_part(false); });
 	m_device_part = new QWidget(this);
 	m_device_table = new QTableWidget(0, COL_PHONE + 1, m_device_part);
+	fzn_rows_own_way(m_device_table);
 	m_device_refill = new qtkit_refill(m_device_table, [this]() { fill_devices(); });
 	m_device_table->setHorizontalHeaderLabels(
 	        { tr("Device"), tr("Where"), tr("How sure"), tr("When"), tr("From here"), tr("Device") });
@@ -1287,9 +1290,9 @@ void fzn_location_view::fill_devices()
 		for (int i = 0; i < m_devices.size(); i++) {
 			const device &d = m_devices[i];
 			const QString name = d.name.isEmpty() ? tr("no name, %1").arg(d.machine.left(8))
-			                     : d.apart      ? tr("%1, %2").arg(d.name, d.machine.left(8))
+			                     : d.apart      ? tr("%1, %2").arg(fzn_own_way(d.name), d.machine.left(8))
 			                                    : d.name;
-			const QString who = d.lost ? tr("%1, marked as lost").arg(name) : name, where = device_where(d);
+			const QString who = d.lost ? tr("%1, marked as lost").arg(fzn_own_way(name)) : name, where = device_where(d);
 			QString sure, when, far, near;
 
 			if (d.placed) {
@@ -1428,17 +1431,17 @@ void fzn_location_view::say_device()
 		else if (d->lost)
 			said = d->placed ? tr("%1 is marked as lost, so this device asks it no more: this is where it was last. It can "
 			                      "still be made to ring.")
-			                           .arg(name)
+			                           .arg(fzn_own_way(name))
 			                 : tr("%1 is marked as lost, so this device asks it no more, and no position of it is held here. It "
 			                      "can still be made to ring.")
-			                           .arg(name);
+			                           .arg(fzn_own_way(name));
 		else if (d->keeps != 1)
-			said = d->placed ? tr("%1 does not keep its position now: this is where it was last. More... lets it.").arg(name)
+			said = d->placed ? tr("%1 does not keep its position now: this is where it was last. More... lets it.").arg(fzn_own_way(name))
 			                 : tr("%1 does not keep its position, so it cannot say where it is. More... lets it: only your own "
 			                      "devices can ask it, and whom you share your position with.")
-			                           .arg(name);
+			                           .arg(fzn_own_way(name));
 	} else if (!m_device.isEmpty() && !m_devices.isEmpty()) {
-		said = tr("%1 is not in the list of your devices now, so none is chosen. Choose one.").arg(m_device_name);
+		said = tr("%1 is not in the list of your devices now, so none is chosen. Choose one.").arg(fzn_own_way(m_device_name));
 	}
 	m_device_said->setText(said);
 	m_device_said->setVisible(!said.isEmpty());
@@ -1487,7 +1490,7 @@ void fzn_location_view::open_device_menu(const QPoint &at)
 	/* THE LIST READ AGAIN MEANWHILE may hold it no more, or another be chosen: what was pressed
 	 * was meant for the one the menu was opened on, and for no other. */
 	if (m_device != of) {
-		m_device_note = tr("Nothing was done: the menu was %1's, and another is chosen now.").arg(name);
+		m_device_note = tr("Nothing was done: the menu was %1's, and another is chosen now.").arg(fzn_own_way(name));
 		say_device();
 		return;
 	}
@@ -1567,10 +1570,10 @@ bool fzn_location_view::keep_device(bool on)
 	m_keep_said_of.insert(d->machine,
 	                      on ? tr("%1 keeps its position once it hears of this. Your own devices can ask it where it is, and "
 	                              "whom you share your position with. On a phone, its program must be allowed its location there.")
-	                                      .arg(name)
+	                                      .arg(fzn_own_way(name))
 	                         : tr("%1 keeps its position no more once it hears of this. What is held here stays as long as "
 	                              "positions are kept here.")
-	                                      .arg(name));
+	                                      .arg(fzn_own_way(name)));
 	m_estate->choose(m_device);
 	return m_estate->set_setting(QStringLiteral("location/enabled"), on ? QStringLiteral("on") : QStringLiteral("off"));
 }

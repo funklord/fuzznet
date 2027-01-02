@@ -1,5 +1,6 @@
 /* The address book as a widget: gui/people_view.h, sec 1646. */
 #include "people_view.h"
+#include "own_way.h"
 #include "keep_place.h"
 #include "answer_near.h"
 #include "open_on_tap.h"
@@ -93,7 +94,7 @@ bool fzn_people_view::refresh()
 		const fzn_rpc_person_row_t &r = found[i];
 		QStringList parts;
 
-		parts << (r.name_len ? QString::fromUtf8(r.name, (int)r.name_len) : QStringLiteral("(no name)"));
+		parts << (r.name_len ? fzn_own_way(QString::fromUtf8(r.name, (int)r.name_len)) : QStringLiteral("(no name)"));
 		if (r.email_len)
 			parts << QString::fromUtf8(r.email, (int)r.email_len);
 		if (r.phone_len)

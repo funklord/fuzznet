@@ -1,5 +1,6 @@
 /* The calendar as a widget: gui/calendar_view.h, sec 1654. */
 #include "calendar_view.h"
+#include "own_way.h"
 #include "answer_near.h"
 #include "open_on_tap.h"
 #include "notice_line.h"
@@ -278,11 +279,11 @@ void fzn_calendar_view::fill_day()
 			                                        end.toString(QStringLiteral("HH:mm")));
 		/* AN ADDRESS-BOOK ENTRY's BIRTHDAY, sec 1648: its name says whose. */
 		auto *row = new QListWidgetItem(QStringLiteral("%1  %2").arg(
-		        when, it.type == 5 ? QStringLiteral("%1's birthday").arg(it.title) : it.title));
+		        when, it.type == 5 ? QStringLiteral("%1's birthday").arg(fzn_own_way(it.title)) : fzn_own_way(it.title)));
 		/* FROM A CALENDAR OUTSIDE, sec 1933: named, and kept where it came from. */
 		if (it.type < 0) {
-			row->setText(QStringLiteral("%1  (%2)").arg(row->text(), it.calendar));
-			row->setToolTip(QStringLiteral("From the phone's calendar %1: change it there.").arg(it.calendar));
+			row->setText(QStringLiteral("%1  (%2)").arg(row->text(), fzn_own_way(it.calendar)));
+			row->setToolTip(QStringLiteral("From the phone's calendar %1: change it there.").arg(fzn_own_way(it.calendar)));
 		}
 		if (it.cancelled)
 			strike(row);

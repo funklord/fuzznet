@@ -18,6 +18,7 @@
 #include "compact.h"
 #include "plain_label.h"
 #include "rpc_ask.h"
+#include "own_way.h"
 #include <qtkit/qtkit_announce.h>
 #include <qtkit/qtkit_flow_layout.h>
 #include <qtkit/qtkit_wrapping_check.h>
@@ -326,7 +327,7 @@ class fzn_quiet_page : public QWidget {
 			w->setVisible(!one);
 		m_off->setVisible(!one && quiet());
 		m_let->setVisible(one);
-		m_said->setText(one ? tr("When %1 is quiet").arg(m_name) : words());
+		m_said->setText(one ? tr("When %1 is quiet").arg(fzn_own_way(m_name)) : words());
 		draw_through();
 		/* NOT WHAT A PERSON IS CHANGING, as the node is read again under them. */
 		if (let)
@@ -342,7 +343,7 @@ class fzn_quiet_page : public QWidget {
 	void draw_through()
 	{
 		m_through->setText(m_names.isEmpty() ? tr("Nobody is heard then. To let somebody through, choose \"When it is quiet...\" in the menu of their chat.")
-		                                     : tr("Heard all the same: %1.").arg(m_names.join(QStringLiteral(", "))));
+		                                     : tr("Heard all the same: %1.").arg(fzn_own_ways(m_names).join(QStringLiteral(", "))));
 		m_through->setVisible(m_key.isEmpty());
 	}
 	void enable()
@@ -376,10 +377,10 @@ class fzn_quiet_page : public QWidget {
 			fzn_rpc_quiet_t q;
 			if (fzn_rpc_quiet(&m_rpc->c, (const uint8_t *)key.constData(), &q) == FZN_RPC_OK)
 				draw(q, true, hours);
-			say(!q.days        ? q.through ? tr("%1 is heard though everybody is quiet.").arg(m_name)
-			                               : tr("%1 is quiet when everybody is.").arg(m_name)
-			    : q.why == FZN_RPC_QUIET_HEARD ? tr("%1 is quiet in those hours on all your devices.").arg(m_name)
-			                                   : tr("%1 is quiet now, until %2.").arg(m_name, time_words(q.left_s)));
+			say(!q.days        ? q.through ? tr("%1 is heard though everybody is quiet.").arg(fzn_own_way(m_name))
+			                               : tr("%1 is quiet when everybody is.").arg(fzn_own_way(m_name))
+			    : q.why == FZN_RPC_QUIET_HEARD ? tr("%1 is quiet in those hours on all your devices.").arg(fzn_own_way(m_name))
+			                                   : tr("%1 is quiet now, until %2.").arg(fzn_own_way(m_name), time_words(q.left_s)));
 		} else if (read_now && set && !isHidden()) {
 			say(m_all.days ? tr("Everybody is quiet in those hours, on all your devices.") : tr("No hours of each day, on any of your devices."));
 		} else if (read_now) {

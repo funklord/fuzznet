@@ -19,6 +19,7 @@
 #include "../local/rpc.h"
 #include "compact.h"
 #include "plain_label.h"
+#include "own_way.h"
 
 #include <QByteArray>
 #include <QGridLayout>
@@ -200,7 +201,7 @@ private:
 			const int kept = how.isEmpty() ? 0 : fm.horizontalAdvance(tr("%1: %2").arg(QString(), how));
 			const QString name = fm.elidedText(p.name, Qt::ElideRight, qMax(4 * fm.averageCharWidth(), across - kept));
 
-			t.words->setText(fm.elidedText(how.isEmpty() ? name : tr("%1: %2").arg(name, how), Qt::ElideRight, across));
+			t.words->setText(fm.elidedText(how.isEmpty() ? name : tr("%1: %2").arg(fzn_own_way(name), how), Qt::ElideRight, across));
 		} else {
 			const int room = qMax(1, across - px - t.box->layout()->spacing() - fm.averageCharWidth());
 
@@ -211,7 +212,7 @@ private:
 		/* WHO SPEAKS, in the colours a chosen row has, which every theme makes readable. */
 		t.words->setBackgroundRole(p.speaking ? QPalette::Highlight : QPalette::Window);
 		t.words->setForegroundRole(p.speaking ? QPalette::HighlightedText : QPalette::WindowText);
-		const QString all = how.isEmpty() ? p.name : tr("%1: %2").arg(p.name, how);
+		const QString all = how.isEmpty() ? p.name : tr("%1: %2").arg(fzn_own_way(p.name), how);
 		t.box->setAccessibleName(all);
 		t.box->setToolTip(fzn_plain_tip(all));
 	}
@@ -248,7 +249,7 @@ private:
 			else if (p.how != FZN_RPC_HOW_RINGING && ++n_out <= FZN_CALL_PEOPLE_NAMED) {
 				const QString why = fzn_call_person_out(p.how);
 
-				out << (why.isEmpty() ? p.name : tr("%1 (%2)").arg(p.name, why));
+				out << (why.isEmpty() ? p.name : tr("%1 (%2)").arg(fzn_own_way(p.name), why));
 			}
 		}
 		const QFontMetrics fm = fontMetrics();
@@ -302,11 +303,11 @@ private:
 		if (n_ringing > FZN_CALL_PEOPLE_NAMED)
 			ringing << tr("%n more", nullptr, n_ringing - FZN_CALL_PEOPLE_NAMED);
 		if (!ringing.isEmpty())
-			words << tr("Ringing: %1.").arg(ringing.join(QStringLiteral(", ")));
+			words << tr("Ringing: %1.").arg(fzn_own_ways(ringing).join(QStringLiteral(", ")));
 		if (n_out > FZN_CALL_PEOPLE_NAMED)
 			out << tr("%n more", nullptr, n_out - FZN_CALL_PEOPLE_NAMED);
 		if (!out.isEmpty())
-			words << tr("Not in the call: %1.").arg(out.join(QStringLiteral(", ")));
+			words << tr("Not in the call: %1.").arg(fzn_own_ways(out).join(QStringLiteral(", ")));
 		m_out->setText(words.join(QLatin1Char(' ')));
 		m_out->setVisible(!words.isEmpty());
 	}

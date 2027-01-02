@@ -13,6 +13,7 @@
 #define FZN_GUI_LATER_LINES_H
 
 #include "compact.h"
+#include "own_way.h"
 #include "keep_place.h"
 #include "later_when.h"
 #include "line_words.h"
@@ -406,7 +407,7 @@ class fzn_later_lines : public QWidget {
 
 			m_list->clear();
 			for (const fzn_later_row &r : m_rows) {
-				const QString to = !m_all ? QString() : r.name.isEmpty() ? tr("To a chat that is gone") : tr("To %1").arg(shown(r.name));
+				const QString to = !m_all ? QString() : r.name.isEmpty() ? tr("To a chat that is gone") : tr("To %1").arg(fzn_own_way(shown(r.name)));
 				auto *item = new QListWidgetItem((to.isEmpty() ? QString() : to + QLatin1Char('\n')) + head_of(r) + QLatin1Char('\n')
 				                                         + words_of(r),
 				                                 m_list);

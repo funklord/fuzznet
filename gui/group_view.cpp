@@ -24,6 +24,7 @@
 #include <qtkit/qtkit_wrapping_check.h>
 
 #include "rpc_ask.h"
+#include "own_way.h"
 
 #include <QByteArray>
 #include <QCheckBox>
@@ -91,7 +92,7 @@ fzn_group_view::fzn_group_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 		/* THE GROUP IT WAS ASKED OF, whatever is shown, or gone, once one is chosen. */
 		const QPointer<fzn_group_view> here(this);
 		const QByteArray of = m_id;
-		const QString path = QFileDialog::getOpenFileName(this, tr("A picture for %1").arg(m_group), QString(),
+		const QString path = QFileDialog::getOpenFileName(this, tr("A picture for %1").arg(fzn_own_way(m_group)), QString(),
 		                                                  qtkit_name_filter(tr("Pictures (*.png *.jpg *.jpeg *.webp *.gif *.heic *.bmp)")));
 		if (!path.isEmpty() && here && m_id == of)
 			(void)set_picture(path);
@@ -248,7 +249,7 @@ fzn_group_view::fzn_group_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 			remove_member(m_members->currentRow());
 		else
 			m_status->setText(tr("Press Remove again to take %1 out of %2; an admin can add them back.")
-			                          .arg(chosen, m_group));
+			                          .arg(fzn_own_way(chosen), fzn_own_way(m_group)));
 	});
 	connect(m_make_admin, &QPushButton::clicked, [this]() {
 		const QString chosen = member_said(m_members->currentRow());
@@ -257,7 +258,7 @@ fzn_group_view::fzn_group_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 		if (m_again.confirmed(QStringLiteral("admin ") + member_name(m_members->currentRow())))
 			set_admin(m_members->currentRow(), true);
 		else
-			m_status->setText(tr("Press Make admin again to make %1 an admin of %2.").arg(chosen, m_group));
+			m_status->setText(tr("Press Make admin again to make %1 an admin of %2.").arg(fzn_own_way(chosen), fzn_own_way(m_group)));
 	});
 	connect(m_unmake_admin, &QPushButton::clicked, [this]() {
 		const QString chosen = member_said(m_members->currentRow());
@@ -267,7 +268,7 @@ fzn_group_view::fzn_group_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 			set_admin(m_members->currentRow(), false);
 		else
 			m_status->setText(tr("Press No longer admin again to stop %1 being an admin of %2.")
-			                          .arg(chosen, m_group));
+			                          .arg(fzn_own_way(chosen), fzn_own_way(m_group)));
 	});
 	/* A DEVICE ITS PERSON TOOK OUT, sec 2052: one-way for the group -- it is let
 	 * back by its key alone -- so asked again, saying whose it is. */
@@ -278,7 +279,7 @@ fzn_group_view::fzn_group_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 			take_out_device();
 		else
 			m_status->setText(tr("Press again to take %1 out of %2: it reads nothing said there from then on.")
-			                          .arg(m_taken_said.first(), m_group));
+			                          .arg(fzn_own_way(m_taken_said.first()), fzn_own_way(m_group)));
 	});
 	connect(m_earlier, &QCheckBox::clicked, [this](bool on) { set_earlier(on); });
 	/* LEAVING ASKED BY PRESSING AGAIN (sec 1515): one-way, and on one
@@ -287,7 +288,7 @@ fzn_group_view::fzn_group_view(fzn_notebook_view_ask_t ask, void *ask_ctx, QWidg
 		if (m_again.confirmed(m_group))
 			leave();
 		else
-			m_status->setText(tr("Press Leave group again to leave %1 on all your devices; the others are told.").arg(m_group));
+			m_status->setText(tr("Press Leave group again to leave %1 on all your devices; the others are told.").arg(fzn_own_way(m_group)));
 	});
 	connect(m_members, &QListWidget::currentRowChanged, [this](int) { enable(); });
 	/* A SCREEN READER CHOOSES TOO, sec 1423: its double tap only selects. */
@@ -319,7 +320,7 @@ void fzn_group_view::draw_faces()
 	const bool has = m_faces->has(m_id);
 
 	m_picture->setPixmap(has ? m_faces->face(QString(), m_id, 3 * fontMetrics().height(), devicePixelRatioF()) : QPixmap());
-	m_picture->setAccessibleName(has ? tr("The picture of %1").arg(m_group) : QString());
+	m_picture->setAccessibleName(has ? tr("The picture of %1").arg(fzn_own_way(m_group)) : QString());
 	m_picture->setVisible(has);
 	m_picture_choose->setText(has ? tr("Choose another picture...") : tr("Choose a picture..."));
 	m_picture_choose->setVisible(picture_offered());
@@ -375,9 +376,9 @@ bool fzn_group_view::set_picture(const QString &path)
 		else if (fzn_rpc_group_picture_set(&rpc->c, (const uint8_t *)id.constData(), (const uint8_t *)made.constData(),
 		                                   (size_t)made.size())
 		         != FZN_RPC_OK)
-			why = tr("The picture of %1 was not kept: %2").arg(group, failed_words(rpc));
+			why = tr("The picture of %1 was not kept: %2").arg(fzn_own_way(group), failed_words(rpc));
 		return [this, why, group]() {
-			m_status->setText(why.isEmpty() ? tr("%1 has the picture now, for everyone in it.").arg(group) : why);
+			m_status->setText(why.isEmpty() ? tr("%1 has the picture now, for everyone in it.").arg(fzn_own_way(group)) : why);
 			m_faces->picture_event();
 		};
 	});
@@ -403,9 +404,9 @@ bool fzn_group_view::clear_picture()
 
 		pointed(rpc);
 		if (fzn_rpc_group_picture_clear(&rpc->c, (const uint8_t *)id.constData()) != FZN_RPC_OK)
-			why = tr("The picture of %1 was not taken away: %2").arg(group, failed_words(rpc));
+			why = tr("The picture of %1 was not taken away: %2").arg(fzn_own_way(group), failed_words(rpc));
 		return [this, why, group]() {
-			m_status->setText(why.isEmpty() ? tr("%1 has no picture now.").arg(group) : why);
+			m_status->setText(why.isEmpty() ? tr("%1 has no picture now.").arg(fzn_own_way(group)) : why);
 			m_faces->picture_event();
 		};
 	});
@@ -518,10 +519,10 @@ bool fzn_group_view::refresh()
 		 * or by what they call themselves, where they said (sec 2267). */
 		const QString called = you || !name.isEmpty() ? QString() : m_faces->called(QByteArray((const char *)m->root_pubkey, 32));
 		QString said = you ? tr("you")
-		               : !name.isEmpty() ? name
+		               : !name.isEmpty() ? fzn_own_way(name)
 		               : !called.isEmpty()
-		                       ? tr("%1 %2").arg(called, QString::fromUtf8(fzn_rpc_group_nameless_label(&show, i)))
-		                       : tr("%1 %2").arg(QString::fromUtf8(fzn_rpc_group_nameless_label(&show, i)), key.left(16));
+		                       ? tr("%1 %2").arg(fzn_own_way(called), fzn_own_way(QString::fromUtf8(fzn_rpc_group_nameless_label(&show, i))))
+		                       : tr("%1 %2").arg(fzn_own_way(QString::fromUtf8(fzn_rpc_group_nameless_label(&show, i))), key.left(16));
 		if (m->admin)
 			said += tr(" (admin)");
 		if (!you && !name.isEmpty() && waiting.contains(QByteArray((const char *)m->root_pubkey, 32)))
@@ -580,7 +581,7 @@ bool fzn_group_view::refresh()
 	}
 	/* HOW MANY, sec 1548: in the heading and to a screen reader, as
 	 * fuzzypickles' roster says "Members (n)". */
-	m_title->setText(tr("%1 -- %2").arg(m_group, fzn_count_words(m_members->count(), "member", "members")));
+	m_title->setText(tr("%1 -- %2").arg(fzn_own_way(m_group), fzn_count_words(m_members->count(), "member", "members")));
 	m_members->setAccessibleName(tr("Members (%1)").arg(m_members->count()));
 	m_admin = show.is_admin;
 	/* THE EARLIER-LINES SETTING ASKED APART (sec 1540): one that cannot be
@@ -608,10 +609,10 @@ bool fzn_group_view::refresh()
 				if (hosts[i].state == FZN_RPC_GROUP_HOST_TAKEN_OUT) {
 					const QString key = QString::fromLatin1(QByteArray((const char *)hosts[i].host, 32).toHex());
 					m_taken_keys << key;
-					m_taken_said << tr("%1's device %2").arg(QString::fromUtf8(hosts[i].member), key.left(16));
+					m_taken_said << tr("%1's device %2").arg(fzn_own_way(QString::fromUtf8(hosts[i].member)), key.left(16));
 				} else if (hosts[i].state == FZN_RPC_GROUP_HOST_UNSEALABLE) {
 					const QString key = QString::fromLatin1(QByteArray((const char *)hosts[i].host, 32).toHex());
-					m_unsealable_said << tr("%1's device %2").arg(QString::fromUtf8(hosts[i].member), key.left(16));
+					m_unsealable_said << tr("%1's device %2").arg(fzn_own_way(QString::fromUtf8(hosts[i].member)), key.left(16));
 				}
 			}
 		}
@@ -672,10 +673,10 @@ void fzn_group_view::enable()
 		m_taken_note->setText(m_taken_said.size() == 1
 		                              ? tr("%1 was taken out by its person, and still reads what is said here until "
 		                                   "you take it out of the group.")
-		                                        .arg(m_taken_said.first())
+		                                        .arg(fzn_own_way(m_taken_said.first()))
 		                              : tr("%1 and %2 more devices were taken out by their person, and still read what "
 		                                   "is said here until you take them out of the group, one at a time.")
-		                                        .arg(m_taken_said.first())
+		                                        .arg(fzn_own_way(m_taken_said.first()))
 		                                        .arg(m_taken_said.size() - 1));
 	/* SAID TO EVERY MEMBER: only the device's own person can do anything about it. */
 	m_unsealable_note->setVisible(!m_unsealable_said.isEmpty());
@@ -684,10 +685,10 @@ void fzn_group_view::enable()
 		        m_unsealable_said.size() == 1
 		                ? tr("%1 can read nothing said here: the key it gave the group cannot be used. It can again "
 		                     "once it gives another.")
-		                          .arg(m_unsealable_said.first())
+		                          .arg(fzn_own_way(m_unsealable_said.first()))
 		                : tr("%1 and %2 more devices can read nothing said here: the keys they gave the group "
 		                     "cannot be used. Each can again once it gives another.")
-		                          .arg(m_unsealable_said.first())
+		                          .arg(fzn_own_way(m_unsealable_said.first()))
 		                          .arg(m_unsealable_said.size() - 1));
 }
 
@@ -703,7 +704,7 @@ bool fzn_group_view::take_out_device()
 		return false;
 	}
 	refresh();
-	m_status->setText(tr("Took %1 out of %2: it reads nothing said there from now on.").arg(said, m_group));
+	m_status->setText(tr("Took %1 out of %2: it reads nothing said there from now on.").arg(said, fzn_own_way(m_group)));
 	if (m_members_changed)
 		m_members_changed(m_group);
 	return true;
@@ -723,7 +724,7 @@ bool fzn_group_view::add_member(const QString &contact)
 		return false;
 	}
 	refresh();
-	m_status->setText(tr("Added %1.").arg(contact));
+	m_status->setText(tr("Added %1.").arg(fzn_own_way(contact)));
 	if (m_members_changed)
 		m_members_changed(m_group);
 	return true;
@@ -914,7 +915,7 @@ bool fzn_group_view::send_contact_ask(int row, const QString &name, const QStrin
 		if (fzn_rpc_member_ask(&rpc->c, (const uint8_t *)id.constData(), (const uint8_t *)key.constData(), local.constData(),
 		                       (size_t)local.size(), mine.constData(), (size_t)mine.size())
 		    != FZN_RPC_OK)
-			why = tr("%1 was not asked: %2").arg(called, failed_words(rpc));
+			why = tr("%1 was not asked: %2").arg(fzn_own_way(called), failed_words(rpc));
 		return [this, why, called, group]() {
 			if (!why.isEmpty()) {
 				m_status->setText(why);
@@ -922,12 +923,12 @@ bool fzn_group_view::send_contact_ask(int row, const QString &name, const QStrin
 			}
 			show_contact_ask(false);
 			refresh();
-			m_status->setText(tr("Asked %1 to be a contact; they answer from their requests.").arg(called));
+			m_status->setText(tr("Asked %1 to be a contact; they answer from their requests.").arg(fzn_own_way(called)));
 			if (m_members_changed)
 				m_members_changed(group);
 		};
 	});
-	m_status->setText(begun ? tr("Asking %1...").arg(called) : tr("One thing is still on its way: try again in a moment."));
+	m_status->setText(begun ? tr("Asking %1...").arg(fzn_own_way(called)) : tr("One thing is still on its way: try again in a moment."));
 	return begun;
 }
 
@@ -979,7 +980,7 @@ bool fzn_group_view::rename(const QString &name)
 	if (m_renamed)
 		m_renamed(was, to);
 	refresh();
-	m_status->setText(tr("%1 is called %2 now, for everyone in it.").arg(was, to));
+	m_status->setText(tr("%1 is called %2 now, for everyone in it.").arg(was, fzn_own_way(to)));
 	return true;
 }
 
@@ -992,7 +993,7 @@ bool fzn_group_view::leave()
 		m_status->setText(failed_words(m_rpc));
 		return false;
 	}
-	m_status->setText(tr("You left %1; it is forgotten here.").arg(m_group));
+	m_status->setText(tr("You left %1; it is forgotten here.").arg(fzn_own_way(m_group)));
 	if (m_left)
 		m_left(m_group);
 	m_group.clear();

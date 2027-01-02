@@ -191,12 +191,98 @@ static inline QStringList &fzn_test_heard()
 	return fzn_test_heard_list();
 }
 
+/* A VIEW WALKED AS PEOPLE HAVE IT, sec 2370: with FZN_WALK_DIR set, the view as it stands is saved as
+ * DIR/NAME-WxH-SCALE[-rtl].png on a phone held up, one on its side and a desktop's window, with the
+ * words as large as the program has them, 1.5 and 2 times that, and with the whole program mirrored.
+ * FZN_WALK_ONLY keeps to the names that hold it. */
+/* WHAT MAKES A PAGE WIDER THAN THE SCREEN: the innermost row, or the one part, that is. */
+static inline void fzn_test_too_wide(QLayout *layout, int screen, const char *name, double scale)
+{
+	bool inner = false;
+	QString parts;
+
+	for (int i = 0; i < layout->count(); i++) {
+		QLayoutItem *const item = layout->itemAt(i);
+		QWidget *const w = item->widget();
+		QLayout *const in = item->layout() ? item->layout() : w ? w->layout() : nullptr;
+
+		if (item->isEmpty())
+			continue;
+		if (w)
+			parts += QStringLiteral(" %1 \"%2\" %3,").arg(QString::fromUtf8(w->metaObject()->className()),
+			                                              w->property("text").toString().isEmpty() ? w->accessibleName()
+			                                                                                       : w->property("text").toString())
+			                 .arg(item->minimumSize().width());
+		if (item->minimumSize().width() <= screen - 24)
+			continue;
+		inner = in != nullptr;
+		if (in)
+			fzn_test_too_wide(in, screen, name, scale);
+	}
+	if (!inner)
+		printf("wide %s at %g:%s\n", name, scale, parts.toUtf8().constData());
+}
+
+static inline void fzn_test_walk(QWidget *view, const char *name)
+{
+	const char *dir = getenv("FZN_WALK_DIR"), *only = getenv("FZN_WALK_ONLY");
+
+	if (!view || !dir || !*dir || (only && !strstr(name, only)))
+		return;
+	const QSize was = view->size();
+	const bool shown = view->isVisible();
+	const QFont font = QApplication::font();
+	const Qt::LayoutDirection way = QApplication::layoutDirection();
+
+	for (const double scale : { 1.0, 1.5, 2.0 })
+		for (const bool mirrored : { false, true }) {
+			QFont big = font;
+
+			if (big.pointSizeF() > 0)
+				big.setPointSizeF(big.pointSizeF() * scale);
+			else
+				big.setPixelSize((int)(big.pixelSize() * scale));
+			QApplication::setFont(big);
+			QApplication::setLayoutDirection(mirrored ? Qt::RightToLeft : Qt::LeftToRight);
+			for (const QSize &size : { QSize(320, 640), QSize(640, 360), QSize(900, 680) }) {
+				view->resize(size);
+				view->show();
+				QCoreApplication::processEvents();
+				/* ONCE MORE: one that is laid out otherwise where it is narrow was still laid out
+				 * for the width before, and no narrower than that needs. */
+				view->resize(size);
+				QCoreApplication::processEvents();
+				/* AS TALL AS IT IS GIVEN where a host scrolls it. */
+				if (view->hasHeightForWidth() && view->minimumSizeHint().height() > size.height())
+					view->resize(size.width(), qMax(size.height(), view->heightForWidth(view->width())));
+				QCoreApplication::processEvents();
+				const QString as = QStringLiteral("%1/%2-%3x%4-%5%6.png")
+				                           .arg(QString::fromUtf8(dir), QString::fromUtf8(name))
+				                           .arg(size.width()).arg(size.height()).arg(scale)
+				                           .arg(mirrored ? QStringLiteral("-rtl") : QString());
+				(void)view->grab().save(as);
+				if (view->width() != size.width())
+					printf("walk %s: %dx%d at %g became %dx%d\n", name, size.width(), size.height(), scale,
+					       view->width(), view->height());
+				if (view->width() > size.width() && view->layout())
+					fzn_test_too_wide(view->layout(), size.width(), name, scale);
+			}
+		}
+	QApplication::setLayoutDirection(way);
+	QApplication::setFont(font);
+	view->resize(was);
+	if (!shown)
+		view->hide();
+	QCoreApplication::processEvents();
+}
+
 static inline void fzn_test_shot(QWidget *view, const char *name)
 {
 	const char *dir = getenv("FZN_SHOT_DIR");
 
 	if (!view)
 		return;
+	fzn_test_walk(view, name);
 	fzn_test_compact(view, name);
 	if (!dir || !*dir)
 		return;

@@ -15,6 +15,7 @@
 #include "screen_view.h"
 #include "rpc_ask.h"
 #include "phone_layout.h"
+#include "own_way.h"
 
 #include <QByteArray>
 #include <QBoxLayout>
@@ -343,7 +344,7 @@ void fzn_call_bar::draw_face()
 	const int px = fontMetrics().height() * (m_screen_on ? 6 : 2);
 
 	m_face->setPixmap(shown ? m_faces->face(m_who, m_whose, px, devicePixelRatioF()) : QPixmap());
-	m_face->setAccessibleName(shown ? tr("The picture of %1").arg(m_who) : QString());
+	m_face->setAccessibleName(shown ? tr("The picture of %1").arg(fzn_own_way(m_who)) : QString());
 	m_face->setVisible(shown);
 	/* THE TWO IN THE MIDDLE TOGETHER over the whole screen. */
 	const bool above = shown && m_screen_on;
@@ -396,7 +397,7 @@ bool fzn_call_bar::refresh()
 		if (e->others_total) {
 			char said[(FZN_RPC_OTHERS_MAX + 1) * (FZN_RPC_PEER_NAME_MAX + 2) + 48];
 			/* "you and bo" where it rings here, "bo and cy" where rung from here. */
-			const QByteArray first = (e->state == FZN_RPC_RINGING_IN ? tr("you") : who).toUtf8();
+			const QByteArray first = (e->state == FZN_RPC_RINGING_IN ? tr("you") : fzn_own_way(who)).toUtf8();
 
 			if (fzn_rpc_call_others_words(&m_rpc->c, e, first.constData(), said, sizeof said) > 0)
 				others = QString::fromUtf8(said);
@@ -409,7 +410,7 @@ bool fzn_call_bar::refresh()
 
 			hushed = rc == FZN_RPC_OK && q.why != FZN_RPC_QUIET_HEARD;
 			if (hushed && m_log_told)
-				m_log_told(tr("The call from %1 does not ring: do not disturb.").arg(who));
+				m_log_told(tr("The call from %1 does not ring: do not disturb.").arg(fzn_own_way(who)));
 		}
 		m_seen.insert(id, { who, e->state, up_at, e->kinds, group, others, hushed });
 		/* ONE THAT RINGS ALOUD before one kept quiet. */
@@ -448,26 +449,26 @@ bool fzn_call_bar::refresh()
 			if (it->state == FZN_RPC_UP && m_left.contains(it.key())) {
 				/* LEFT, sec 2350: it goes on, which "ended" denied. */
 				log(tr("The call in %1 was left (%2), and goes on for the others.").arg(g, elapsed_words(t - it->up_at)));
-				m_ended = tr("You left the call in %1 after %2.").arg(g, elapsed_words(t - it->up_at));
+				m_ended = tr("You left the call in %1 after %2.").arg(fzn_own_way(g), elapsed_words(t - it->up_at));
 			} else if (it->state == FZN_RPC_UP) {
 				log(tr("The call in %1 ended: %2 (%3).").arg(g, words, elapsed_words(t - it->up_at)));
 				m_ended = why == QLatin1String("gone")
-				                  ? tr("Call in %1 lost after %2: the other end went away.").arg(g, elapsed_words(t - it->up_at))
-				                  : tr("Call in %1 ended, %2.").arg(g, elapsed_words(t - it->up_at));
+				                  ? tr("Call in %1 lost after %2: the other end went away.").arg(fzn_own_way(g), elapsed_words(t - it->up_at))
+				                  : tr("Call in %1 ended, %2.").arg(fzn_own_way(g), elapsed_words(t - it->up_at));
 			} else if (it->state == FZN_RPC_RINGING_IN && fzn_rpc_missed(reason)) {
 				log(tr("Missed call from %1 in %2: %3.").arg(it->who, g, words));
-				m_ended = tr("Missed call from %1 in %2.").arg(it->who, g);
+				m_ended = tr("Missed call from %1 in %2.").arg(fzn_own_way(it->who), fzn_own_way(g));
 				if (m_missed_told)
-					m_missed_told(tr("%1 in %2").arg(it->who, g), (it->kinds & 2) != 0);
+					m_missed_told(tr("%1 in %2").arg(fzn_own_way(it->who), fzn_own_way(g)), (it->kinds & 2) != 0);
 			} else {
 				log(tr("The call in %1 ended: %2.").arg(g, words));
 				m_ended = it->state == FZN_RPC_RINGING_OUT && why == QLatin1String("declined")
-				                  ? tr("Everyone rung in %1 declined.").arg(g)
+				                  ? tr("Everyone rung in %1 declined.").arg(fzn_own_way(g))
 				          : it->state == FZN_RPC_RINGING_OUT && why == QLatin1String("no-answer")
-				                  ? tr("Nobody in %1 answered.").arg(g)
+				                  ? tr("Nobody in %1 answered.").arg(fzn_own_way(g))
 				          : it->state == FZN_RPC_RINGING_OUT && why == QLatin1String("unreachable")
-				                  ? tr("Nobody in %1 could be reached.").arg(g)
-				                  : tr("The call in %1: %2.").arg(g, words);
+				                  ? tr("Nobody in %1 could be reached.").arg(fzn_own_way(g))
+				                  : tr("The call in %1: %2.").arg(fzn_own_way(g), words);
 			}
 			m_ended_at = t;
 			continue;
@@ -483,27 +484,27 @@ bool fzn_call_bar::refresh()
 		/* AN END GONE SAID SO, sec 1997: "ended -- ended" for a node killed
 		 * mid-call told nobody what had happened. */
 		if (it->state == FZN_RPC_UP && m_left.contains(it.key()))
-			m_ended = tr("You left the call with %1 after %2.").arg(it->who, elapsed_words(t - it->up_at));
+			m_ended = tr("You left the call with %1 after %2.").arg(fzn_own_way(it->who), elapsed_words(t - it->up_at));
 		else if (it->state == FZN_RPC_UP && why == QLatin1String("gone"))
-			m_ended = tr("Call with %1 lost after %2: their end went away.").arg(it->who, elapsed_words(t - it->up_at));
+			m_ended = tr("Call with %1 lost after %2: their end went away.").arg(fzn_own_way(it->who), elapsed_words(t - it->up_at));
 		else if (it->state == FZN_RPC_UP)
-			m_ended = tr("Call with %1 ended, %2.").arg(it->who, elapsed_words(t - it->up_at));
+			m_ended = tr("Call with %1 ended, %2.").arg(fzn_own_way(it->who), elapsed_words(t - it->up_at));
 		else if (it->state == FZN_RPC_RINGING_IN && fzn_rpc_missed(reason)) {
-			m_ended = tr("Missed call from %1.").arg(it->who);
+			m_ended = tr("Missed call from %1.").arg(fzn_own_way(it->who));
 			/* TOLD ONCE, for the host's notice (sec 1262). */
 			if (m_missed_told)
 				m_missed_told(it->who, (it->kinds & 2) != 0);
 		}
 		else if (it->state == FZN_RPC_RINGING_OUT && why == QLatin1String("declined"))
-			m_ended = tr("%1 declined.").arg(it->who);
+			m_ended = tr("%1 declined.").arg(fzn_own_way(it->who));
 		else if (it->state == FZN_RPC_RINGING_OUT && why == QLatin1String("busy"))
-			m_ended = tr("%1 is busy.").arg(it->who);
+			m_ended = tr("%1 is busy.").arg(fzn_own_way(it->who));
 		else if (it->state == FZN_RPC_RINGING_OUT && why == QLatin1String("no-answer"))
-			m_ended = tr("%1 did not answer.").arg(it->who);
+			m_ended = tr("%1 did not answer.").arg(fzn_own_way(it->who));
 		else if (it->state == FZN_RPC_RINGING_OUT && why == QLatin1String("unreachable"))
-			m_ended = tr("%1 could not be reached.").arg(it->who);
+			m_ended = tr("%1 could not be reached.").arg(fzn_own_way(it->who));
 		else
-			m_ended = tr("The call with %1: %2.").arg(it->who, QString::fromUtf8(fzn_rpc_ended_words(reason)));
+			m_ended = tr("The call with %1: %2.").arg(fzn_own_way(it->who), QString::fromUtf8(fzn_rpc_ended_words(reason)));
 		m_ended_at = t;
 	}
 	/* THE CALLER'S, or whom a call of two is with; none of a group's. */
@@ -683,16 +684,16 @@ QString fzn_call_bar::up_words(const QString &id) const
 	if (hung != m_hung.constEnd())
 		return s.group.isEmpty() ? tr("Hung up here, but the node still holds the call with %1: %2. Your microphone and "
 		                              "camera are off; Hang up again to end it.")
-		                                   .arg(s.who, *hung)
+		                                   .arg(fzn_own_way(s.who), *hung)
 		                         : tr("Hung up here, but the node still holds the call in %1: %2. Your microphone and "
 		                              "camera are off; Hang up again to end it.")
-		                                   .arg(s.group, *hung);
+		                                   .arg(fzn_own_way(s.group), *hung);
 	const QString what = carries(s.kinds);
 	const QString trouble = !m_audio->trouble().isEmpty() ? m_audio->trouble()
 	                        : m_video                     ? m_video->trouble()
 	                                                      : QString();
-	QString line = s.group.isEmpty() ? tr("In a call with %1 (%2), %3.").arg(s.who, what, elapsed_words(now() - s.up_at))
-	                                 : tr("In a call in %1 (%2), %3.").arg(s.group, what, elapsed_words(now() - s.up_at));
+	QString line = s.group.isEmpty() ? tr("In a call with %1 (%2), %3.").arg(fzn_own_way(s.who), what, elapsed_words(now() - s.up_at))
+	                                 : tr("In a call in %1 (%2), %3.").arg(fzn_own_way(s.group), what, elapsed_words(now() - s.up_at));
 
 	if (!m_audio->quality().isEmpty())
 		line += QStringLiteral(" (%1)").arg(m_audio->quality());
@@ -702,7 +703,7 @@ QString fzn_call_bar::up_words(const QString &id) const
 		line += QLatin1Char(' ')
 		        + (s.group.isEmpty() ? tr("%1's phone has taken the call's sound for now -- another call, as a rule: "
 		                                  "they hear nothing, and say nothing.")
-		                                       .arg(s.who)
+		                                       .arg(fzn_own_way(s.who))
 		                             : tr("A phone in the call has taken its sound for now -- another call, as a "
 		                                  "rule: they hear nothing, and say nothing."));
 	if (!trouble.isEmpty())
@@ -726,24 +727,24 @@ void fzn_call_bar::say_shown()
 	/* A GROUP'S CALL as the group's, sec 1984: rung as one person's, each
 	 * member heard somebody the bar did not name. */
 	if (m_state == FZN_RPC_RINGING_IN && !m_group.isEmpty())
-		m_said->setText(tr("%1 is calling everyone in %2 (%3)").arg(m_who, m_group, what) + under);
+		m_said->setText(tr("%1 is calling everyone in %2 (%3)").arg(fzn_own_way(m_who), fzn_own_way(m_group), what) + under);
 	/* AND WHO ELSE IT RINGS, sec 2054. */
 	else if (m_state == FZN_RPC_RINGING_IN && !m_others.isEmpty())
-		m_said->setText(tr("%1 is calling %2 (%3)").arg(m_who, m_others, what) + under);
+		m_said->setText(tr("%1 is calling %2 (%3)").arg(fzn_own_way(m_who), fzn_own_way(m_others), what) + under);
 	else if (m_state == FZN_RPC_RINGING_IN)
-		m_said->setText(tr("%1 is calling you (%2)").arg(m_who, what) + under);
+		m_said->setText(tr("%1 is calling you (%2)").arg(fzn_own_way(m_who), what) + under);
 	/* A RING NOT YET GOT THERE SAID SO, sec 1997: "Calling bo..." until "no
 	 * answer" read as though it rang where bo was away. */
 	else if (m_state == FZN_RPC_RINGING_OUT && !m_group.isEmpty() && !m_reached)
-		m_said->setText(tr("Calling everyone in %1 (%2): nobody reached yet...").arg(m_group, what));
+		m_said->setText(tr("Calling everyone in %1 (%2): nobody reached yet...").arg(fzn_own_way(m_group), what));
 	else if (m_state == FZN_RPC_RINGING_OUT && !m_group.isEmpty())
-		m_said->setText(tr("Calling everyone in %1 (%2)...").arg(m_group, what));
+		m_said->setText(tr("Calling everyone in %1 (%2)...").arg(fzn_own_way(m_group), what));
 	else if (m_state == FZN_RPC_RINGING_OUT && !m_reached)
-		m_said->setText(tr("Calling %1 (%2): not reached yet...").arg(m_who, what));
+		m_said->setText(tr("Calling %1 (%2): not reached yet...").arg(fzn_own_way(m_who), what));
 	else if (m_state == FZN_RPC_RINGING_OUT && !m_others.isEmpty())
 		m_said->setText(tr("Calling %1 (%2)...").arg(m_others, what));
 	else if (m_state == FZN_RPC_RINGING_OUT)
-		m_said->setText(tr("Calling %1 (%2)...").arg(m_who, what));
+		m_said->setText(tr("Calling %1 (%2)...").arg(fzn_own_way(m_who), what));
 	else
 		m_said->setText(up_words(m_id));
 	/* A REFUSAL SAID FOR A FEW SECONDS, sec 2028, before the call it was of. */
@@ -767,7 +768,7 @@ void fzn_call_bar::tick()
 		if (m_video && m_video->refused() != m_undrawn) {
 			if (m_undrawn_in != m_up_id)
 				log(tr("A picture in the call with %1 was not drawn: it holds more than a picture, or none (%2 so far).")
-				            .arg(m_seen.value(m_up_id).who)
+				            .arg(fzn_own_way(m_seen.value(m_up_id).who))
 				            .arg(m_video->refused()));
 			m_undrawn = m_video->refused();
 			m_undrawn_in = m_up_id;
@@ -1019,8 +1020,8 @@ void fzn_call_bar::look_going()
 	else {
 		const QString who = chosen->has_user ? name_of(QByteArray((const char *)chosen->user, 32)) : tr("someone");
 
-		m_going_words = m_going_here ? tr("The call with %1 goes on through this device: %2.").arg(who, going)
-		                             : tr("The call from %1 is under way: %2.").arg(who, going);
+		m_going_words = m_going_here ? tr("The call with %1 goes on through this device: %2.").arg(fzn_own_way(who), going)
+		                             : tr("The call from %1 is under way: %2.").arg(fzn_own_way(who), going);
 	}
 	if (m_going_id != was)
 		log(tr("A call goes on without this user, and is offered: %1").arg(m_going_words));
@@ -1085,7 +1086,7 @@ bool fzn_call_bar::bring_in(const QByteArray &user)
 		const QString why = why_not();
 
 		log(tr("%1 was not rung into the call: %2").arg(who, why));
-		m_refused = tr("Could not ring %1: %2.").arg(who, why);
+		m_refused = tr("Could not ring %1: %2.").arg(fzn_own_way(who), why);
 		m_refused_at = now();
 		say_shown();
 		return false;
@@ -1412,8 +1413,8 @@ void fzn_call_bar::ask_screen()
 
 	if (call.isEmpty() || !m_video)
 		return;
-	QAction *title = menu.addAction(s.group.isEmpty() ? tr("What %1 is to see:").arg(s.others.isEmpty() ? s.who : s.others)
-	                                                  : tr("What everyone in %1 is to see:").arg(s.group));
+	QAction *title = menu.addAction(s.group.isEmpty() ? tr("What %1 is to see:").arg(fzn_own_way(s.others.isEmpty() ? s.who : s.others))
+	                                                  : tr("What everyone in %1 is to see:").arg(fzn_own_way(s.group)));
 	title->setEnabled(false);
 	bool told = !fzn_screen_feed::holes();
 	for (size_t i = 0; i < choices.size(); i++) {
@@ -1601,7 +1602,7 @@ void fzn_call_bar::place_strip(const QString &line)
 void fzn_call_bar::say_shown_row()
 {
 	const seen s = m_seen.value(m_screen_call);
-	const QString whom = !s.group.isEmpty()    ? tr("everyone in %1").arg(s.group)
+	const QString whom = !s.group.isEmpty()    ? tr("everyone in %1").arg(fzn_own_way(s.group))
 	                     : !s.others.isEmpty() ? s.others
 	                                           : s.who;
 	/* THE SYSTEM'S QUESTION STANDS, and nothing is seen until it has its yes. */
@@ -1629,7 +1630,7 @@ void fzn_call_bar::say_shown_row()
 	                         : line + QLatin1Char('\n')
 	                                   + tr("Nothing there has said that it shows it. An older program shows it small."));
 	if (m_strip)
-		place_strip(tr("Your screen is shown to %1: %2").arg(whom, m_screen_what));
+		place_strip(tr("Your screen is shown to %1: %2").arg(whom, fzn_own_way(m_screen_what)));
 }
 
 /* WHETHER THIS SCREEN IS SHOWN, wherever it is said: the line, the strip and
@@ -1691,7 +1692,7 @@ void fzn_call_bar::set_apart(bool apart)
 		auto *w = new told_window(Qt::Window);
 
 		w->setObjectName(QStringLiteral("call_bar_window"));
-		w->setWindowTitle(tr("The screen of %1").arg(m_seen.value(m_up_id).who));
+		w->setWindowTitle(tr("The screen of %1").arg(fzn_own_way(m_seen.value(m_up_id).who)));
 		w->closed = [this]() { set_apart(false); };
 		auto *col = new QVBoxLayout(w);
 		m_col->removeWidget(m_theirs);

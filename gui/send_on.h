@@ -14,6 +14,7 @@
 #include "conversation_name.h"
 #include "plain_label.h"
 #include "type_here.h"
+#include "own_way.h"
 
 #include <qtkit/qtkit_announce.h>
 #include <qtkit/qtkit_flow_layout.h>
@@ -97,7 +98,7 @@ class fzn_send_on : public QWidget {
 			/* TWO BY ONE NAME told apart by whose each is. */
 			for (const fzn_send_place &other : places)
 				if (&other != &p && other.name == p.name) {
-					shown = tr("%1 (key %2)").arg(shown, QString::fromLatin1(p.key.left(4).toHex()));
+					shown = tr("%1 (key %2)").arg(fzn_own_way(shown), QString::fromLatin1(p.key.left(4).toHex()));
 					break;
 				}
 			auto *item = new QListWidgetItem(shown, m_list);
@@ -226,7 +227,7 @@ class fzn_send_on : public QWidget {
 		const QString shown = item->data(SHOWN).toString();
 
 		item->setCheckState(on ? Qt::Checked : Qt::Unchecked);
-		item->setData(Qt::AccessibleTextRole, on ? tr("%1, chosen").arg(shown) : shown);
+		item->setData(Qt::AccessibleTextRole, on ? tr("%1, chosen").arg(fzn_own_way(shown)) : shown);
 		size(item);
 	}
 	void tick(QListWidgetItem *item)
@@ -237,8 +238,8 @@ class fzn_send_on : public QWidget {
 
 		put(item, on);
 		say_to();
-		qtkit_announce(m_list, on ? tr("%1, chosen").arg(item->data(SHOWN).toString())
-		                          : tr("%1, no longer chosen").arg(item->data(SHOWN).toString()));
+		qtkit_announce(m_list, on ? tr("%1, chosen").arg(fzn_own_way(item->data(SHOWN).toString()))
+		                          : tr("%1, no longer chosen").arg(fzn_own_way(item->data(SHOWN).toString())));
 	}
 	/* WHOM IT GOES TO, by name: one ticked and then looked past is still among them. */
 	void say_to()
@@ -251,7 +252,7 @@ class fzn_send_on : public QWidget {
 		m_to->setText(names.isEmpty() ? tr("Nobody is chosen yet.")
 		              : names.size() > FEW
 		                      ? tr("To %1 and %n more.", nullptr, (int)names.size() - FEW).arg(QStringList(names.mid(0, FEW)).join(QLatin1String(", ")))
-		                      : tr("To %1.").arg(QLocale().createSeparatedList(names)));
+		                      : tr("To %1.").arg(QLocale().createSeparatedList(fzn_own_ways(names))));
 		m_go->setText(names.size() > 1 ? tr("Send on to %n", nullptr, (int)names.size()) : tr("Send on"));
 		m_go->setEnabled(!m_going && !names.isEmpty());
 	}

@@ -16,6 +16,7 @@
 #include "sent_copy.h"
 #include "size_words.h"
 #include "staged_file.h"
+#include "own_way.h"
 
 extern "C" {
 #include "../local/rpc.h"
@@ -57,19 +58,19 @@ public:
 			m_from.reset(new QFile(m_path));
 			m_staged.reset(new QTemporaryFile(fzn_staged_template(m_what)));
 			if (!fzn_open_picked(*m_from, QIODevice::ReadOnly) || !m_staged->open())
-				return fail(tr("%1 could not be read.").arg(m_name));
+				return fail(tr("%1 could not be read.").arg(fzn_own_way(m_name)));
 			m_phase = 1;
 			return FZN_WORK_MORE;
 		case 1: { /* THE COPY, a chunk a step. */
 			const QByteArray chunk = m_from->read(FZN_FILE_STEPS_CHUNK);
 			if (!chunk.isEmpty() && m_staged->write(chunk) != chunk.size())
-				return fail(tr("%1 could not be copied.").arg(m_name));
+				return fail(tr("%1 could not be copied.").arg(fzn_own_way(m_name)));
 			if (!chunk.isEmpty() && !m_from->atEnd()) {
-				m_said = tr("Copying %1: %2...").arg(m_name, fzn_size_words((uint64_t)m_staged->size()));
+				m_said = tr("Copying %1: %2...").arg(fzn_own_way(m_name), fzn_size_words((uint64_t)m_staged->size()));
 				return FZN_WORK_MORE;
 			}
 			if (!m_staged->flush())
-				return fail(tr("%1 could not be copied.").arg(m_name));
+				return fail(tr("%1 could not be copied.").arg(fzn_own_way(m_name)));
 			m_from.reset();
 			m_at = m_staged->fileName().toUtf8();
 			m_phase = m_for_people ? 5 : 2;
@@ -91,7 +92,7 @@ public:
 			const bool as_is = fzn_rpc_config_get(m_c, "message.pictures-whole", 22, &whole) == FZN_RPC_OK
 			                   && whole.value_len == 2 && !memcmp(whole.value, "on", 2);
 			m_ready.reset(new fzn_sent_copy_job(QString::fromUtf8(m_at), as_is));
-			m_said = tr("Making %1 ready...").arg(m_name);
+			m_said = tr("Making %1 ready...").arg(fzn_own_way(m_name));
 			m_phase = 6;
 			return FZN_WORK_MORE;
 		}
@@ -116,8 +117,8 @@ public:
 			if (p.state != FZN_RPC_BLOB_ADD_RUNNING && p.state != FZN_RPC_BLOB_ADD_QUEUED)
 				return fail(tr("the node let it go before it was taken"));
 			m_said = p.state == FZN_RPC_BLOB_ADD_QUEUED
-			                 ? tr("Taking %1: waiting, %2 in line...").arg(m_name).arg(p.place)
-			                 : tr("Taking %1: %2%...").arg(m_name).arg(p.total ? p.done * 100u / p.total : 0u);
+			                 ? tr("Taking %1: waiting, %2 in line...").arg(fzn_own_way(m_name)).arg(p.place)
+			                 : tr("Taking %1: %2%...").arg(fzn_own_way(m_name)).arg(p.total ? p.done * 100u / p.total : 0u);
 			return FZN_WORK_WAIT;
 		}
 	}

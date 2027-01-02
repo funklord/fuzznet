@@ -52,6 +52,9 @@ class fzn_voice_place : public QSlider {
 		setSingleStep(STEP_MS);
 		setPageStep(PAGE_MS);
 		setFocusPolicy(Qt::StrongFocus);
+		/* FROM THE LEFT IN A PROGRAM THAT RUNS FROM THE RIGHT TOO, as every player's does:
+		 * it is a place in time, and not in a text (sec 2370). */
+		setLayoutDirection(Qt::LeftToRight);
 	}
 	std::function<void(int ms)> go;
 

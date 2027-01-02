@@ -13,6 +13,7 @@
 #include "keyboard.h"
 #include "../contrast.h"
 #include "../later_lines.h"
+#include "hebrew_node.h"
 #include "shot.h"
 #include "picture_node.h"
 #include "../menu_exec.h"
@@ -1884,6 +1885,10 @@ int main(int argc, char **argv)
 		 * name drawn first by a delegate of its own, and only after it cut. */
 		{
 			const QFontMetrics fm(tree->font());
+			/* A NAME THAT RUNS TO THE LEFT, apart from what is said beside it, sec 2370. */
+			CHECK(fzn_conversations_view::row_shown(fm, QString::fromUtf8("נועה"), " -- hi", 1000)
+			              == QChar(0x2068) + QString::fromUtf8("נועה") + QChar(0x2069) + " -- hi",
+			      "a name in Hebrew is not apart from the line beside it");
 			const QString shown = fzn_conversations_view::row_shown(fm, "Ana", " -- a long line about the weekend",
 			                                                        fm.horizontalAdvance("Ana -- a l"));
 			CHECK(tree->horizontalScrollBarPolicy() == Qt::ScrollBarAlwaysOff && tree->itemDelegateForColumn(0)
@@ -2105,6 +2110,39 @@ int main(int argc, char **argv)
 			fzn_test_shot(&w, "conversations_view_faces_dark");
 		}
 		app.processEvents();
+	}
+	/* WHEN, WHOLE OR NOT SHOWN, with letters twice as large on a phone, sec 2370. */
+	for (const int larger : { 1, 2 }) {
+		const QFont was = app.font();
+		QFont large = was;
+
+		large.setPointSizeF(was.pointSizeF() * larger);
+		app.setFont(large);
+		fzn_conversations_view w([](void *, const char *line, char *reply, size_t cap) { return hebrew_node(line, reply, cap); }, nullptr);
+		const QTreeWidget *const tree = w.findChild<QTreeWidget *>();
+
+		w.resize(320, 640);
+		w.show();
+		app.processEvents();
+		CHECK(w.refresh() && tree && tree->topLevelItemCount() == 4, "fixture: four conversations");
+		app.processEvents();
+		/* AT EVERY WIDTH, as it is the one where it has some of its room and not all that cuts it. */
+		int wants = 0;
+		for (QTreeWidgetItemIterator it(w.findChild<QTreeWidget *>()); *it; ++it)
+			wants = qMax(wants, QFontMetrics((*it)->font(2)).horizontalAdvance((*it)->text(2)));
+		bool whole = false;
+		QStringList cut;
+		for (int width = 320; width <= 900; width += 10) {
+			w.resize(width, 640);
+			app.processEvents();
+			const int has = tree ? tree->columnWidth(2) : 0;
+			whole |= has >= wants;
+			if (has && has < wants)
+				cut << QString("%1 of %2 px at %3").arg(has).arg(wants).arg(width);
+		}
+		CHECK(wants && whole && cut.isEmpty(), qPrintable(QString("with letters %1 times as large when is cut: %2").arg(larger).arg(cut.join(", "))));
+		app.setFont(was);
+		app.processEvents(); /* the other views here are laid out for it again */
 	}
 	CHECK(0, "deliberate");
 	failures--;

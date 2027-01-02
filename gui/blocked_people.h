@@ -15,6 +15,7 @@
 #include "count_words.h"
 #include "plain_label.h"
 #include "rpc_ask.h"
+#include "own_way.h"
 #include <qtkit/qtkit_list.h>
 
 extern "C" {
@@ -85,9 +86,9 @@ class fzn_blocked_people {
 	/* WHAT BLOCKING `who`, or letting them be, came to: `why` it did not, or empty. */
 	static QString done(bool on, const QString &who, const QString &why)
 	{
-		return !why.isEmpty() ? (on ? QObject::tr("%1 was not blocked: %2") : QObject::tr("%1 is blocked still: %2")).arg(who, why)
-		       : on           ? QObject::tr("%1 is blocked, on all your devices. They are not told.").arg(who)
-		                      : QObject::tr("%1 is blocked no more, and may ask to be a contact.").arg(who);
+		return !why.isEmpty() ? (on ? QObject::tr("%1 was not blocked: %2") : QObject::tr("%1 is blocked still: %2")).arg(fzn_own_way(who), why)
+		       : on           ? QObject::tr("%1 is blocked, on all your devices. They are not told.").arg(fzn_own_way(who))
+		                      : QObject::tr("%1 is blocked no more, and may ask to be a contact.").arg(fzn_own_way(who));
 	}
 
       private:
@@ -108,6 +109,7 @@ class fzn_blocked_list : public QWidget {
 		m_head = fzn_plain_label(this);
 		m_head->setWordWrap(true);
 		m_list = new QListWidget(this);
+		fzn_rows_own_way(m_list);
 		m_list->setAccessibleName(tr("People you blocked"));
 		m_list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 		m_let = new QPushButton(tr("Unblock"), this);

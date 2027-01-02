@@ -11,6 +11,7 @@
 #include "keep_place.h"
 
 #include "rpc_ask.h"
+#include "own_way.h"
 
 #include <QByteArray>
 #include <QCheckBox>
@@ -223,10 +224,10 @@ bool fzn_call_view::refresh_past()
 		const QString who = names.value(QByteArray((const char *)p.whose, 32));
 		const QString caller = p.call.has_caller ? names.value(QByteArray((const char *)p.call.caller, 32)) : QString();
 		const QByteArray name = who.isEmpty() ? (p.is_group ? tr("a group") : tr("someone")).toUtf8()
-		                                      : (p.is_group ? who.mid(1) : who).toUtf8();
+		                                      : fzn_own_way(p.is_group ? who.mid(1) : who).toUtf8();
 		char said[2 * FZN_RPC_PEER_NAME_MAX + 96] = "";
 
-		(void)(p.is_group ? fzn_rpc_call_past_group_caller_words(&p.call, name.constData(), caller.toUtf8().constData(), said, sizeof said)
+		(void)(p.is_group ? fzn_rpc_call_past_group_caller_words(&p.call, name.constData(), fzn_own_way(caller).toUtf8().constData(), said, sizeof said)
 		                  : fzn_rpc_call_past_words(&p.call, name.constData(), said, sizeof said));
 		m_held->who << who;
 		m_held->said << QString::fromUtf8(said);
@@ -467,35 +468,35 @@ bool fzn_call_view::refresh()
 		const bool in_group = e->has_group && fzn_rpc_group_name_of(&m_rpc->c, e->group, group, sizeof group);
 		const QString g = in_group ? QString::fromUtf8(group) : QString();
 		QString said = in_group ? (e->state == FZN_RPC_RINGING_IN
-		                                   ? tr("%1 is calling everyone in %2 (%3)").arg(who, g, kinds_words(e->kinds))
-		                           : e->state == FZN_RPC_RINGING_OUT ? tr("Calling everyone in %1...").arg(g)
-		                                                             : tr("In a call in %1").arg(g))
+		                                   ? tr("%1 is calling everyone in %2 (%3)").arg(fzn_own_way(who), fzn_own_way(g), kinds_words(e->kinds))
+		                           : e->state == FZN_RPC_RINGING_OUT ? tr("Calling everyone in %1...").arg(fzn_own_way(g))
+		                                                             : tr("In a call in %1").arg(fzn_own_way(g)))
 		               : e->state == FZN_RPC_RINGING_IN
-		                       ? tr("%1 is calling (%2)").arg(who, kinds_words(e->kinds))
-		               : e->state == FZN_RPC_RINGING_OUT ? tr("Calling %1...").arg(who)
-		                                                 : tr("In a call with %1").arg(who);
+		                       ? tr("%1 is calling (%2)").arg(fzn_own_way(who), kinds_words(e->kinds))
+		               : e->state == FZN_RPC_RINGING_OUT ? tr("Calling %1...").arg(fzn_own_way(who))
+		                                                 : tr("In a call with %1").arg(fzn_own_way(who));
 		/* AND WHO ELSE A CALL OF SEVERAL RINGS, sec 2054: "bob is calling you
 		 * and cleo", "Calling bob, cleo and someone else...". */
 		char others[(FZN_RPC_OTHERS_MAX + 1) * (FZN_RPC_PEER_NAME_MAX + 2) + 48];
-		const QByteArray first = (e->state == FZN_RPC_RINGING_IN ? tr("you") : who).toUtf8();
+		const QByteArray first = (e->state == FZN_RPC_RINGING_IN ? tr("you") : fzn_own_way(who)).toUtf8();
 		if (!in_group && e->others_total
 		    && fzn_rpc_call_others_words(&m_rpc->c, e, first.constData(), others, sizeof others) > 0) {
 			const QString all = QString::fromUtf8(others);
 
-			said = e->state == FZN_RPC_RINGING_IN    ? tr("%1 is calling %2 (%3)").arg(who, all, kinds_words(e->kinds))
+			said = e->state == FZN_RPC_RINGING_IN    ? tr("%1 is calling %2 (%3)").arg(fzn_own_way(who), all, kinds_words(e->kinds))
 			       : e->state == FZN_RPC_RINGING_OUT ? tr("Calling %1...").arg(all)
 			                                         : tr("In a call rung to %1").arg(all);
 		}
 		/* A RING NOT YET GOT THERE SAID SO, sec 1997. */
 		if (e->state == FZN_RPC_RINGING_OUT && !e->reached)
-			said = in_group ? tr("Calling everyone in %1: nobody reached yet...").arg(g)
-			                : tr("Calling %1: not reached yet...").arg(who);
+			said = in_group ? tr("Calling everyone in %1: nobody reached yet...").arg(fzn_own_way(g))
+			                : tr("Calling %1: not reached yet...").arg(fzn_own_way(who));
 		/* WHO RINGS HERE HAS THEIR FACE, though it is the group's call; one rung from here,
 		 * or up, has the group's mark. */
 		const bool person = e->has_user && !(in_group && e->state != FZN_RPC_RINGING_IN);
 		const QString named = !called.isEmpty() ? called.mid(1) : who == tr("someone") ? QString() : who;
 		if (in_group)
-			who = tr("%1 in %2").arg(who, g);
+			who = tr("%1 in %2").arg(fzn_own_way(who), fzn_own_way(g));
 		auto *item = new QListWidgetItem(said, m_list);
 		item->setData(ROLE_ID, QByteArray(e->id, FZN_RPC_ID_HEX));
 		item->setData(ROLE_STATE, (int)e->state);
@@ -518,9 +519,9 @@ bool fzn_call_view::refresh()
 		    || !reason[0])
 			continue; /* forgotten past its 30 s, or live again */
 		ended = m_seen->state.at(k) == FZN_RPC_RINGING_IN && fzn_rpc_missed(reason)
-		                ? tr("Missed call from %1.").arg(m_seen->who.at(k))
+		                ? tr("Missed call from %1.").arg(fzn_own_way(m_seen->who.at(k)))
 		                : tr("The call with %1 ended: %2.")
-		                          .arg(m_seen->who.at(k), QString::fromUtf8(fzn_rpc_ended_words(reason)));
+		                          .arg(fzn_own_way(m_seen->who.at(k)), QString::fromUtf8(fzn_rpc_ended_words(reason)));
 	}
 	/* THE PAST ONES AGAIN once a call here has ended, and else now and then. */
 	const bool one_gone = m_seen->ids != now.ids, none_before = m_seen->ids.isEmpty();

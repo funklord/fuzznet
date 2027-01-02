@@ -13,6 +13,7 @@
 #include "size_words.h"
 #include "span_words.h"
 #include "voice_words.h"
+#include "own_way.h"
 
 extern "C" {
 #include "../local/rpc.h"
@@ -60,7 +61,7 @@ inline QString fzn_file_kind_words(const char *name, size_t len)
 	if (kind && !strncmp(kind, "video/", 6))
 		return QObject::tr("a video");
 	fzn_rpc_tty_escape(name, len < FZN_ATTACHMENT_NAME_MAX ? len : FZN_ATTACHMENT_NAME_MAX, shown, sizeof shown);
-	return QObject::tr("a file, %1").arg(QString::fromUtf8(shown));
+	return QObject::tr("a file, %1").arg(fzn_own_way(QString::fromUtf8(shown)));
 }
 
 /* THE FILE A LINE SENT, without the words it came with (sec 2290), into `*out`: false for a
@@ -78,7 +79,7 @@ inline bool fzn_file_line_head(const char *text, size_t len, const fzn_hidden_fi
 		return true;
 	}
 	fzn_rpc_tty_escape(file.name, file.name_len, shown, sizeof shown);
-	*out = QObject::tr("a file: %1, %2").arg(QString::fromUtf8(shown), fzn_size_words(file.size));
+	*out = QObject::tr("a file: %1, %2").arg(fzn_own_way(QString::fromUtf8(shown)), fzn_size_words(file.size));
 	return true;
 }
 
@@ -114,7 +115,7 @@ inline QString fzn_line_words(const char *text, size_t len, const fzn_hidden_fil
 		const char *said = sticker.text_len ? sticker.text : sticker.description;
 		size_t said_len = sticker.text_len ? sticker.text_len : sticker.description_len;
 		fzn_rpc_tty_escape(said, said_len, shown, sizeof shown);
-		return said_len ? QObject::tr("a sticker: %1").arg(QString::fromUtf8(shown))
+		return said_len ? QObject::tr("a sticker: %1").arg(fzn_own_way(QString::fromUtf8(shown)))
 		                : QObject::tr("a sticker");
 	}
 	/* HOW LONG LINES STAY is said with it, and is no reference a person reads (sec 2160). */

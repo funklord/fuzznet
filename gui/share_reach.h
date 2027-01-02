@@ -9,6 +9,7 @@
 #ifndef FZN_GUI_SHARE_REACH_H
 #define FZN_GUI_SHARE_REACH_H
 
+#include "own_way.h"
 #include <QObject>
 #include <QString>
 
@@ -19,11 +20,11 @@ inline QString fzn_share_here_only_words(const QString &name, bool on)
 	return on ? QObject::tr("%1 sees your position from this device only: this device may not change "
 	                        "what all yours share, so the others keep what they had. To share it from "
 	                        "all of them, share it on one of your devices in charge.")
-	                    .arg(name)
+	                    .arg(fzn_own_way(name))
 	          : QObject::tr("Stopped on this device only: %1 still sees your position from your other "
 	                        "devices, as this one may not change what all yours share. Stop it on one "
 	                        "of your devices in charge, or on each of the others.")
-	                    .arg(name);
+	                    .arg(fzn_own_way(name));
 }
 
 #endif /* FZN_GUI_SHARE_REACH_H */

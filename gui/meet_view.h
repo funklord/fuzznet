@@ -15,6 +15,7 @@
 #include "plain_label.h"
 #include "poll_words.h"
 #include "type_here.h"
+#include "own_way.h"
 #include <qtkit/qtkit_announce.h>
 #include <qtkit/qtkit_flow_layout.h>
 #include <qtkit/qtkit_sheet.h>
@@ -62,7 +63,7 @@ inline bool fzn_person_said(const char *text, size_t len, bool mine, QString *ou
 
 	if (who.isEmpty())
 		return false;
-	*out = mine ? QObject::tr("You introduced %1.").arg(who) : QObject::tr("Introduces %1.").arg(who);
+	*out = mine ? QObject::tr("You introduced %1.").arg(fzn_own_way(who)) : QObject::tr("Introduces %1.").arg(fzn_own_way(who));
 	return true;
 }
 
@@ -73,7 +74,7 @@ inline bool fzn_person_done(const char *text, size_t len, QString *out)
 
 	if (who.isEmpty())
 		return false;
-	*out = QObject::tr("introduced %1").arg(who);
+	*out = QObject::tr("introduced %1").arg(fzn_own_way(who));
 	return true;
 }
 
@@ -89,6 +90,7 @@ class fzn_meet_pick : public QWidget {
 		m_said = fzn_plain_label(this);
 		m_said->setWordWrap(true);
 		m_list = new QListWidget(this);
+		fzn_rows_own_way(m_list);
 		m_list->setAccessibleName(tr("Your other contacts"));
 		m_list->setWordWrap(true);
 		m_list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -119,10 +121,10 @@ class fzn_meet_pick : public QWidget {
 
 			item->setData(Qt::UserRole, one.second);
 		}
-		m_said->setText(others.isEmpty() ? tr("You have no other contact to introduce to %1.").arg(to)
+		m_said->setText(others.isEmpty() ? tr("You have no other contact to introduce to %1.").arg(fzn_own_way(to))
 		                                 : tr("Who shall %1 be told of? %1 can then ask them to be a contact, through you, and "
 		                                      "they decide. Your name for them is sent, and nothing of where they are.")
-		                                           .arg(to));
+		                                           .arg(fzn_own_way(to)));
 		m_go->setEnabled(false);
 		m_list->setVisible(!others.isEmpty());
 		m_go->setVisible(!others.isEmpty());
@@ -251,7 +253,7 @@ class fzn_meet_ask : public QWidget {
 		m_key = who;
 		m_who->setText(tr("%1 introduces %2. Your request goes to them by %1's devices, and says that %1 introduced you. They "
 		                  "decide, and you hear nothing until they let you in.")
-		                       .arg(by, name));
+		                       .arg(fzn_own_way(by), fzn_own_way(name)));
 		m_name->setText(name);
 		if (m_self->text().isEmpty())
 			m_self->setText(self);
@@ -270,7 +272,7 @@ class fzn_meet_ask : public QWidget {
 		m_key = who;
 		m_who->setText(tr("%1 is in %2 with you. Your request goes to their devices, and says which groups you are both in. They "
 		                  "decide, and you hear nothing until they let you in.")
-		                       .arg(said, group));
+		                       .arg(said, fzn_own_way(group)));
 		m_name->setText(called);
 		if (m_self->text().isEmpty())
 			m_self->setText(self);
@@ -301,7 +303,7 @@ class fzn_meet_ask : public QWidget {
 			return refuse(m_self, tr("Give your own name too: it is how they know who asks."));
 		const QString why = m_send ? m_send(m_line, m_key, name, self) : QString();
 		if (!why.isEmpty())
-			return refuse(nullptr, tr("%1 was not asked: %2").arg(name, why));
+			return refuse(nullptr, tr("%1 was not asked: %2").arg(fzn_own_way(name), why));
 		close_it();
 		return true;
 	}

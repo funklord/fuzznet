@@ -3,6 +3,7 @@
 #include "host_names.h"
 #include "plain_label.h"
 #include "rpc_ask.h"
+#include "own_way.h"
 
 #include <qtkit/qtkit_announce.h>
 
@@ -26,7 +27,7 @@ static QString joined(const QStringList &all)
 	QString said = all.first();
 
 	for (int i = 1; i < all.size(); i++)
-		said = (i + 1 < all.size() ? QObject::tr("%1, %2") : QObject::tr("%1 and %2")).arg(said, all[i]);
+		said = (i + 1 < all.size() ? QObject::tr("%1, %2") : QObject::tr("%1 and %2")).arg(said, fzn_own_way(all[i]));
 	return said;
 }
 
@@ -84,7 +85,7 @@ static QString turned_on_by(struct fzn_gui_rpc *rpc)
 	const QString key = QString::fromLatin1(by.setter), name = fzn_host_names(&rpc->c, { key }).value(key.left(16));
 	return name.isEmpty()
 	               ? QObject::tr("A device unknown to this one (%1) turned that on, %2.").arg(key.left(8), when)
-	               : QObject::tr("%1 turned that on, %2.").arg(name, when);
+	               : QObject::tr("%1 turned that on, %2.").arg(fzn_own_way(name), when);
 }
 
 static bool read_words(struct fzn_gui_rpc *rpc, QString *text)

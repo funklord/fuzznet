@@ -2521,7 +2521,7 @@ static void test_a_checklist_is_used_as_one(void)
 	auto press = [&body](int line, int letter) {
 		QTextCursor at(body->document()->findBlockByNumber(line));
 
-		at.movePosition(QTextCursor::Right, QTextCursor::MoveAnchor, letter);
+		at.movePosition(QTextCursor::NextCharacter, QTextCursor::MoveAnchor, letter);
 		click_at(body->viewport(), body->cursorRect(at).center());
 	};
 	press(1, 1);
@@ -2531,6 +2531,14 @@ static void test_a_checklist_is_used_as_one(void)
 	press(2, 8);
 	click_at(body->viewport(), QPoint(6, body->viewport()->height() - 4));
 	CHECK(!w.body_text().contains(QStringLiteral("[x]")), "an item's words pressed, or no item, ticked one");
+	/* ONE IN HEBREW, sec 2370, whose box is at the right. */
+	CHECK(w.change_item(2, QString::fromUtf8("לחם שיפון")), "fixture: an item in Hebrew");
+	press(2, 8);
+	CHECK(!w.body_text().contains(QStringLiteral("[x]")), "the words of an item in Hebrew pressed ticked it");
+	press(2, 1);
+	CHECK(w.body_text().endsWith(QString::fromUtf8("[x] לחם שיפון")), "the box of an item in Hebrew pressed was not ticked");
+	press(2, 1);
+	CHECK(w.change_item(2, QStringLiteral("rye bread")), "fixture: as it was");
 	/* THE ITEM MEANT, where another device took one out before it. */
 	node_ask(nullptr, ("remove item " + w.open_id() + " 0").toUtf8().constData(), reply, sizeof(reply));
 	CHECK(w.toggle_item(1) && w.body_text() == QStringLiteral("[x] eggs\n[ ] rye bread"),

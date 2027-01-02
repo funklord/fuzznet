@@ -8,6 +8,7 @@
 #ifndef FZN_GUI_PIN_BAR_H
 #define FZN_GUI_PIN_BAR_H
 
+#include "own_way.h"
 #include "../messages/reply.h"
 
 #include <QHBoxLayout>
@@ -56,7 +57,7 @@ class fzn_pin_bar : public QWidget {
 	/* `words` OF THE LINE `id`, or an empty id for none. */
 	void show_pin(const QByteArray &id, const QString &words)
 	{
-		const QString said = id.isEmpty() ? QString() : tr("Pinned: %1").arg(words.simplified());
+		const QString said = id.isEmpty() ? QString() : tr("Pinned: %1").arg(fzn_own_way(words.simplified()));
 
 		if (id == m_id && said == m_said)
 			return;

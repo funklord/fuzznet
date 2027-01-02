@@ -15,6 +15,7 @@
 #ifndef FZN_GUI_FETCH_WATCH_H
 #define FZN_GUI_FETCH_WATCH_H
 
+#include "own_way.h"
 #include "../local/rpc.h"
 #include "../local/rpc_err.h"
 #include "rpc_ask.h" /* fzn_gui_sibling_list */
@@ -101,15 +102,15 @@ public:
 		if (!following() || fzn_rpc_blob_status(m_c, (const uint8_t *)m_root.constData(), &v) != FZN_RPC_OK)
 			return;
 		if (v.known && v.complete)
-			return end(ARRIVED, tr("%1 is here.").arg(m_name));
+			return end(ARRIVED, tr("%1 is here.").arg(fzn_own_way(m_name)));
 		if (v.known && v.why[0])
-			return end(STOPPED, tr("Getting %1 has stopped: %2").arg(m_name, QString::fromUtf8(v.why)));
+			return end(STOPPED, tr("Getting %1 has stopped: %2").arg(fzn_own_way(m_name), QString::fromUtf8(v.why)));
 		if (v.leaves_held != m_held) {
 			m_held = v.leaves_held;
 			m_still.restart();
 			m_told = false;
 			m_timer.start(FZN_FETCH_LOOK_MS);
-			m_said(FAR, tr("Getting %1: %2%...").arg(m_name).arg(v.leaf_count ? m_held * 100u / v.leaf_count : 0u));
+			m_said(FAR, tr("Getting %1: %2%...").arg(fzn_own_way(m_name)).arg(v.leaf_count ? m_held * 100u / v.leaf_count : 0u));
 			return;
 		}
 		if (m_told || m_still.elapsed() < m_silence)
@@ -118,9 +119,9 @@ public:
 		m_timer.start(FZN_FETCH_LOOK_SELDOM_MS);
 		const QStringList names = fzn_holder_names(m_c, m_root);
 		m_said(SILENT, names.isEmpty()
-		                       ? tr("Nothing of %1 has come, and no other device of yours is known to have it.").arg(m_name)
+		                       ? tr("Nothing of %1 has come, and no other device of yours is known to have it.").arg(fzn_own_way(m_name))
 		                       : tr("Nothing of %1 is coming. It is on %2, and comes once such a device can be reached.")
-		                                 .arg(m_name, names.join(QStringLiteral(", "))));
+		                                 .arg(fzn_own_way(m_name), fzn_own_ways(names).join(QStringLiteral(", "))));
 	}
 
 private:

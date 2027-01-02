@@ -41,6 +41,7 @@
 #include "find_keys.h"
 #include "../draft_keeper.h"
 #include "../rpc_ask.h"
+#include "hebrew_node.h"
 #include "shot.h"
 #include "picture_node.h"
 extern "C" {
@@ -704,6 +705,14 @@ static int pinning_node(void *others, const uint8_t *msg, size_t len, uint8_t *r
 }
 
 static bool ask_lines;
+
+/* THE SCRIPTED PEOPLE WHO WRITE HEBREW AND ARABIC, sec 2370, and nothing else. */
+static size_t hebrew_or_none(void *, const char *line, char *reply, size_t cap)
+{
+	const size_t n = hebrew_node(line, reply, cap);
+
+	return n ? n : (size_t)snprintf(reply, cap, "error unknown verb\n");
+}
 
 static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 {
@@ -7276,6 +7285,105 @@ int main(int argc, char **argv)
 		call_goes_on = 0;
 		crew_on = 0;
 		typing_contacts = 0;
+	}
+	/* HEBREW AND ARABIC, sec 2370, in a program that runs to the right and in one that runs to the left. */
+	{
+		const QString noa = QString::fromUtf8(HEB_NOA), apart = QChar(0x2068) + noa + QChar(0x2069);
+		int at = 3;
+
+		CHECK(fzn_own_way("Ann 2?") == "Ann 2?" && fzn_own_way(noa) == apart && fzn_own_way("a: " + noa + "\n  " + noa, &at) == QChar(0x2068) + ("a: " + noa) + QChar(0x2069) + "\n  " + apart && at == 4,
+		      "words that run against the program were not set apart, or others were, or a place in them was lost");
+		CHECK(fzn_way_of("5: " + noa) == Qt::RightToLeft && fzn_way_of(apart + ": ok?") == Qt::LeftToRight && fzn_way_of("5?") == Qt::LeftToRight,
+		      "a paragraph does not run as its own first letter does");
+		/* DRAWN AS A LINE THAT RUNS TO THE LEFT IS, its mark at the left end of it, and beginning at the
+		 * right of what stands over it; English as ever. */
+		const QFont font = v.font();
+		const auto drawn = [&font](const QString &text, Qt::LayoutDirection way, bool by_hand) {
+			QImage seen(400, 80, QImage::Format_RGB32);
+
+			seen.fill(Qt::white);
+			QPainter p(&seen);
+			if (by_hand) {
+				fzn_paragraphs laid;
+
+				(void)laid.lay(text, font, 400, {});
+				laid.draw(&p, QPointF(0, 0), {});
+			} else {
+				QTextLayout one(text, font);
+				QTextOption how;
+
+				how.setTextDirection(way);
+				one.setTextOption(how);
+				one.beginLayout();
+				QTextLine l = one.createLine();
+				l.setLineWidth(400);
+				one.endLayout();
+				one.draw(&p, QPointF(0, 0));
+			}
+			p.end();
+			/* FROM ITS FIRST INK, wherever it stands. */
+			QRect ink;
+			for (int y = 0; y < seen.height(); y++)
+				for (int x = 0; x < seen.width(); x++)
+					if (seen.pixelColor(x, y).lightness() < 128)
+						ink |= QRect(x, y, 1, 1);
+			return qMakePair(seen.copy(ink), ink);
+		};
+		const QString asks = QString::fromUtf8("מה שלומך היום?");
+		CHECK(drawn(asks, Qt::RightToLeft, false).first != drawn(asks, Qt::LeftToRight, false).first, "fixture: the mark tells the two apart");
+		CHECK(drawn(asks, Qt::RightToLeft, true).first == drawn(asks, Qt::RightToLeft, false).first
+		              && drawn("Hello?", Qt::LeftToRight, true).first == drawn("Hello?", Qt::LeftToRight, false).first,
+		      "a line of Hebrew in an English program has its mark at the wrong end");
+		{
+			fzn_paragraphs laid;
+			QImage seen(400, 200, QImage::Format_RGB32);
+			const QSizeF size = laid.lay(QString::fromUtf8("אב\nAnd a line of English under it"), font, 400, {});
+			int left = 400;
+
+			seen.fill(Qt::white);
+			QPainter p(&seen);
+			laid.draw(&p, QPointF(0, 0), {});
+			p.end();
+			for (int y = 0; y < (int)size.height() / 2 - 1; y++)
+				for (int x = 0; x < 400; x++)
+					if (seen.pixelColor(x, y).lightness() < 128)
+						left = qMin(left, x);
+			CHECK(left > size.width() / 2 && left < 400, "a line of Hebrew over an English one begins at the left");
+		}
+		/* A ROW WHOSE WORDS ARE MARKED, drawn by these views and not the style, stays where the rows
+		 * beside it are. */
+		for (const Qt::LayoutDirection way : { Qt::LeftToRight, Qt::RightToLeft }) {
+			QStyleOptionViewItem opt;
+			QTextLayout row(QStringLiteral("on my way"), font);
+
+			opt.direction = way;
+			(void)fzn_lay_row(row, opt, 400, {});
+			CHECK((row.lineAt(0).naturalTextRect().left() > 200) == (way == Qt::RightToLeft), "a row turned round as a word in it was marked");
+		}
+		for (const bool mirrored : { false, true }) {
+			QApplication::setLayoutDirection(mirrored ? Qt::RightToLeft : Qt::LeftToRight);
+			fzn_conversation_view w(hebrew_or_none, nullptr);
+
+			w.resize(320, 640);
+			w.show();
+			CHECK(w.open(noa) && w.bubbles(), "fixture: her conversation is open");
+			app.processEvents();
+			const QRect his = w.bubble_rect(0), mine = w.bubble_rect(1);
+			CHECK(mirrored ? his.right() > 260 && mine.left() < 60 : his.left() < 60 && mine.right() > 240,
+			      mirrored ? "in a program that runs to the left the bubbles stand as in one that does not" : "the bubbles changed sides");
+			QLabel *title = nullptr;
+			for (QLabel *l : w.findChildren<QLabel *>())
+				title = l->isVisible() && l->text().contains(noa) ? l : title;
+			CHECK(title && title->text() == "With " + apart, "her name was not set apart where the program names her");
+			CHECK(title && (title->alignment() & Qt::AlignAbsolute) && !(title->alignment() & Qt::AlignRight) == !mirrored,
+			      "the program's own words do not begin where the program does");
+			w.set_touch(0);
+			CHECK(w.lines().value(0).contains(apart + ": ") && w.lines().value(0).endsWith(QChar(0x2068) + QString::fromUtf8("שלום! מה שלומך?") + QChar(0x2069)),
+			      qPrintable("her name and her words are not apart in a row: " + w.lines().value(0)));
+			fzn_voice_place place(&w);
+			CHECK(!place.isRightToLeft(), "how far a voice message has played runs to the left");
+		}
+		QApplication::setLayoutDirection(Qt::LeftToRight);
 	}
 	CHECK(0, "deliberate");
 	failures--;

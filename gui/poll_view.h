@@ -16,6 +16,7 @@
 #include "poll_words.h"
 #include "press_again.h"
 #include "type_here.h"
+#include "own_way.h"
 #include <qtkit/qtkit_announce.h>
 #include <qtkit/qtkit_flow_layout.h>
 #include <qtkit/qtkit_sheet.h>
@@ -55,12 +56,12 @@ struct fzn_poll_shown {
 	/* ITS LINE among the others. */
 	QString words() const
 	{
-		QString out = (any ? QObject::tr("Poll, several answers each: %1") : QObject::tr("Poll: %1")).arg(question);
+		QString out = (any ? QObject::tr("Poll, several answers each: %1") : QObject::tr("Poll: %1")).arg(fzn_own_way(question));
 
 		for (int i = 0; i < options.size(); i++)
 			out += QStringLiteral("\n    ")
 			       + (chosen >> i & 1u ? QObject::tr("%1: %2, with yours") : QObject::tr("%1: %2"))
-			                 .arg(options[i], QString::number(who[i].size()));
+			                 .arg(fzn_own_way(options[i]), QString::number(who[i].size()));
 		out += QStringLiteral("\n    ") + voted();
 		return out;
 	}
@@ -152,8 +153,8 @@ class fzn_poll_votes : public QWidget {
 			QListWidgetItem *item = m_list->item(i);
 			const QStringList &who = p.who[i];
 
-			item->setText(who.isEmpty() ? tr("%1\nnobody").arg(p.options[i])
-			                            : tr("%1\n%2: %3").arg(p.options[i], QString::number(who.size()), who.join(tr(", "))));
+			item->setText(who.isEmpty() ? tr("%1\nnobody").arg(fzn_own_way(p.options[i]))
+			                            : tr("%1\n%2: %3").arg(fzn_own_way(p.options[i]), QString::number(who.size()), fzn_own_ways(who).join(tr(", "))));
 			item->setFlags(p.ended ? Qt::ItemIsEnabled | Qt::ItemIsSelectable
 			                       : Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable);
 			item->setCheckState((p.ended ? p.chosen : ticks) >> i & 1u ? Qt::Checked : Qt::Unchecked);

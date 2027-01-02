@@ -23,6 +23,7 @@
 #include "rpc_ask.h"
 #include "size_words.h"
 #include "staged_file.h"
+#include "own_way.h"
 
 #include <QFileDialog>
 #include <QObject>
@@ -38,7 +39,7 @@ inline QString fzn_export_words() { return QObject::tr("Save the conversation as
 /* A NAME TO OFFER for the file: the conversation's, as the person reads it. */
 inline QString fzn_export_name(const QString &conversation)
 {
-	QString name = fzn_conversation_name(conversation);
+	QString name = fzn_conversation_called(conversation);
 	name.replace(QLatin1Char('/'), QLatin1Char('-'));
 	return QObject::tr("Conversation with %1.txt").arg(name);
 }
@@ -62,7 +63,7 @@ inline bool fzn_conversation_export(fzn_gui_rpc *rpc, QWidget *parent, const QSt
 	QTemporaryFile staged(fzn_staged_template("export"));
 	const QString node_path = fzn_stage_out(where, staged);
 	if (node_path.isEmpty()) {
-		*said = QObject::tr("%1 could not be written: %2").arg(fzn_picked_shown(where), staged.errorString());
+		*said = QObject::tr("%1 could not be written: %2").arg(fzn_own_way(fzn_picked_shown(where)), staged.errorString());
 		return false;
 	}
 	const QByteArray path = node_path.toUtf8();
@@ -78,11 +79,11 @@ inline bool fzn_conversation_export(fzn_gui_rpc *rpc, QWidget *parent, const QSt
 		return false;
 	}
 	if (!fzn_stage_out_done(where, staged)) {
-		*said = QObject::tr("%1 could not be written.").arg(fzn_picked_shown(where));
+		*said = QObject::tr("%1 could not be written.").arg(fzn_own_way(fzn_picked_shown(where)));
 		return false;
 	}
 	*said = QObject::tr("Wrote %n line(s) with %1, %2, to %3.", nullptr, (int)lines)
-	                .arg(fzn_conversation_name(conversation), fzn_size_words(bytes), fzn_picked_shown(where));
+	                .arg(fzn_conversation_name(conversation), fzn_size_words(bytes), fzn_own_way(fzn_picked_shown(where)));
 	return true;
 }
 

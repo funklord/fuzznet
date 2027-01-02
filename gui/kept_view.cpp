@@ -8,6 +8,7 @@
 #include "phone_layout.h"
 #include "plain_label.h"
 #include "rpc_ask.h"
+#include "own_way.h"
 #include <qtkit/qtkit_field.h>
 #include <qtkit/qtkit_flow_layout.h>
 #include <qtkit/qtkit_list.h>
@@ -133,15 +134,15 @@ bool fzn_kept_view::refresh()
 		if (k.name_len)
 			l.name = (l.group ? QStringLiteral("@") : QString()) + QString::fromUtf8(k.name, (int)k.name_len);
 		/* WHO SAID IT AND WHERE; a conversation held no more has no name left. */
-		const QString where = shown_name(k.name, k.name_len);
+		const QString where = fzn_own_way(shown_name(k.name, k.name_len));
 		const QString who = l.name.isEmpty() ? l.outgoing ? tr("You, in a chat that is gone") : tr("From a chat that is gone")
 		                    : l.group ? l.outgoing ? tr("You in %1").arg(where)
 		                                : k.sender_len
-		                                        ? tr("%1 in %2").arg(shown_name(k.sender, k.sender_len), where)
+		                                        ? tr("%1 in %2").arg(fzn_own_way(shown_name(k.sender, k.sender_len)), where)
 		                                        : where
 		                    : l.outgoing ? tr("You to %1").arg(where)
 		                                 : where;
-		l.head = tr("%1, %2, %3").arg(who, fzn_day_words(when.date(), today), when.toString(QStringLiteral("HH:mm")));
+		l.head = tr("%1, %2, %3").arg(fzn_own_way(who), fzn_day_words(when.date(), today), when.toString(QStringLiteral("HH:mm")));
 		if (!k.readable) {
 			l.words = tr("Its words have not come to this device yet.");
 		} else {
@@ -194,7 +195,7 @@ void fzn_kept_view::lay_out()
 				has = has && (l.words.contains(w, Qt::CaseInsensitive) || l.head.contains(w, Qt::CaseInsensitive));
 			if (!has || ++found > m_room)
 				continue;
-			auto *item = new QListWidgetItem(l.head + QLatin1Char('\n') + l.words
+			auto *item = new QListWidgetItem(l.head + QLatin1Char('\n') + fzn_own_way(l.words)
 			                                         + (l.here ? QString() : QLatin1Char('\n') + tr("No longer in the chat.")),
 			                                 m_list);
 			item->setData(ROLE_LINE, l.key + l.id);
@@ -204,7 +205,7 @@ void fzn_kept_view::lay_out()
 	m_more->setVisible(found > m_room);
 	m_status->setText(m_lines.isEmpty() ? tr("You keep no lines. Choose Keep in a line's menu, and it stays here when the "
 	                                         "chat is cleared or old lines go.")
-	                  : !found          ? tr("Nothing you keep has \"%1\" in it.").arg(m_find->text().simplified())
+	                  : !found          ? tr("Nothing you keep has \"%1\" in it.").arg(fzn_own_way(m_find->text().simplified()))
 	                                    : QString());
 	chosen();
 }

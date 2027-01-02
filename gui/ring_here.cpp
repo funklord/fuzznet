@@ -7,6 +7,7 @@
 #include "plain_label.h"
 #include "rpc_ask.h"
 #include "span_words.h"
+#include "own_way.h"
 
 #include <qtkit/qtkit_announce.h>
 
@@ -352,8 +353,8 @@ void fzn_ring_here::begin(const QString &who)
 	m_who = who;
 	fzn_hush();
 	sound(true);
-	note(m_sounding ? tr("%1 looks for this device: it rings.").arg(who)
-	                : tr("%1 looks for this device: shown, and nothing here can sound.").arg(who));
+	note(m_sounding ? tr("%1 looks for this device: it rings.").arg(fzn_own_way(who))
+	                : tr("%1 looks for this device: shown, and nothing here can sound.").arg(fzn_own_way(who)));
 	m_since_said = SAY_EVERY;
 	cover();
 	show();
@@ -408,8 +409,8 @@ bool fzn_ring_here::refresh()
 		m_why.clear();
 		if (!m_begun) {
 			sound(true);
-			note(m_sounding ? tr("%1 looks for this device: it rings.").arg(who)
-			                : tr("%1 looks for this device: shown, and nothing here can sound.").arg(who));
+			note(m_sounding ? tr("%1 looks for this device: it rings.").arg(fzn_own_way(who))
+			                : tr("%1 looks for this device: shown, and nothing here can sound.").arg(fzn_own_way(who)));
 			m_since_said = SAY_EVERY;
 		}
 	}
@@ -419,8 +420,8 @@ bool fzn_ring_here::refresh()
 	if (anew)
 		begin(who);
 	m_who = who;
-	m_title->setText(a.who.size() > 1 ? tr("%1 are looking for this device.").arg(who)
-	                                  : tr("%1 is looking for this device.").arg(who));
+	m_title->setText(a.who.size() > 1 ? tr("%1 are looking for this device.").arg(fzn_own_way(who))
+	                                  : tr("%1 is looking for this device.").arg(fzn_own_way(who)));
 	m_words->setText(m_why.isEmpty() ? tr("It ends by itself in %1.").arg(fzn_span_words(a.left)) : m_why);
 	if (anew || other)
 		qtkit_announce(m_title, m_title->text());

@@ -27,6 +27,7 @@
 
 #include "rpc_ask.h"
 #include "host_names.h"
+#include "own_way.h"
 
 extern "C" {
 #include "../local/client.h"
@@ -1705,7 +1706,7 @@ fzn_notebook_view::fzn_notebook_view(fzn_notebook_view_ask_t ask, void *ask_ctx,
 			fail(m_share_pick_name.isEmpty()
 			             ? tr("Choose whom to share with.")
 			             : tr("Not shared: %1 was not in the list just read. Choose again.")
-			                       .arg(m_share_pick_name));
+			                       .arg(fzn_own_way(m_share_pick_name)));
 			return;
 		}
 		share_with(m_share_to->currentText(), m_backfill->currentData().toInt());
@@ -1801,7 +1802,7 @@ void fzn_notebook_view::keep_item_at(const QStringList &items, const QString &it
 		best = qMin(line, (int)items.size() - 1);
 	QTextCursor at(m_body->document()->findBlockByNumber(best));
 
-	at.movePosition(QTextCursor::Right, QTextCursor::MoveAnchor, qMin(column, (int)items[best].size()));
+	at.movePosition(QTextCursor::NextCharacter, QTextCursor::MoveAnchor, qMin(column, (int)items[best].size()));
 	m_body->setTextCursor(at);
 }
 
@@ -2597,8 +2598,8 @@ void fzn_notebook_view::refresh_list()
 		 * not arrived, so it has no title to show -- said, rather than
 		 * shown as a row with nothing in it. */
 		QString shown = e->pending                     ? QStringLiteral("(not here yet)")
-		                : type == FZN_NOTE_TYPE_FOLDER ? title + QStringLiteral("/")
-		                                                : title;
+		                : type == FZN_NOTE_TYPE_FOLDER ? fzn_own_way(title) + QStringLiteral("/")
+		                                                : fzn_own_way(title);
 		/* THE LABELS IN THE ROW, sec 983, after the title, and on hover;
 		 * a listing keeps FZN_RPC_NOTES_LABELS_SHOWN of them, and more
 		 * past it is said. */
@@ -2608,7 +2609,7 @@ void fzn_notebook_view::refresh_list()
 		if (e->labels_cut && !labels.isEmpty())
 			labels += QStringLiteral("...");
 		if (!e->pending && !labels.isEmpty())
-			shown += QStringLiteral("  [%1]").arg(labels);
+			shown += QStringLiteral("  [%1]").arg(fzn_own_way(labels));
 		/* WHERE IT STANDS, sec 987: a note moved apart on two devices
 		 * is under two folders at once, and one whose folder this
 		 * host does not hold is shown at the top -- each said, where
@@ -4002,10 +4003,14 @@ bool fzn_notebook_view::eventFilter(QObject *watched, QEvent *event)
 
 			line.movePosition(QTextCursor::StartOfBlock);
 			const QRect first = m_body->cursorRect(line);
-			line.movePosition(QTextCursor::Right, QTextCursor::MoveAnchor, 4);
+			line.movePosition(QTextCursor::NextCharacter, QTextCursor::MoveAnchor, 4);
 			const QRect words = m_body->cursorRect(line);
+			/* THE BOX AT THE RIGHT of an item in Hebrew or Arabic, sec 2370: a press among its
+			 * words ticked it, and the cursor could not be put there. */
+			const bool on_box = line.block().textDirection() == Qt::RightToLeft ? at.x() > words.right()
+			                                                                   : at.x() < words.left();
 			/* NOT BELOW THE LAST LINE, which the cursor goes to all the same. */
-			if (at.x() < words.left() && at.y() >= first.top() && at.y() <= first.bottom()) {
+			if (on_box && at.y() >= first.top() && at.y() <= first.bottom()) {
 				const int index = line.blockNumber();
 
 				/* AFTER THE TEXT HAS HAD ITS EVENT: a tick writes it anew. */
