@@ -273,7 +273,9 @@ def known_stolen(h):
 	h.until("the laptop never heard that the tablet is taken out", lambda: not h.knows("laptop", tablet), 120.0)
 	h.lost()
 	since = h.put_back()
-	h.until("the phone put back never knew the laptop", lambda: h.knows("again", laptop), 90.0)
+	# LOST IN THE MIDDLE OF A ROUND of the laptop's, which it had answered: the next finds it silent, and
+	# it is shown who the laptop is as the one after begins.
+	h.until("the phone put back never knew the laptop", lambda: h.knows("again", laptop), 150.0)
 	h.until("the phone put back never heard from the laptop that the tablet is taken out",
 	        lambda: not h.knows("again", tablet), 90.0)
 	took = time.monotonic() - since
