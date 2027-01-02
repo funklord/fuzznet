@@ -26,6 +26,13 @@ a second into the call, and what each hears of each other is timed.
        contacts and have keys with each other as members of one group
     k  bob, who blocked eve, is not who takes it over though the first in number, as
        eve would be out of it: cat does, and both are in it as they were in ann's
+    l  fay and gus, contacts of ann's and dan's and never heard of by each other, are rung by
+       ann: the two go on by dan's machine, which relays and is not in the call, and ann comes
+       back to them; and where she leaves, one of them is handed it. Neither is told where the
+       other is, and nothing is left of it afterwards
+    m  dan's relays nothing: the two do not hear each other, one of them not letting its address
+       be told; both letting it, they go on
+    n  gus, who blocked fay, makes no keys with them
 
 A call's record afterwards, in the group's history of each: once, rung by ann, answered, and as
 long as they were in it. BOUNDED FROM INSIDE as live_rejoin.py is. Exit 0 on a pass, 1 on a
@@ -49,7 +56,10 @@ import live_trim  # noqa: E402
 
 live_trim.DEADLINE = time.monotonic() + 1100.0
 WHO = ("ann", "bob", "cat", "dan", "eve")
-live_together.WHO = WHO
+# AND TWO OF NO GROUP, sec 2391, contacts of ann's and of dan's, who never heard of each other.
+STRANGERS = ("fay", "gus")
+ALL = WHO + STRANGERS
+live_together.WHO = ALL
 sh = live_together.sh
 PORT = 48094
 FOUND_S = 200.0
@@ -119,8 +129,8 @@ class party:
 
 		run.started, run.scratch, run.fuzznetd = [], scratch, fuzznetd
 		self.run, self.sock_dir, self.started, self.stopped = run, sock_dir, {}, set()
-		self.dirs = {k: os.path.join(scratch, k) for k in WHO}
-		self.socks = {k: os.path.join(sock_dir, k) for k in WHO}
+		self.dirs = {k: os.path.join(scratch, k) for k in ALL}
+		self.socks = {k: os.path.join(sock_dir, k) for k in ALL}
 		self.older = dict(older)
 		self.says = {}
 
@@ -165,15 +175,16 @@ class party:
 	def meet(self, strangers=()):
 		"""The world, each one's device, all contacts of each other but STRANGERS, one group of ann's."""
 		live_together.world()
-		for i, who in enumerate(WHO):
+		for i, who in enumerate(ALL):
 			os.mkdir(self.dirs[who])
 			command(self.run, ["--fuzznet-dir=" + self.dirs[who], "--new-root"], None)
 			self.up(who)
 			self.does(who, "set setting host net/address 10.9.0.%d %d" % (i + 1, PORT))
 			self.says[who] = talker(who, self.socks[who])
-		self.key = {who: self.does(who, "get identity").split()[1] for who in WHO}
-		self.user = {who: self.does(who, "get identity").split()[2] for who in WHO}
+		self.key = {who: self.does(who, "get identity").split()[1] for who in ALL}
+		self.user = {who: self.does(who, "get identity").split()[2] for who in ALL}
 		pairs = [(a, b) for i, a in enumerate(WHO) for b in WHO[i + 1:] if {a, b} not in [set(s) for s in strangers]]
+		pairs += [(a, b) for a in ("ann", "dan") for b in STRANGERS]
 		for a, b in pairs:
 			self.does(a, "add contact %s %s" % (b, self.does(b, "get card " + b).split(" ", 1)[1]))
 		for a, b in pairs:
@@ -228,10 +239,10 @@ class party:
 		"""The call ended wherever it is, and nobody speaking."""
 		for t in self.says.values():
 			t.into(None)
-		for who in WHO:
+		for who in ALL:
 			if who in self.started and who not in self.stopped:
 				ask(self.socks[who], "set call %s hangup" % call)
-		for who in WHO:
+		for who in ALL:
 			self.until("%s holds the call still" % who, lambda: self.state(who, call) not in ("up", "ringing-in", "ringing-out"), 45.0)
 
 	def end(self):
@@ -528,9 +539,128 @@ def blocked(p):
 	p.over(call)
 
 
+def back(p, tag):
+	"""Ann's device, killed, up again."""
+	p.started["ann"].stop()
+	p.up("ann", tag)
+	p.until("%s: ann is not up" % tag, lambda: ask(p.socks["ann"], "get identity").startswith("ok"))
+	time.sleep(5.0)
+
+
+def nothing_kept(p, call, what):
+	"""Of a stranger in a call, once it is over: no contact, no device and no keys."""
+	for who, other in (STRANGERS, STRANGERS[::-1]):
+		log = p.log(who)
+		if "keys with %s, no contact, for call %s" % (p.key[other][:8], call[:8]) in log:
+			p.until("%s: %s keeps the keys made for the call" % (what, who),
+			        lambda: "call %s is over: the keys made for it with %s are gone" % (call[:8], p.key[other][:8]) in p.log(who), 60.0)
+		for verb in ("list contact", "list device", "list request"):
+			if p.key[other] in ask(p.socks[who], verb) or p.user[other] in ask(p.socks[who], verb):
+				raise failed("%s: %s holds %s after the call: %r" % (what, who, other, ask(p.socks[who], verb)))
+
+
+def told_where(p, call):
+	"""Whether ann's device passed on where one of the two is."""
+	return [ln for ln in p.log("ann").splitlines() if "keys for call " + call[:8] in ln and "with where it is" in ln]
+
+
+def strangers(p):
+	p.does("dan", "set setting host relay/enabled 1")
+	names = ("ann",) + STRANGERS
+	call = p.ring(names)
+	time.sleep(FIRST_S)
+	if told_where(p, call):
+		raise failed("l: where they are was told, with a relay that both know")
+	t0 = time.monotonic()
+	p.sig("ann", signal.SIGKILL)
+	gap = whole_after(p, call, STRANGERS, t0, "l")
+	by = one_carrier(p, call, STRANGERS, what="l")
+	print("live_call_carried: l: two of no group and no contacts of each other: %s carries the call on after %.1f s, by the machine of "
+	      "somebody both know" % (by, gap), flush=True)
+	back(p, "ann-in-l")
+	p.until("l: ann is not offered her call", lambda: call in p.standing("ann"), 60.0)
+	p.does("ann", "set call %s answer" % call)
+	p.says["ann"].into(call)
+	whole(p, call, names, time.monotonic(), what="l, ann back")
+	# AND ONE OF THE TWO, who is no contact of who carries it, goes out of it and comes back.
+	gone = [w for w in STRANGERS if w != by][0]
+	p.does(gone, "set call %s hangup" % call)
+	p.says[gone].into(None)
+	p.until("l: %s is not offered the call they left" % gone, lambda: call in p.standing(gone), 20.0)
+	p.does(gone, "set call %s answer" % call)
+	p.says[gone].into(call)
+	whole(p, call, names, time.monotonic(), what="l, %s back" % gone)
+	p.over(call)
+	nothing_kept(p, call, "l")
+	# AND WHERE SHE LEAVES, it is handed to one of them.
+	call = p.ring(names)
+	time.sleep(FIRST_S)
+	t0 = time.monotonic()
+	p.does("ann", "set call %s leave" % call)
+	p.says["ann"].into(None)
+	p.until("l: neither was handed the call", lambda: any((carrier(p, w, call) or "0")[0] == "1" for w in STRANGERS), 20.0)
+	gap = whole(p, call, STRANGERS, t0, what="l, left")
+	print("live_call_carried: l: ann left it, and it was handed to one of the two: silent for %.1f s" % gap, flush=True)
+	p.over(call)
+	nothing_kept(p, call, "l, left")
+
+
+def no_way(p):
+	p.does("dan", "set setting host relay/enabled 0")
+	names = ("ann",) + STRANGERS
+	p.does("fay", "set setting host call/address-to-strangers on")
+	call = p.ring(names)
+	time.sleep(FIRST_S)
+	if told_where(p, call):
+		raise failed("m: one of the two let its address be told, and it was, or the other's")
+	t0 = time.monotonic()
+	p.sig("ann", signal.SIGKILL)
+	time.sleep(2.0 * GAP_S)
+	if any(p.says[w].came(x, t0 + 3.0) for w, x in (STRANGERS, STRANGERS[::-1])):
+		raise failed("m: the two hear each other, by a way nobody let them have")
+	ended = {w: p.until("m: %s is in the call still, with nobody" % w, lambda: p.state(w, call) != "up", 60.0) for w in STRANGERS}
+	print("live_call_carried: m: with no machine that both know, and one of them not telling where it is, the call is over after %.0f s: %r"
+	      % (time.monotonic() - t0, {w: p.state(w, call) for w in ended}), flush=True)
+	back(p, "ann-in-m")
+	p.over(call)
+	nothing_kept(p, call, "m")
+	p.does("gus", "set setting host call/address-to-strangers on")
+	call = p.ring(names)
+	time.sleep(FIRST_S + 5.0)
+	t0 = time.monotonic()
+	p.sig("ann", signal.SIGKILL)
+	gap = whole_after(p, call, STRANGERS, t0, "m")
+	print("live_call_carried: m: both let it be told, and the call goes on between their devices after %.1f s" % gap, flush=True)
+	back(p, "ann-after-m")
+	p.over(call)
+	nothing_kept(p, call, "m, told")
+	for who in STRANGERS:
+		p.does(who, "set setting host call/address-to-strangers off")
+
+
+def not_let(p):
+	"""Last, as gus blocks fay."""
+	p.does("dan", "set setting host relay/enabled 1")
+	out = subprocess.run([p.cli, "peer-block", "--name", p.user["fay"]], env=dict(os.environ, FUZZNET_NODE_SOCKET=p.socks["gus"]), capture_output=True, text=True, timeout=20)
+	if out.returncode:
+		raise failed("n: gus could not block fay: %r" % (out.stdout + out.stderr))
+	call = p.ring(("ann",) + STRANGERS)
+	p.until("n: gus was never asked for keys", lambda: "asks for keys in call %s" % call[:8] in p.log("gus"), FIRST_S + 10.0)
+	if "no contact, for call " + call[:8] in p.log("gus") + p.log("fay"):
+		raise failed("n: gus has keys with fay, whom they blocked")
+	t0 = time.monotonic()
+	p.sig("ann", signal.SIGKILL)
+	time.sleep(2.0 * GAP_S)
+	if any(p.says[w].came(x, t0 + 3.0) for w, x in (STRANGERS, STRANGERS[::-1])):
+		raise failed("n: gus hears fay, whom they blocked, or fay gus")
+	print("live_call_carried: n: gus blocked fay: no keys between them, and the call ends with ann's device as it did", flush=True)
+	back(p, "ann-after-n")
+	p.over(call)
+
+
 # THE DEVICES HAVE SAID TO EACH OTHER that they are here, twelve seconds in.
 FIRST_S = 15.0
-PHASES = {"a": killed, "b": stood_still, "c": moved, "d": left, "e": apart, "f": hijacked, "g": older, "h": brought, "i": again, "j": no_group, "k": blocked}
+PHASES = {"a": killed, "b": stood_still, "c": moved, "d": left, "e": apart, "f": hijacked, "g": older, "h": brought, "i": again, "j": no_group, "k": blocked, "l": strangers, "m": no_way, "n": not_let}
 
 
 def main(argv):

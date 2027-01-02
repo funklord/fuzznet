@@ -592,6 +592,8 @@ static void serve_session_frame(fzn_node_state_t *state, uint8_t *frame, size_t 
 		fzn_udp_addr_t to;
 		uint8_t owner[FZN_PUBKEY_LEN];
 
+		if (state->on_link && state->on_link(state->on_link_ctx, handle, frame, flen, from))
+			return;
 		if (state->relay && state->udp_fd >= 0
 		    && fzn_node_relay_session_to(state->relay, from, handle,
 		                                 state->clock ? state->clock() : 0u, &to, owner)

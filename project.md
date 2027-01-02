@@ -117157,11 +117157,11 @@ than a minute away.
 
 *Left:*
 
-- **Two people in a call of no group who were never in touch** have no keys with each other: where such a one is in the
-  call, they fall out as before when the other takes it over, and the list prefers who is heard by all. Read in the code,
-  and not tried.
+- **Two people in a call of no group who were never in touch** had no keys with each other and fell out: sec 2391, which
+  has them go on by a machine both know, or where both let their address be told.
 - **Somebody whose line to the carrier alone is bad** falls out after 30 s: the call is not taken from the others for it.
 - **Somebody rung in on one side of a split** is unknown to the other, and is offered the call with Join when the two meet.
+  Keys are not what they lack (sec 2391).
 - **A program stopped in good order** does not hand over: the others take it up after 4 s as from one killed.
 - **A caller who left and came back** to what another carries cannot end it for all.
 
@@ -117171,6 +117171,60 @@ does; a build from before; somebody rung in again by another; killed and started
 blocked by another. `live_group_call` has the hand-over off, as it tests a call carried on by who left it. Not tried:
 phones. Sabotage: `carry-*`, `sessions-crossed-*`, `rpc-call-carrier-rings-lost`, `call-bar-moved-unsaid`,
 `call-bar-ends-anothers`, `call-bar-contact-offered`.
+
+## 2391. Two in a call who never met go on when the device between them goes off, 2027-01-02 {#call-strangers}
+
+Status:  settled 2027-01-02
+Decides: call-strangers
+
+Ann rings Bob and Carl, who know her and not each other. Their devices shared no keys, so sec 2390's mend was not theirs.
+**Measured before**, hosts in network namespaces, each speaking and listening ten times a second: ann's device killed, the two
+hear nothing from that moment, each sits in a call with nobody, and it is over after 29 s, "gone".
+
+**Now each has keys with the first few who would take the call over, for that call alone.** Each of the two draws a half --
+a random, a handle and the public part of a key for once -- and says it to who carries the call, which passes it on: VOUCH
+(19, `node/call.situ`), which a program from before passes over, and falls out as it did. The keys come of both halves and of
+what the two keys for once agree on (`node/call_link.c`), so the device that passed them on cannot read what the two say
+later by having heard them. It could have put itself between them, as it is between them already: for this call both trust it.
+
+**A link is no session, and is kept apart from them.** It names no peer and no capability, and answers nothing. What comes by
+it is a word of its own call, or is dropped and logged: no ring either. It is in memory alone, and goes with the call:
+20 s after this user is out of it and it is offered no more, so somebody who left can come back. No contact, no device and no
+name comes of it. *Rejected:* a row among the peers with a capability that allows little, as the peers are read in some
+twenty places as those who may ask something, and each would have to know better.
+
+**By a machine both know, and where neither is told where the other is.** Any host of a friend of both -- the caller's own
+server, a friend who is not in the call -- that relays is asked as sec 1905 asks, and carries the frames unread: they are a
+session's to look at, so a relay of any build does it. Not the device that carries the call, as it is the one that goes.
+It learns that the two speak, and each of them that it knows the other, as with any two.
+
+**An address is told only where both let it be, and only where there is no such machine:** `call/address-to-strangers`, off.
+An address says roughly where somebody is and who their provider is, and cannot be taken back; being rung by Ann is no word
+of Bob's that Carl may have it (sec 2284 decides the same for a contact passed on). It has to be told while all is well, in
+every such call, for the one in which a device goes off. On at both, and with no relay found in 5 s, each says so with its
+half and who carries the call adds where it hears them from. No sound or picture is sent to an address so told before the
+one meant was heard from it, as whoever carries a call could name anybody's. *Followed:* Signal, which relays a call with
+somebody who is no contact. *Rejected:* telling by default, which makes three phones with nothing else go on, at that
+price; and the address sealed until it is needed, as nobody is left then to open it.
+
+**Somebody blocked** is given no keys and asked for none, either way round.
+
+**Measured after:** by a relay, 4.2 s of silence and the call goes on, the caller coming back to it and one of the two going
+out and in; where the caller leaves, it is handed to one of them with no gap to hear. Directly, both letting it, 4.2 s.
+
+**Somebody rung in on one side of a split is not helped by this** (sec 2390, *Left*). They mostly have keys with the other
+side: what that side lacks is that they were rung, and its caller's word that they may be in the call. Join stays.
+
+*Left:*
+
+- **Three phones, no relay and nothing turned on**: the two fall out after 30 s, unsaid, as before. It is the price above,
+  and the default is one word in `node/settings_registry.situ`.
+- **Nothing in the call's window says so** before it happens, or offers the setting there.
+- **A caller's device that goes off in the first seconds** of the call, before the keys are made, leaves it as it was.
+- Read in the code and not tried: one who carries a call and names a false address; two behind NATs that go on directly.
+
+**Tests:** `call_link_test`, `live_test`, and `live_call_carried` l, m and n: by a machine both know, left and come back to,
+handed over; with none, one telling, both telling; one blocked by the other. Sabotage: `strangers-*`.
 
 ## 2400. A connection paid by amount: large files wait for Wi-Fi, 2027-01-02 {#metered}
 

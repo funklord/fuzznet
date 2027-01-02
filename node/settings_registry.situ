@@ -277,6 +277,8 @@ registry node {
 		"the most a call of another host's procedure brings back at once, in pieces sent together, and the most this host sends back to one: a status read in one call rather than eight; a host from before takes 4096";
 	"call/ring" : duration [min = 5, max = 600, default = "45s", scope = estate | host]
 		"how long a call to this user rings unanswered before its caller is told no answer";
+	"call/address-to-strangers" : flag [default = "off", scope = estate | host, safe = lower]
+		"in a call of several, tell a device of somebody in it who is no contact where this one is, so that the two go on should the device of who rang it go off. Only to one that tells as well, and only where no machine of somebody both know carries between them; off: they then drop out of each other's hearing";
 	"call/ring-burst" : count [min = 1, max = 1000, default = "10", unit = "rings", scope = estate | host]
 		"rings one user may make to this one at once before more are refused busy";
 	"call/ring-refill" : duration [min = 1, max = 86400, default = "1m", scope = estate | host]

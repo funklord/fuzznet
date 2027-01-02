@@ -75,6 +75,7 @@
 #include "ring.h"
 #include "ring_held.h"
 #include "way.h"
+#include "call_link.h"
 #include "contact_request.h"
 #include "invite.h"
 #include "rule.h"
@@ -52060,18 +52061,17 @@ static void relay_ways_told(void *ctx, const uint8_t *reply, size_t len)
 	    status_said(reply, len, said, sizeof(said)));
 }
 
-static void relay_ways_ask(struct pull_target *relay, const uint8_t host[FZN_PUBKEY_LEN])
+static void relay_ways_ask(struct pull_target *relay, const uint8_t host[FZN_PUBKEY_LEN], const fzn_session_end_t *end)
 {
 	uint8_t request[FZN_RELAY_SESSION_LEN];
-	const fzn_node_session_t *s = fzn_node_sessions_of(&granted_sessions, host);
 
-	if (!s)
+	if (!end)
 		return;
 	request[0] = FZN_CMD_REACH;
 	request[1] = FZN_SUBCMD_REACH_RELAY_SESSION;
 	memcpy(request + 2, host, FZN_PUBKEY_LEN);
-	fzn_put_be32(request + 2 + FZN_PUBKEY_LEN, s->end.hears_as);
-	fzn_put_be32(request + 2 + FZN_PUBKEY_LEN + 4u, s->end.speaks_to);
+	fzn_put_be32(request + 2 + FZN_PUBKEY_LEN, end->hears_as);
+	fzn_put_be32(request + 2 + FZN_PUBKEY_LEN + 4u, end->speaks_to);
 	relay_ways_caller = relay->caller;
 	relay_ways_caller.out = serving_out;
 	/* ITS KEY HELD HERE: the target it is read from may be another host's by a resend. */
@@ -52132,7 +52132,7 @@ static void session_relayed_answered(void *ctx, const uint8_t *reply, size_t len
 			a->pt->caller.via_set = 0;
 		session_granted(a, reply, len);
 		if (relay && fzn_node_sessions_of(&granted_sessions, host)) {
-			relay_ways_ask(relay, host);
+			relay_ways_ask(relay, host, &fzn_node_sessions_of(&granted_sessions, host)->end);
 			session_relayed_note(host, wall_clock());
 		}
 	}
@@ -52300,6 +52300,17 @@ static struct friend_way *friend_way_of(const uint8_t target[FZN_PUBKEY_LEN], in
 	return &friend_ways[n_friend_ways++];
 }
 
+/* WHO IS REACHED NO MORE let go of, with the call they were in, sec 2391. */
+static void friend_way_forget(const uint8_t target[FZN_PUBKEY_LEN])
+{
+	struct friend_way *const w = target_of(target) ? NULL : friend_way_of(target, 0);
+
+	if (!w)
+		return;
+	*w = friend_ways[--n_friend_ways];
+	memset(&friend_ways[n_friend_ways], 0, sizeof(*w));
+}
+
 /* THE FRIEND'S HOST that carries to `target` now, or NULL. */
 static struct pull_target *friend_of(const uint8_t target[FZN_PUBKEY_LEN])
 {
@@ -52342,7 +52353,8 @@ static void friend_answered(void *ctx, const uint8_t *reply, size_t len)
 	    a->target[0], a->target[1], a->target[2], a->target[3], a->friend[0], a->friend[1], a->friend[2], a->friend[3]);
 	quiet_ended(a->target);
 	/* WHAT WAITS FOR IT goes now, and not at the next timed round. */
-	news_round_due = 1;
+	if (target_of(a->target))
+		news_round_due = 1;
 }
 
 /* WHO WAS ASKED FOR IN VAIN asked for again from now: this host is on another network, or a
@@ -52357,11 +52369,11 @@ static void friends_ask_anew(void)
 
 static int line_waits_for(const uint8_t contact[FZN_PUBKEY_LEN]);
 
-/* EACH FRIEND WHO ANSWERS ASKED about contact host `t`, which does not: at most one host a
- * friend, and as many as there are slots for. */
-static void friends_asked_for(size_t t, uint64_t now)
+/* EACH FRIEND WHO ANSWERS ASKED about host `target`, which does not: at most one host a friend, and
+ * as many as there are slots for. `contact` is whose it is; NULL for one in a call who is no
+ * contact (sec 2391), about whom every host of a friend's but `never` is asked. */
+static void friends_ask_about(const uint8_t target[FZN_PUBKEY_LEN], const uint8_t *contact, const uint8_t *never, uint64_t now)
 {
-	const uint8_t *const target = contact_targets[t].pt.pairing.node;
 	uint8_t request[FZN_REACH_CARRIES_LEN];
 	struct friend_way *w;
 	size_t i, k, asked = 0;
@@ -52372,7 +52384,7 @@ static void friends_asked_for(size_t t, uint64_t now)
 		uint64_t wait = FZN_TUNE("FRIEND_AGAIN_S", FZND_FRIEND_AGAIN_S, 86400u);
 		/* THAT THE ONE MEANT IS BACK only the friend hears, so with a line waiting for them
 		 * each round asks. */
-		const uint64_t most = line_waits_for(contact_targets[t].contact) ? FZND_FRIEND_WAITED_MAX_S : FZND_FRIEND_AGAIN_MAX_S;
+		const uint64_t most = contact && line_waits_for(contact) ? FZND_FRIEND_WAITED_MAX_S : FZND_FRIEND_AGAIN_MAX_S;
 		unsigned doubled;
 
 		for (doubled = 0; doubled < w->again && wait < most; doubled++)
@@ -52387,10 +52399,11 @@ static void friends_asked_for(size_t t, uint64_t now)
 	for (k = 0; k < ncontact_targets; k++) {
 		struct contact_target *f = &contact_targets[k];
 
-		if (f->down || f->pt.fd < 0 || host_quiet_now(&f->pt) || !memcmp(f->contact, contact_targets[t].contact, FZN_PUBKEY_LEN))
+		if (f->down || f->pt.fd < 0 || host_quiet_now(&f->pt) || (contact && !memcmp(f->contact, contact, FZN_PUBKEY_LEN))
+		    || (never && !memcmp(f->pt.pairing.node, never, FZN_PUBKEY_LEN)))
 			continue;
 		/* THE FIRST OF EACH FRIEND'S that is up. */
-		for (i = 0; i < k && (contact_targets[i].down || host_quiet_now(&contact_targets[i].pt) || memcmp(contact_targets[i].contact, f->contact, FZN_PUBKEY_LEN) != 0); i++)
+		for (i = contact ? 0u : k; i < k && (contact_targets[i].down || host_quiet_now(&contact_targets[i].pt) || memcmp(contact_targets[i].contact, f->contact, FZN_PUBKEY_LEN) != 0); i++)
 			;
 		if (i < k)
 			continue;
@@ -52415,6 +52428,11 @@ static void friends_asked_for(size_t t, uint64_t now)
 	w->again++;
 	say(FZN_ENTRY_DEBUG, "node/relay", "%zu friend(s) asked whether they carry to %02x%02x%02x%02x, which does not answer", asked, target[0],
 	    target[1], target[2], target[3]);
+}
+
+static void friends_asked_for(size_t t, uint64_t now)
+{
+	friends_ask_about(contact_targets[t].pt.pairing.node, contact_targets[t].contact, NULL, now);
 }
 
 /* WHO WAS SAID NO ABOUT, asked for again in seconds while a line waits for them, sec 2309. With every
@@ -52975,8 +52993,124 @@ static void session_again(const uint8_t host[FZN_PUBKEY_LEN])
 	(void)session_ask(host);
 }
 
+/* ---- two in a call who share no keys, sec 2391 (`node/call_link.h`) -------------------
+ *
+ * WHAT ONE SAYS TO THE OTHER goes by a link made for the call, where there is one and no
+ * session. BY A MACHINE OF SOMEBODY BOTH KNOW, which carries a session's frames between them
+ * unread (sec 1905): neither device is told where the other is. Only where there is none, and
+ * both their users let it, does each say its address to the other, by who carries the call. */
+#define FZND_LINK_HEARD_MS 6000u  /* not heard for so long: another way is looked for */
+#define FZND_LINK_WAYS_MS 3000u   /* a relay asked again for the ways to one not heard */
+#define FZND_LINK_TELL_MS 5000u   /* so long without a relay before an address is told */
+#define FZND_LINK_VOUCH_MS 2000u  /* a half said again, and then half as often each time */
+static struct call_link {
+	fzn_call_link_t is;
+	fzn_udp_addr_t at, told; /* where it was heard last; where it was said to be */
+	uint64_t made_ms, heard_ms, looked_ms, ways_ms, vouched_ms;
+	unsigned vouched;
+	uint8_t by[FZN_PUBKEY_LEN], has_by; /* the relay that was asked for its ways */
+} *call_links;
+static size_t n_call_links, call_links_room;
+
+static struct call_link *call_link_of(const uint8_t call[FZN_LIVE_CALL_LEN], const uint8_t host[FZN_PUBKEY_LEN])
+{
+	size_t i;
+
+	for (i = 0; i < n_call_links; i++)
+		if (memcmp(call_links[i].is.call, call, FZN_LIVE_CALL_LEN) == 0 && memcmp(call_links[i].is.host, host, FZN_PUBKEY_LEN) == 0)
+			return &call_links[i];
+	return NULL;
+}
+
+/* WHERE A FRAME OF `l` GOES: where it was heard from, for as long as it is; else by the relay that
+ * both know; else where it was told to be, which whoever carried the call might say of anybody, so
+ * no sound or picture (`media`) goes there before the one meant is heard. 1, or 0 for nowhere. */
+static int call_link_way(const struct call_link *l, int media, fzn_udp_addr_t *to)
+{
+	const struct pull_target *pt;
+
+	if (l->at.len && mono_ms() - l->heard_ms < FZND_LINK_HEARD_MS) {
+		*to = l->at;
+		return 1;
+	}
+	if ((pt = friend_of(l->is.host)) != NULL && pt->caller.node.len && pt->caller.node.len <= sizeof(to->storage)) {
+		memset(to, 0, sizeof(*to));
+		memcpy(to->storage, pt->caller.node.storage, pt->caller.node.len);
+		to->len = pt->caller.node.len;
+		return 1;
+	}
+	*to = l->told.len ? l->told : l->at;
+	return to->len != 0 && !media;
+}
+
+/* A CALL'S WORD SAID BY ITS LINK to `host`: 1 where it went, 0 where it did not, -1 where there
+ * is no link to them in that call, or the word is none of a call's. */
+static int call_link_say(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *bytes, size_t len, uint8_t dscp)
+{
+	uint8_t frame[FZN_SESSION_FRAME_MAX];
+	struct call_link *l;
+	fzn_udp_addr_t to;
+	size_t frame_len = 0;
+
+	if (!n_call_links || !fzn_live_is_word(bytes, len) || !(l = call_link_of(bytes + 2u, host)))
+		return -1;
+	/* NO EXPIRY: two who never met may have clocks that differ, and the counter refuses what
+	 * was heard before or comes too late. */
+	if (!l->is.up || !serving_state || serving_state->udp_fd < 0 || !call_link_way(l, bytes[1] == FZN_LIVE_FRAME, &to)
+	    || fzn_session_frame_seal(&l->is.end, 0u, 0u, bytes, len, frame, sizeof(frame), &frame_len, serving_state->aead)
+	               != FZN_SESSION_FRAME_OK)
+		return 0;
+	return fzn_udp_send_marked(serving_state->udp_fd, &to, frame, frame_len, dscp) == FZN_UDP_OK;
+}
+
+static void live_heard(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *bytes, size_t len);
+
+/* A FRAME WHOSE HANDLE IS A LINK'S: a word of that link's call, or nothing. */
+static int call_link_heard(void *ctx, uint32_t handle, uint8_t *frame, size_t len, const fzn_udp_addr_t *from)
+{
+	fzn_session_opened_t got;
+	uint8_t host[FZN_PUBKEY_LEN];
+	struct call_link *l;
+	fzn_live_word_t w;
+	size_t i;
+
+	(void)ctx;
+	for (i = 0; i < n_call_links && !(call_links[i].is.up && call_links[i].is.end.hears_as == handle); i++)
+		;
+	if (i == n_call_links)
+		return 0;
+	l = &call_links[i];
+	if (fzn_session_frame_open(&l->is.end, frame, len, serving_state->aead, &got) != FZN_SESSION_FRAME_OK)
+		return 1;
+	if (!l->heard_ms)
+		say(FZN_ENTRY_INFO, "node/call", "%02x%02x%02x%02x, no contact, is heard in call %02x%02x%02x%02x by keys made for it, %s",
+		    l->is.host[0], l->is.host[1], l->is.host[2], l->is.host[3], l->is.call[0], l->is.call[1], l->is.call[2], l->is.call[3],
+		    l->told.len && !friend_of(l->is.host) ? "directly" : "by a relay");
+	l->heard_ms = mono_ms() ? mono_ms() : 1u;
+	l->at = *from;
+	if (!fzn_live_read(got.payload, got.payload_len, &w) || !fzn_call_link_takes(&l->is, &w)) {
+		say(FZN_ENTRY_WARNING, "node/call", "%02x%02x%02x%02x, heard by keys made for one call, says what is no word of it: dropped",
+		    l->is.host[0], l->is.host[1], l->is.host[2], l->is.host[3]);
+		return 1;
+	}
+	/* HELD BY VALUE: what is heard may end the call, and the link. */
+	memcpy(host, l->is.host, sizeof(host));
+	live_heard(host, got.payload, got.payload_len);
+	return 1;
+}
+
+static void call_link_drop(struct call_link *l)
+{
+	friend_way_forget(l->is.host);
+	fzn_wipe(l, sizeof(*l));
+	*l = call_links[--n_call_links];
+	fzn_wipe(&call_links[n_call_links], sizeof(*l));
+}
+
 int fzn_daemon_say(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *bytes, size_t len)
 {
+	int by;
+
 	if (following_dir)
 		return follower_say(host, bytes, len);
 	if (!serving_state)
@@ -52985,6 +53119,9 @@ int fzn_daemon_say(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *bytes, siz
 		session_doubted(host);
 		return 1;
 	}
+	/* IN A CALL WITH ONE WHO IS NO CONTACT, sec 2391. */
+	if ((by = call_link_say(host, bytes, len, 0u)) >= 0)
+		return by;
 	/* NO SESSION WITH IT: one asked, and the caller says again (sec 1018). */
 	(void)session_ask(host);
 	return 0;
@@ -53098,6 +53235,7 @@ static struct live_kept {
 		uint16_t index;
 		uint8_t apart;
 		uint64_t due_ms;
+		uint64_t tells_ms; /* when it last let its address be told, sec 2391 */
 #ifdef FZN_TEST_FAULTS
 		uint64_t first_heard_ms; /* its first RINGING, for FZN_TUNE_OTHERS_LATE_MS */
 #endif
@@ -53357,10 +53495,14 @@ static uint8_t live_dscp(uint8_t stream)
 static int say_frame(const uint8_t host[FZN_PUBKEY_LEN], const uint8_t *bytes, size_t len,
                      uint8_t stream)
 {
+	int by;
+
 	if (!serving_state)
 		return 0;
 	if (fzn_node_serve_say_marked(serving_state, host, bytes, len, live_dscp(stream)))
 		return 1;
+	if ((by = call_link_say(host, bytes, len, live_dscp(stream))) >= 0)
+		return by;
 	(void)session_ask(host);
 	return 0;
 }
@@ -64112,6 +64254,7 @@ static uint32_t live_ring_s(void)
 
 static int contact_host(const uint8_t who[FZN_PUBKEY_LEN], uint8_t host[FZN_PUBKEY_LEN]);
 static void live_pump(void);
+static int session_is_relayed(const uint8_t host[FZN_PUBKEY_LEN]);
 
 /* ---- a call of several carried on by another device, sec 2390 (`node/live.h`) -------
  *
@@ -64719,6 +64862,233 @@ static void live_carried(struct live_kept *k, fzn_live_call_t *c, struct live_ho
 	}
 }
 
+/* ---- keys for two in the call who share none, sec 2391 -------------------------------- */
+
+/* WHETHER WHERE THIS DEVICE IS may be told to the one link `l` is with: its user lets it be, and
+ * no machine of somebody both know is a way. */
+static int live_link_tells(const struct call_link *l)
+{
+	const uint64_t now = mono_ms();
+
+	return l->is.up && now - l->made_ms >= FZND_LINK_TELL_MS && (!l->heard_ms || now - l->heard_ms >= FZND_LINK_HEARD_MS)
+	       && !friend_of(l->is.host) && here_flag("call/address-to-strangers") == 1;
+}
+
+/* THIS DEVICE'S HALF SAID, by who carries call `c`, to the one link `l` is with. */
+static void live_vouch_say(const fzn_live_call_t *c, struct call_link *l)
+{
+	uint8_t word[FZN_LIVE_VOUCH_LEN];
+	fzn_live_word_t w;
+	size_t n;
+
+	memset(&w, 0, sizeof(w));
+	w.kind = FZN_LIVE_VOUCH;
+	memcpy(w.call, l->is.call, FZN_LIVE_CALL_LEN);
+	w.host = l->is.host;
+	w.half = l->is.mine;
+	w.have = l->is.up != 0;
+	w.tells = live_link_tells(l) != 0;
+	l->vouched_ms = mono_ms();
+	l->vouched++;
+	if ((n = fzn_live_write(&w, word, sizeof(word))) != 0u)
+		(void)fzn_daemon_say(c->host, word, n);
+}
+
+static struct call_link *live_link_begin(const struct live_kept *k, const uint8_t host[FZN_PUBKEY_LEN])
+{
+	struct call_link *l = call_link_of(k->call, host);
+
+	if (l)
+		return l;
+	if (!heap_room((void **)&call_links, &call_links_room, n_call_links + 1u, sizeof(*call_links))) {
+		say(FZN_ENTRY_WARNING, "node/call", "no memory for keys with %02x%02x%02x%02x, in a call and no contact", host[0], host[1], host[2],
+		    host[3]);
+		return NULL;
+	}
+	l = &call_links[n_call_links];
+	memset(l, 0, sizeof(*l));
+	if (!fzn_call_link_begin(&l->is, k->call, host, contact_rng_ops, session_agree_ops)) {
+		say(FZN_ENTRY_WARNING, "node/call", "no keys could be drawn for %02x%02x%02x%02x, in a call and no contact", host[0], host[1],
+		    host[2], host[3]);
+		return NULL;
+	}
+	n_call_links++;
+	say(FZN_ENTRY_DEBUG, "node/call", "%02x%02x%02x%02x, in call %02x%02x%02x%02x, is no contact: keys for the call are asked for by who "
+	    "carries it", host[0], host[1], host[2], host[3], k->call[0], k->call[1], k->call[2], k->call[3]);
+	return l;
+}
+
+/* ONE OF THE CALL this host would speak with, should who carries it fall silent: keys asked for,
+ * where it is somebody it has none with and did not block. */
+static void live_link_want(const struct live_kept *k, const fzn_live_call_t *c, const struct live_host *h)
+{
+	struct call_link *l;
+
+	if (h->is.may == FZN_LIVE_MAY_OLDER || blocked_is(h->is.whom) || session_target_of(h->is.host)
+	    || !(l = live_link_begin(k, h->is.host)) || l->is.up)
+		return;
+	if (!l->vouched || mono_ms() - l->vouched_ms >= (uint64_t)FZND_LINK_VOUCH_MS << (l->vouched < 5u ? l->vouched - 1u : 4u))
+		live_vouch_say(c, l);
+}
+
+/* A DEVICE'S ADDRESS as the word has it, from where this host hears it: nothing where that is a
+ * relay. */
+static void live_address_of(const uint8_t host[FZN_PUBKEY_LEN], fzn_live_word_t *w, uint8_t room[FZN_LIVE_ADDRESS_LEN])
+{
+	const fzn_node_session_t *const s = fzn_node_sessions_of(&granted_sessions, host);
+	struct sockaddr_storage at;
+
+	memset(room, 0, FZN_LIVE_ADDRESS_LEN);
+	if (!s || !s->from_len || s->from_len > sizeof(at) || session_is_relayed(host))
+		return;
+	memset(&at, 0, sizeof(at));
+	memcpy(&at, s->from, s->from_len);
+	if (at.ss_family == AF_INET) {
+		const struct sockaddr_in *const in = (const struct sockaddr_in *)&at;
+
+		memcpy(room, &in->sin_addr, 4u);
+		w->port = ntohs(in->sin_port);
+		w->family = 4u;
+	} else if (at.ss_family == AF_INET6) {
+		const struct sockaddr_in6 *const in6 = (const struct sockaddr_in6 *)&at;
+
+		memcpy(room, &in6->sin6_addr, 16u);
+		w->port = ntohs(in6->sin6_port);
+		w->family = 6u;
+	}
+	w->address = room;
+}
+
+/* KEYS FOR TWO WHO SHARE NONE: passed on by who carries the call, from one in it to another; and
+ * taken by the one they are for, of who carries it alone. */
+static void live_vouched(struct live_kept *k, const fzn_live_call_t *c, const uint8_t host[FZN_PUBKEY_LEN], const fzn_live_word_t *w)
+{
+	struct live_participant *const from = participant_at(k, host), *const to = participant_at(k, w->host);
+	const struct live_host *const h = live_host_at(k, w->host);
+	struct call_link *l;
+
+	if (k->n_participants) {
+		uint8_t word[FZN_LIVE_VOUCH_LEN], address[FZN_LIVE_ADDRESS_LEN];
+		fzn_live_word_t on = *w;
+		size_t n;
+
+		if (!from || !from->joined || !to || !to->joined || from == to)
+			return;
+		if (w->tells)
+			from->tells_ms = mono_ms() ? mono_ms() : 1u;
+		on.host = host;
+		on.family = 0;
+		on.port = 0;
+		on.address = NULL;
+		if (fzn_call_link_tells(w->tells, to->tells_ms && mono_ms() - to->tells_ms < FZND_CARRY_KNOWN_MS))
+			live_address_of(host, &on, address);
+		say(FZN_ENTRY_DEBUG, "node/call", "keys for call %02x%02x%02x%02x passed on from %02x%02x%02x%02x to %02x%02x%02x%02x%s", k->call[0],
+		    k->call[1], k->call[2], k->call[3], host[0], host[1], host[2], host[3], w->host[0], w->host[1], w->host[2], w->host[3],
+		    on.family ? ", with where it is, as both let it be told" : "");
+		if ((n = fzn_live_write(&on, word, sizeof(word))) != 0u)
+			(void)fzn_daemon_say(w->host, word, n);
+		return;
+	}
+	if (memcmp(c->host, host, FZN_PUBKEY_LEN) != 0 || !h || h == live_host_own(k))
+		return;
+	if (blocked_is(h->is.whom)) {
+		say(FZN_ENTRY_INFO, "node/call", "%02x%02x%02x%02x, whose user is blocked, asks for keys in call %02x%02x%02x%02x: none given",
+		    w->host[0], w->host[1], w->host[2], w->host[3], k->call[0], k->call[1], k->call[2], k->call[3]);
+		return;
+	}
+	if (!(l = live_link_begin(k, w->host)))
+		return;
+	switch (fzn_call_link_take(&l->is, contact_id->pubkey, w->half, contact_hash_ops, session_agree_ops)) {
+	case 1:
+		l->made_ms = mono_ms() ? mono_ms() : 1u;
+		l->heard_ms = l->looked_ms = l->ways_ms = 0;
+		say(FZN_ENTRY_INFO, "node/call", "keys with %02x%02x%02x%02x, no contact, for call %02x%02x%02x%02x alone", w->host[0], w->host[1],
+		    w->host[2], w->host[3], k->call[0], k->call[1], k->call[2], k->call[3]);
+		break;
+	case 0:
+		break;
+	default:
+		say(FZN_ENTRY_WARNING, "node/call", "keys from %02x%02x%02x%02x for call %02x%02x%02x%02x could not be made one of: none", w->host[0],
+		    w->host[1], w->host[2], w->host[3], k->call[0], k->call[1], k->call[2], k->call[3]);
+		return;
+	}
+	if (w->family && here_flag("call/address-to-strangers") == 1) {
+		struct sockaddr_storage at;
+
+		memset(&at, 0, sizeof(at));
+		if (w->family == 4u) {
+			struct sockaddr_in *const in = (struct sockaddr_in *)&at;
+
+			in->sin_family = AF_INET;
+			in->sin_port = htons(w->port);
+			memcpy(&in->sin_addr, w->address, 4u);
+			l->told.len = sizeof(*in);
+		} else {
+			struct sockaddr_in6 *const in6 = (struct sockaddr_in6 *)&at;
+
+			in6->sin6_family = AF_INET6;
+			in6->sin6_port = htons(w->port);
+			memcpy(&in6->sin6_addr, w->address, 16u);
+			l->told.len = sizeof(*in6);
+		}
+		memcpy(l->told.storage, &at, l->told.len);
+	}
+	if (!w->have)
+		live_vouch_say(c, l);
+}
+
+/* WHETHER CALL `call` IS HERE, or this user went out of it just now or may join it still. */
+static int live_call_stands(const uint8_t call[FZN_LIVE_CALL_LEN])
+{
+	const struct live_standing *const s = standing_of(call);
+	const uint64_t last = !s ? 0u : s->heard_ms > s->left_ms ? s->heard_ms : s->left_ms;
+
+	return kept_of(call, 0) != NULL || (last && mono_ms() - last < FZND_STANDING_MS);
+}
+
+/* THE LINKS KEPT WHILE THEIR CALL IS, here or offered, and a way looked for to each not heard. */
+static void live_links_tend(void)
+{
+	static uint64_t last;
+	const uint64_t now = mono_ms();
+	size_t i;
+
+	if (now - last < 500u)
+		return;
+	last = now;
+	for (i = n_call_links; i-- > 0;) {
+		struct call_link *const l = &call_links[i];
+		const fzn_live_call_t *const c = fzn_live_find(&node_calls, l->is.call);
+		const struct live_kept *const k = kept_of(l->is.call, 0);
+		struct pull_target *relay;
+
+		if (!live_call_stands(l->is.call)) {
+			say(FZN_ENTRY_DEBUG, "node/call", "call %02x%02x%02x%02x is over: the keys made for it with %02x%02x%02x%02x are gone", l->is.call[0],
+			    l->is.call[1], l->is.call[2], l->is.call[3], l->is.host[0], l->is.host[1], l->is.host[2], l->is.host[3]);
+			call_link_drop(l);
+			continue;
+		}
+		if (l->heard_ms && now - l->heard_ms < FZND_LINK_HEARD_MS)
+			continue;
+		if ((relay = friend_of(l->is.host)) != NULL) {
+			if (l->is.up && (!l->has_by || memcmp(l->by, relay->pairing.node, FZN_PUBKEY_LEN) != 0 || now - l->ways_ms >= FZND_LINK_WAYS_MS)) {
+				l->ways_ms = now;
+				l->has_by = 1;
+				memcpy(l->by, relay->pairing.node, FZN_PUBKEY_LEN);
+				relay_ways_ask(relay, l->is.host, &l->is.end);
+			}
+			continue;
+		}
+		if (!l->looked_ms || now - l->looked_ms >= FZND_LINK_WAYS_MS) {
+			l->looked_ms = now;
+			friends_ask_about(l->is.host, NULL, c ? c->host : NULL, wall_clock());
+		}
+		/* NO RELAY: said to each other where they are, where both their users let it. */
+		if (c && k && !k->n_participants && now - l->vouched_ms >= FZND_LINK_WAYS_MS && live_link_tells(l))
+			live_vouch_say(c, l);
+	}
+}
+
 /* WHETHER ONE IN CALL `k` HAS WHO CARRIES IT RING `whom` INTO IT: somebody rung into it before, or
  * of the group whose call it is. Whom else, is whose phone rings them. */
 static int live_bring_may(const struct live_kept *k, const uint8_t whom[FZN_PUBKEY_LEN])
@@ -64792,6 +65162,10 @@ static int live_carry_heard(struct live_kept *k, fzn_live_call_t *c, const uint8
 			    "of its group, or whom this user blocked: not done", host[0], host[1], host[2], host[3]);
 		}
 		return 1;
+	case FZN_LIVE_VOUCH:
+		if (c->state == FZN_LIVE_UP)
+			live_vouched(k, c, host, w);
+		return 1;
 	case FZN_LIVE_HANGUP:
 		/* OF ONE STARTED AGAIN, which knows of no call: the others go on. */
 		if (carrier && k->gone_ms && k->n_hosts > 2u)
@@ -64853,6 +65227,7 @@ static void live_member_tend(struct live_kept *k, fzn_live_call_t *c)
 	for (i = 0; i < k->n_hosts; i++) {
 		struct live_host *const h = &k->hosts[i];
 		const uint64_t since = h->asked_ms ? now - h->asked_ms : UINT64_MAX;
+		const struct call_link *link;
 
 		if (h == me) {
 			passed = 1;
@@ -64868,7 +65243,9 @@ static void live_member_tend(struct live_kept *k, fzn_live_call_t *c)
 		}
 		if (!passed && h->is.may == FZN_LIVE_MAY_TAKE)
 			place++;
-		if (quiet >= FZND_CARRY_LATELY_MS
+		/* AND EACH SECOND WHERE ITS KEYS WERE JUST MADE, sec 2391: it is heard by a relay once
+		 * that one was asked. */
+		if (quiet >= FZND_CARRY_LATELY_MS || ((link = call_link_of(k->call, h->is.host)) != NULL && link->is.up && !link->heard_ms)
 		            ? since >= 1000u
 		            : others < FZND_CARRY_FIRST
 		                      && since >= (!h->here_ms || now - h->here_ms < 2u * FZND_CARRY_REACHED_MS ? FZND_CARRY_HERE_MS : FZND_CARRY_FAR_MS)) {
@@ -64883,6 +65260,8 @@ static void live_member_tend(struct live_kept *k, fzn_live_call_t *c)
 			if (!waits || now - h->first_ms >= FZND_CARRY_HERE_MS)
 				live_here_say(k, h->is.host, 1);
 		}
+		if (others < FZND_CARRY_FIRST)
+			live_link_want(k, c, h);
 		others++;
 		if (h->here_ms && now - h->here_ms < FZND_CARRY_LATELY_MS) {
 			answered++;
@@ -66554,6 +66933,7 @@ static void live_pump(void)
 	size_t i;
 
 	live_stalled(now_ms);
+	live_links_tend();
 	live_endings_pump(now_ms);
 	/* RINGING CHECKED, sec 1062: a call ringing in whose caller stopped ringing,
 	 * or ringing out whose callee stopped answering RINGING -- or never did --
@@ -87057,6 +87437,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 	state.on_fresh = fresh_told;
 	state.agree = &agree_ops;
 	state.on_said = said_remote;
+	state.on_link = call_link_heard;
 
 	/* THE CAPABILITY THE REMOTE HOP REQUIRES, which this main never set.
 	 * `state` is zeroed, so the hop required the all-zero capability id --

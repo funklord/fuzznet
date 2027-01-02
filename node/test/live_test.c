@@ -332,6 +332,36 @@ static void test_carry_words(void)
 	w.whom = key;
 	n = fzn_live_write(&w, word, sizeof(word));
 	CHECK(n == FZN_LIVE_BRING_LEN && fzn_live_read(word, n, &r) && !memcmp(r.whom, key, sizeof(key)), "whom to ring did not read back");
+
+	/* KEYS FOR TWO WHO SHARE NONE, sec 2391. */
+	{
+		uint8_t half[FZN_LIVE_HALF_LEN], at[FZN_LIVE_ADDRESS_LEN] = { 10u, 9u, 0u, 2u };
+		size_t b;
+
+		for (b = 0; b < sizeof(half); b++)
+			half[b] = (uint8_t)(b + 1u);
+		memset(&w, 0, sizeof(w));
+		w.kind = FZN_LIVE_VOUCH;
+		w.host = key;
+		CHECK(!fzn_live_write(&w, word, sizeof(word)), "keys were passed on with none there");
+		w.half = half;
+		w.tells = 1u;
+		n = fzn_live_write(&w, word, sizeof(word));
+		CHECK(n == FZN_LIVE_VOUCH_LEN && fzn_live_read(word, n, &r) && !memcmp(r.host, key, sizeof(key)) && !memcmp(r.half, half, sizeof(half))
+		              && r.tells == 1u && !r.have && !r.family && !fzn_live_read(word, n - 1u, &r),
+		      "keys for two did not read back, or cut short did");
+		w.family = 4u;
+		CHECK(!fzn_live_write(&w, word, sizeof(word)), "a place was said that is none");
+		w.address = at;
+		w.port = 48094u;
+		w.have = 1u;
+		n = fzn_live_write(&w, word, sizeof(word));
+		CHECK(n && fzn_live_read(word, n, &r) && r.family == 4u && r.port == 48094u && !memcmp(r.address, at, sizeof(at)) && r.have == 1u,
+		      "where one is did not read back");
+		w.family = 5u;
+		n = fzn_live_write(&w, word, sizeof(word));
+		CHECK(!n || !fzn_live_read(word, n, &r), "an address of no kind there is was read");
+	}
 }
 
 /* WHO TAKES A CALL OVER, AND WHEN, and which of two carriers stands. */

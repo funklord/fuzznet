@@ -19,7 +19,7 @@ endian big
 target buffer
 
 enum kind : u8 unknown=error
-  ring=1 answer=2 decline=3 hangup=4 frame=5 report=6 participant=7 ringing=8 no_answer=9 busy=10 answered_elsewhere=11 declined_elsewhere=12 others=13 going=14 carriers=15 here=16 carried=17 bring=18 media_open=128 media=129 calls=130 call_row=131 ended=132 ended_row=133 respond=134 history=135 past_row=136 frame_add=137 frame_said=138 frames=139 frames_row=140 frame_row=141 quality=142 quality_row=143 past_all=144 past_all_row=145 people=146 person_row=147 standing=148 standing_row=149 leave=150 ring_one=151 carrier=152 carrier_row=153
+  ring=1 answer=2 decline=3 hangup=4 frame=5 report=6 participant=7 ringing=8 no_answer=9 busy=10 answered_elsewhere=11 declined_elsewhere=12 others=13 going=14 carriers=15 here=16 carried=17 bring=18 vouch=19 media_open=128 media=129 calls=130 call_row=131 ended=132 ended_row=133 respond=134 history=135 past_row=136 frame_add=137 frame_said=138 frames=139 frames_row=140 frame_row=141 quality=142 quality_row=143 past_all=144 past_all_row=145 people=146 person_row=147 standing=148 standing_row=149 leave=150 ring_one=151 carrier=152 carrier_row=153
 
 struct bring size=33
   @0x0000   1         u8         version  must_eq=1
@@ -145,6 +145,7 @@ struct message size=10..
   body case 16: here here -
   body case 17: carried carried -
   body case 18: bring bring -
+  body case 19: vouch vouch -
   body case 128: media_open nothing -
   body case 129: media whole -
   body case 130: calls nothing -
@@ -261,6 +262,18 @@ struct standing_row size=74
   @0x0043   4         u32        up_s  big
   @0x0047   2         u16        n_in  big
   @0x0049   1         u8         here  max=1
+
+struct vouch size=106
+  @0x0000   1         u8         version  must_eq=1
+  @0x0001   1         u8         have  max=1
+  @0x0002   1         u8         tells  max=1
+  @0x0003   32        u8         host  big
+  @0x0023   16        u8         random  big
+  @0x0033   4         u32        hears_as  big
+  @0x0037   32        u8         once  big
+  @0x0057   1         u8         family  max=6
+  @0x0058   2         u16        port  big
+  @0x005a   16        u8         address  big
 
 struct whole size=11..
   @0x0000   1         u8         stream

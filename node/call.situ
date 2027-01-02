@@ -28,6 +28,7 @@ enum kind : u8 {
 	here        = 16,  // one in it to another: still here, and how long the carrier is silent
 	carried     = 17,  // who carries it now
 	bring       = 18,  // one in it to who carries it: ring this one again
+	vouch       = 19,  // keys for two in it who share none, passed on by who carries it (sec 2391)
 	// THE LOCAL LEG'S, sec 1113: between a host and its own client only, in the
 	// range sec 1101 keeps for the local socket; a host refuses them from another.
 	media_open  = 128, // a client's channel for the call's media, held open
@@ -176,6 +177,25 @@ struct carried {
 struct bring {
 	u8  version [must_eq = 1];
 	u8  whom[32];
+}
+
+// TWO IN THE CALL WHO SHARE NO KEYS, sec 2391. Said by one of them to who carries the
+// call, HOST whom it would speak with; and passed on by that one, HOST whose it is. RANDOM,
+// HEARS_AS and ONCE are a session ask's body (`wire/session_frame_wire.situ`), drawn for
+// this call. HAVE 1 where the sender has the other's. TELLS 1 where its user lets its
+// address be told and it knows no other way. FAMILY, PORT and ADDRESS are written by who
+// carries the call, where both tell: 4 (the first four bytes) or 6, and 0 for none.
+struct vouch {
+	u8  version [must_eq = 1];
+	u8  have [max = 1];
+	u8  tells [max = 1];
+	u8  host[32];
+	u8  random[16];
+	u32 hears_as;
+	u8  once[32];
+	u8  family [max = 6];
+	u16 port;
+	u8  address[16];
 }
 
 struct frame {
@@ -398,6 +418,7 @@ struct message {
 		case kind.here:        here              here;
 		case kind.carried:     carried           carried;
 		case kind.bring:       bring             bring;
+		case kind.vouch:       vouch             vouch;
 		case kind.media_open:  nothing           media_open;
 		case kind.media:       whole             media;
 		case kind.calls:       nothing           calls;

@@ -31,6 +31,8 @@ static size_t fixed_body(fzn_live_kind_t kind)
 		return FZN_CALL_CARRIED_SIZE_MAX;
 	case FZN_LIVE_BRING:
 		return FZN_CALL_BRING_SIZE_MAX;
+	case FZN_LIVE_VOUCH:
+		return FZN_CALL_VOUCH_SIZE_MAX;
 	default:
 		return FZN_CALL_NOTHING_SIZE_MAX;
 	}
@@ -174,6 +176,18 @@ int fzn_live_read(const uint8_t *bytes, size_t len, fzn_live_word_t *out)
 			return 0;
 		out->whom = fzn_call_bring_whom_ptr(b);
 		return 1;
+	case FZN_LIVE_VOUCH:
+		if (fzn_call_message_body_vouch_view(v, &b) != SITU_OK)
+			return 0;
+		out->have = fzn_call_vouch_have_get(b);
+		out->tells = fzn_call_vouch_tells_get(b);
+		out->host = fzn_call_vouch_host_ptr(b);
+		/* THE THREE IN A ROW, as the session ask they are the body of. */
+		out->half = fzn_call_vouch_random_ptr(b);
+		out->family = fzn_call_vouch_family_get(b);
+		out->port = fzn_call_vouch_port_get(b);
+		out->address = fzn_call_vouch_address_ptr(b);
+		return !out->family || out->family == 4u || out->family == 6u;
 	case FZN_LIVE_FRAME:
 		if (fzn_call_message_body_frame_view(v, &b) != SITU_OK)
 			return 0;
@@ -415,6 +429,15 @@ size_t fzn_live_write(const fzn_live_word_t *w, uint8_t *out, size_t cap)
 			return 0;
 		err = fzn_call_bring_build(out + at, room, 1u, w->whom, &body);
 		break;
+	case FZN_LIVE_VOUCH: {
+		static const uint8_t nowhere[FZN_LIVE_ADDRESS_LEN];
+
+		if (!w->host || !w->half || (w->family && !w->address))
+			return 0;
+		err = fzn_call_vouch_build(out + at, room, 1u, w->have, w->tells, w->host, w->half, fzn_get_be32(w->half + 16u),
+		                           w->half + 20u, w->family, w->port, w->family ? w->address : nowhere, &body);
+		break;
+	}
 	/* THE LOCAL LEG'S, sec 1113: a channel asked for, and a whole frame. */
 	case FZN_LIVE_MEDIA_OPEN:
 		break;

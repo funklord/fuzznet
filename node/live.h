@@ -131,6 +131,8 @@ typedef enum fzn_live_kind {
 	FZN_LIVE_HERE = 16,
 	FZN_LIVE_CARRIED = 17,
 	FZN_LIVE_BRING = 18,
+	/* KEYS FOR TWO IN IT WHO SHARE NONE, sec 2391 (`node/call_link.h`). */
+	FZN_LIVE_VOUCH = 19,
 	/* THE LOCAL LEG'S, sec 1113, between a host and its own client only: a
 	 * channel for a call's media held open, and a whole frame on it either
 	 * way. fzn_live_read refuses both, so a host never takes them from
@@ -187,6 +189,11 @@ typedef struct fzn_live_word {
 	uint16_t reaches;
 	uint32_t quiet_ms;
 	const uint8_t *host;
+	/* VOUCH, sec 2391, HOST above: FZN_LIVE_HALF_LEN bytes drawn by whose it is, and, as who
+	 * carries the call knows it, where their device is: FAMILY 4, 6, or 0 for not told. */
+	const uint8_t *half, *address;
+	uint8_t have, tells, family;
+	uint16_t port;
 } fzn_live_word_t;
 
 /* HOW ONE OF A CALL IS, sec 2350: as the hub says to others, and, past
@@ -279,6 +286,10 @@ typedef struct fzn_live_carrier {
 #define FZN_LIVE_CARRIED_LEN (FZN_LIVE_HEAD_LEN + 1u + 1u + 4u + 2u + FZN_PUBKEY_LEN)
 #define FZN_LIVE_HERE_LEN (FZN_LIVE_HEAD_LEN + 1u + 1u + 4u + 2u + 1u + 2u + 4u)
 #define FZN_LIVE_BRING_LEN (FZN_LIVE_HEAD_LEN + 1u + FZN_PUBKEY_LEN)
+#define FZN_LIVE_HALF_LEN 52u
+#define FZN_LIVE_ADDRESS_LEN 16u
+#define FZN_LIVE_VOUCH_LEN \
+	(FZN_LIVE_HEAD_LEN + 1u + 1u + 1u + FZN_PUBKEY_LEN + FZN_LIVE_HALF_LEN + 1u + 2u + FZN_LIVE_ADDRESS_LEN)
 
 int fzn_live_carrier_read(const fzn_live_word_t *w, size_t i, fzn_live_carrier_t *out);
 int fzn_live_carrier_write(const fzn_live_carrier_t *c, uint8_t *out);

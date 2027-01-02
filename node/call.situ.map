@@ -183,6 +183,17 @@ struct message size=10.. mutate=Shifting repr=ValueConverted atomic=NonAtomic
   message.body.bring                     offset=AbsoluteStatic(0x0A) size=Fixed(33) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.bring.version             offset=AbsoluteStatic(0x0A) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
   message.body.bring.whom                offset=AbsoluteStatic(0x0B) size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
+  message.body.vouch                     offset=AbsoluteStatic(0x0A) size=Fixed(106) align=Aligned(2) repr=ValueConverted atomic=NonAtomic
+  message.body.vouch.version             offset=AbsoluteStatic(0x0A) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  message.body.vouch.have                offset=AbsoluteStatic(0x0B) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  message.body.vouch.tells               offset=AbsoluteStatic(0x0C) size=Fixed(1) align=Aligned(4) repr=MemoryIdentical atomic=AtomicWord
+  message.body.vouch.host                offset=AbsoluteStatic(0x0D) size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
+  message.body.vouch.random              offset=AbsoluteStatic(0x2D) size=Fixed(16) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
+  message.body.vouch.hears_as            offset=AbsoluteStatic(0x3D) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  message.body.vouch.once                offset=AbsoluteStatic(0x41) size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
+  message.body.vouch.family              offset=AbsoluteStatic(0x61) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  message.body.vouch.port                offset=AbsoluteStatic(0x62) size=Fixed(2) align=Aligned(2) repr=ValueConverted atomic=AtomicWord
+  message.body.vouch.address             offset=AbsoluteStatic(0x64) size=Fixed(16) align=Aligned(4) repr=MemoryIdentical atomic=NonAtomic
   message.body.media_open                offset=AbsoluteStatic(0x0A) size=Fixed(0) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
   message.body.media                     offset=AbsoluteStatic(0x0A) size=Unbounded align=Aligned(2) repr=ValueConverted atomic=NonAtomic mutate=Shifting
   message.body.media.stream              offset=AbsoluteStatic(0x0A) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
@@ -382,6 +393,18 @@ struct standing_row size=74 repr=ValueConverted atomic=NonAtomic
   standing_row.up_s                      offset=AbsoluteStatic(0x43) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
   standing_row.n_in                      offset=AbsoluteStatic(0x47) size=Fixed(2) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
   standing_row.here                      offset=AbsoluteStatic(0x49) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+
+struct vouch size=106 repr=ValueConverted atomic=NonAtomic
+  vouch.version                          offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord
+  vouch.have                             offset=AbsoluteStatic(0x01) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  vouch.tells                            offset=AbsoluteStatic(0x02) size=Fixed(1) align=Aligned(2) repr=MemoryIdentical atomic=AtomicWord
+  vouch.host                             offset=AbsoluteStatic(0x03) size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
+  vouch.random                           offset=AbsoluteStatic(0x23) size=Fixed(16) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
+  vouch.hears_as                         offset=AbsoluteStatic(0x33) size=Fixed(4) align=Aligned(1) repr=ValueConverted atomic=NonAtomic
+  vouch.once                             offset=AbsoluteStatic(0x37) size=Fixed(32) align=Aligned(1) repr=MemoryIdentical atomic=NonAtomic
+  vouch.family                           offset=AbsoluteStatic(0x57) size=Fixed(1) align=Aligned(1) repr=MemoryIdentical atomic=AtomicWord
+  vouch.port                             offset=AbsoluteStatic(0x58) size=Fixed(2) align=Aligned(8) repr=ValueConverted atomic=AtomicWord
+  vouch.address                          offset=AbsoluteStatic(0x5A) size=Fixed(16) align=Aligned(2) repr=MemoryIdentical atomic=NonAtomic
 
 struct whole size=11.. mutate=Shifting repr=ValueConverted atomic=NonAtomic
   whole.stream                           offset=AbsoluteStatic(0x00) size=Fixed(1) align=Aligned(8) repr=MemoryIdentical atomic=AtomicWord

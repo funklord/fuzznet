@@ -380,6 +380,54 @@ situ_err_t fzn_call_bring_validate(situ_view_t view)
 	return fzn_call_bring_check(view, NULL);
 }
 
+situ_err_t fzn_call_vouch_check(situ_view_t view, uint32_t *which)
+{
+	/* One place rather than a guard at every refusal: a caller
+	 * that does not want the identity passes NULL, and the
+	 * refusals below stay one line each. */
+	uint32_t sink;
+
+	if (which == NULL) {
+		which = &sink;
+	}
+	*which = 0xFFFFFFFFu;
+
+	if (view.limit < FZN_CALL_VOUCH_SIZE_MIN) {
+		/* The whole struct is short, so no member is the one
+		 * that broke it -- the same case the depth checks
+		 * meet, and `check`'s contract is that every refusal
+		 * sets `*which` on the line above it. */
+		*which = 0xFFFFFFFFu;
+		return SITU_ERR_BOUNDS;
+	}
+	/* vouch.version [must_eq = 1] */
+	if (fzn_call_vouch_version_get(view) != 1) {
+		*which = FZN_CALL_VOUCH_VERSION_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* vouch.have [max = 1] */
+	if (fzn_call_vouch_have_get(view) > 1) {
+		*which = FZN_CALL_VOUCH_HAVE_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* vouch.tells [max = 1] */
+	if (fzn_call_vouch_tells_get(view) > 1) {
+		*which = FZN_CALL_VOUCH_TELLS_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	/* vouch.family [max = 6] */
+	if (fzn_call_vouch_family_get(view) > 6) {
+		*which = FZN_CALL_VOUCH_FAMILY_CHECK;
+		return SITU_ERR_CONSTRAINT;
+	}
+	return SITU_OK;
+}
+
+situ_err_t fzn_call_vouch_validate(situ_view_t view)
+{
+	return fzn_call_vouch_check(view, NULL);
+}
+
 situ_err_t fzn_call_frame_check(situ_view_t view, uint32_t *which)
 {
 	/* One place rather than a guard at every refusal: a caller
@@ -1250,12 +1298,12 @@ situ_err_t fzn_call_message_check(situ_view_t view, uint32_t *which)
 	}
 	/* message.body: the arm the discriminant selects has to
 	 * fit the frame (26.777). */
-	if (situ_remaining_u32(view.limit, 10u) < ((fzn_call_message_kind_get(view) == 1u ? 66u : (fzn_call_message_kind_get(view) == 2u ? 0u : (fzn_call_message_kind_get(view) == 3u ? 0u : (fzn_call_message_kind_get(view) == 4u ? 0u : (fzn_call_message_kind_get(view) == 5u ? (fzn_call_message_body_frame_extent(view)) : (fzn_call_message_kind_get(view) == 6u ? 19u : (fzn_call_message_kind_get(view) == 7u ? 34u : (fzn_call_message_kind_get(view) == 8u ? 0u : (fzn_call_message_kind_get(view) == 9u ? 0u : (fzn_call_message_kind_get(view) == 10u ? 0u : (fzn_call_message_kind_get(view) == 11u ? 0u : (fzn_call_message_kind_get(view) == 12u ? 0u : (fzn_call_message_kind_get(view) == 13u ? (fzn_call_message_body_others_extent(view)) : (fzn_call_message_kind_get(view) == 14u ? (fzn_call_message_body_going_extent(view)) : (fzn_call_message_kind_get(view) == 15u ? (fzn_call_message_body_carriers_extent(view)) : (fzn_call_message_kind_get(view) == 16u ? 15u : (fzn_call_message_kind_get(view) == 17u ? 40u : (fzn_call_message_kind_get(view) == 18u ? 33u : (fzn_call_message_kind_get(view) == 128u ? 0u : (fzn_call_message_kind_get(view) == 129u ? (fzn_call_message_body_media_extent(view)) : (fzn_call_message_kind_get(view) == 130u ? 0u : (fzn_call_message_kind_get(view) == 131u ? (fzn_call_message_body_call_row_extent(view)) : (fzn_call_message_kind_get(view) == 132u ? 0u : (fzn_call_message_kind_get(view) == 133u ? (fzn_call_message_body_ended_row_extent(view)) : (fzn_call_message_kind_get(view) == 134u ? 1u : (fzn_call_message_kind_get(view) == 135u ? (fzn_call_message_body_history_extent(view)) : (fzn_call_message_kind_get(view) == 136u ? 48u : (fzn_call_message_kind_get(view) == 137u ? (fzn_call_message_body_frame_add_extent(view)) : (fzn_call_message_kind_get(view) == 138u ? 1u : (fzn_call_message_kind_get(view) == 139u ? 8u : (fzn_call_message_kind_get(view) == 140u ? 16u : (fzn_call_message_kind_get(view) == 141u ? (fzn_call_message_body_frame_row_extent(view)) : (fzn_call_message_kind_get(view) == 142u ? 2u : (fzn_call_message_kind_get(view) == 143u ? 26u : (fzn_call_message_kind_get(view) == 144u ? 6u : (fzn_call_message_kind_get(view) == 145u ? 81u : (fzn_call_message_kind_get(view) == 146u ? 0u : (fzn_call_message_kind_get(view) == 147u ? 37u : (fzn_call_message_kind_get(view) == 148u ? 0u : (fzn_call_message_kind_get(view) == 149u ? 74u : (fzn_call_message_kind_get(view) == 150u ? 0u : (fzn_call_message_kind_get(view) == 151u ? 32u : (fzn_call_message_kind_get(view) == 152u ? 0u : (fzn_call_message_kind_get(view) == 153u ? 46u : 0u)))))))))))))))))))))))))))))))))))))))))))))) {
+	if (situ_remaining_u32(view.limit, 10u) < ((fzn_call_message_kind_get(view) == 1u ? 66u : (fzn_call_message_kind_get(view) == 2u ? 0u : (fzn_call_message_kind_get(view) == 3u ? 0u : (fzn_call_message_kind_get(view) == 4u ? 0u : (fzn_call_message_kind_get(view) == 5u ? (fzn_call_message_body_frame_extent(view)) : (fzn_call_message_kind_get(view) == 6u ? 19u : (fzn_call_message_kind_get(view) == 7u ? 34u : (fzn_call_message_kind_get(view) == 8u ? 0u : (fzn_call_message_kind_get(view) == 9u ? 0u : (fzn_call_message_kind_get(view) == 10u ? 0u : (fzn_call_message_kind_get(view) == 11u ? 0u : (fzn_call_message_kind_get(view) == 12u ? 0u : (fzn_call_message_kind_get(view) == 13u ? (fzn_call_message_body_others_extent(view)) : (fzn_call_message_kind_get(view) == 14u ? (fzn_call_message_body_going_extent(view)) : (fzn_call_message_kind_get(view) == 15u ? (fzn_call_message_body_carriers_extent(view)) : (fzn_call_message_kind_get(view) == 16u ? 15u : (fzn_call_message_kind_get(view) == 17u ? 40u : (fzn_call_message_kind_get(view) == 18u ? 33u : (fzn_call_message_kind_get(view) == 19u ? 106u : (fzn_call_message_kind_get(view) == 128u ? 0u : (fzn_call_message_kind_get(view) == 129u ? (fzn_call_message_body_media_extent(view)) : (fzn_call_message_kind_get(view) == 130u ? 0u : (fzn_call_message_kind_get(view) == 131u ? (fzn_call_message_body_call_row_extent(view)) : (fzn_call_message_kind_get(view) == 132u ? 0u : (fzn_call_message_kind_get(view) == 133u ? (fzn_call_message_body_ended_row_extent(view)) : (fzn_call_message_kind_get(view) == 134u ? 1u : (fzn_call_message_kind_get(view) == 135u ? (fzn_call_message_body_history_extent(view)) : (fzn_call_message_kind_get(view) == 136u ? 48u : (fzn_call_message_kind_get(view) == 137u ? (fzn_call_message_body_frame_add_extent(view)) : (fzn_call_message_kind_get(view) == 138u ? 1u : (fzn_call_message_kind_get(view) == 139u ? 8u : (fzn_call_message_kind_get(view) == 140u ? 16u : (fzn_call_message_kind_get(view) == 141u ? (fzn_call_message_body_frame_row_extent(view)) : (fzn_call_message_kind_get(view) == 142u ? 2u : (fzn_call_message_kind_get(view) == 143u ? 26u : (fzn_call_message_kind_get(view) == 144u ? 6u : (fzn_call_message_kind_get(view) == 145u ? 81u : (fzn_call_message_kind_get(view) == 146u ? 0u : (fzn_call_message_kind_get(view) == 147u ? 37u : (fzn_call_message_kind_get(view) == 148u ? 0u : (fzn_call_message_kind_get(view) == 149u ? 74u : (fzn_call_message_kind_get(view) == 150u ? 0u : (fzn_call_message_kind_get(view) == 151u ? 32u : (fzn_call_message_kind_get(view) == 152u ? 0u : (fzn_call_message_kind_get(view) == 153u ? 46u : 0u))))))))))))))))))))))))))))))))))))))))))))))) {
 		*which = FZN_CALL_MESSAGE_BODY_CHECK;
 		return SITU_ERR_BOUNDS;
 	}
-	/* message.body: an arm for kind.ring, kind.answer, kind.decline, kind.hangup, kind.frame, kind.report, kind.participant, kind.ringing, kind.no_answer, kind.busy, kind.answered_elsewhere, kind.declined_elsewhere, kind.others, kind.going, kind.carriers, kind.here, kind.carried, kind.bring, kind.media_open, kind.media, kind.calls, kind.call_row, kind.ended, kind.ended_row, kind.respond, kind.history, kind.past_row, kind.frame_add, kind.frame_said, kind.frames, kind.frames_row, kind.frame_row, kind.quality, kind.quality_row, kind.past_all, kind.past_all_row, kind.people, kind.person_row, kind.standing, kind.standing_row, kind.leave, kind.ring_one, kind.carrier, kind.carrier_row, and `default: error` for the rest. */
-	if (fzn_call_message_kind_get(view) != 1u && fzn_call_message_kind_get(view) != 2u && fzn_call_message_kind_get(view) != 3u && fzn_call_message_kind_get(view) != 4u && fzn_call_message_kind_get(view) != 5u && fzn_call_message_kind_get(view) != 6u && fzn_call_message_kind_get(view) != 7u && fzn_call_message_kind_get(view) != 8u && fzn_call_message_kind_get(view) != 9u && fzn_call_message_kind_get(view) != 10u && fzn_call_message_kind_get(view) != 11u && fzn_call_message_kind_get(view) != 12u && fzn_call_message_kind_get(view) != 13u && fzn_call_message_kind_get(view) != 14u && fzn_call_message_kind_get(view) != 15u && fzn_call_message_kind_get(view) != 16u && fzn_call_message_kind_get(view) != 17u && fzn_call_message_kind_get(view) != 18u && fzn_call_message_kind_get(view) != 128u && fzn_call_message_kind_get(view) != 129u && fzn_call_message_kind_get(view) != 130u && fzn_call_message_kind_get(view) != 131u && fzn_call_message_kind_get(view) != 132u && fzn_call_message_kind_get(view) != 133u && fzn_call_message_kind_get(view) != 134u && fzn_call_message_kind_get(view) != 135u && fzn_call_message_kind_get(view) != 136u && fzn_call_message_kind_get(view) != 137u && fzn_call_message_kind_get(view) != 138u && fzn_call_message_kind_get(view) != 139u && fzn_call_message_kind_get(view) != 140u && fzn_call_message_kind_get(view) != 141u && fzn_call_message_kind_get(view) != 142u && fzn_call_message_kind_get(view) != 143u && fzn_call_message_kind_get(view) != 144u && fzn_call_message_kind_get(view) != 145u && fzn_call_message_kind_get(view) != 146u && fzn_call_message_kind_get(view) != 147u && fzn_call_message_kind_get(view) != 148u && fzn_call_message_kind_get(view) != 149u && fzn_call_message_kind_get(view) != 150u && fzn_call_message_kind_get(view) != 151u && fzn_call_message_kind_get(view) != 152u && fzn_call_message_kind_get(view) != 153u) {
+	/* message.body: an arm for kind.ring, kind.answer, kind.decline, kind.hangup, kind.frame, kind.report, kind.participant, kind.ringing, kind.no_answer, kind.busy, kind.answered_elsewhere, kind.declined_elsewhere, kind.others, kind.going, kind.carriers, kind.here, kind.carried, kind.bring, kind.vouch, kind.media_open, kind.media, kind.calls, kind.call_row, kind.ended, kind.ended_row, kind.respond, kind.history, kind.past_row, kind.frame_add, kind.frame_said, kind.frames, kind.frames_row, kind.frame_row, kind.quality, kind.quality_row, kind.past_all, kind.past_all_row, kind.people, kind.person_row, kind.standing, kind.standing_row, kind.leave, kind.ring_one, kind.carrier, kind.carrier_row, and `default: error` for the rest. */
+	if (fzn_call_message_kind_get(view) != 1u && fzn_call_message_kind_get(view) != 2u && fzn_call_message_kind_get(view) != 3u && fzn_call_message_kind_get(view) != 4u && fzn_call_message_kind_get(view) != 5u && fzn_call_message_kind_get(view) != 6u && fzn_call_message_kind_get(view) != 7u && fzn_call_message_kind_get(view) != 8u && fzn_call_message_kind_get(view) != 9u && fzn_call_message_kind_get(view) != 10u && fzn_call_message_kind_get(view) != 11u && fzn_call_message_kind_get(view) != 12u && fzn_call_message_kind_get(view) != 13u && fzn_call_message_kind_get(view) != 14u && fzn_call_message_kind_get(view) != 15u && fzn_call_message_kind_get(view) != 16u && fzn_call_message_kind_get(view) != 17u && fzn_call_message_kind_get(view) != 18u && fzn_call_message_kind_get(view) != 19u && fzn_call_message_kind_get(view) != 128u && fzn_call_message_kind_get(view) != 129u && fzn_call_message_kind_get(view) != 130u && fzn_call_message_kind_get(view) != 131u && fzn_call_message_kind_get(view) != 132u && fzn_call_message_kind_get(view) != 133u && fzn_call_message_kind_get(view) != 134u && fzn_call_message_kind_get(view) != 135u && fzn_call_message_kind_get(view) != 136u && fzn_call_message_kind_get(view) != 137u && fzn_call_message_kind_get(view) != 138u && fzn_call_message_kind_get(view) != 139u && fzn_call_message_kind_get(view) != 140u && fzn_call_message_kind_get(view) != 141u && fzn_call_message_kind_get(view) != 142u && fzn_call_message_kind_get(view) != 143u && fzn_call_message_kind_get(view) != 144u && fzn_call_message_kind_get(view) != 145u && fzn_call_message_kind_get(view) != 146u && fzn_call_message_kind_get(view) != 147u && fzn_call_message_kind_get(view) != 148u && fzn_call_message_kind_get(view) != 149u && fzn_call_message_kind_get(view) != 150u && fzn_call_message_kind_get(view) != 151u && fzn_call_message_kind_get(view) != 152u && fzn_call_message_kind_get(view) != 153u) {
 		*which = FZN_CALL_MESSAGE_BODY_CHECK;
 		return SITU_ERR_VERSION;
 	}
@@ -1595,6 +1643,25 @@ situ_err_t fzn_call_message_check(situ_view_t view, uint32_t *which)
 
 			if (err != SITU_OK) {
 				*which = FZN_CALL_MESSAGE_BODY_BRING_CHECK;
+				return err;
+			}
+		} else if (got != SITU_ERR_VERSION) {
+			return got;
+		}
+	}
+	/* message.body.vouch: the arm the discriminant selects carries
+	 * its own constraints, and its own validator is what knows
+	 * them. A different arm is nothing to check; this arm not
+	 * fitting the frame is a malformed message. */
+	{
+		situ_view_t arm;
+		const situ_err_t got = !(fzn_call_message_kind_get(view) != 19u) ? fzn_call_message_body_vouch_view(view, &arm) : SITU_ERR_VERSION;
+
+		if (got == SITU_OK) {
+			const situ_err_t err = fzn_call_vouch_validate(arm);
+
+			if (err != SITU_OK) {
+				*which = FZN_CALL_MESSAGE_BODY_VOUCH_CHECK;
 				return err;
 			}
 		} else if (got != SITU_ERR_VERSION) {

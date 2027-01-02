@@ -241,6 +241,10 @@ typedef struct fzn_node_state {
 	 * a peer whose capability stands. NULL drops them. */
 	void (*on_said)(void *ctx, const fzn_opened_t *said);
 	void *on_said_ctx;
+	/* A SESSION FRAME OF NO SESSION HELD HERE, sec 2391, before it is looked at as one to relay:
+	 * 1 where HANDLE was this host's own, whatever became of the frame. NULL has none. */
+	int (*on_link)(void *ctx, uint32_t handle, uint8_t *frame, size_t len, const fzn_udp_addr_t *from);
+	void *on_link_ctx;
 	/* THE TIME IN A GRANT, ms: NULL says `clock`'s, in whole seconds. */
 	uint64_t (*clock_ms)(void);
 	/* THE SESSION THE REQUEST BEING ANSWERED CAME IN, as its slot plus one, for
