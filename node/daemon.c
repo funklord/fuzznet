@@ -25478,6 +25478,10 @@ static void tell_unheard(void)
  * Where it was asked, and on this network, where the one it is put back on may have another
  * address, by `look_tick`'s waits. An older host drops it unsaid, as one of its own user's. */
 #define SHOWN_A_ROUND 16u
+/* AND SHOWN BY ABOUT SO MANY of an estate in a round, and not by three hundred: a host that only
+ * was slow to answer opens so many boxes a minute for all who ask. Where the backup knows any that
+ * is on, that one tells it of the rest. */
+#define SHOWN_BY 4u
 #define SHOWN_LIFE_S 600u
 static size_t shown_at;
 
@@ -25536,6 +25540,16 @@ static size_t shown_near_at(const struct pull_target *pt, fzn_udp_addr_t at[LAN_
 	return strcmp(to, "off") == 0 ? 0u : lan_addresses(to, (uint16_t)pt->port, at);
 }
 
+/* THIS HOST'S TURN, by chance, as nobody here knows who else is on: one in `npulls` over SHOWN_BY. */
+static int shown_in_turn(size_t npulls)
+{
+	uint8_t any[4];
+
+	return npulls <= SHOWN_BY
+	       || (contact_rng_ops->fill(contact_rng_ops->ctx, any, sizeof(any))
+	           && (((size_t)any[0] << 16) | ((size_t)any[1] << 8) | any[2]) % npulls < SHOWN_BY);
+}
+
 /* A ROUND BEGINS, and the last is judged: before `silent_round_start`, as `away_note`. */
 static void show_silent(const struct pull_target *pulls, size_t npulls)
 {
@@ -25560,7 +25574,7 @@ static void show_silent(const struct pull_target *pulls, size_t npulls)
 					shown_near[k] = shown_near[--n_shown_near];
 					break;
 				}
-		if (pt->gone || pt->resting || pt->waits || !pt->port || fd < 0 || !silent_peer(pt) || answered_this_round(pt)
+		if (pt->gone || pt->resting || pt->waits || !pt->port || fd < 0 || !silent_peer(pt) || answered_this_round(pt) || !shown_in_turn(npulls)
 		    || host_out(key) || !fzn_node_apply_holds(&node_apply, key, node_apply.capability)
 		    || fzn_node_siblings_unlinked(node_apply.store, key, NULL)
 		    || fzn_node_siblings_prekey(node_apply.store, key, prekey) != FZN_NODE_SIBLINGS_OK)
