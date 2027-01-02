@@ -10,6 +10,8 @@ Every wait is the shipped one. Each phase has hosts of its own, and they run sid
     found    B has been off for two rounds as A writes to them, so nothing is even tried
     friend   no datagram passes between A and B, and C, a friend of both who relays, is off as A
              writes: C back, the line comes by them
+    no       the same, and C says no the first time it is asked, as one does that was started again
+             and that B has not said hello to yet, sec 2309
     carrier  C and D both relay between A and B; the one that carries is switched off, and the
              next line comes by the other
 
@@ -29,9 +31,10 @@ from live_rejoin import command, daemon, free_slot  # noqa: E402
 from live_trim import ask, failed  # noqa: E402
 import live_trim  # noqa: E402
 
-PHASES = {"direct": "ab", "found": "ab", "friend": "abc", "carrier": "abcd"}
-# AT MOST THIS LONG from being back to the line read: 50, 68 and 634 s before, and 63 with the carrier found gone by a round alone.
-WITHIN = {"direct": 20.0, "found": 20.0, "friend": 35.0, "carrier": 48.0}
+PHASES = {"direct": "ab", "found": "ab", "friend": "abc", "no": "abc", "carrier": "abcd"}
+# AT MOST THIS LONG from being back to the line read: 50, 68 and 634 s before, 56 to 59 where C said no first, and 63 with
+# the carrier found gone by a round alone.
+WITHIN = {"direct": 20.0, "found": 20.0, "friend": 20.0, "no": 20.0, "carrier": 48.0}
 
 
 def phase(fuzznetd, which):
@@ -51,6 +54,7 @@ def phase(fuzznetd, which):
 		dirs = {k: os.path.join(scratch, k) for k in who}
 		socks = {k: os.path.join(sock_dir, k) for k in who}
 		mute = {k: os.path.join(scratch, "mute-" + k) for k in who}
+		refuse = {k: os.path.join(scratch, "refuse-" + k) for k in who}
 		up = {}
 		starts = [0]
 
@@ -77,6 +81,7 @@ def phase(fuzznetd, which):
 		def start(host):
 			os.environ["FZN_MACHINE_ID"] = "back-" + host
 			os.environ["FZN_FAULT_MUTE_FILE"] = mute[host]
+			os.environ["FZN_FAULT_REFUSE_FILE"] = refuse[host]
 			starts[0] += 1
 			up[host] = daemon(run, "%s-%d" % (host, starts[0]), dirs[host], socks[host],
 			                  extra=["--udp-port=" + port[host]])
@@ -115,7 +120,7 @@ def phase(fuzznetd, which):
 			back = "b" if which in ("direct", "found") else "c"
 			if which != "carrier":
 				up[back].stop()
-			if which in ("friend", "carrier"):
+			if which in ("friend", "no", "carrier"):
 				for host, other in (("a", "b"), ("b", "a")):
 					with open(mute[host], "w") as f:
 						f.write(port[other])
@@ -135,7 +140,15 @@ def phase(fuzznetd, which):
 				if which == "direct":
 					ended = up["a"].log().count("a round's end")
 					until("A began no round", lambda: up["a"].log().count("a round's end") > ended, 100.0)
+				if which == "no":
+					with open(refuse["c"], "w") as f:
+						f.write("relay.carries\n")
+				asked = up["a"].log().count("asked whether they carry")
 				start(back)
+				if which == "no":
+					until("A never asked C", lambda: up["a"].log().count("asked whether they carry") > asked, 30.0)
+					time.sleep(1.0)
+					os.unlink(refuse["c"])
 			print("livecheck: back at once, %s: the line came after %.1f s" % (which, came("waiting-word", WITHIN[which])), flush=True)
 		finally:
 			for d in up.values():
@@ -144,7 +157,7 @@ def phase(fuzznetd, which):
 
 def main(argv):
 	if len(argv) < 2 or any(w not in PHASES for w in argv[2:]):
-		print("usage: live_back_at_once.py PATH_TO_FUZZNETD_WITH_FAULTS [direct|found|friend|carrier]", file=sys.stderr)
+		print("usage: live_back_at_once.py PATH_TO_FUZZNETD_WITH_FAULTS [direct|found|friend|no|carrier]", file=sys.stderr)
 		return 2
 	if len(argv) == 3:
 		try:

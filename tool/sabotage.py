@@ -37943,6 +37943,13 @@ SABOTAGES = [
 		"a name told to a host that was busy is told it again in an hour; live_no_ends name -- sec 2308",
 	),
 	(
+		"friend-no-kept-for-the-round",
+		"node/daemon.c",
+		"\t\t\tw->no_ms = mono_ms() + ((uint64_t)FZND_FRIEND_NO_MS << w->again);\n",
+		"\t\t\tw->no_ms = 0;\n",
+		"a friend's machine started again, asked before whoever is meant said hello there, is not asked until the round; live_back_at_once no -- sec 2309",
+	),
+	(
 		"tcp-way-moved-rests",
 		"node/tcp_way.c",
 		"\tw->tcp_at = 0;\n\tw->tcp_gap = 0;\n}\n",

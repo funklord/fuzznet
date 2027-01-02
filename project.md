@@ -115971,3 +115971,23 @@ round would be for nothing.
 host's address each round, and came by that when it was tried; a host that no address is known of would have it in an hour.
 
 **Tests:** `live_no_ends` name. Sabotage: `names-put-off-held-for-told`.
+
+## 2309. A friend's machine that says no is asked again in seconds, 2027-01-02 {#friend-no-again}
+
+Status:  settled 2027-01-02
+Decides: friend-no-again
+
+**A line that a friend's machine was back to carry waited a minute all the same, now and then.** One just started is asked at once
+whether it carries to whoever cannot be reached (sec 2287), and says no until that one has said hello there, a second later. That
+no stood until the next round: a line that has waited has every host it is for known to be gone, so no delivery is begun, and the
+quick tries, which ask, never come to it. Which of the two came first was chance: `live_back_at_once` friend failed in 2 copies of
+4 on the build before. With the no made certain the line came 56 to 59 s after it.
+
+- **Told no with a line waiting, the friends are asked again** after 3, 6 and 12 s, and then each round as before. Measured: the
+  line comes 5.5 to 5.8 s after the no, and friend passed in 8 copies of 8.
+- **Three times, and begun anew as a friend is back**: one that does not know them, or does not carry, says no for good.
+
+*Rejected:* having the friend tell of it when the one meant says hello. It would have to keep who asked for whom, and the question
+is made so that it learns of nobody it does not know (sec 1905).
+
+**Tests:** `live_back_at_once` no, by a refusal point, `relay.carries`. Sabotage: `friend-no-kept-for-the-round`.

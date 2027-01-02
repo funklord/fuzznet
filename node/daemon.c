@@ -50179,10 +50179,14 @@ static int relay_send(struct pull_target *target, struct pull_target *relay,
 #define FZND_FRIEND_AGAIN_MAX_S 600u
 #define FZND_FRIEND_WAITED_MAX_S 55u /* with a line waiting: each round */
 #define FZND_FRIENDS_ASKED 16u
+/* TOLD NO with a line waiting, sec 2309: asked again after 3, 6 and 12 s, and then each round. */
+#define FZND_FRIEND_NO_MS 1500u
+#define FZND_FRIEND_NOES 3u
 static struct friend_way {
 	uint8_t target[FZN_PUBKEY_LEN], friend[FZN_PUBKEY_LEN];
 	uint64_t until, asked;
 	unsigned again; /* how many times asked with no yes, for the wait before the next */
+	uint64_t no_ms; /* asked again then, having been told no, or 0 */
 } *friend_ways;
 static size_t n_friend_ways, friend_ways_room;
 /* ONE QUESTION EACH, its slot the answer's context. */
@@ -50239,8 +50243,16 @@ static void friend_answered(void *ctx, const uint8_t *reply, size_t len)
 	if (!a->live)
 		return;
 	a->live = 0;
-	if (!reply || !status_is(reply, len, FZN_STATUS_OK) || !(w = friend_way_of(a->target, 1)) || friend_of(a->target))
+	if (!reply || !(w = friend_way_of(a->target, 1)) || friend_of(a->target))
 		return;
+	/* A NO IS OF THE MOMENT: one just started again says it until whoever is meant has said hello
+	 * there too, a second later. */
+	if (!status_is(reply, len, FZN_STATUS_OK)) {
+		if (w->again && w->again <= FZND_FRIEND_NOES)
+			w->no_ms = mono_ms() + ((uint64_t)FZND_FRIEND_NO_MS << w->again);
+		return;
+	}
+	w->no_ms = 0;
 	memcpy(w->friend, a->friend, FZN_PUBKEY_LEN);
 	w->until = wall_clock() + FZND_FRIEND_S;
 	w->again = 0;
@@ -50323,6 +50335,28 @@ static void friends_asked_for(size_t t, uint64_t now)
 	    target[1], target[2], target[3]);
 }
 
+/* WHO WAS SAID NO ABOUT, asked for again in seconds while a line waits for them, sec 2309. With every
+ * host of theirs known to be gone no delivery is begun, so nothing else asked before the next round. */
+static void friends_no_tend(void)
+{
+	const uint64_t now_ms = mono_ms();
+	size_t i, t;
+
+	for (i = 0; i < n_friend_ways; i++) {
+		if (!friend_ways[i].no_ms || now_ms < friend_ways[i].no_ms)
+			continue;
+		friend_ways[i].no_ms = 0;
+		for (t = 0; t < ncontact_targets && memcmp(contact_targets[t].pt.pairing.node, friend_ways[i].target, FZN_PUBKEY_LEN) != 0; t++)
+			;
+		if (t == ncontact_targets || !line_waits_for(contact_targets[t].contact))
+			continue;
+		say(FZN_ENTRY_DEBUG, "node/relay", "no friend carried to %02x%02x%02x%02x, and a line waits: asked again", friend_ways[i].target[0],
+		    friend_ways[i].target[1], friend_ways[i].target[2], friend_ways[i].target[3]);
+		friend_ways[i].asked = 0;
+		friends_asked_for(t, wall_clock());
+	}
+}
+
 /* THE QUESTION ANSWERED: yes where this host relays, between contacts too, and the one meant
  * is a contact's host that said hello lately -- no more than carrying for the asker would
  * tell it. A no says nothing of why. */
@@ -50334,7 +50368,7 @@ static size_t carries_remote(const uint8_t *sender, const uint8_t *request, uint
 	size_t i;
 
 	asker_of(sender, &asker);
-	if (host_flag("relay/enabled") == 1 && (asker.member || asker.contact))
+	if (!FZN_FAULT_REFUSE("relay.carries") && host_flag("relay/enabled") == 1 && (asker.member || asker.contact))
 		for (i = 0; relay_tables.seen && i < relay_tables.seen_cap; i++) {
 			const fzn_node_relay_seen_t *const s = &relay_tables.seen[i];
 
@@ -85208,6 +85242,7 @@ static int daemon_main(int argc, char **argv, const fzn_daemon_ext_t *ext)
 				round_step = plan[0];
 				round_now = now;
 			}
+			friends_no_tend();
 			/* AND ONE NOBODY TOOK, again (`deliver_again`). */
 			if (!round_step && messages_on && deliver_again.left && deliver_again.tries < FZND_DELIVER_AGAINS
 			    && mono_ms() - deliver_again.at_ms >= (uint64_t)FZND_DELIVER_AGAIN_MS << deliver_again.tries) {
