@@ -4314,6 +4314,8 @@ static const char *refusal_word(fzn_notes_import_refusal_t why)
 		return "too-long";
 	case FZN_NOTES_IMPORT_PENDING:
 		return "pending";
+	case FZN_NOTES_IMPORT_UNREAD:
+		return "unread";
 	case FZN_NOTES_IMPORT_FAILED:
 	default:
 		return "failed";

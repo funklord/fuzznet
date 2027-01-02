@@ -73,7 +73,10 @@
  *                                  with or 0 when done, and each refused
  *                                  note as REASON,TITLE:
  *                                  unparsed, too-long, failed or pending
- *                                  (sec 982)
+ *                                  (sec 982); `unread,DAY` is none refused,
+ *                                  but one held since DAY that cannot be
+ *                                  read here, and may be one of those
+ *                                  imported (sec 2440)
  *     list history ID [FROM]       its earlier versions, oldest first:
  *                                  `MS,WRITER,here|pending,TITLE` (sec 581)
  *     get history ID N [text [FROM] | items [FROM] | file PATH]

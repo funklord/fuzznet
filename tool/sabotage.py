@@ -39441,6 +39441,27 @@ SABOTAGES = [
 		"a friend who carried is gone by for ten minutes after this user let none; live_friend_relay f -- sec 2460",
 	),
 	(
+		'import-one-unread-card-refuses-all',
+		'notes/import.c',
+		'if (fields && meta.content.length != as_long)',
+		'if (0)',
+		'one card that can never be read here keeps an address book from being imported, for ever; notes_store_test -- sec 2440',
+	),
+	(
+		'import-same-card-unread-comes-twice',
+		'notes/import.c',
+		'if (fields && meta.content.length != as_long)',
+		'if (fields)',
+		'an address book imported on a second device before its cards came is there twice; notes_store_test -- sec 2440',
+	),
+	(
+		'import-unread-card-unsaid',
+		'gui/notebook_view.cpp',
+		'\t\tif (!st->unread.isEmpty())\n',
+		'\t\tif (0)\n',
+		'cards imported over one that cannot be read, with nothing said of it; notebook_view_test -- sec 2440',
+	),
+	(
 		"asker-cookie-not-sent",
 		"node/daemon.c",
 		"\t\tf->cookie = shown;\n",

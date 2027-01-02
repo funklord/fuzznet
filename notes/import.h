@@ -94,7 +94,11 @@ typedef enum fzn_notes_import_refusal {
 	/* A note made at the same time is held, its content not here yet, so
 	 * whether this one is it cannot be told. Import again once it has
 	 * arrived. sec 577. */
-	FZN_NOTES_IMPORT_PENDING = 5
+	FZN_NOTES_IMPORT_PENDING = 5,
+	/* NOT REFUSED, AND SAID: an entry was imported though a held one of its type cannot
+	 * be read here, and it may be that one changed since. The name given is the day the
+	 * HELD one was made, as YYYY-MM-DD. Counted nowhere. sec 2440. */
+	FZN_NOTES_IMPORT_UNREAD = 6
 } fzn_notes_import_refusal_t;
 
 /* How a refusal reaches the caller, so it can name the note. */
@@ -190,6 +194,7 @@ fzn_notes_err_t fzn_notes_import_mail(const uint8_t *data, size_t len, fzn_notes
  * tally. Hand `fzn_notes_import_take` to a parser with this as its context,
  * and `fzn_notes_import_refuse` as its refusal hook.
  */
+#define FZN_NOTES_IMPORT_UNREAD_MAX 4u
 typedef struct fzn_notes_import_run {
 	const fzn_notes_author_t *author;
 	uint8_t folder[FZN_TREE_ID_LEN];
@@ -236,6 +241,11 @@ typedef struct fzn_notes_import_run {
 	 * the cost. */
 	int keyed;
 	size_t read;
+	/* HELD ONES OF THE ENTRY'S TYPE THAT CANNOT BE READ HERE, and that the entry is not as
+	 * it stands, by length: each said once, sec 2440. Past this many, those are enough. */
+	uint8_t unread[FZN_NOTES_IMPORT_UNREAD_MAX][FZN_TREE_ID_LEN];
+	uint64_t unread_ms[FZN_NOTES_IMPORT_UNREAD_MAX];
+	size_t unread_count, unread_said;
 	/* TOLD OF EACH NOTE MADE, by its new id and the entry it was made
 	 * from, or NULL: a mail another client had read is marked read here
 	 * (sec 1694). Not for one held before or updated. */

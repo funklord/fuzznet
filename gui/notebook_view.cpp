@@ -4334,7 +4334,7 @@ bool fzn_notebook_view::import_node_path(const QString &node_path, const QString
 		QString node_path, parent;
 		std::unique_ptr<QTemporaryFile> staged;
 		qulonglong sum[7] = { 0, 0, 0, 0, 0, 0, 0 };
-		QStringList refused;
+		QStringList refused, unread;
 		qulonglong from = 0;
 		int page = 0;
 	};
@@ -4373,6 +4373,11 @@ bool fzn_notebook_view::import_node_path(const QString &node_path, const QString
 				                   "here yet; import the same file again once it has.")
 				            .arg(sum[4]));
 		}
+		/* NONE REFUSED, sec 2440: one held here cannot be read, so one of these may be it. */
+		if (!st->unread.isEmpty())
+			add(tr("Kept here since %1 and not readable on this device yet: if it is one of these, changed since, "
+			       "it is here twice once it can be read.")
+			            .arg(st->unread.join(QStringLiteral(", "))));
 		/* WHAT CAME ACROSS WITHOUT ITS FILES, sec 985: said, so a picture
 		 * or a recording is not lost without a word -- and a contact's
 		 * photo past what an entry holds, still in the .vcf (sec 1699). */
@@ -4421,6 +4426,11 @@ bool fzn_notebook_view::import_node_path(const QString &node_path, const QString
 			        const QString why = comma < 0 ? QString() : f[i].left(comma);
 			        const QString name = unescape(comma < 0 ? f[i] : f[i].mid(comma + 1));
 
+			        if (why == QLatin1String("unread")) {
+				        if (!st->unread.contains(name))
+					        st->unread << name;
+				        continue;
+			        }
 			        if (why == QLatin1String("unparsed"))
 				        st->refused << QStringLiteral("%1 (not readable)").arg(name);
 			        else if (why == QLatin1String("too-long"))

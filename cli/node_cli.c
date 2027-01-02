@@ -1916,12 +1916,20 @@ static int do_notes_import(const char *path, const char *label) {
 	 * still exists. A count alone would leave the user knowing something was
 	 * lost and not what.
 	 */
+	/* ONE HELD THAT CANNOT BE READ HERE, sec 2440: none refused, and by its day. */
+	for (const char *t = r.refused_titles, *nl; *t; t = nl + 1) {
+		nl = strchr(t, '\n');
+		if (!strncmp(t, "unread: ", 8))
+			printf("one kept since %.*s cannot be read on that host yet: if it is one of these, changed since, "
+			       "it is there twice\n", (int)(nl - t - 8), t + 8);
+	}
 	if (r.refused > 0) {
 		printf("\n%zu note(s) were NOT imported", r.refused);
 		if (r.pending) printf(" (%zu import once their content is here)", r.pending);
 		printf(":\n");
 		for (const char *t = r.refused_titles, *nl; *t; t = nl + 1) {
 			nl = strchr(t, '\n');
+			if (!strncmp(t, "unread: ", 8)) continue;
 			char shown[3 * FZN_RPC_NOTES_TITLE_MAX + 1];
 			fzn_rpc_tty_escape(t, (size_t)(nl - t), shown, sizeof shown);
 			printf("  %s\n", shown);

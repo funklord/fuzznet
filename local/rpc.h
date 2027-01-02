@@ -1570,7 +1570,8 @@ int fzn_rpc_notes_add(fzn_rpc_t *c, const uint8_t parent[32], const char *title,
  * it is done, and the counts are the sum. `refused_titles` holds each refused
  * note as `REASON: TITLE`, one a line -- unparsed, too-long, failed or
  * pending (fuzznet sec 982) -- as far as there is room; the counts are all
- * of them. `pending` counts refused notes that import again once their
+ * of them. `unread: YYYY-MM-DD` is none refused: one held since that day cannot
+ * be read there, and may be one of those imported (sec 2440). `pending` counts refused notes that import again once their
  * content is held, `attached` notes imported whose files stayed in the
  * export (sec 985), `updated` held entries, events and tasks a later
  * revision of their UID was written over (sec 1659).

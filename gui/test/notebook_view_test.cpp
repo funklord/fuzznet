@@ -2370,6 +2370,12 @@ static void test_an_export_is_imported_into_the_open_folder(void)
 	              && log.last() == QStringLiteral("1 could not be imported: bad (too long)")
 	              && w.status().contains(log.last()) && w.status().startsWith(QStringLiteral("Imported ")),
 	      "with none pending, nothing more is said");
+	/* ONE HELD THAT CANNOT BE READ, sec 2440: none refused, and named by its day, once. */
+	imported = "ok 2 0 0 0 0 0 0 256 unread,2026-10-10";
+	imported_next = "ok 1 0 0 0 0 0 0 0 unread,2026-10-10";
+	CHECK(settled(w, w.import_file(QString::fromLatin1(path)))
+	              && log.last().startsWith(QStringLiteral("Kept here since 2026-10-10 and not readable")),
+	      "a card that cannot be read is not named beside those imported");
 	/* TWO PAGES, sec 991: summed, the refused of both named. */
 	imported = "ok 200 50 0 1 0 2 0 256 unparsed,first";
 	imported_next = "ok 30 0 0 1 0 0 0 0 too-long,second";

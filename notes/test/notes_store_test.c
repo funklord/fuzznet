@@ -2337,6 +2337,41 @@ static void test_import_run(void)
 			run.refused = 0;
 		}
 	}
+	/* ---- a held card that cannot be read here, sec 2440: the same one is waited for, the
+	 * others come in and it is named, once */
+	{
+#define CARD(name) "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:" name "\r\nEND:VCARD\r\n"
+		static const char ada[] = CARD("Ada"), others[] = CARD("Bertil") CARD("Cecilia") CARD("Ada");
+		const size_t was = run.imported;
+		fzn_note_blob_ref_t ref;
+		int dropped = 0;
+
+		CHECK(fzn_notes_import_vcard((const uint8_t *)ada, sizeof(ada) - 1u, fzn_notes_import_take, &run,
+		                             fzn_notes_import_refuse, &run) == FZN_NOTES_OK
+		              && run.imported == was + 1u,
+		      "fixture: a card held");
+		CHECK(fzn_notes_view_load(&store, &author_view) == FZN_NOTES_OK, "fixture: view");
+		for (i = 0; i < author_view.count && !dropped; i++)
+			if (author_view.nodes[i].content_type == FZN_NOTE_TYPE_PERSON
+			    && fzn_notes_ref_of(&author_view.nodes[i], &ref)) {
+				blob_stub_drop(&ref);
+				dropped = 1;
+			}
+		run.on_refused = note_refusal;
+		refusal_count = 0;
+		run.pending = run.refused = 0;
+		CHECK(dropped
+		              && fzn_notes_import_vcard((const uint8_t *)others, sizeof(others) - 1u, fzn_notes_import_take,
+		                                        &run, fzn_notes_import_refuse, &run) == FZN_NOTES_OK
+		              && run.imported == was + 3u,
+		      "one card that cannot be read here kept every other from being imported");
+		CHECK(run.pending == 1u && run.refused == 1u, "the card it may well be was imported a second time");
+		CHECK(refusal_count == 2u && refusals[0] == FZN_NOTES_IMPORT_UNREAD && refusals[1] == FZN_NOTES_IMPORT_PENDING,
+		      "the card that cannot be read was not named, or more than once");
+		run.on_refused = NULL;
+		run.refused = run.pending = 0;
+#undef CARD
+	}
 
 	/* ---- a long text is sealed whole, and refused when the seal fails */
 	{

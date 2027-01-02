@@ -1,5 +1,6 @@
 /* See import.h. */
 
+#define _POSIX_C_SOURCE 200809L /* gmtime_r */
 #include "import.h"
 
 #include "text.h"
@@ -14,6 +15,7 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 /* One past a title's and labels' bounds, sec 513: these bound the scratch,
  * not what is accepted, and a field past its bound reaches the author whole
@@ -1170,7 +1172,7 @@ static int mail_held(fzn_notes_import_run_t *run, const uint8_t *msg, size_t len
 	uint8_t id[FZN_TREE_ID_LEN];
 	char mid[1024];
 	size_t mid_n = 0;
-	int page;
+	int page, held;
 
 	if (!run || !run->author || !fzn_mail_message_id(msg, len, mid, sizeof(mid), &mid_n))
 		return -1;
@@ -1181,7 +1183,11 @@ static int mail_held(fzn_notes_import_run_t *run, const uint8_t *msg, size_t len
 	/* TITLED AS THE TAKE TITLES IT, by its subject. */
 	e.title = (const uint8_t *)subject_text;
 	e.title_len = title_cut(e.title, subject_len < FZN_NOTE_TITLE_MAX ? subject_len : FZN_NOTE_TITLE_MAX);
-	if (imported_before(run, &e, id) != 1)
+	/* AS IT CAME, not as it would be kept, so its length says nothing of an unread one. */
+	page = (int)run->unread_count;
+	held = imported_before(run, &e, id);
+	run->unread_count = (size_t)page;
+	if (held != 1)
 		return -1;
 	page = in_page(run);
 	if (page > 0) {
@@ -1391,7 +1397,40 @@ void fzn_notes_import_refuse(void *ctx, fzn_notes_import_refusal_t why, const ui
  * time from each meta, and the title only where the time agrees, read from
  * its payload. 1 when one is, 0 when none is -- and -1 when none is but a
  * note made at that time has content not here yet, so whether it is this
- * one cannot be told (sec 577). */
+ * one cannot be told (sec 577).
+ *
+ * ONE LOOKED FOR BY ITS FIELDS IS TOLD FROM AN UNREAD ONE BY ITS LENGTH, sec
+ * 2440, which the meta says: the same card imported on another device is as long.
+ * Without that, one card that could never be read here refused every other, for
+ * ever. What may still come twice is a card changed since, which Merge duplicates
+ * mends; refusing all of them lost the whole address book for it. */
+static void unread_met(fzn_notes_import_run_t *run, const fzn_tree_node_t *node, const fzn_note_meta_t *meta)
+{
+	size_t i;
+
+	for (i = 0; i < run->unread_count; i++)
+		if (memcmp(run->unread[i], node->id, FZN_TREE_ID_LEN) == 0)
+			return;
+	if (run->unread_count == FZN_NOTES_IMPORT_UNREAD_MAX)
+		return;
+	memcpy(run->unread[run->unread_count], node->id, FZN_TREE_ID_LEN);
+	run->unread_ms[run->unread_count++] = meta->created_at_ms;
+}
+
+/* Said after an entry was imported over them, each by the day it was made. */
+static void unread_said(fzn_notes_import_run_t *run)
+{
+	for (; run->unread_said < run->unread_count; run->unread_said++) {
+		const time_t at = (time_t)(run->unread_ms[run->unread_said] / 1000u);
+		struct tm day;
+		char made[32];
+		size_t n = gmtime_r(&at, &day) ? strftime(made, sizeof(made), "%Y-%m-%d", &day) : 0u;
+
+		if (run->on_refused)
+			run->on_refused(run->refused_ctx, FZN_NOTES_IMPORT_UNREAD, (const uint8_t *)made, n);
+	}
+}
+
 /* THE TYPES LOOKED FOR BY WHAT THEY HOLD, dated or not: an address-book
  * entry, an event and a task by their fields (secs 1621, 1626, 1629), a
  * mail by its Message-ID (sec 1636) -- a card has no creation time, and a
@@ -1653,6 +1692,7 @@ static int imported_before(fzn_notes_import_run_t *run,
 	const fzn_notes_view_t *view = run->author->view;
 	struct revision in, held;
 	const int fields = by_fields(e->content_type);
+	const size_t as_long = FZN_NOTE_PAYLOAD_HEADER_LEN + e->title_len + e->text_len + e->labels_len;
 	const uint64_t want = fields ? held_key_of(e->content_type, e->title, e->title_len, e->text, e->text_len)
 	                             : dated_key_of(e->title, e->title_len);
 	size_t i;
@@ -1772,7 +1812,11 @@ static int imported_before(fzn_notes_import_run_t *run,
 			}
 			break;
 		case FZN_NOTES_ERR_PENDING:
-			unknown = 1; /* not keyed: asked again when it may have come */
+			/* not keyed: asked again when it may have come */
+			if (fields && meta.content.length != as_long)
+				unread_met(run, &view->nodes[i], &meta);
+			else
+				unknown = 1;
 			break;
 		default:
 			if (k && fresh) {
@@ -1906,6 +1950,7 @@ static int take_one(fzn_notes_import_run_t *run, const fzn_notes_import_entry_t 
 		return err == FZN_NOTES_ERR_FULL;
 	}
 	run->imported++;
+	unread_said(run);
 	if (run->made)
 		run->made(run->made_ctx, e, id);
 	if (e->attachments && (run->files ? run->files(run->files_ctx, e, id, 0) : e->attachments))
