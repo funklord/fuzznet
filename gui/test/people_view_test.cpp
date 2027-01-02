@@ -57,7 +57,7 @@ static size_t node(void *ctx, const char *line, char *reply, size_t cap)
 		                        ",,,Old\n");
 	if (!strncmp(line, "set note ", 9u) && strstr(line, " merge ")) {
 		snprintf(merged + strlen(merged), sizeof(merged) - strlen(merged), "%s|", line + 9);
-		if (refuse_merge)
+		if (refuse_merge == 1 || (refuse_merge == 2 && strstr(line, " merge " ID_E)))
 			return (size_t)snprintf(reply, cap, "error not an address-book entry\n");
 		merges++;
 		return (size_t)snprintf(reply, cap, "ok\n");
@@ -160,6 +160,16 @@ int main(int argc, char **argv)
 		merged[0] = '\0';
 		CHECK(v.merge_duplicates() == -1 && v.status() == QStringLiteral("Not merged: not an address-book entry"),
 		      "a refused merge was not said");
+		/* ONE OF THEM REFUSED, sec 2420: the other is merged, and both said. It ended there,
+		 * at every press. */
+		refuse_merge = 2;
+		merged[0] = '\0';
+		CHECK(v.merge_duplicates() == 1 && !strcmp(merged, ID_A " merge " ID_E "|" ID_B " merge " ID_D "|")
+		              && v.status() == QStringLiteral("1 merged: Erik Berg. 1 not merged, Anna Svensson the first of them: "
+		                                              "not an address-book entry"),
+		      qPrintable("one refused merge kept the rest from being made: " + v.status()));
+		merges = 0;
+		(void)v.refresh();
 		refuse_merge = 0;
 		merged[0] = '\0';
 		if (merge)

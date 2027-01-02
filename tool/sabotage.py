@@ -38818,6 +38818,13 @@ SABOTAGES = [
 		'a folder of more than a page loses the notes after a message that was read as two; notes_test -- sec 2420',
 	),
 	(
+		'merge-stops-at-the-first-refused',
+		'gui/people_view.cpp',
+		'\t\t\tif (fzn_gui_rpc_unanswered(m_rpc))\n\t\t\t\tbreak;\n\t\t\tcontinue;\n',
+		'\t\t\tbreak;\n',
+		'one card that will not merge keeps every one after it from being merged; people_view_test -- sec 2420',
+	),
+	(
 		"asker-cookie-not-sent",
 		"node/daemon.c",
 		"\t\tf->cookie = shown;\n",

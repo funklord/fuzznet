@@ -153,7 +153,8 @@ int fzn_people_view::merge_duplicates()
 {
 	QHash<QString, int> keeper;
 	QStringList names;
-	int merged = 0, i;
+	QString why, whom;
+	int merged = 0, refused = 0, i;
 
 	/* EACH NAME's KEEPER FIRST: its first row whose name is not all
 	 * capitals, else its first. */
@@ -184,12 +185,16 @@ int fzn_people_view::merge_duplicates()
 		if (fzn_rpc_person_merge(&m_rpc->c, reinterpret_cast<const uint8_t *>(keep.constData()),
 		                         reinterpret_cast<const uint8_t *>(other.constData()))
 		    != FZN_RPC_OK) {
-			const QString why = m_rpc->c.error[0] ? QString::fromUtf8(m_rpc->c.error)
-			                                      : QString::fromUtf8(fzn_gui_rpc_silent(m_rpc));
-
-			refresh();
-			m_status->setText(QStringLiteral("Not merged: %1").arg(why));
-			return -1;
+			/* REFUSED OF THESE TWO, sec 2420, and the rest are merged: it ended at the
+			 * first, and at the same one at every press. */
+			refused++;
+			if (why.isEmpty()) {
+				why = QString::fromUtf8(fzn_gui_rpc_silent(m_rpc));
+				whom = kept->data(ROLE_NAME).toString();
+			}
+			if (fzn_gui_rpc_unanswered(m_rpc))
+				break;
+			continue;
 		}
 		merged++;
 		/* SAID BY THE NAME KEPT, once however many joined it. */
@@ -197,12 +202,19 @@ int fzn_people_view::merge_duplicates()
 			names << kept->data(ROLE_NAME).toString();
 	}
 	refresh();
-	if (merged)
+	if (refused)
+		m_status->setText(!merged ? QStringLiteral("Not merged: %1").arg(why)
+		                          : tr("%1 merged: %2. %3 not merged, %4 the first of them: %5")
+		                                    .arg(merged)
+		                                    .arg(names.join(QStringLiteral(", ")))
+		                                    .arg(refused)
+		                                    .arg(whom, why));
+	else if (merged)
 		m_status->setText(QStringLiteral("Merged %1 duplicate%2: %3.")
 		                          .arg(merged)
 		                          .arg(merged == 1 ? "" : "s")
 		                          .arg(names.join(QStringLiteral(", "))));
-	return merged;
+	return merged || !refused ? merged : -1;
 }
 
 QStringList fzn_people_view::rows() const
