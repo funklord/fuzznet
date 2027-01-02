@@ -81786,6 +81786,8 @@ static size_t fetch_dried_at(const uint8_t root[FZN_BLOB_HASH_LEN])
  * that may have it: a file only a later one held was never found. The one under way began
  * at the `fetch_from`th and stopped at the `fetch_next`th of `fetch_all`. */
 static size_t fetch_from, fetch_next, fetch_all;
+/* THOSE THAT WAIT FOR A CONNECTION as it began, sec 2400: no other waits for its turn with them. */
+static size_t fetch_held;
 /* THE ONE TO GO ON WITH where hosts are left to ask, by its root, as a list read again has it
  * elsewhere: `from` 0 for none. Before the next in turn, or its place would be lost to the next
  * that nobody has; a file a person asks for meanwhile goes before one that no person did. */
@@ -81805,6 +81807,9 @@ static int fetch_dry_note(const uint8_t root[FZN_BLOB_HASH_LEN])
 	files.fresh = 1;
 	return 1;
 }
+
+/* HOW LONG A FETCH GOES ON where others wait and it is slow, ms, sec 2440. */
+#define FZND_FETCH_TURN_MS 20000u
 
 static void fetch_pass_over(void)
 {
@@ -83936,7 +83941,7 @@ static void fetch_files(struct pull_target *pulls, size_t npulls, uint64_t now)
 	static uint8_t slot_bufs[FZND_FETCH_SLOTS][FZND_PULL_REPLY_MAX];
 	static fzn_partial_t slots[FZND_FETCH_SLOTS];
 	/* THE KNOBS, constants but in sec 692's bench, read once. */
-	static unsigned long window, leaves_a_round, peers_at_once;
+	static unsigned long window, leaves_a_round, peers_at_once, turn_ms;
 	static fzn_reasm_t table;
 	static int table_ready;
 	uint8_t request[FZN_MSG_WANT_LEN];
@@ -83949,6 +83954,7 @@ static void fetch_files(struct pull_target *pulls, size_t npulls, uint64_t now)
 		window = FZN_TUNE("FETCH_WINDOW", FZND_FETCH_WINDOW, FZND_FETCH_SLOTS);
 		leaves_a_round = FZN_TUNE("LEAVES_A_ROUND", FZND_FILE_LEAVES_A_ROUND, 1u << 22);
 		peers_at_once = FZN_TUNE("FETCH_PEERS", FZN_NODE_FILES_PEERS_MAX, FZN_NODE_FILES_PEERS_MAX);
+		turn_ms = FZN_TUNE("FETCH_TURN_MS", FZND_FETCH_TURN_MS, 600000u);
 		for (i = 0; i < FZND_FETCH_SLOTS; i++)
 			if (fzn_reasm_slot_init(&slots[i], slot_bufs[i], sizeof(slot_bufs[i]))
 			    != FZN_REASM_OK)
@@ -84018,6 +84024,7 @@ static void fetch_files(struct pull_target *pulls, size_t npulls, uint64_t now)
 			say(FZN_ENTRY_DEBUG, "node/rule-budget", "%zu file(s) wanted, each for a rule suspended: none fetched", n);
 			return;
 		}
+		fetch_held = n_wait + n_there;
 		at = *fetch_turn = i;
 		fetch_rule_taken(wanted_roots[at]);
 		fetch_refused = 0;
@@ -84100,6 +84107,15 @@ static void fetch_files(struct pull_target *pulls, size_t npulls, uint64_t now)
 		fetch_active = 1;
 		fetch_progress_ms = 0;
 		fetch_tree_began = 0;
+	}
+	/* A SLOW HOLDER DOES NOT KEEP THE OTHERS WAITING, sec 2440: what came is kept, and it goes on
+	 * in its next turn. */
+	if (wanted_last.n > fetch_n_dried + fetch_held + 1u && fzn_node_files_fetching_turn(&fetching, wall_ms(), turn_ms)) {
+		const uint8_t *r = fetching.root;
+
+		say(FZN_ENTRY_DEBUG, "files", "file %02x%02x%02x%02x: %llu leaf(s) in %llu ms is slow, and %zu other(s) wait: "
+		    "on with it in its next turn", r[0], r[1], r[2], r[3], (unsigned long long)fetching.placed,
+		    (unsigned long long)(wall_ms() - fetching.began_ms), wanted_last.n - fetch_n_dried - fetch_held - 1u);
 	}
 	/* WHAT THE FETCH WOULD ASK, while the asks have room. */
 	if (fetch_rule.ruled)

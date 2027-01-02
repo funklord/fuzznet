@@ -1744,6 +1744,9 @@ static void test_a_lossy_peer_is_asked_less(fzn_node_files_t *A,
  * span -- a round's ask, a call's word -- waited to leave it, once the
  * fetch's first span had come; `*took_ms` the fetch's time, `*largest` its
  * largest span asked. 1 when the file ended whole. */
+static uint64_t turn_of; /* a turn's length for the next such fetch, 0 for none, sec 2440 */
+static int turn_ended;
+static uint64_t turn_placed;
 static int fetch_over_a_link(fzn_node_files_t *A, const fzn_node_file_ref_t *ref,
                              const char *name, uint64_t rate, uint64_t base_ms,
                              uint64_t *waited_ms, uint64_t *took_ms, uint64_t *largest)
@@ -1764,6 +1767,7 @@ static int fetch_over_a_link(fzn_node_files_t *A, const fzn_node_file_ref_t *ref
 	int whole;
 
 	*waited_ms = *took_ms = *largest = 0;
+	turn_ended = 0;
 	(void)snprintf(dir_s, sizeof(dir_s), "%s/%s", top, name);
 	if (fzn_node_files_init(&B, dir_s, &HASH, &AEAD, &RNG) != FZN_NODE_FILES_OK
 	    || fzn_node_files_want(&B, ref->root, ref->length) != FZN_NODE_FILES_OK
@@ -1773,6 +1777,8 @@ static int fetch_over_a_link(fzn_node_files_t *A, const fzn_node_file_ref_t *ref
 	while (!fzn_node_files_fetching_over(&f) && passes++ < 100000u) {
 		size_t first = 0;
 
+		if (turn_of && fzn_node_files_fetching_turn(&f, now_us / 1000u, turn_of))
+			turn_ended++;
 		/* WHAT THE FETCH ASKS NOW, each reply queued on the link. */
 		while (n_out < 16u
 		       && fzn_node_files_fetching_next(&f, now_us / 1000u, &peer, &out[n_out].tag,
@@ -1812,8 +1818,9 @@ static int fetch_over_a_link(fzn_node_files_t *A, const fzn_node_file_ref_t *ref
 	}
 	*took_ms = (now_us - start_us) / 1000u;
 	whole = fzn_node_files_fetching_end(&f, &placed, &holders) == FZN_NODE_FILES_OK;
+	turn_placed = placed;
 	(void)fzn_node_files_remove(&B, ref->root);
-	return whole && entries(dir_s) == 0u && rmdir(dir_s) == 0;
+	return entries(dir_s) == 0u && rmdir(dir_s) == 0 && whole;
 }
 
 /* A FETCH YIELDS TO THE ESTATE ON A SLOW LINK, sec 1996: over a link of 100
@@ -1840,6 +1847,25 @@ static void test_a_fetch_yields_on_a_slow_link(fzn_node_files_t *A,
 	CHECK(fetch_over_a_link(A, ref, "fast", 1000000u, 1u, &waited, &took, &largest)
 	              && largest == FZN_NODE_FILES_SPAN,
 	      "over a fast link the fetch did not ask its spans whole");
+}
+
+/* A SLOW HOLDER GIVES UP ITS TURN, sec 2440, where others wait: what came by then is kept and
+ * nothing more is asked. One that would be done in as long again goes on, and so does a fast. */
+static void test_a_slow_fetch_ends_its_turn(fzn_node_files_t *A, const fzn_node_file_ref_t *ref)
+{
+	uint64_t waited = 0, took = 0, largest = 0, carry_ms = ref->length / 1024u * 10u;
+
+	turn_of = carry_ms / 10u;
+	CHECK(!fetch_over_a_link(A, ref, "turn", 100u, 40u, &waited, &took, &largest) && turn_ended == 1
+	              && turn_placed > 0u && took >= turn_of && took < carry_ms / 2u,
+	      "a slow fetch kept the others waiting until it was whole");
+	turn_of = carry_ms * 2u / 3u;
+	CHECK(fetch_over_a_link(A, ref, "nearly", 100u, 40u, &waited, &took, &largest) && turn_ended == 0,
+	      "a fetch nearly done was put off for its turn");
+	turn_of = 20000u;
+	CHECK(fetch_over_a_link(A, ref, "quick", 1000000u, 1u, &waited, &took, &largest) && turn_ended == 0,
+	      "a fast fetch had its turn ended");
+	turn_of = 0;
 }
 
 /* A SHORT FILE FROM A LOSSY PEER, sec 839: a 30-leaf file's first span is
@@ -3664,6 +3690,7 @@ int main(void)
 		test_a_leaf_is_read_as_it_lands(&F, &stepped);
 		test_a_lossy_peer_is_asked_less(&F, &stepped);
 		test_a_fetch_yields_on_a_slow_link(&F, &stepped);
+		test_a_slow_fetch_ends_its_turn(&F, &stepped);
 		test_a_full_disk_is_said(&F, &stepped);
 		test_the_tree_is_kept(&F, &stepped);
 		test_an_export_in_steps(&F);

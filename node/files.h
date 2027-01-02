@@ -714,6 +714,7 @@ typedef struct fzn_node_files_fetching {
 	uint8_t root[FZN_BLOB_HASH_LEN];
 	size_t n_peers, window;
 	uint64_t budget, placed, steps;
+	uint64_t began_ms; /* the first request's time, sec 2440 */
 	int phase; /* 0 asking who holds it, 1 fetching, 2 over */
 	int opened, busy;
 	fzn_node_files_err_t err, last;
@@ -796,6 +797,13 @@ int fzn_node_files_fetching_next(fzn_node_files_fetching_t *f, uint64_t now_ms, 
 
 void fzn_node_files_fetching_take(fzn_node_files_fetching_t *f, uint32_t tag,
                                   const uint8_t *reply, size_t reply_len, uint64_t now_ms);
+/* A TURN OVER FOR BEING SLOW, sec 2440, asked where other files wait: 1 when the
+ * fetch has gone on `turn_ms` and, at the rate its leaves came, what its budget
+ * or the file has left would take longer than that again. It asks no more then,
+ * and is over once what is out has come or is given up, every leaf kept, to go
+ * on when its turn comes back. A budget of leaves alone let one holder behind a
+ * slow line keep the fetch for a quarter of an hour. 0 where it goes on. */
+int fzn_node_files_fetching_turn(fzn_node_files_fetching_t *f, uint64_t now_ms, uint64_t turn_ms);
 /* WHICH OF THE FETCH'S PEERS `tag` asked: SIZE_MAX for a question no longer out. */
 size_t fzn_node_files_fetching_peer(const fzn_node_files_fetching_t *f, uint32_t tag);
 

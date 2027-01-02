@@ -1982,6 +1982,22 @@ static void start_fetching(fzn_node_files_fetching_t *f)
 		f->files->receiving = &f->h.spool;
 }
 
+int fzn_node_files_fetching_turn(fzn_node_files_fetching_t *f, uint64_t now_ms, uint64_t turn_ms)
+{
+	uint64_t left, gone;
+
+	if (!f || f->phase != 1 || !f->began_ms || !turn_ms || f->placed >= f->budget || now_ms < f->began_ms
+	    || (gone = now_ms - f->began_ms) < turn_ms)
+		return 0;
+	left = f->h.leaves - f->h.spool.have;
+	if (left > f->budget - f->placed)
+		left = f->budget - f->placed;
+	if (f->placed && (long double)left * (long double)gone <= (long double)turn_ms * (long double)f->placed)
+		return 0;
+	f->budget = f->placed;
+	return 1;
+}
+
 int fzn_node_files_fetching_next(fzn_node_files_fetching_t *f, uint64_t now_ms, size_t *peer,
                                  uint32_t *tag, uint8_t *request, size_t cap,
                                  size_t *request_len)
@@ -1990,6 +2006,8 @@ int fzn_node_files_fetching_next(fzn_node_files_fetching_t *f, uint64_t now_ms, 
 
 	if (!f || !peer || !tag || !request || !request_len || f->phase == 2)
 		return 0;
+	if (!f->began_ms)
+		f->began_ms = now_ms;
 	if (f->phase == 0) {
 		/* WHO HOLDS IT, WHOLE AND AT THIS SIZE: one question each. */
 		for (k = 0; k < f->n_peers; k++)

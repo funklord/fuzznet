@@ -13274,8 +13274,8 @@ SABOTAGES = [
 	(
 		"import-run-pending-is-told",
 		"notes/import.c",
-		"\t\t\tunknown = 1; /* not keyed: asked again when it may have come */\n",
-		"",
+		'\t\t\telse\n\t\t\t\tunknown = 1;\n',
+		'',
 		"a held note whose content is not here reads as no match, and the entry is imported again as a duplicate -- sec 577",
 	),
 	(
@@ -39698,6 +39698,20 @@ SABOTAGES = [
 		'\t\t    && fetch_next < fetch_all) {\n',
 		'\t\t    && 0) {\n',
 		'a file only a later host holds is never fetched; live_held_up a -- sec 2440',
+	),
+	(
+		'fetch-turn-never-ends',
+		'node/files.c',
+		'\tf->budget = f->placed;\n\treturn 1;',
+		'\treturn 0;',
+		'one slow holder keeps the fetch while other files wait -- sec 2440',
+	),
+	(
+		'fetch-turn-ends-when-nearly-done',
+		'node/files.c',
+		'\tif (f->placed && (long double)left * (long double)gone <= (long double)turn_ms * (long double)f->placed)\n\t\treturn 0;\n',
+		'',
+		'a fetch a moment from done is put off for its turn -- sec 2440',
 	),
 	(
 		"asker-cookie-not-sent",

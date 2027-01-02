@@ -10697,6 +10697,9 @@ livecheck-faults: fuzznetd-faults $(BUILD_DIR)/fuzznet
 	@# FILES PUT FOR A REQUEST that brings them, sec 2179: a note's film, a mail's
 	@# parts and a sticker pack, others answered meanwhile.
 	@TMPDIR=/dev/shm timeout 330 python3 tool/live_files_apart.py $(BUILD_DIR)/faults/fuzznetd
+	@# ONE THING THAT WILL NOT GO HOLDS UP NOTHING ELSE, sec 2440: FZN_TUNE_FETCH_PEERS
+	@# and _FETCH_TURN_MS, and FZN_FAULT_REFUSE, which only this build reads.
+	@TMPDIR=/dev/shm timeout 560 python3 tool/live_held_up.py $(BUILD_DIR)/faults/fuzznetd
 	@# A GROUP'S TYPING, sec 1796: a group past the bound with three hosts by
 	@# FZN_TUNE_GROUP_TYPING_MEMBERS, which only this build reads.
 	@timeout 600 python3 tool/live_group_typing.py $(BUILD_DIR)/faults/fuzznetd

@@ -117522,20 +117522,8 @@ it stands (sec 2352's pass); the window's long work goes by steps that pass a re
 pictures, files sent, lines sent on, notes saved); messages sent later, trimmed, faded and unsent keep a place each; shared
 trees, the alarms, the tasks, `node/mend.c` and the reconcile's rounds go on past a peer or a row.
 
-*Left:*
-
-- **A card that cannot be read holds up every import of cards**, each of them answered as pending (sec 577): to import over
-  it may make a second of somebody. The answer should name it.
-- **A checklist saved whole by the typed call** is saved by place, so an item added on another device in that second goes;
-  the version is checked against other devices' changes only, and the history holds it. Two windows on one host likewise.
-- **A shared list two sharers give under one id** is answered with the first of them.
-- **A list whose two versions cannot be joined** keeps a contact's ticks waiting for as long as it stands so, and neither of
-  the two is told.
-- **Thirty-two lines disowned that a contact refuses** hold up the ones after them, and a file is asked of the first sixteen
-  hosts that may have it, never of the seventeenth.
-- **Roots listed past the thirteenth** are not in the verb's reply, as the votes were not.
-- **A damaged row in the store** still ends the trim of messages, the backfill of attachments and a bucket's listing where it
-  stands. A store in that state is mended first (sec 1764).
+*Left:* **a list whose two versions cannot be joined** keeps a contact's ticks waiting for as long as it stands so, and
+neither of the two is told. What else stood here is mended in `#held-up-by-one`.
 
 **Tests:** `shelf_test`, `admin_test`, `groups_test`, `notes_test`, `people_view_test`, `conversation_view_test`,
 `delegated_view_test`, `logins_view_test`; `live_stolen_group` (b the store refusing, d the group left), `live_rpc` k2.
@@ -117633,6 +117621,83 @@ Sabotage: `call-ring-group-unsaid`, `screen-over-and-more`, `ring-seconds-nought
 `visit-name-to-the-nought`, `group-in-and-why-not`, `clear-headless-twice`, `search-half-of-no-cursor`,
 `search-more-than-known`, `load-and-more`, `secret-steps-noughts`, `hours-past-a-week`, `person-name-and-more`,
 `group-part-and-more`, `media-thumbnail-past-the-end`.
+
+## 2440. What one row, host or card held up, and the whole values left, 2027-01-02 {#held-up-by-one}
+
+Status:  settled 2027-01-02
+Decides: unread-rows-passed-by, lists-by-sharer, files-by-turns
+
+What `#many-and-stale-hunt` left, each met in a test first, and the same two shapes looked for where it had not read.
+
+**One that ended work over many:**
+
+| what                                                 | what a person met                                                  |
+|------------------------------------------------------|--------------------------------------------------------------------|
+| a card held that will not read                       | no card could be imported, "pending" at each try                   |
+| one stored peer's row damaged                        | the daemon did not start                                           |
+| one damaged row of a grant, succession or roster     | none of them in force; the re-keyed device or the contacts unknown |
+| one damaged row of the conversations' index          | nothing trimmed, and a key that came opened no line                |
+| one damaged row of the attachments' index            | files of old messages never let go                                 |
+| a bucket whose rows do not fit each other            | never listed nor reconciled again                                  |
+| one record of one device's that will not read        | no device's new lines listed, for up to a week                     |
+| one row of 32 conversations that will not read       | lines set to go stayed in all after it, a contact's search ended   |
+| 32 lines disowned that a contact refuses             | the ones after them never asked                                    |
+| a file the first sixteen hosts asked do not have     | never fetched, though a seventeenth held it                        |
+| one slow holder of a large file                      | every other file waited behind it                                  |
+| a group line whose epoch's secret came late          | sent to nobody, ever                                               |
+| a code already used, for a host set apart            | it had no name and no address, and was reached nowhere             |
+| one piece of a catalogue the source lacks            | nothing after it fetched, at any run                               |
+| one bad byte in a catalogue's newest version         | no backup of that tree again, and no pull to or from it            |
+| more than thirteen in charge                         | the rest in no list                                                |
+
+**How each goes on:**
+
+- **The cards.** An unread one is told from the card coming in by its recorded length. Of another length, it is another: the
+  new one is imported, and the unread one named by its day. Of the same length it may be that one, and the import still
+  waits for it. So somebody can come twice only where their card was changed since, which *Merge duplicates* mends. Waiting
+  for all of them cost every import, and importing over all of them would double whoever is unread.
+- **Rows.** A row that will not read is passed by, counted, and said when there are more than were said before. A store that
+  will not answer just now still ends the pass: that is not damage, and the next pass begins again. A bucket is made again
+  from the pieces that fit and its items' own rows.
+- **A device's record** ends that device's lines only, and its stream is read there at once: another's is set back to before
+  it and asked for, this host's own is said lost in its slot (sec 2178).
+- **The disowned** are asked on from a place kept for each host. **A file** goes from the first sixteen hosts to the next,
+  until all were asked, and before the next file in turn, or the place in its hosts would be lost to that one. A file a
+  person asks for meanwhile goes before one that no person did (sec 2400). Where others wait, one gives up its place after
+  20 s if at its rate the rest is no matter of moments; what came is kept.
+- **A group's lines** are looked at from the first still owed, which since sec 2170 costs one row for 8192 that are not.
+- **The join of a host set apart** goes behind what else it is to be told. By a code used or past its time it is struck out,
+  and that is said.
+- **The catalogue.** A piece the source lacks is passed by and the pull says how many. A damaged newest version is believed
+  in nothing: the tree is walked whole, as though there were none before. A delta that fails beside a damaged version is
+  asked for again as a whole, once.
+
+*Ending at the first on purpose:* the walks over revocations, votes and confirmations (`node/revoke.c`), the trusted set
+(`node/roots.c`) and the log's retention rules (`log/rules.c`). To go on without one of these gives somebody what was taken
+from them, or keeps nothing that a rule keeps.
+
+**Whole values from an old copy:**
+
+- **A checklist saved whole** by the typed call is saved over the version it was made from and no other, else BUSY. Not
+  merged by item: an item has no name of its own, and which of two is meant would be a guess.
+- **What a device keeps, and the ways duplicates are told**, were written as the window had last read them. One tick changes
+  its own word in the setting as it stands; a word this build does not know stays.
+- **Music's details** were named with these and are not so: only the fields changed are written.
+
+**A list two people share under one id.** The first found was believed, so whoever shared a list by another's id was given
+the ticks meant for it. `item_of` names the sharer; the notebook uses it. One that names nobody is refused where two share.
+
+*Left:*
+
+- The typed call for a whole checklist cannot tell how old its caller's own reading is.
+- A catalogue's version whose pieces the source lacks stays unnamed here, as it is not whole.
+- From an older client, or by the text verb, an item in a list two people share under one id cannot be changed.
+- A cached slot with a row that will not read is never held whole, and every miss goes to the disk: slower, and right.
+- A sticker pack's own description is written in place (`save_spec`), and a full disk loses it.
+- Not read: the calls' sound in `node/daemon.c`.
+
+**Tests:** the unit tests beside each, and `live_held_up` (a file held by a later host, a turn given up, a used code, a
+late secret). Sabotage: the entries that name this section.
 
 ## 2450. The views walked unseen, and by the keys alone, 2027-01-02 {#walked-unseen}
 
